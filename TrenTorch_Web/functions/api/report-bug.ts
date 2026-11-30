@@ -81,7 +81,7 @@ function issueBody(input: ReportBugInput, userAgent: string): string {
 		input.profile,
 		'',
 		'---',
-		`Reported from question: [${input.questionTitle}](${input.questionUrl}) (\`${input.questionId}\`)`,
+		`Reported from: [${input.questionTitle}](${input.questionUrl}) (\`${input.questionId}\`)`,
 		`Environment: ${userAgent}`,
 		`Submitted: ${new Date().toISOString()}`
 	].join('\n');
