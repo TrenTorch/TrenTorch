@@ -24,11 +24,14 @@
 	let {
 		open = $bindable(false),
 		questionId,
-		questionTitle
+		questionTitle,
+		description = 'Something wrong with this question? Let us know and we\'ll take a look.'
 	}: {
 		open?: boolean;
+		/** Where the report comes from: a question id, or a page name such as "contact". */
 		questionId: string;
 		questionTitle: string;
+		description?: string;
 	} = $props();
 
 	let whatIsWrong = $state('');
@@ -138,9 +141,7 @@
 <Dialog.Root bind:open>
 	<Dialog.Content class="max-w-md">
 		<Dialog.Title>Report a bug</Dialog.Title>
-		<Dialog.Description class="mb-4">
-			Something wrong with this question? Let us know and we'll take a look.
-		</Dialog.Description>
+		<Dialog.Description class="mb-4">{description}</Dialog.Description>
 
 		{#if issueUrl}
 			<div class="flex flex-col items-center gap-3 py-4 text-center">
