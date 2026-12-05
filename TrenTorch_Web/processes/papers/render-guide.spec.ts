@@ -1,5 +1,6 @@
+import type { PaperGuide } from './types';
 import { describe, it, expect } from 'vitest';
-import { escapeHtml, renderParagraph, renderTex, renderTerms } from './render-guide';
+import { renderGuide, escapeHtml, renderParagraph, renderTex, renderTerms } from './render-guide';
 
 const glossary = {
 	sgd: { term: 'SGD', abbr: 'Stochastic Gradient Descent', definition: 'd', why: null },
@@ -58,5 +59,58 @@ describe('escapeHtml', () => {
 		expect(escapeHtml(`<a href="x">'&'</a>`)).toBe(
 			'&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;'
 		);
+	});
+});
+
+describe('renderGuide', () => {
+	const guide: PaperGuide = {
+		readMinutes: null,
+		level: null,
+		summary: 's',
+		problem: 'p',
+		idea: 'i',
+		result: 'r',
+		prerequisites: [],
+		glossary,
+		symbols: {},
+		equations: {},
+		sections: [
+			{
+				id: 'a',
+				title: 'A',
+				ref: null,
+				depth: 1,
+				simple: null,
+				blocks: [{ type: 'p', text: 'x' }]
+			},
+			{
+				id: 'b',
+				title: 'B',
+				ref: '§2',
+				depth: 2,
+				simple: 'In {{sgd}}',
+				blocks: [
+					{ type: 'list', ordered: false, items: ['keep $p$', '{{hid|units}}'] },
+					{ type: 'table', caption: null, head: ['{{sgd}}'], rows: [['$q$ & <b>']] }
+				]
+			}
+		]
+	};
+
+	it('renders terms and maths inside list items and table cells', () => {
+		const [, section] = renderGuide(guide).sections;
+		const [list, table] = section.blocks;
+		expect(list.type === 'list' && list.items[0]).toContain('class="katex"');
+		expect(list.type === 'list' && list.items[1]).toContain('data-g="hid"');
+		expect(table.type === 'table' && table.head[0]).toContain('data-g="sgd"');
+		const cell = table.type === 'table' ? table.rows[0][0] : '';
+		expect(cell).toContain('class="katex"');
+		expect(cell).not.toContain('<b>');
+		expect(section.terms).toEqual(['sgd', 'hid']);
+		expect(section.simple).toContain('data-g="sgd"');
+	});
+
+	it('numbers depth-2 sections under the preceding depth-1 section', () => {
+		expect(renderGuide(guide).sections.map((s) => s.number)).toEqual(['1', '1.1']);
 	});
 });

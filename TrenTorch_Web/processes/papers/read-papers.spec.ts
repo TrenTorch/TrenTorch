@@ -170,6 +170,23 @@ describe('readPaperTopics', () => {
 	});
 });
 
+const richSection = {
+	id: 'rich',
+	title: 'Rich',
+	ref: '§3.2',
+	depth: 2,
+	simple: 'Gist.',
+	blocks: [
+		{ type: 'p', text: 'A {{term|word}}.' },
+		{ type: 'eq', id: 'eq' },
+		{ type: 'list', ordered: true, items: ['one $p$', 'two'] },
+		{ type: 'table', caption: 'Cap', head: ['a', 'b'], rows: [['1', '{{term}}']] },
+		{ type: 'example', title: 'T', steps: ['s1', 's2'] },
+		{ type: 'callout', kind: 'intuition', text: 'i' },
+		{ type: 'figure', caption: 'Figure 1', text: 'desc' }
+	]
+};
+
 const guide = (overrides: Record<string, unknown> = {}) => ({
 	readMinutes: 10,
 	level: 'Beginner',
@@ -203,8 +220,83 @@ describe('guide.json', () => {
 		expect(plain[0].guide).toBeNull();
 		expect(plain[0].topicSlug).toBe('t');
 		const [paper] = readPapers(one(guide()));
-		expect(paper.guide?.sections[0].equation).toBe('eq');
+		expect(paper.guide?.sections[0].blocks).toEqual([
+			{ type: 'p', text: 'A {{term|word}} here.' },
+			{ type: 'eq', id: 'eq' }
+		]);
 		expect(paper.guide?.level).toBe('Beginner');
+	});
+
+	it('normalises the old shape: paragraphs, then equation, then callout as a tip', () => {
+		const [paper] = readPapers(
+			one(
+				guide({
+					sections: [{ id: 'a', title: 'A', paragraphs: ['x', 'y'], equation: 'eq', callout: 'c' }]
+				})
+			)
+		);
+		const [section] = paper.guide!.sections;
+		expect(section).toMatchObject({ depth: 1, ref: null, simple: null });
+		expect(section.blocks.map((b) => b.type)).toEqual(['p', 'p', 'eq', 'callout']);
+		expect(section.blocks[3]).toEqual({ type: 'callout', kind: 'tip', text: 'c' });
+	});
+
+	it('parses the new block shape', () => {
+		const [paper] = readPapers(one(guide({ sections: [richSection] })));
+		const [section] = paper.guide!.sections;
+		expect(section).toMatchObject({ ref: '§3.2', depth: 2, simple: 'Gist.' });
+		expect(section.blocks.map((b) => b.type)).toEqual([
+			'p',
+			'eq',
+			'list',
+			'table',
+			'example',
+			'callout',
+			'figure'
+		]);
+	});
+
+	const sectionWith = (patch: Record<string, unknown>) =>
+		guide({ sections: [{ ...richSection, ...patch }] });
+	const withBlock = (block: object) => sectionWith({ blocks: [block] });
+
+	it.each([
+		['an unknown block type', withBlock({ type: 'video' }), /\.type" must be one of/],
+		['a missing eq id', withBlock({ type: 'eq', id: 'nope' }), /equation "nope"/],
+		[
+			'a bad table row length',
+			withBlock({ type: 'table', head: ['a', 'b'], rows: [['1']] }),
+			/rows\[0\]" has 1 cells/
+		],
+		[
+			'an unknown term in a list item',
+			withBlock({ type: 'list', items: ['ok', '{{nope}}'] }),
+			/term "nope"/
+		],
+		[
+			'an unknown term in a table cell',
+			withBlock({ type: 'table', head: ['a'], rows: [['{{nope}}']] }),
+			/term "nope"/
+		],
+		[
+			'an unknown term in an example step',
+			withBlock({ type: 'example', title: 't', steps: ['{{nope}}'] }),
+			/term "nope"/
+		],
+		['an unknown term in simple', sectionWith({ simple: '{{nope}}' }), /term "nope"/],
+		['blocks and paragraphs together', sectionWith({ paragraphs: ['x'] }), /use one shape/],
+		['empty blocks', sectionWith({ blocks: [] }), /empty "blocks"/],
+		['a bad depth', sectionWith({ depth: 3 }), /\.depth" must be 1 or 2/],
+		[
+			'a bad callout kind',
+			withBlock({ type: 'callout', kind: 'danger', text: 'x' }),
+			/\.kind" must be one of/
+		],
+		['an empty ref', sectionWith({ ref: '' }), /\.ref"/]
+	])('rejects %s', (_label, bad, message) => {
+		const base = one(bad);
+		expect(() => readPapers(base)).toThrow(message);
+		expect(() => readPapers(base)).toThrow(/guide\.json/);
 	});
 
 	it.each([
