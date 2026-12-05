@@ -1,188 +1,259 @@
 {
-	"readMinutes": 18,
+	"readMinutes": 9,
 	"level": "Intermediate",
-	"summary": "Replacing each convolution's linear filter with a tiny multilayer network and ending with global average pooling gives accurate, compact image classifiers.",
-	"problem": "A linear filter is a weak pattern detector.",
-	"idea": "Slide a small MLP over the image and average maps at the end.",
-	"result": "Top results on CIFAR-10, CIFAR-100, SVHN and MNIST.",
+	"summary": "Replacing linear convolution filters with shared multilayer perceptrons (1x1 convolutions) and swapping parameter-heavy fully connected classifiers for global average pooling cuts overfitting and sets state of the art on CIFAR and SVHN.",
+	"problem": "Standard CNN filters act as linear hyperplanes over local image patches, assuming latent visual concepts are linearly separable, while top-level fully connected layers add huge parameter counts prone to overfitting.",
+	"idea": "Slide a small multilayer perceptron (an mlpconv layer, implemented as spatial conv followed by 1x1 convolutions with ReLU) across every patch, then average each final category map spatially via global average pooling directly into softmax.",
+	"result": "NIN achieves 10.41% test error on unaugmented CIFAR-10 (8.81% with augmentation), 35.68% on CIFAR-100, and 2.35% on SVHN, while global average pooling outperforms a dropout-regularized FC layer on CIFAR-10 (10.41% vs 10.88%).",
 	"prerequisites": [
 		{
-			"id": "conv",
-			"title": "Convolution",
-			"revision": "A filter slides over an image and computes a weighted sum at each location, producing a feature map."
+			"id": "conv2d",
+			"title": "2D convolution & cross-correlation",
+			"revision": "In deep learning, a 2D valid convolution slides a (kh, kw) kernel over an (H, W) input with no padding, computing elementwise dot products at each offset to produce an (H - kh + 1, W - kw + 1) map. Multi-channel layers sum across input channels at each spatial window."
 		},
 		{
 			"id": "mlp",
-			"title": "Multilayer perceptron",
-			"revision": "Stacked layers of weighted sums and nonlinearities. It can model complex nonlinear functions."
+			"title": "Multilayer perceptrons (MLPs)",
+			"revision": "An MLP stacks affine layers y = Wx + b with nonlinearities like ReLU to approximate arbitrary nonlinear functions. Applying the same MLP across every spatial pixel is mathematically a 1×1 convolution."
 		},
 		{
-			"id": "pool",
-			"title": "Pooling",
-			"revision": "Summarises a region of a feature map, for example by averaging, shrinking the map."
+			"id": "fc",
+			"title": "Fully connected classifiers & flattening",
+			"revision": "Classic CNNs flatten the final (H, W, C) feature tensor into a long vector and pass it through dense layers containing millions of weights before softmax. Those dense layers dominate parameter count and require heavy dropout."
 		},
 		{
-			"id": "softmax",
-			"title": "Softmax classification",
-			"revision": "Turns a list of scores into probabilities that sum to one."
+			"id": "relu",
+			"title": "ReLU activation",
+			"revision": "ReLU outputs max(0, z), zeroing negative scores while passing positive ones unchanged. This provides non-saturating gradients inside both standard convolutions and NIN's micro-networks."
 		}
 	],
 	"glossary": {
-		"conv": {
-			"term": "Convolutional layer",
-			"abbr": null,
-			"definition": "A layer that slides a small filter across an image to detect a pattern at every position.",
-			"why": null
+		"glm": {
+			"term": "GLM",
+			"abbr": "Generalized Linear Model",
+			"definition": "A linear dot product followed by a single fixed nonlinearity, such as max(wᵀ x, 0).",
+			"why": "Lin et al. argue a standard conv filter is just a GLM that can only separate linearly separable patch concepts."
 		},
 		"mlpconv": {
-			"term": "Mlpconv layer",
-			"abbr": null,
-			"definition": "A convolution whose filter is replaced by a small multilayer network applied at every position.",
-			"why": "The paper's building block."
+			"term": "mlpconv layer",
+			"abbr": "Multilayer Perceptron Convolutional layer",
+			"definition": "A convolutional layer that slides a shared multi-layer perceptron across every local receptive field instead of a single linear filter.",
+			"why": "Provides universal nonlinear abstraction per patch; implemented as a spatial conv followed by cascaded 1×1 conv layers."
 		},
-		"onebyone": {
+		"conv1x1": {
 			"term": "1×1 convolution",
 			"abbr": null,
-			"definition": "A convolution with a one-pixel filter: a per-position weighted sum across channels.",
-			"why": "How the extra mlp layers are implemented."
-		},
-		"featmap": {
-			"term": "Feature map",
-			"abbr": null,
-			"definition": "A 2D grid of one feature's values across image positions.",
-			"why": null
+			"definition": "A convolution with spatial kernel 1×1 that applies the exact same dense affine transform across channels at every (h, w) pixel.",
+			"why": "Equivalent to cross-channel parametric pooling and forms the hidden layers of each mlpconv micro-network."
 		},
 		"gap": {
 			"term": "Global average pooling",
+			"abbr": "GAP",
+			"definition": "Averaging each feature map across all H × W spatial positions down to a single scalar per channel before softmax.",
+			"why": "Replaces fully connected layers with zero learnable parameters, enforcing direct feature-map-to-class correspondence."
+		},
+		"crosscor": {
+			"term": "Cross-correlation",
 			"abbr": null,
-			"definition": "Average each whole feature map into a single number.",
+			"definition": "Sliding a filter across an image and summing elementwise products without flipping the kernel spatially.",
+			"why": "How deep learning frameworks implement 2D valid convolutions in practice."
+		},
+		"maxout": {
+			"term": "Maxout",
+			"abbr": null,
+			"definition": "An activation taking the maximum of k linear maps, approximating arbitrary convex functions of a patch.",
+			"why": "NIN generalizes maxout's convex approximator to a universal MLP approximator."
+		},
+		"cifar": {
+			"term": "CIFAR-10 / CIFAR-100",
+			"abbr": "Canadian Institute for Advanced Research 10 / 100-class datasets",
+			"definition": "50,000 train and 10,000 test 32×32 color images across 10 or 100 classes, preprocessed here with global contrast normalization and ZCA whitening.",
 			"why": null
 		},
-		"overfit": {
-			"term": "Overfitting",
-			"abbr": null,
-			"definition": "Doing well on training data but poorly on new data.",
-			"why": "Global average pooling has no weights, so it cannot overfit."
-		},
-		"fc": {
-			"term": "Fully connected layer",
-			"abbr": null,
-			"definition": "A layer where every output depends on every input, with many weights.",
-			"why": "The traditional classifier layer being removed."
-		},
-		"relu": {
-			"term": "ReLU",
-			"abbr": "Rectified Linear Unit",
-			"definition": "Activation that returns max(0, x).",
+		"svhn": {
+			"term": "SVHN",
+			"abbr": "Street View House Numbers",
+			"definition": "630,420 color 32×32 digit images collected from Google Street View, evaluated on center-digit classification.",
 			"why": null
 		},
-		"channel": {
-			"term": "Channel",
-			"abbr": null,
-			"definition": "One feature map in a stack of maps.",
+		"mnist": {
+			"term": "MNIST",
+			"abbr": "Modified National Institute of Standards and Technology",
+			"definition": "60,000 train and 10,000 test 28×28 grayscale handwritten digits.",
 			"why": null
 		}
 	},
 	"symbols": {
-		"f": {
-			"name": "Feature at position",
-			"tex": "f_{i,j,k}",
-			"meaning": "Value of feature k at pixel (i, j).",
-			"shape": "scalar",
-			"analogy": "One cell of a map."
+		"x": {
+			"name": "Input feature map / image",
+			"tex": "x",
+			"meaning": "Spatial tensor of shape (H, W, C) or image patch entering convolution.",
+			"shape": "tensor, H × W × C",
+			"analogy": "Grid of pixel feature vectors across the image."
 		},
-		"w": {
-			"name": "Weights",
-			"tex": "w_{k}",
-			"meaning": "Weights of the k-th neuron in the layer.",
-			"shape": "vector over input channels",
-			"analogy": "A tiny pattern recipe."
+		"k": {
+			"name": "Spatial conv kernel",
+			"tex": "k",
+			"meaning": "2D sliding filter weights of shape (kh, kw) applied without flipping.",
+			"shape": "matrix, kh × kw",
+			"analogy": "Small magnifying template swept across the image."
+		},
+		"W": {
+			"name": "1×1 conv weight matrix",
+			"tex": "W",
+			"meaning": "Dense channel-mixing matrix shared identically at every pixel (h, w).",
+			"shape": "matrix, C_out × C",
+			"analogy": "Per-pixel recipe blending input channels into new features."
 		},
 		"b": {
-			"name": "Bias",
-			"tex": "b_k",
-			"meaning": "Offset for neuron k.",
+			"name": "1×1 conv bias",
+			"tex": "b",
+			"meaning": "Bias vector added per output channel at every pixel.",
+			"shape": "vector, length C_out",
+			"analogy": "Baseline offset per output channel."
+		},
+		"y": {
+			"name": "Output feature map",
+			"tex": "y",
+			"meaning": "Transformed spatial feature map produced by convolution or 1×1 mixing.",
+			"shape": "tensor",
+			"analogy": "New grid of higher-level feature maps."
+		},
+		"f": {
+			"name": "mlpconv hidden activation",
+			"tex": "f_{i,j,k_n}^n",
+			"meaning": "Output of layer n inside the micro-MLP at position (i, j) and channel k_n.",
 			"shape": "scalar",
-			"analogy": "Starting offset."
+			"analogy": "Intermediate thought computed by the pixel's mini-brain."
 		},
-		"fp": {
-			"name": "Previous layer features",
-			"tex": "f^{n-1}_{i,j}",
-			"meaning": "All channels at position (i, j) of the previous layer.",
-			"shape": "vector over channels",
-			"analogy": "Everything seen at one spot."
+		"H": {
+			"name": "Feature map height",
+			"tex": "H",
+			"meaning": "Number of rows in the final feature map before global average pooling.",
+			"shape": "positive integer",
+			"analogy": "Vertical grid resolution."
 		},
-		"F": {
-			"name": "Feature map",
-			"tex": "F_c",
-			"meaning": "The c-th final feature map.",
-			"shape": "H × W grid",
-			"analogy": "One class map."
+		"Wsp": {
+			"name": "Feature map width",
+			"tex": "W_{\\text{sp}}",
+			"meaning": "Number of columns in the final feature map before global average pooling.",
+			"shape": "positive integer",
+			"analogy": "Horizontal grid resolution."
 		},
-		"z": {
-			"name": "Class score",
-			"tex": "z_c",
-			"meaning": "Average of map c, used as the score of class c.",
-			"shape": "scalar",
-			"analogy": "Class vote."
+		"GAP": {
+			"name": "Global average pooled vector",
+			"tex": "\\mathrm{GAP}_c",
+			"meaning": "Spatial average of channel c fed directly to the softmax classifier.",
+			"shape": "scalar per category c (length C)",
+			"analogy": "Overall vote for category c averaged across the whole image."
 		}
 	},
 	"equations": {
-		"mlp": {
+		"conv2d": {
 			"number": 1,
-			"caption": "Mlpconv layer",
-			"tex": "\\htmlClass{s-f}{f^{n}_{i,j,k}}=\\max\\bigl(\\htmlClass{s-w}{w_{k}}^{\\top}\\htmlClass{s-fp}{f^{n-1}_{i,j}}+\\htmlClass{s-b}{b_k},\\,0\\bigr)",
-			"plain": "Each position applies a weighted sum over channels followed by a rectifier, and several of these are stacked.",
-			"symbols": ["f", "w", "fp", "b"],
-			"inPaper": "Stacking such layers gives each patch a small nonlinear network instead of one linear filter. That is much better at abstracting a local pattern before sending it up."
+			"caption": "Valid 2D cross-correlation",
+			"tex": "\\htmlClass{s-y}{y}_{i,j} = \\sum_{u=0}^{k_h - 1}\\sum_{v=0}^{k_w - 1} \\htmlClass{s-x}{x}_{i+u,\\,j+v}\\,\\htmlClass{s-k}{k}_{u,v}",
+			"plain": "Slide the kernel across valid positions with no padding and sum the elementwise products inside each window.",
+			"symbols": ["y", "x", "k"],
+			"inPaper": "This is the spatial convolution building block at the base of each mlpconv layer (in practice followed by ReLU). With no padding, an (H, W) input shrinks to (H - kh + 1, W - kw + 1)."
+		},
+		"mlpconv": {
+			"number": 2,
+			"caption": "Cascaded micro-MLP (mlpconv)",
+			"tex": "\\htmlClass{s-f}{f_{i,j,k_n}^n} = \\max\\!\\left(w_{k_n}^{n\\top} f_{i,j}^{n-1} + b_{k_n}^n,\\,0\\right), \\qquad \\htmlClass{s-y}{y}_{h,w,:} = \\htmlClass{s-W}{W}\\,\\htmlClass{s-x}{x}_{h,w,:} + \\htmlClass{s-b}{b}",
+			"plain": "Apply a shared multilayer perceptron across channels at each spatial pixel, which corresponds to cascading 1x1 convolutions.",
+			"symbols": ["f", "y", "W", "x", "b"],
+			"inPaper": "Equation (2) of the paper shows an n-layer MLP running over each local receptive field; layers 2..n only mix channels at a single (i, j) pixel, which is identical to a 1×1 convolution y_{h,w,:} = W x_{h,w,:} + b followed by ReLU."
 		},
 		"gap": {
-			"number": 2,
+			"number": 3,
 			"caption": "Global average pooling",
-			"tex": "\\htmlClass{s-z}{z_c}=\\frac{1}{HW}\\sum_{i=1}^{H}\\sum_{j=1}^{W}\\htmlClass{s-F}{F_c}(i,j)",
-			"plain": "The score of a class is the average of its feature map over all positions.",
-			"symbols": ["z", "F"],
-			"inPaper": "This replaces large fully connected layers with a parameter-free step. Each final map is forced to act as a confidence map for one category, so the result is easy to interpret."
+			"tex": "\\htmlClass{s-GAP}{\\mathrm{GAP}_c} = \\frac{1}{\\htmlClass{s-H}{H}\\,\\htmlClass{s-Wsp}{W_{\\text{sp}}}}\\sum_{h=1}^{\\htmlClass{s-H}{H}}\\sum_{w=1}^{\\htmlClass{s-Wsp}{W_{\\text{sp}}}} \\htmlClass{s-x}{x}_{h,w,c}",
+			"plain": "Average every channel across all spatial heights and widths to get one score per category.",
+			"symbols": ["GAP", "H", "Wsp", "x"],
+			"inPaper": "Setting the last mlpconv layer to emit one channel per class (e.g. 10 for CIFAR-10, 100 for CIFAR-100) and averaging each channel spatially produces the exact logit vector for softmax—removing fully connected layers and their overfitting parameters completely."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Linear filters are limiting",
+			"id": "the-problem",
+			"title": "The problem: linear filters and bloated dense heads",
 			"paragraphs": [
-				"A standard {{conv}} detects patterns with a linear filter followed by a nonlinearity, which assumes the underlying concepts are linearly separable.",
-				"Common classifiers then flatten the maps into big {{fc|fully connected layers}} that {{overfit}} easily."
+				"Classic CNN layers apply a linear filter followed by a fixed nonlinearity: $f_{i,j,k} = \\max(w_k^\\top x_{i,j}, 0)$. Lin, Chen, and Yan point out that this is just a {{glm}}, which separates concepts cleanly only when patch instances are linearly separable.",
+				"Because real visual patterns lie on curved nonlinear manifolds, standard CNNs compensate by learning an over-complete set of filters for variations of the same part, burdening later layers. Worse, flattening final feature maps into massive fully connected heads creates millions of parameters that easily overfit unless heavily regularized with dropout."
 			],
 			"equation": null,
 			"callout": null
 		},
 		{
-			"id": "mlpconv",
-			"title": "A small network per patch",
+			"id": "spatial-conv-foundation",
+			"title": "Spatial feature extraction: valid 2D convolution",
 			"paragraphs": [
-				"The {{mlpconv}} layer applies a multilayer perceptron at each position. It is implemented with extra {{onebyone|1×1 convolutions}} and {{relu}}."
+				"An {{mlpconv}} block still begins by scanning local spatial neighborhoods with a 2D convolution (implemented in deep learning libraries as {{crosscor}}, without flipping the kernel). Without zero-padding, a $(k_h, k_w)$ filter over an $(H, W)$ input yields an $(H - k_h + 1, W - k_w + 1)$ spatial map.",
+				"Rather than stopping at one linear projection per patch, NIN feeds the resulting channel vector at each spatial position into a tiny, shared neural network—giving rise to the name Network In Network."
 			],
-			"equation": "mlp",
+			"equation": "conv2d",
+			"callout": "Deep learning conv2d implements cross-correlation without flipping the kernel matrix; flipping it fails the valid-convolution unit test."
+		},
+		{
+			"id": "mlpconv-and-1x1",
+			"title": "mlpconv layers and the 1x1 convolution equivalence",
+			"paragraphs": [
+				"Inside each {{mlpconv}} layer, an $n$-layer perceptron (with ReLU activations) maps the local receptive field into a higher-level feature vector, shared identically across all $(i, j)$ positions. Whereas {{maxout}} approximates convex functions over patches, an MLP is a universal function approximator.",
+				"Notice a key structural equivalence: every hidden layer after the first spatial filter looks only at a single pixel $(h, w)$ across its $C$ channels, computing $y_{h,w,:} = W x_{h,w,:} + b$. That cross-channel parametric pooling is literally a {{conv1x1}}, letting NIN express deep per-pixel nonlinearities with standard conv primitives."
+			],
+			"equation": "mlpconv",
 			"callout": null
 		},
 		{
-			"id": "gap",
-			"title": "Pool over the whole map",
+			"id": "global-average-pooling",
+			"title": "Global average pooling instead of dense layers",
 			"paragraphs": [
-				"The last mlpconv layer produces one {{featmap|feature map}} per class, and {{gap}} turns each into a score fed straight to a softmax.",
-				"It adds no weights, so there is nothing to {{overfit}}."
+				"In the final mlpconv layer, NIN produces one feature map for each classification category. Instead of flattening those $(H, W, C)$ maps into fully connected layers, {{gap}} averages every channel spatially into a length-$C$ vector fed straight into softmax.",
+				"GAP brings three advantages: it enforces direct correspondence between feature maps and class confidence maps (making heatmaps directly interpretable), has zero trainable parameters so it acts as a structural regularizer against overfitting, and sums over space for natural translation robustness."
 			],
 			"equation": "gap",
+			"callout": "Global average pooling averages across the spatial axes (0 and 1 in (H, W, C) layout) and preserves the channel axis—never average over channels."
+		},
+		{
+			"id": "worked-example",
+			"title": "Worked example: 1x1 conv followed by GAP",
+			"paragraphs": [
+				"Suppose a $2 \\times 2$ feature map with $C = 2$ channels has pixel vectors $x_{0,0} = [1, 2]$, $x_{0,1} = [3, 0]$, $x_{1,0} = [-1, 4]$, $x_{1,1} = [2, 2]$. Apply a $1 \\times 1$ conv with $W = [[1, -1], [0, 1]]$ ($C_{\\text{out}} = 2$) and $b = [0, 1]$ followed by ReLU.",
+				"Pixel-by-pixel, $W x + b$ gives $[-1, 3]$, $[3, 1]$, $[-5, 5]$, $[0, 3]$; after ReLU, channel 0 is $[[0, 3], [0, 0]]$ and channel 1 is $[[3, 1], [5, 3]]$. Global average pooling averages each $2 \\times 2$ map: $\\mathrm{GAP}_0 = (0+3+0+0)/4 = 0.75$ and $\\mathrm{GAP}_1 = (3+1+5+3)/4 = 3.0$, yielding class logits $[0.75, 3.0]$ with zero dense classifier weights."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "architecture-and-training",
+			"title": "Architecture and training details",
+			"paragraphs": [
+				"The paper's networks stack three mlpconv layers (each containing a 3-layer MLP), separated by spatial max pooling (factor 2) and dropout between the first two mlpconv layers, followed by global average pooling and softmax. Adding dropout between mlpconv layers reduced CIFAR-10 test error from 14.51% to 10.41% (over 20% relative reduction).",
+				"Models train with mini-batch size 128, weight decay, and manual learning-rate drops by 10x twice whenever training accuracy plateaus (down to 1% of initial rate). On CIFAR-10, global contrast normalization and ZCA whitening match Goodfellow et al. (2013)."
+			],
+			"equation": null,
 			"callout": null
 		},
 		{
 			"id": "results",
-			"title": "Results",
+			"title": "Benchmark results and ablation on GAP",
 			"paragraphs": [
-				"Stacked mlpconv blocks with dropout between them set the best published results at the time on CIFAR-10, CIFAR-100 and SVHN, and were competitive on MNIST, with fewer parameters than rivals."
+				"On {{cifar}} without augmentation, NIN + Dropout cuts test error to 10.41% (beating Conv. maxout's 11.68%) and reaches 8.81% with translation and horizontal flip augmentation (beating DropConnect's 12-net ensemble at 9.32%). On CIFAR-100 without augmentation, NIN sets state of the art at 35.68% (vs 38.57% maxout).",
+				"On {{svhn}}, NIN reaches 2.35% error (vs 2.47% maxout), and on {{mnist}} it achieves 0.47% (matching Stochastic Pooling, just behind maxout's 0.45%). Ablating the classifier head on CIFAR-10 confirms GAP beats a dense head: 10.41% (GAP) vs 10.88% (FC + Dropout) and 11.59% (FC alone), while visualizations show final feature maps highlight object locations for the true class."
 			],
 			"equation": null,
-			"callout": "1×1 convolutions and global average pooling later became standard."
+			"callout": null
+		},
+		{
+			"id": "limitations",
+			"title": "Limitations and what came next",
+			"paragraphs": [
+				"Replacing GAP inside a shallow linear-filter CNN without mlpconv layers raised CIFAR-10 error slightly above FC+Dropout (16.46% vs 15.99%), showing GAP relies on expressive preceding layers to turn channels into class confidence maps. Also, NIN did not yet use residual connections or BatchNorm, limiting extreme depth.",
+				"Both of NIN's ideas became foundational building blocks of modern vision: 1×1 convolutions became the bottleneck/projection layers of GoogLeNet (Inception), ResNet, and MobileNet, while global average pooling replaced dense classifier heads across nearly every modern CNN and Vision Transformer."
+			],
+			"equation": null,
+			"callout": null
 		}
 	]
 }
