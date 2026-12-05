@@ -91,7 +91,7 @@
 	{:else}
 		<aside
 			id="paper-outline"
-			class="fixed top-32 left-6 z-30 hidden max-h-[calc(100vh-9rem)] w-52 overflow-y-auto outline min-[900px]:block min-[1100px]:w-60"
+			class="fixed top-32 left-6 z-30 hidden max-h-[calc(100vh-9rem)] w-52 overflow-y-auto min-[900px]:block min-[1100px]:w-60"
 			aria-label="On this page"
 		>
 			<div class="mb-2 flex items-center justify-between">
@@ -120,7 +120,6 @@
 										type="button"
 										onclick={() => toggleGroup(section.id)}
 										aria-expanded={isOpen(section.id)}
-										aria-controls="outline-sub-{section.id}"
 										aria-label="Show subsections of {section.title}"
 										class="grid w-5 shrink-0 place-items-center text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
 									>
@@ -135,7 +134,7 @@
 									<span class="w-5 shrink-0"></span>
 								{/if}
 							{:else}
-								<span class="w-9 shrink-0" id="outline-sub-{section.id}"></span>
+								<span class="w-9 shrink-0"></span>
 							{/if}
 							<a
 								href="#s-{section.id}"
