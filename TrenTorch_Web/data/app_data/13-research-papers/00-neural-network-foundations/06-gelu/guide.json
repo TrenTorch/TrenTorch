@@ -1,159 +1,227 @@
 {
-	"readMinutes": 15,
-	"level": "Beginner",
-	"summary": "GELU weights each input by how likely a standard Gaussian is to fall below it, giving a smooth activation that tends to beat ReLU.",
-	"problem": "ReLU gates inputs by sign only.",
-	"idea": "Weight each input by its percentile under a Gaussian.",
-	"result": "Better or equal accuracy on vision, language and speech tasks.",
+	"readMinutes": 9,
+	"level": "Intermediate",
+	"summary": "Multiplying each input x by the standard normal cumulative distribution Φ(x) creates a smooth, non-monotonic activation grounded in stochastic regularization that outperforms ReLU and ELU and became standard in Transformers.",
+	"problem": "ReLU gates neurons by a hard, deterministic step at zero based purely on sign, separating the nonlinearity from stochastic regularizers like dropout that zero units at random.",
+	"idea": "Multiply each neuron's input x by a random Bernoulli mask whose keep probability is Φ(x) = P(X ≤ x) for X ~ N(0, 1), then take its deterministic expectation x · Φ(x)—weighting inputs by their percentile rank rather than a hard sign threshold.",
+	"result": "GELU outperforms ReLU and ELU across every benchmark tested, cutting CIFAR-10 error from 8.16% (ReLU) to 7.89%, CIFAR-100 WideResNet error from 21.77% to 20.74%, TIMIT phone error from 29.5% to 29.3%, and Twitter POS error from 12.67% to 12.57%.",
 	"prerequisites": [
 		{
 			"id": "relu",
-			"title": "ReLU",
-			"revision": "Outputs the input if positive and 0 otherwise. A hard switch at zero."
-		},
-		{
-			"id": "cdf",
-			"title": "Cumulative distribution",
-			"revision": "The CDF gives the probability that a random value is at most x. It rises smoothly from 0 to 1."
+			"title": "ReLU & ELU activations",
+			"revision": "ReLU outputs max(0, x) = x · 1(x > 0), creating a sharp corner at zero and zero gradient for negative inputs. ELU smooths the negative tail with α(eˣ - 1) but remains convex and monotonic."
 		},
 		{
 			"id": "gaussian",
-			"title": "Gaussian distribution",
-			"revision": "The bell curve with mean 0 and variance 1 is the standard version. Its CDF is a smooth S-shape."
+			"title": "Standard normal PDF & CDF",
+			"revision": "The standard normal N(0, 1) density is φ(x) = exp(-x²/2) / √(2π), and its cumulative distribution function Φ(x) = P(X ≤ x) gives the area under the bell curve up to x. Since dΦ/dx = φ(x), Φ rises smoothly from 0 to 1 with Φ(0) = 0.5."
 		},
 		{
-			"id": "dropout",
-			"title": "Dropout",
-			"revision": "Random zeroing of units during training. It is a stochastic regularizer."
+			"id": "erf",
+			"title": "Error function (erf)",
+			"revision": "The Gaussian integral cannot be written with elementary functions, so numerical libraries evaluate Φ(x) using erf(z) = (2/√π) ∫₀ᶻ e⁻ᵗ² dt. Specifically, Φ(x) = 0.5 · (1 + erf(x / √2))."
+		},
+		{
+			"id": "productrule",
+			"title": "Product rule in calculus",
+			"revision": "The derivative of a product u(x) v(x) is u'(x) v(x) + u(x) v'(x). Applying it to x Φ(x) immediately yields the exact gradient used in backpropagation."
 		}
 	],
 	"glossary": {
-		"activation": {
-			"term": "Activation function",
-			"abbr": null,
-			"definition": "A nonlinear function applied to each unit's sum, giving the network its flexibility.",
-			"why": null
-		},
-		"gaussian": {
-			"term": "Standard Gaussian",
-			"abbr": null,
-			"definition": "The bell-shaped distribution with average 0 and variance 1.",
-			"why": null
+		"gelu": {
+			"term": "GELU",
+			"abbr": "Gaussian Error Linear Unit",
+			"definition": "The smooth activation function GELU(x) = x · Φ(x), weighting input x by its cumulative probability under the standard normal distribution.",
+			"why": "The paper's proposed nonlinearity, later adopted as the default in BERT, GPT, and Vision Transformers."
 		},
 		"cdf": {
 			"term": "CDF",
 			"abbr": "Cumulative Distribution Function",
-			"definition": "The probability that a random value falls at or below x.",
-			"why": "Called Φ in the paper."
+			"definition": "The function F(x) = P(X ≤ x) giving the probability that a random variable X takes a value less than or equal to x.",
+			"why": "GELU uses the standard normal CDF Φ(x) as a smooth gate replacing ReLU's step indicator 1(x > 0)."
 		},
-		"relu": {
-			"term": "ReLU",
-			"abbr": "Rectified Linear Unit",
-			"definition": "An activation that returns max(0, x).",
-			"why": null
+		"erf": {
+			"term": "Error function (erf)",
+			"abbr": null,
+			"definition": "The special sigmoid-shaped integral erf(z) = (2/√π) ∫₀ᶻ exp(-t²) dt available in Python's math.erf and PyTorch.",
+			"why": "Provides the exact closed-form evaluation Φ(x) = 0.5(1 + erf(x / √2))."
 		},
 		"dropout": {
-			"term": "Dropout",
+			"term": "Dropout & Adaptive Dropout",
 			"abbr": null,
-			"definition": "A regularizer that randomly zeroes units while training.",
-			"why": "GELU is motivated as an expected, smooth version of dropout combined with ReLU."
+			"definition": "Stochastic regularizers that multiply activations by random binary masks; Adaptive Dropout conditions drop probability on input value via a logistic function.",
+			"why": "GELU is derived as the deterministic expectation of an input-dependent Bernoulli(Φ(x)) mask."
 		},
 		"zoneout": {
-			"term": "Stochastic regularizer",
+			"term": "Zoneout",
 			"abbr": null,
-			"definition": "A method that adds randomness during training, such as dropout.",
-			"why": null
+			"definition": "An RNN regularizer that stochastically preserves previous hidden activations by multiplying updates by random 0/1 masks.",
+			"why": "Mentioned alongside dropout and ReLU as motivation for multiplying inputs by 0 or 1."
 		},
-		"tanh": {
-			"term": "Tanh",
-			"abbr": "Hyperbolic tangent",
-			"definition": "A smooth S-shaped function ranging from -1 to 1.",
-			"why": null
+		"silu": {
+			"term": "SiLU",
+			"abbr": "Sigmoid Linear Unit",
+			"definition": "The variant x · σ(x) obtained by replacing the Gaussian CDF Φ(x) with the logistic sigmoid σ(x).",
+			"why": "Coined in this paper (and later re-popularized as Swish with β=1); the authors find it beats ReLU/ELU but trails GELU on their tasks."
 		},
 		"nonmono": {
 			"term": "Non-monotonic",
 			"abbr": null,
-			"definition": "Not always rising: the output can dip before it climbs.",
-			"why": "GELU dips slightly below zero for small negative inputs."
+			"definition": "A function that does not strictly increase everywhere; GELU dips slightly negative below zero before rising toward zero from below as x → -∞.",
+			"why": "Unlike convex monotonic ReLU and ELU, GELU's curvature and small negative dip aid expressive function approximation."
+		},
+		"elu": {
+			"term": "ELU",
+			"abbr": "Exponential Linear Unit",
+			"definition": "An activation outputting x for x > 0 and α(exp(x) - 1) for x ≤ 0, used as a smooth baseline with α = 1.",
+			"why": null
+		},
+		"timit": {
+			"term": "TIMIT",
+			"abbr": "Texas Instruments and Massachusetts Institute of Technology",
+			"definition": "A clean speech corpus evaluated here on 39-class phone frame classification (3,696 train, 1,152 val, 192 test sentences).",
+			"why": null
+		},
+		"cifar": {
+			"term": "CIFAR-10 / CIFAR-100",
+			"abbr": "Canadian Institute for Advanced Research 10 / 100-class datasets",
+			"definition": "50,000 train and 10,000 test 32×32 color images across 10 or 100 object categories.",
+			"why": null
 		}
 	},
 	"symbols": {
 		"x": {
-			"name": "Input",
+			"name": "Pre-activation input",
 			"tex": "x",
-			"meaning": "The unit's weighted sum.",
-			"shape": "scalar",
-			"analogy": "The raw score."
+			"meaning": "Scalar input (or elementwise tensor entry) entering the activation.",
+			"shape": "scalar (applied elementwise)",
+			"analogy": "How strongly a neuron fires relative to a zero-mean unit-variance scale."
 		},
 		"Phi": {
-			"name": "Gaussian CDF",
+			"name": "Standard normal CDF",
 			"tex": "\\Phi(x)",
-			"meaning": "Probability a standard Gaussian value is at most x.",
-			"shape": "scalar, 0 to 1",
-			"analogy": "The percentile."
+			"meaning": "Probability P(X ≤ x) for X ~ N(0, 1), equal to 0.5(1 + erf(x/√2)).",
+			"shape": "scalar in (0, 1)",
+			"analogy": "Percentile rank telling what share of typical inputs fall below x."
 		},
-		"f": {
-			"name": "GELU output",
-			"tex": "\\mathrm{GELU}(x)",
-			"meaning": "Input scaled by its percentile.",
-			"shape": "scalar",
-			"analogy": "Score weighted by rank."
+		"phi": {
+			"name": "Standard normal PDF",
+			"tex": "\\phi(x)",
+			"meaning": "Derivative of Φ(x): exp(-x²/2) / √(2π).",
+			"shape": "positive scalar",
+			"analogy": "Height of the bell curve at x."
+		},
+		"erf": {
+			"name": "Error function",
+			"tex": "\\operatorname{erf}",
+			"meaning": "Special function computing Gaussian tail area.",
+			"shape": "scalar map",
+			"analogy": "Built-in math routine for bell-curve area."
+		},
+		"sig": {
+			"name": "Logistic sigmoid",
+			"tex": "\\sigma",
+			"meaning": "Logistic function 1 / (1 + exp(-z)) used in the fast x σ(1.702x) approximation.",
+			"shape": "scalar map in (0, 1)",
+			"analogy": "Cheaper S-curve stand-in for Φ."
 		}
 	},
 	"equations": {
-		"gelu": {
+		"exact": {
 			"number": 1,
-			"caption": "GELU",
-			"tex": "\\htmlClass{s-f}{\\mathrm{GELU}(x)}=\\htmlClass{s-x}{x}\\,\\htmlClass{s-Phi}{\\Phi(x)}=\\htmlClass{s-x}{x}\\cdot\\tfrac12\\left[1+\\operatorname{erf}\\!\\left(\\tfrac{\\htmlClass{s-x}{x}}{\\sqrt2}\\right)\\right]",
-			"plain": "Multiply the input by the chance that a standard bell-curve value is below it.",
-			"symbols": ["f", "x", "Phi"],
-			"inPaper": "Large positive inputs pass almost unchanged, large negative ones fade to zero, and values in between are smoothly scaled. Unlike ReLU, the weighting depends on the input value, not just its sign."
+			"caption": "Exact GELU via Gaussian CDF",
+			"tex": "\\mathrm{GELU}(\\htmlClass{s-x}{x}) = \\htmlClass{s-x}{x}\\,\\htmlClass{s-Phi}{\\Phi}(\\htmlClass{s-x}{x}) = \\frac{\\htmlClass{s-x}{x}}{2}\\left(1 + \\htmlClass{s-erf}{\\operatorname{erf}}\\!\\left(\\frac{\\htmlClass{s-x}{x}}{\\sqrt{2}}\\right)\\right)",
+			"plain": "Multiply the input by the probability that a standard normal random variable is less than or equal to it.",
+			"symbols": ["x", "Phi", "erf"],
+			"inPaper": "Taking the expectation of multiplying x by m ~ Bernoulli(Φ(x)) yields Φ(x)·x + (1 - Φ(x))·0 = x Φ(x). Rewriting Φ(x) with erf gives the exact expression used when frameworks run GELU with approximate='none'."
 		},
-		"approx": {
+		"tanhapprox": {
 			"number": 2,
-			"caption": "Tanh approximation",
-			"tex": "\\htmlClass{s-f}{\\mathrm{GELU}(x)}\\approx 0.5\\,\\htmlClass{s-x}{x}\\left(1+\\tanh\\!\\left[\\sqrt{\\tfrac{2}{\\pi}}\\left(\\htmlClass{s-x}{x}+0.044715\\,\\htmlClass{s-x}{x}^3\\right)\\right]\\right)",
-			"plain": "A cheaper formula that closely follows the exact curve.",
-			"symbols": ["f", "x"],
-			"inPaper": "The exact form needs the error function, so the paper gives a fast approximation that many libraries still use."
+			"caption": "Fast tanh approximation",
+			"tex": "\\mathrm{GELU}(\\htmlClass{s-x}{x}) \\approx 0.5\\,\\htmlClass{s-x}{x}\\left(1 + \\tanh\\!\\left(\\sqrt{\\frac{2}{\\pi}}\\,(\\htmlClass{s-x}{x} + 0.044715\\,\\htmlClass{s-x}{x}^3)\\right)\\right)",
+			"plain": "Approximate the Gaussian CDF inside GELU using tanh of a cubic polynomial in the input.",
+			"symbols": ["x"],
+			"inPaper": "Hendrycks and Gimpel actually used this fast Choudhury (2014) tanh approximation in every experiment in the paper (and also noted a slightly looser x σ(1.702x) shortcut). It matches exact GELU closely while avoiding erf calls on older hardware."
+		},
+		"deriv": {
+			"number": 3,
+			"caption": "Derivative of exact GELU",
+			"tex": "\\frac{d}{d\\htmlClass{s-x}{x}}\\big[\\htmlClass{s-x}{x}\\,\\htmlClass{s-Phi}{\\Phi}(\\htmlClass{s-x}{x})\\big] = \\htmlClass{s-Phi}{\\Phi}(\\htmlClass{s-x}{x}) + \\htmlClass{s-x}{x}\\,\\htmlClass{s-phi}{\\phi}(\\htmlClass{s-x}{x}), \\qquad \\htmlClass{s-phi}{\\phi}(\\htmlClass{s-x}{x}) = \\frac{1}{\\sqrt{2\\pi}}e^{-\\htmlClass{s-x}{x}^2/2}",
+			"plain": "By the product rule, GELU's derivative equals the Gaussian CDF plus the input times the Gaussian density.",
+			"symbols": ["x", "Phi", "phi"],
+			"inPaper": "Because Φ and φ are smooth everywhere, GELU has no sharp corner at zero and carries non-zero gradients slightly into negative inputs. Notice at x = 0 the derivative is exactly Φ(0) + 0 = 0.5."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Beyond a hard gate",
+			"id": "the-problem",
+			"title": "The problem: hard sign gates vs. stochastic regularizers",
 			"paragraphs": [
-				"{{relu}} multiplies each input by 0 or 1 depending only on its sign. {{dropout}} and similar {{zoneout|stochastic regularizers}} also gate inputs, but randomly."
+				"ReLU computes $\\max(x, 0) = x \\cdot \\mathbf{1}(x > 0)$, multiplying inputs deterministically by 0 or 1 based strictly on sign. While fast and non-saturating, it has a sharp kink at zero and treats $-0.001$ identically to $-100$.",
+				"Meanwhile, {{dropout}} and {{zoneout}} inject stochastic 0/1 masks independently of the input value (or, in Adaptive Dropout, conditioned via a logistic gate). Hendrycks and Gimpel asked how to merge input-dependent stochastic gating directly into a clean, deterministic activation."
 			],
 			"equation": null,
 			"callout": null
 		},
 		{
-			"id": "idea",
-			"title": "Gate by percentile",
+			"id": "stochastic-derivation",
+			"title": "Deriving GELU from a probabilistic mask",
 			"paragraphs": [
-				"Weight each input $x$ by $\\Phi(x)$, the {{cdf}} of a {{gaussian}}. Bigger inputs are more likely kept. Taking the expectation of that random gate gives a deterministic function."
+				"Because BatchNorm and centered weights push neuron pre-activations roughly toward a standard normal distribution, consider multiplying an input $x$ by a random mask $m \\sim \\mathrm{Bernoulli}(\\Phi(x))$, where $\\Phi(x) = P(X \\le x)$ is the standard normal {{cdf}}. As $x$ becomes more negative, its chance of being dropped rises smoothly.",
+				"The authors observe they can even train MNIST and TIMIT nets using only this stochastic mask without any explicit nonlinearity. Taking the deterministic expectation $\\Phi(x) \\cdot x + (1 - \\Phi(x)) \\cdot 0 = x\\Phi(x)$ defines {{gelu}}, which weights $x$ by how large it is relative to a standard Gaussian rather than a hard zero threshold."
 			],
-			"equation": "gelu",
+			"equation": "exact",
+			"callout": "Unlike ReLU, GELU is slightly non-monotonic for negative x (dipping near -0.17 around x ≈ -0.75) before returning to 0 as x → -∞."
+		},
+		{
+			"id": "approximations-and-silu",
+			"title": "Fast approximations and the SiLU connection",
+			"paragraphs": [
+				"Before dedicated hardware instructions for {{erf}} were common, evaluating exact GELU could be slower than elementary ops. The paper therefore provides two fast closed-form approximations: the cubic-tanh formula (used in all of the paper's experiments) and the simpler logistic shortcut $x\\sigma(1.702x)$.",
+				"Replacing the Gaussian CDF $\\Phi(x)$ with the standard logistic CDF $\\sigma(x) = 1/(1+e^{-x})$ gives $x\\sigma(x)$, which Hendrycks and Gimpel named the Sigmoid Linear Unit ({{silu}}). In their experiments, SiLU beat ReLU and ELU but trailed GELU."
+			],
+			"equation": "tanhapprox",
+			"callout": "Watch out for the constant 0.044715 inside the tanh approximation; mistyping a digit shifts the curve away from exact GELU."
+		},
+		{
+			"id": "derivative-and-curvature",
+			"title": "The exact derivative and geometry",
+			"paragraphs": [
+				"Differentiating $x\\Phi(x)$ with the product rule gives $\\Phi(x) + x\\phi(x)$, where $\\phi(x) = \\frac{1}{\\sqrt{2\\pi}}e^{-x^2/2}$ is the standard normal density. At $x = 0$, $\\mathrm{GELU}(0) = 0$ and $\\mathrm{GELU}'(0) = 0.5$.",
+				"As $x \\to +\\infty$, $\\Phi(x) \\to 1$ and $x\\phi(x) \\to 0$, so GELU matches ReLU asymptotically. Unlike convex, piecewise-linear ReLU and {{elu}}, GELU is {{nonmono}} and curved everywhere, letting neurons represent smooth nonlinear boundaries without hard kinks."
+			],
+			"equation": "deriv",
 			"callout": null
 		},
 		{
-			"id": "approx",
-			"title": "Cheap version",
+			"id": "worked-example",
+			"title": "Worked example: exact vs. tanh and derivative",
 			"paragraphs": [
-				"A {{tanh}} based formula approximates it well. The curve is smooth and {{nonmono|non-monotonic}}, dipping slightly below zero."
-			],
-			"equation": "approx",
-			"callout": null
-		},
-		{
-			"id": "results",
-			"title": "Experiments",
-			"paragraphs": [
-				"Compared with ReLU and ELU as the {{activation}}, GELU reached equal or better results on MNIST, CIFAR, Twitter part-of-speech tagging and TIMIT speech."
+				"Evaluate $x = 1.0$ and $x = -1.0$ by hand. For $x = 1.0$, $\\Phi(1.0) = 0.5(1 + \\operatorname{erf}(1/\\sqrt{2})) \\approx 0.84134$, so exact $\\mathrm{GELU}(1.0) \\approx 0.84134$. The tanh approximation gives $0.5(1 + \\tanh(\\sqrt{2/\\pi}(1.044715))) \\approx 0.84119$—agreeing within $0.00015$.",
+				"For $x = -1.0$, $\\Phi(-1.0) = 1 - 0.84134 = 0.15866$, so $\\mathrm{GELU}(-1.0) \\approx -0.15866$ (whereas ReLU gives 0). Using $\\phi(-1.0) = e^{-0.5}/\\sqrt{2\\pi} \\approx 0.24197$, the derivative at $x = -1.0$ is $\\Phi(-1.0) + (-1.0)\\phi(-1.0) \\approx 0.15866 - 0.24197 = -0.08331$, directly showing the slight negative slope responsible for the non-monotonic dip."
 			],
 			"equation": null,
-			"callout": "GELU became standard in BERT and GPT-style Transformers."
+			"callout": null
+		},
+		{
+			"id": "training-and-results",
+			"title": "Training details and benchmark results",
+			"paragraphs": [
+				"The authors advise pairing GELU with a momentum optimizer such as Adam or Nesterov momentum; all experiments fix $\\mu = 0, \\sigma = 1$ so GELU adds zero hyperparameters. On MNIST classification (8 layers, width 128, Adam, 50 epochs), GELU achieves the lowest median log loss both with and without {{dropout}} and resists uniform input noise up to strength $a = 3$ better than ReLU or ELU. On an MNIST autoencoder (1000-500-250-30-250-500-1000), GELU significantly outperforms both baselines at learning rates $10^{-3}$ and $10^{-4}$ (at 0.01 ELU diverges).",
+				"On Twitter POS tagging (25 tags, 2-layer 256-unit net), median test error is 12.57% for GELU vs 12.67% ReLU and 12.91% ELU. On {{timit}} (5 layers, width 2048), test error is 29.3% vs 29.5% ReLU and 29.6% ELU. On {{cifar}}, a 9-layer ConvNet without augmentation reaches 7.89% error (vs 8.16% ReLU, 8.41% ELU), and a 40-4 WideResNet on CIFAR-100 reaches 20.74% (vs 21.77% ReLU, 22.98% ELU)."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "limitations",
+			"title": "Limitations and what came next",
+			"paragraphs": [
+				"Evaluating $\\operatorname{erf}$ or $\\tanh$ plus a cubic polynomial costs slightly more FLOPs than $\\max(0, x)$, which is why the paper offers two approximations alongside the exact definition.",
+				"In the years after this 2016 paper, GELU was adopted into BERT, GPT, and Vision Transformers—becoming the default feedforward activation in modern large language models—while its logistic cousin SiLU was independently rediscovered and popularized as Swish."
+			],
+			"equation": null,
+			"callout": null
 		}
 	]
 }

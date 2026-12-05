@@ -1,213 +1,301 @@
 {
-	"readMinutes": 20,
+	"readMinutes": 12,
 	"level": "Intermediate",
-	"summary": "Normalizing each layer's inputs across the mini-batch stabilises training, allowing larger learning rates and far fewer steps.",
-	"problem": "Layer inputs keep shifting while earlier layers learn.",
-	"idea": "Standardise activations per mini-batch, then rescale with learned parameters.",
-	"result": "Same accuracy in 14 times fewer steps on ImageNet.",
+	"summary": "Normalizing each feature across the mini-batch and learning per-channel scale and shift parameters stabilizes layer input distributions, allowing 30x higher learning rates and reaching ImageNet accuracy in 14x fewer steps.",
+	"problem": "Because every layer's parameters change during training, the distribution of inputs seen by later layers keeps shifting—a phenomenon the authors call internal covariate shift—forcing tiny learning rates, careful initialization, and avoiding saturating nonlinearities.",
+	"idea": "Make normalization an explicit, differentiable layer inside the network that standardizes each feature using the current mini-batch's mean and variance, then applies learned scale (γ) and shift (β) parameters so the layer can still represent any transform.",
+	"result": "Batch Normalization reaches baseline Inception accuracy on ImageNet (72.2%) with 14x fewer training steps (2.1M vs 31.0M), pushes single-crop accuracy to 74.8%, and achieves 4.82% top-5 test error with a 6-model ensemble.",
 	"prerequisites": [
 		{
 			"id": "sgd",
 			"title": "Mini-batch SGD",
-			"revision": "Training updates weights using the average gradient over a small batch of examples. Each batch gives a noisy but cheap estimate."
+			"revision": "Stochastic gradient descent estimates parameter gradients over a small mini-batch of m examples at each step. Mini-batches parallelize cleanly on GPUs while introducing helpful gradient noise."
 		},
 		{
 			"id": "stats",
-			"title": "Mean & variance",
-			"revision": "The mean is the average value, the variance is the average squared distance from it. Subtracting the mean and dividing by the standard deviation gives a standard scale."
+			"title": "Sample mean & variance",
+			"revision": "Subtracting the sample mean centers a variable at 0, and dividing by the standard deviation scales its variance to 1. A small constant ε is added inside the square root to prevent division by zero when variance is tiny."
 		},
 		{
-			"id": "lr",
-			"title": "Learning rate",
-			"revision": "The step size of each weight update. Too large and training diverges, too small and it crawls."
+			"id": "saturate",
+			"title": "Saturating nonlinearities",
+			"revision": "Activations like sigmoid flatten out toward 0 or 1 when their input magnitude grows large. In those flat tails, the derivative approaches zero and gradients vanish."
 		},
 		{
-			"id": "activ",
-			"title": "Saturating activations",
-			"revision": "Sigmoid and tanh flatten out for large inputs, so gradients nearly vanish there."
+			"id": "chainrule",
+			"title": "Multivariate chain rule",
+			"revision": "When a normalization step depends on all examples in a mini-batch, changing one input x_i shifts the batch mean and variance too. Backpropagation must sum the gradient paths through x̂_i, μ_B, and σ_B²."
 		}
 	],
 	"glossary": {
 		"ics": {
 			"term": "Internal covariate shift",
 			"abbr": null,
-			"definition": "The distribution of a layer's inputs changes as the layers before it are updated, forcing it to keep readjusting.",
-			"why": "The authors' explanation of slow training."
+			"definition": "The continuous shift in the distribution of internal network activations caused by updates to parameters in earlier layers during training.",
+			"why": "Ioffe and Szegedy propose Batch Normalization specifically to reduce internal covariate shift."
+		},
+		"whitening": {
+			"term": "Whitening",
+			"abbr": null,
+			"definition": "Linearly transforming a vector so its components have zero mean, unit variance, and zero pairwise correlation via Cov[x]⁻¹/²(x - E[x]).",
+			"why": "Full whitening is too expensive and not everywhere differentiable per step, so BatchNorm approximates it per feature."
 		},
 		"minibatch": {
 			"term": "Mini-batch",
 			"abbr": null,
-			"definition": "A small group of training examples processed together.",
-			"why": null
+			"definition": "A small subset of m training examples processed together in one forward-backward SGD step.",
+			"why": "BatchNorm estimates per-feature mean and variance over each mini-batch rather than the entire dataset."
 		},
-		"whiten": {
-			"term": "Normalization",
+		"affine": {
+			"term": "Scale and shift (γ, β)",
 			"abbr": null,
-			"definition": "Rescaling values to have mean 0 and variance 1.",
-			"why": null
+			"definition": "A pair of learnable parameters per feature (or per conv channel) applied after normalization so the network can restore any mean and variance.",
+			"why": "Without γ and β, normalizing inputs to a sigmoid would trap them in the linear middle region and lose representational power."
 		},
 		"eps": {
-			"term": "Epsilon",
+			"term": "Epsilon (ε)",
 			"abbr": null,
-			"definition": "A tiny constant added to avoid dividing by zero.",
-			"why": null
-		},
-		"gamma": {
-			"term": "Scale and shift",
-			"abbr": null,
-			"definition": "Two learned numbers per feature that let the network undo the normalization if that is best.",
+			"definition": "A tiny positive constant added to the variance before taking the square root so division never explodes when all batch values match.",
 			"why": null
 		},
 		"runstat": {
 			"term": "Running statistics",
 			"abbr": null,
-			"definition": "Averages of the batch mean and variance collected during training, used instead of batch values at test time.",
-			"why": "Make inference independent of the batch."
+			"definition": "Population mean and unbiased variance estimates accumulated across training mini-batches and frozen for deterministic inference.",
+			"why": "At test time a single input cannot supply batch statistics, so BatchNorm substitutes fixed population estimates."
 		},
-		"lr": {
-			"term": "Learning rate",
-			"abbr": null,
-			"definition": "The size of each weight update step.",
-			"why": null
+		"lrn": {
+			"term": "LRN",
+			"abbr": "Local Response Normalization",
+			"definition": "An older normalization layer that divides a neuron's activation by a function of neighboring feature maps at the same spatial location.",
+			"why": "BatchNorm makes LRN unnecessary in Inception networks."
 		},
 		"saturate": {
 			"term": "Saturation",
 			"abbr": null,
-			"definition": "When an activation function flattens out so its gradient is almost zero.",
-			"why": null
-		},
-		"regul": {
-			"term": "Regularization",
-			"abbr": null,
-			"definition": "Anything that discourages overfitting.",
-			"why": "Batch normalization also acts as a mild regularizer, reducing the need for dropout."
+			"definition": "Operating in the flat outer tails of an activation such as sigmoid where derivatives approach zero and learning stalls.",
+			"why": "BatchNorm keeps pre-activations centered and scaled, letting even deep sigmoid networks train on ImageNet."
 		},
 		"imagenet": {
 			"term": "ImageNet",
 			"abbr": null,
-			"definition": "A benchmark of over a million photos in 1000 categories.",
+			"definition": "The 1000-class ILSVRC 2012 benchmark with 50,000 validation images and 100,000 test images.",
+			"why": null
+		},
+		"mnist": {
+			"term": "MNIST",
+			"abbr": "Modified National Institute of Standards and Technology",
+			"definition": "A dataset of 28×28 handwritten digit images across 10 classes used in the paper's activation-drift ablation.",
 			"why": null
 		}
 	},
 	"symbols": {
-		"x": {
-			"name": "Activation",
+		"xi": {
+			"name": "Feature activation",
 			"tex": "x_i",
-			"meaning": "One feature value for example i in the mini-batch.",
-			"shape": "scalar",
-			"analogy": "One student's score."
+			"meaning": "Scalar value of one feature (or channel-location) for example i in mini-batch B.",
+			"shape": "scalar (N × D tensor per layer)",
+			"analogy": "One student's raw exam score in a class."
 		},
-		"mu": {
+		"m": {
+			"name": "Mini-batch size",
+			"tex": "m",
+			"meaning": "Number of elements normalized together (N in 1D layers, N·H·W in 2D conv feature maps).",
+			"shape": "positive integer",
+			"analogy": "Size of the class used to compute the curve."
+		},
+		"muB": {
 			"name": "Batch mean",
 			"tex": "\\mu_B",
-			"meaning": "Average of that feature over the mini-batch.",
-			"shape": "scalar",
-			"analogy": "Class average."
+			"meaning": "Average of feature x across the m items in mini-batch B.",
+			"shape": "scalar per feature (D,)",
+			"analogy": "The class average on that exam."
 		},
-		"var": {
+		"varB": {
 			"name": "Batch variance",
 			"tex": "\\sigma_B^2",
-			"meaning": "Spread of that feature over the mini-batch.",
-			"shape": "scalar",
-			"analogy": "How varied the class is."
+			"meaning": "Biased (1/m) variance of feature x across mini-batch B.",
+			"shape": "scalar per feature (D,)",
+			"analogy": "How spread out the class scores are."
 		},
 		"eps": {
-			"name": "Epsilon",
+			"name": "Stability constant",
 			"tex": "\\epsilon",
-			"meaning": "Small constant for numerical safety.",
-			"shape": "scalar",
-			"analogy": "A safety cushion."
+			"meaning": "Tiny positive constant added to variance before square root.",
+			"shape": "positive scalar",
+			"analogy": "Safety floor preventing division by zero."
 		},
-		"xh": {
-			"name": "Normalized value",
+		"xhat": {
+			"name": "Normalized activation",
 			"tex": "\\hat{x}_i",
-			"meaning": "Activation with mean 0 and variance 1 over the batch.",
-			"shape": "scalar",
-			"analogy": "Score as a grade curve."
+			"meaning": "Zero-mean, unit-variance standardized value of x_i.",
+			"shape": "scalar (N × D)",
+			"analogy": "Student's z-score relative to the class."
 		},
-		"g": {
-			"name": "Scale",
+		"gam": {
+			"name": "Scale parameter",
 			"tex": "\\gamma",
-			"meaning": "Learned multiplier.",
-			"shape": "scalar per feature",
-			"analogy": "A volume knob."
+			"meaning": "Learnable multiplier restoring arbitrary standard deviation per feature.",
+			"shape": "scalar per feature (D,)",
+			"analogy": "Desired spread after curving scores."
 		},
-		"b": {
-			"name": "Shift",
+		"bet": {
+			"name": "Shift parameter",
 			"tex": "\\beta",
-			"meaning": "Learned offset.",
-			"shape": "scalar per feature",
-			"analogy": "A baseline adjustment."
+			"meaning": "Learnable offset restoring arbitrary mean per feature (subsumes linear bias b).",
+			"shape": "scalar per feature (D,)",
+			"analogy": "Desired center after curving scores."
 		},
-		"y": {
-			"name": "Output",
+		"yi": {
+			"name": "BatchNorm output",
 			"tex": "y_i",
-			"meaning": "The value passed on to the next layer.",
-			"shape": "scalar",
-			"analogy": "The re-scaled score."
+			"meaning": "Final scaled and shifted output passed to the nonlinearity.",
+			"shape": "scalar (N × D)",
+			"analogy": "Final curved score."
+		},
+		"murun": {
+			"name": "Running mean",
+			"tex": "\\mu_{\\text{run}}",
+			"meaning": "Population mean estimate used at inference time.",
+			"shape": "vector (D,)",
+			"analogy": "Long-term average across many classes."
+		},
+		"varrun": {
+			"name": "Running variance",
+			"tex": "\\sigma_{\\text{run}}^2",
+			"meaning": "Population variance estimate used at inference time.",
+			"shape": "vector (D,)",
+			"analogy": "Long-term score spread across many classes."
+		},
+		"alp": {
+			"name": "EMA momentum",
+			"tex": "\\alpha",
+			"meaning": "Weight given to the current mini-batch when updating running stats (e.g. 0.1).",
+			"shape": "scalar in [0, 1]",
+			"analogy": "How fast the running estimate adapts to new batches."
 		}
 	},
 	"equations": {
-		"norm": {
+		"stats": {
 			"number": 1,
-			"caption": "Normalize the batch",
-			"tex": "\\htmlClass{s-xh}{\\hat{x}_i}=\\frac{\\htmlClass{s-x}{x_i}-\\htmlClass{s-mu}{\\mu_B}}{\\sqrt{\\htmlClass{s-var}{\\sigma_B^2}+\\htmlClass{s-eps}{\\epsilon}}}",
-			"plain": "Subtract the batch average and divide by the batch spread.",
-			"symbols": ["xh", "x", "mu", "var", "eps"],
-			"inPaper": "Every feature is standardised using the current mini-batch, so the next layer sees inputs with a steady scale. This removes the shifting inputs that the authors blame for slow training."
+			"caption": "Mini-batch mean and variance",
+			"tex": "\\htmlClass{s-muB}{\\mu_B} = \\frac{1}{\\htmlClass{s-m}{m}}\\sum_{i=1}^{\\htmlClass{s-m}{m}} \\htmlClass{s-xi}{x_i}, \\qquad \\htmlClass{s-varB}{\\sigma_B^2} = \\frac{1}{\\htmlClass{s-m}{m}}\\sum_{i=1}^{\\htmlClass{s-m}{m}} (\\htmlClass{s-xi}{x_i} - \\htmlClass{s-muB}{\\mu_B})^2",
+			"plain": "Compute the average and average squared deviation of each feature across the m examples in the mini-batch.",
+			"symbols": ["muB", "m", "xi", "varB"],
+			"inPaper": "Rather than computing covariance matrices over the whole dataset, BatchNorm normalizes each feature independently using the mini-batch biased (1/m) variance. This keeps computation cheap and lets statistics participate directly in backpropagation."
 		},
-		"affine": {
+		"normaffine": {
 			"number": 2,
-			"caption": "Scale and shift",
-			"tex": "\\htmlClass{s-y}{y_i}=\\htmlClass{s-g}{\\gamma}\\,\\htmlClass{s-xh}{\\hat{x}_i}+\\htmlClass{s-b}{\\beta}",
-			"plain": "Multiply by a learned scale and add a learned shift.",
-			"symbols": ["y", "g", "xh", "b"],
-			"inPaper": "Forcing zero mean and unit variance everywhere would limit what a layer can express. The two learned numbers let the network recover any scale it prefers, including the identity."
+			"caption": "Normalize, scale and shift",
+			"tex": "\\htmlClass{s-xhat}{\\hat{x}_i} = \\frac{\\htmlClass{s-xi}{x_i} - \\htmlClass{s-muB}{\\mu_B}}{\\sqrt{\\htmlClass{s-varB}{\\sigma_B^2} + \\htmlClass{s-eps}{\\epsilon}}}, \\qquad \\htmlClass{s-yi}{y_i} = \\htmlClass{s-gam}{\\gamma}\\,\\htmlClass{s-xhat}{\\hat{x}_i} + \\htmlClass{s-bet}{\\beta}",
+			"plain": "Standardize each activation to mean zero and variance one, then apply a learned scale and shift.",
+			"symbols": ["xhat", "xi", "muB", "varB", "eps", "yi", "gam", "bet"],
+			"inPaper": "Standardizing alone could trap sigmoid inputs in the linear regime around zero. Adding learnable γ and β lets the network recover the identity mapping (by setting γ = √(Var[x]) and β = E[x]) or pick any optimal activation range."
+		},
+		"running": {
+			"number": 3,
+			"caption": "Updating running statistics",
+			"tex": "\\htmlClass{s-murun}{\\mu_{\\text{run}}} \\leftarrow (1 - \\htmlClass{s-alp}{\\alpha})\\,\\htmlClass{s-murun}{\\mu_{\\text{run}}} + \\htmlClass{s-alp}{\\alpha}\\,\\htmlClass{s-muB}{\\mu_B}, \\qquad \\htmlClass{s-varrun}{\\sigma_{\\text{run}}^2} \\leftarrow (1 - \\htmlClass{s-alp}{\\alpha})\\,\\htmlClass{s-varrun}{\\sigma_{\\text{run}}^2} + \\htmlClass{s-alp}{\\alpha}\\,\\htmlClass{s-varB}{\\sigma_B^2}",
+			"plain": "Blend the stored running mean and variance toward each new mini-batch's statistics with momentum alpha.",
+			"symbols": ["murun", "alp", "muB", "varrun", "varB"],
+			"inPaper": "The paper defines population estimates over multiple batches (using unbiased m/(m-1) correction for variance) and notes moving averages let us track accuracy during training. Modern libraries and the exercises update running buffers with this exponential moving average."
+		},
+		"inference": {
+			"number": 4,
+			"caption": "Deterministic inference transform",
+			"tex": "\\htmlClass{s-yi}{y} = \\htmlClass{s-gam}{\\gamma}\\,\\frac{x - \\htmlClass{s-murun}{\\mu_{\\text{run}}}}{\\sqrt{\\htmlClass{s-varrun}{\\sigma_{\\text{run}}^2} + \\htmlClass{s-eps}{\\epsilon}}} + \\htmlClass{s-bet}{\\beta}",
+			"plain": "At test time, normalize every input with the frozen running mean and variance instead of batch statistics.",
+			"symbols": ["yi", "gam", "murun", "varrun", "eps", "bet"],
+			"inPaper": "Inference must process single examples deterministically without depending on other items in a batch. Because μ_run, σ²_run, γ, and β are all fixed after training, this reduces to a single linear scale and shift that can even be folded into adjacent layers."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Why training is slow",
+			"id": "the-problem",
+			"title": "The problem: internal covariate shift",
 			"paragraphs": [
-				"As the weights of early layers change, the inputs seen by later layers keep drifting, a problem the authors call {{ics}}. It forces small {{lr|learning rates}} and careful starting values, and pushes inputs into {{saturate|saturating}} zones."
+				"In a deep network, changing the weights of early layers shifts the distribution of inputs seen by every later layer. Ioffe and Szegedy call this {{ics}}: each sub-network must continually re-adapt to a moving target instead of just fitting the task.",
+				"With {{saturate|saturating}} activations like sigmoid, shifting $x = Wu + b$ into large magnitudes pushes derivatives near zero and stalls learning. Even with ReLU, small updates amplify across depth, forcing practitioners to use tiny learning rates and delicate initialization."
 			],
 			"equation": null,
 			"callout": null
 		},
 		{
-			"id": "idea",
-			"title": "Normalize inside the network",
+			"id": "why-naive-norm-blows-up",
+			"title": "Why normalizing outside backprop fails",
 			"paragraphs": [
-				"Within each layer, standardise every feature using the statistics of the current {{minibatch}}, as an ordinary part of the model and of backpropagation.",
-				"This is {{whiten|normalization}} done per feature, with a small {{eps}} added for safety."
-			],
-			"equation": "norm",
-			"callout": null
-		},
-		{
-			"id": "affine",
-			"title": "Keep expressiveness",
-			"paragraphs": [
-				"Pure normalization could erase useful information, so each feature then gets a learned {{gamma}}."
-			],
-			"equation": "affine",
-			"callout": null
-		},
-		{
-			"id": "inference",
-			"title": "Training versus inference",
-			"paragraphs": [
-				"At test time the output must not depend on whichever other examples share the batch. So {{runstat}} gathered during training replace the batch values."
+				"Full {{whitening}} of layer inputs via $\\mathrm{Cov}[x]^{-1/2}(x - \\mathbb{E}[x])$ is expensive and not everywhere differentiable. Worse, normalizing layer activations outside the gradient graph—for example, subtracting a dataset mean computed between SGD steps—causes parameters to blow up.",
+				"The paper gives a crisp counterexample: if a layer adds bias $b$ and then subtracts $\\mathbb{E}[u + b]$, ignoring how $\\mathbb{E}[x]$ depends on $b$ leaves the output $u + b - \\mathbb{E}[u + b] = u - \\mathbb{E}[u]$ unchanged while $b$ grows forever. Normalization must sit inside the computation graph so backpropagation differentiates through the mean and variance too."
 			],
 			"equation": null,
-			"callout": "Remember model.eval() so the running statistics are used."
+			"callout": null
 		},
 		{
-			"id": "results",
-			"title": "Results",
+			"id": "batch-stats",
+			"title": "The core idea: normalize each feature per mini-batch",
 			"paragraphs": [
-				"On {{imagenet}}, the same accuracy was reached in about 14 times fewer training steps, and an ensemble of batch-normalized networks beat the previous best published result. Higher rates were usable, and the technique works as light {{regul}}."
+				"To make normalization fast and differentiable, BatchNorm makes two simplifications: normalize each scalar feature independently rather than computing joint covariances, and estimate the mean and variance over the current {{minibatch}} $B = \\{x_1, \\dots, x_m\\}$.",
+				"For a 1D fully connected layer of shape $(N, D)$, each of the $D$ features is averaged over the $N$ examples ($m = N$). For a 2D convolutional feature map of shape $(N, C, p, q)$, convolutional invariance requires normalizing every spatial pixel in channel $c$ together, giving effective batch size $m = N \\cdot p \\cdot q$ and one $(\\gamma, \\beta)$ pair per feature map."
+			],
+			"equation": "stats",
+			"callout": "Training mode uses the biased mini-batch variance dividing by m (not m - 1); using ddof=1 during training breaks exact equivalence with the paper's Algorithm 1."
+		},
+		{
+			"id": "scale-and-shift",
+			"title": "Restoring capacity with learned scale and shift",
+			"paragraphs": [
+				"Standardizing to $\\hat{x}_i = (x_i - \\mu_B) / \\sqrt{\\sigma_B^2 + \\epsilon}$ forces every feature to zero mean and unit variance. For a sigmoid layer, that would lock activations in the middle linear zone and throw away nonlinearity.",
+				"BatchNorm therefore follows standardization with a learnable {{affine}} $(\\gamma, \\beta)$ per feature. If the original unnormalized scale is optimal, the network can learn $\\gamma = \\sqrt{\\mathrm{Var}[x]}$ and $\\beta = \\mathbb{E}[x]$ to recover $x_i$ exactly. Placing BatchNorm before the nonlinearity on $x = Wu$ also makes any linear bias $b$ redundant because $\\mu_B$ cancels it out and $\\beta$ replaces it."
+			],
+			"equation": "normaffine",
+			"callout": null
+		},
+		{
+			"id": "scale-invariance-and-regularization",
+			"title": "Why BatchNorm allows 30x higher learning rates",
+			"paragraphs": [
+				"Beyond stabilizing distributions, BatchNorm makes layer outputs invariant to weight scaling: for any scalar $a > 0$, $\\mathrm{BN}((aW)u) = \\mathrm{BN}(Wu)$ because both $x$ and $\\sigma_B$ scale by $a$. Differentiating shows the input Jacobian $\\partial \\mathrm{BN} / \\partial u$ is unchanged, while the weight gradient $\\partial \\mathrm{BN} / \\partial(aW) = \\frac{1}{a} \\frac{\\partial \\mathrm{BN}}{\\partial W}$ automatically shrinks when weights grow large.",
+				"Large weights therefore produce smaller updates instead of exploding gradients, stabilizing training under aggressive learning rates. In addition, because each example is normalized relative to random mini-batch companions, BatchNorm acts as a mild regularizer that reduces or removes the need for Dropout."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "worked-example",
+			"title": "Worked example: one feature across a 4-item batch",
+			"paragraphs": [
+				"Suppose a single feature across a mini-batch of $m = 4$ examples is $x = [1.0, 3.0, 5.0, 7.0]$, with $\\epsilon = 0$ for clean arithmetic, $\\gamma = 2.0$, and $\\beta = 0.5$. The batch mean is $\\mu_B = (1 + 3 + 5 + 7) / 4 = 4.0$.",
+				"The squared deviations from 4.0 are $[9, 1, 1, 9]$, so the biased variance is $\\sigma_B^2 = (9 + 1 + 1 + 9) / 4 = 5.0$, and the standard deviation is $\\sqrt{5} \\approx 2.236$. Normalizing gives $\\hat{x} = [-3/\\sqrt{5}, -1/\\sqrt{5}, 1/\\sqrt{5}, 3/\\sqrt{5}] \\approx [-1.342, -0.447, 0.447, 1.342]$, and applying $2\\hat{x} + 0.5$ outputs $y \\approx [-2.183, -0.394, 1.394, 3.183]$."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "running-stats-and-inference",
+			"title": "Training vs. inference: running statistics",
+			"paragraphs": [
+				"At test time we often score one image at a time, and predictions must be deterministic rather than changing with whatever other examples happen to sit in the batch. BatchNorm therefore freezes {{runstat}} $\\mu_{\\text{run}}$ and $\\sigma_{\\text{run}}^2$ collected during training.",
+				"The paper estimates population statistics by averaging across training batches (multiplying variance by the Bessel correction $m / (m - 1)$), and notes that exponential moving averages track these statistics smoothly online. In the exercises, you update both buffers with $(1 - \\alpha)\\,\\text{old} + \\alpha\\,\\text{batch}$ using momentum $\\alpha = 0.1$, then switch to eval mode at inference."
+			],
+			"equation": "running",
+			"callout": "Forgetting to switch a model from train mode to eval mode is a classic bug: batch size 1 at inference has zero variance, or small test batches corrupt predictions."
+		},
+		{
+			"id": "inference-equation-and-results",
+			"title": "Inference transform and ImageNet results",
+			"paragraphs": [
+				"Using the frozen running statistics turns BatchNorm into a fixed affine transform during inference. On {{mnist}} (three 100-unit sigmoid layers), adding BatchNorm keeps the 15th, 50th, and 85th percentiles of pre-activations rock-steady across 50,000 steps and lifts test accuracy.",
+				"On {{imagenet}}, adding BatchNorm and tuning for faster convergence (5x learning rate 0.0075, 6x faster LR decay, 5x less L2 weight decay, removing Dropout and {{lrn}}) matches baseline Inception's 72.2% accuracy in 2.1M steps instead of 31.0M—a 14x speedup. Raising the LR 30x to 0.045 reaches 74.8% single-crop accuracy; BN-x5-Sigmoid reaches 69.8% where plain sigmoid Inception stays at 1/1000 chance; and a 6-model ensemble hits 4.9% val / 4.82% top-5 test error."
+			],
+			"equation": "inference",
+			"callout": null
+		},
+		{
+			"id": "limitations",
+			"title": "Limitations and what came next",
+			"paragraphs": [
+				"BatchNorm ties every example's output to its mini-batch companions, so it degrades when mini-batches must be tiny (e.g., high-resolution detection/segmentation or distributed memory limits) and cannot cleanly share statistics across variable-length sequences in recurrent networks.",
+				"Those gaps led directly to Layer Normalization (Ba et al., 2016) for RNNs and Transformers, Weight Normalization (Salimans & Kingma, 2016), and Group Normalization (Wu & He, 2018) for small-batch vision models. Later work by Santurkar et al. (2018) also showed BatchNorm helps primarily by smoothing the optimization landscape rather than solely reducing internal covariate shift."
 			],
 			"equation": null,
 			"callout": null

@@ -1,200 +1,265 @@
 {
-	"readMinutes": 15,
+	"readMinutes": 10,
 	"level": "Beginner",
-	"summary": "Training on random blends of two examples and their labels regularises a network, improving accuracy and robustness at almost no cost.",
-	"problem": "Networks memorise training points and are brittle off them.",
-	"idea": "Train on convex combinations of pairs of inputs and labels.",
-	"result": "Better results on ImageNet, CIFAR, speech and GAN stability.",
+	"summary": "Training neural networks on convex combinations of random pairs of examples and their one-hot labels regularizes models toward linear interpolation between classes, improving accuracy and robustness to corrupt labels and adversarial attacks.",
+	"problem": "Deep networks trained via Empirical Risk Minimization (ERM) have enough capacity to memorize training examples and random labels while behaving erratically on inputs just outside the training points, including adversarial perturbations.",
+	"idea": "Replace ERM with a data-agnostic Vicinal Risk Minimization rule called mixup: sample λ ~ Beta(α, α) and train on blended virtual pairs x̃ = λ x_i + (1 - λ) x_j and ỹ = λ y_i + (1 - λ) y_j across all classes.",
+	"result": "mixup cuts ImageNet-2012 top-1 validation error across ResNet/ResNeXt models (e.g. ResNeXt-101 64×4d from 20.4% to 19.8%, ResNet-50 at 200 epochs from 23.6% to 22.1%), lowers CIFAR-10 DenseNet-190 error from 3.7% to 2.7%, and improves robustness to 80% label noise and FGSM attacks.",
 	"prerequisites": [
 		{
 			"id": "erm",
-			"title": "Empirical risk minimization",
-			"revision": "Training minimises the average loss on the training examples. It trusts the data points exactly."
+			"title": "Empirical Risk Minimization (ERM)",
+			"revision": "ERM approximates the true data distribution by placing equal probability mass strictly on the n observed training points and minimizing average training loss. While easy to optimize, ERM ignores what happens between training examples."
 		},
 		{
 			"id": "onehot",
-			"title": "One-hot labels",
-			"revision": "A class label as a vector with a 1 at the correct class and 0 elsewhere."
+			"title": "One-hot labels & cross-entropy",
+			"revision": "A one-hot vector places 1 at the true class index and 0 elsewhere, forming a valid probability distribution over classes. Cross-entropy loss H(y, p) = -∑ y_c log p_c is linear in the target vector y."
 		},
 		{
-			"id": "beta",
-			"title": "Beta distribution",
-			"revision": "A distribution over numbers between 0 and 1 controlled by a shape parameter alpha."
+			"id": "convexcombo",
+			"title": "Convex combinations",
+			"revision": "Given two vectors a and b and weight λ ∈ [0, 1], the blend λa + (1 - λ)b traces the straight line segment between them. A convex combination of probability vectors always sums to 1 with non-negative entries."
 		},
 		{
-			"id": "overfit",
-			"title": "Overfitting & augmentation",
-			"revision": "Models can memorise training data. Data augmentation creates variants to help them generalise."
+			"id": "betadist",
+			"title": "Beta(α, α) distribution",
+			"revision": "Symmetric Beta(α, α) generates values in [0, 1] controlled by α. Tiny α concentrates λ near 0 or 1 (nearly unmixed), α = 1 is Uniform(0, 1), and large α peaks around 0.5."
 		}
 	],
 	"glossary": {
 		"erm": {
 			"term": "ERM",
 			"abbr": "Empirical Risk Minimization",
-			"definition": "The standard recipe: minimise the average training loss over the given examples.",
-			"why": "What mixup goes beyond."
+			"definition": "Training a model to minimize average loss strictly on the finite training dataset.",
+			"why": "ERM permits memorization of random labels and sharp oscillations between training points."
 		},
-		"vicinal": {
-			"term": "Vicinal risk",
-			"abbr": null,
-			"definition": "Training on points near the real examples, not only the examples.",
-			"why": null
+		"vrm": {
+			"term": "VRM",
+			"abbr": "Vicinal Risk Minimization",
+			"definition": "Training on virtual examples drawn from a neighborhood (vicinity distribution) around each observed training point.",
+			"why": "Standard data augmentation is hand-crafted VRM; mixup defines a generic, data-agnostic vicinity between pairs of examples."
 		},
-		"augment": {
-			"term": "Data augmentation",
+		"mixup": {
+			"term": "mixup",
 			"abbr": null,
-			"definition": "Creating modified copies of training data, such as flipped images.",
-			"why": null
-		},
-		"onehot": {
-			"term": "One-hot label",
-			"abbr": null,
-			"definition": "A label vector with 1 for the true class and 0 elsewhere.",
-			"why": null
+			"definition": "A data augmentation rule training on linear interpolations x̃ = λ x_i + (1 - λ) x_j and ỹ = λ y_i + (1 - λ) y_j of random example pairs.",
+			"why": "Encourages linear behavior between classes without needing domain-specific image transforms."
 		},
 		"beta": {
 			"term": "Beta distribution",
 			"abbr": null,
-			"definition": "A distribution over values between 0 and 1, whose shape is set by alpha.",
-			"why": null
+			"definition": "A continuous probability distribution on [0, 1] parameterized by shape α; mixup draws λ ~ Beta(α, α).",
+			"why": "Controls interpolation strength: α → 0 recovers ERM, α ∈ [0.1, 0.4] works best on ImageNet, and α = 1 is uniform on CIFAR."
 		},
-		"convexcomb": {
-			"term": "Convex combination",
+		"onehot": {
+			"term": "One-hot encoding",
 			"abbr": null,
-			"definition": "A weighted average of two things with weights that are non-negative and sum to one.",
-			"why": null
-		},
-		"memorize": {
-			"term": "Memorization",
-			"abbr": null,
-			"definition": "Fitting even random or wrong training labels exactly.",
-			"why": "Mixup reduces it."
+			"definition": "Representing class c out of C categories as a length-C vector with 1 at index c and 0 elsewhere.",
+			"why": "Interpolating one-hot vectors produces soft target distributions whose entries still sum to 1."
 		},
 		"adversarial": {
-			"term": "Adversarial example",
+			"term": "Adversarial examples",
 			"abbr": null,
-			"definition": "An input altered slightly to make a model fail.",
-			"why": "Mixup makes models more robust."
+			"definition": "Inputs crafted by adding tiny perturbations along the loss gradient (e.g. FGSM or Iterative FGSM) to fool a classifier.",
+			"why": "mixup reduces input gradient norms between training examples, boosting adversarial robustness at zero extra training cost."
+		},
+		"labelsmooth": {
+			"term": "Label smoothing",
+			"abbr": null,
+			"definition": "Replacing hard one-hot targets with (1 - ε) on the true class and ε/(K - 1) spread uniformly over other classes, regardless of input.",
+			"why": "Ablations show mixup outperforms label smoothing because mixup ties soft labels directly to interpolated inputs."
 		},
 		"gan": {
 			"term": "GAN",
 			"abbr": "Generative Adversarial Network",
-			"definition": "A generator and a discriminator trained against each other.",
+			"definition": "A min-max game between a generator producing synthetic data and a discriminator distinguishing real from fake samples.",
+			"why": "Applying mixup to the discriminator stabilizes GAN gradients."
+		},
+		"imagenet": {
+			"term": "ImageNet-2012",
+			"abbr": null,
+			"definition": "1.3 million training and 50,000 validation images across 1,000 object categories.",
+			"why": null
+		},
+		"cifar": {
+			"term": "CIFAR-10 / CIFAR-100",
+			"abbr": "Canadian Institute for Advanced Research 10 / 100-class datasets",
+			"definition": "50,000 train and 10,000 test 32×32 color images across 10 or 100 classes.",
 			"why": null
 		}
 	},
 	"symbols": {
-		"xi": {
-			"name": "First input",
-			"tex": "x_i",
-			"meaning": "One training input.",
-			"shape": "tensor",
-			"analogy": "Ingredient A."
+		"xt": {
+			"name": "Mixed input",
+			"tex": "\\tilde{x}",
+			"meaning": "Virtual input created by blending x_i and its partner x_{π(i)}.",
+			"shape": "same shape as x_i",
+			"analogy": "Double-exposure photograph blending two training images."
 		},
-		"xj": {
-			"name": "Second input",
-			"tex": "x_j",
-			"meaning": "Another randomly chosen input.",
-			"shape": "tensor",
-			"analogy": "Ingredient B."
-		},
-		"yi": {
-			"name": "First label",
-			"tex": "y_i",
-			"meaning": "One-hot label of the first input.",
-			"shape": "vector",
-			"analogy": "Label A."
-		},
-		"yj": {
-			"name": "Second label",
-			"tex": "y_j",
-			"meaning": "One-hot label of the second input.",
-			"shape": "vector",
-			"analogy": "Label B."
+		"yt": {
+			"name": "Mixed target",
+			"tex": "\\tilde{y}",
+			"meaning": "Soft target distribution blending one-hot vectors y_i and y_{π(i)}.",
+			"shape": "vector, length C (sums to 1)",
+			"analogy": "Proportional label matching the double-exposure mix."
 		},
 		"lam": {
 			"name": "Mixing weight",
 			"tex": "\\lambda",
-			"meaning": "Random number between 0 and 1 drawn from a Beta distribution.",
+			"meaning": "Interpolation scalar in [0, 1] drawn from Beta(α, α).",
+			"shape": "scalar in [0, 1]",
+			"analogy": "Opacity slider between example A (λ) and example B (1 - λ)."
+		},
+		"xi": {
+			"name": "Input example",
+			"tex": "x_i",
+			"meaning": "Original feature vector i in the mini-batch.",
+			"shape": "tensor, example shape",
+			"analogy": "First photo in the pair."
+		},
+		"xpi": {
+			"name": "Permuted partner input",
+			"tex": "x_{\\pi(i)}",
+			"meaning": "Randomly paired example at permuted batch index π(i).",
+			"shape": "tensor, example shape",
+			"analogy": "Random second photo from the shuffled batch."
+		},
+		"yi": {
+			"name": "One-hot label",
+			"tex": "y_i",
+			"meaning": "One-hot label vector for example i.",
+			"shape": "vector, length C",
+			"analogy": "Hard class label for photo A."
+		},
+		"ypi": {
+			"name": "Partner one-hot label",
+			"tex": "y_{\\pi(i)}",
+			"meaning": "One-hot label vector for permuted partner π(i).",
+			"shape": "vector, length C",
+			"analogy": "Hard class label for photo B."
+		},
+		"L": {
+			"name": "Mixup training loss",
+			"tex": "\\mathcal{L}",
+			"meaning": "Convex combination of losses against the two unmixed labels.",
+			"shape": "scalar (or per-example vector)",
+			"analogy": "Weighted penalty for disagreeing with both parent labels."
+		},
+		"ell": {
+			"name": "Loss function",
+			"tex": "\\ell",
+			"meaning": "Per-example criterion (such as cross-entropy) evaluated on model prediction f(x̃).",
 			"shape": "scalar",
-			"analogy": "How much of A."
-		},
-		"alpha": {
-			"name": "Beta shape",
-			"tex": "\\alpha",
-			"meaning": "Shape parameter; small alpha gives mostly near-pure examples.",
-			"shape": "scalar",
-			"analogy": "Mixing strength dial."
-		},
-		"xm": {
-			"name": "Mixed input",
-			"tex": "\\tilde{x}",
-			"meaning": "Blended input.",
-			"shape": "tensor",
-			"analogy": "Smoothie."
-		},
-		"ym": {
-			"name": "Mixed label",
-			"tex": "\\tilde{y}",
-			"meaning": "Blended label.",
-			"shape": "vector",
-			"analogy": "Matching recipe."
+			"analogy": "Scoring rule comparing prediction to a target."
 		}
 	},
 	"equations": {
-		"mix": {
+		"inputs": {
 			"number": 1,
-			"caption": "Mix two examples",
-			"tex": "\\htmlClass{s-xm}{\\tilde{x}}=\\htmlClass{s-lam}{\\lambda}\\htmlClass{s-xi}{x_i}+(1-\\htmlClass{s-lam}{\\lambda})\\htmlClass{s-xj}{x_j},\\qquad \\htmlClass{s-ym}{\\tilde{y}}=\\htmlClass{s-lam}{\\lambda}\\htmlClass{s-yi}{y_i}+(1-\\htmlClass{s-lam}{\\lambda})\\htmlClass{s-yj}{y_j}",
-			"plain": "Blend two inputs and their labels using the same weight.",
-			"symbols": ["xm", "lam", "xi", "xj", "ym", "yi", "yj"],
-			"inPaper": "The network sees points between the training examples and is taught that the label should change linearly between them. This pushes it towards simple behaviour between classes."
+			"caption": "Blending input pairs",
+			"tex": "\\htmlClass{s-xt}{\\tilde{x}} = \\htmlClass{s-lam}{\\lambda}\\,\\htmlClass{s-xi}{x_i} + (1 - \\htmlClass{s-lam}{\\lambda})\\,\\htmlClass{s-xpi}{x_{\\pi(i)}}",
+			"plain": "Take a lambda-weighted average of each batch example and a randomly permuted partner from the batch.",
+			"symbols": ["xt", "lam", "xi", "xpi"],
+			"inPaper": "Drawing pairs by permuting a single mini-batch avoids the I/O cost of two separate data loaders while producing identical results. Here λ ~ Beta(α, α) sets how strongly the two inputs blend."
 		},
-		"draw": {
+		"targets": {
 			"number": 2,
-			"caption": "Drawing the weight",
-			"tex": "\\htmlClass{s-lam}{\\lambda}\\sim\\mathrm{Beta}(\\htmlClass{s-alpha}{\\alpha},\\htmlClass{s-alpha}{\\alpha})",
-			"plain": "The mixing weight is random, drawn from a symmetric bell-like distribution on 0 to 1.",
-			"symbols": ["lam", "alpha"],
-			"inPaper": "Alpha controls how strongly examples are mixed. Values like 0.2 to 1 are used on typical tasks, and large alpha can cause underfitting."
+			"caption": "Blending one-hot targets",
+			"tex": "\\htmlClass{s-yt}{\\tilde{y}} = \\htmlClass{s-lam}{\\lambda}\\,\\htmlClass{s-yi}{y_i} + (1 - \\htmlClass{s-lam}{\\lambda})\\,\\htmlClass{s-ypi}{y_{\\pi(i)}}",
+			"plain": "Blend the two examples' one-hot labels using the exact same permutation and lambda weight.",
+			"symbols": ["yt", "lam", "yi", "ypi"],
+			"inPaper": "Encoding the prior that linear interpolation in input space corresponds to linear interpolation in label space, every row of ỹ remains a valid probability distribution summing to 1."
+		},
+		"loss": {
+			"number": 3,
+			"caption": "Linearity of the mixup loss",
+			"tex": "\\htmlClass{s-L}{\\mathcal{L}} = \\htmlClass{s-lam}{\\lambda}\\,\\htmlClass{s-ell}{\\ell}\\big(f(\\htmlClass{s-xt}{\\tilde{x}}), \\htmlClass{s-yi}{y_i}\\big) + (1 - \\htmlClass{s-lam}{\\lambda})\\,\\htmlClass{s-ell}{\\ell}\\big(f(\\htmlClass{s-xt}{\\tilde{x}}), \\htmlClass{s-ypi}{y_{\\pi(i)}}\\big)",
+			"plain": "Evaluate the loss on the mixed input against each original label separately and combine them with weights lambda and one minus lambda.",
+			"symbols": ["L", "lam", "ell", "xt", "yi", "ypi"],
+			"inPaper": "Because cross-entropy -∑ y_c log p_c is linear in the target vector y, mixing the loss against y_i and y_{π(i)} equals computing cross-entropy directly against ỹ = λ y_i + (1 - λ) y_{π(i)}. This requires only one forward pass on x̃ and lets standard integer-target loss functions work directly."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Memorising the data",
+			"id": "the-problem",
+			"title": "The problem: ERM memorizes and oscillates",
 			"paragraphs": [
-				"{{erm}} fits the training points exactly. Large networks can {{memorize|memorise}} even random labels, and they are fragile against {{adversarial|adversarial examples}}."
+				"Classical learning theory guarantees {{erm}} convergence only when model size does not scale with dataset size—yet modern deep networks routinely have as many parameters as training examples or more. As Zhang et al. (2017) showed, ERM lets large nets memorize completely random labels even with heavy regularization.",
+				"Outside the exact training points, ERM-trained models also behave erratically, flipping predictions under imperceptible {{adversarial|adversarial perturbations}}. Standard data augmentation ({{vrm}}) helps by jitters like flips and crops, but requires domain-specific engineering and never connects examples from different classes."
 			],
 			"equation": null,
 			"callout": null
 		},
 		{
-			"id": "idea",
-			"title": "Blend pairs of examples",
+			"id": "the-idea",
+			"title": "The core idea: linear interpolation as a generic vicinity",
 			"paragraphs": [
-				"Draw two examples at random and take their {{convexcomb|convex combination}}, labels included, using the same weight on both. This follows the {{vicinal}} principle and is a form of {{augment|data augmentation}}."
+				"Zhang, Cisse, Dauphin, and Lopez-Paz propose {{mixup}}, a data-agnostic {{vrm}} distribution that generates virtual examples by taking convex combinations of random training pairs across all classes. In a few lines of code inside the training loop, each example $x_i$ is blended with a randomly permuted partner $x_{\\pi(i)}$ using $\\lambda \\sim \\mathrm{Beta}(\\alpha, \\alpha)$.",
+				"By encouraging the network to transition linearly between training examples, mixup smooths decision boundaries and reduces input-gradient norms in between samples—acting as a simple Occam's razor inductive bias with almost zero compute overhead."
 			],
-			"equation": "mix",
+			"equation": "inputs",
+			"callout": "Use the exact same permutation perm and weight lam for both inputs and targets; mismatching them teaches the network random wrong labels."
+		},
+		{
+			"id": "blending-targets",
+			"title": "Blending one-hot labels into soft distributions",
+			"paragraphs": [
+				"Crucially, mixup blends the {{onehot|one-hot label vectors}} with the identical weight $\\lambda$ and permutation $\\pi$. Mixing inputs without mixing labels (or mixing only within the same class) fails to match full mixup in the paper's ablations.",
+				"Because $y_i$ and $y_{\\pi(i)}$ are non-negative and sum to 1, any convex combination $\\tilde{y} = \\lambda y_i + (1 - \\lambda) y_{\\pi(i)}$ for $\\lambda \\in [0, 1]$ is still a valid probability vector summing to 1."
+			],
+			"equation": "targets",
 			"callout": null
 		},
 		{
-			"id": "weight",
-			"title": "Choosing the mix",
+			"id": "mixed-loss",
+			"title": "Why mixed loss equals mixed-target cross-entropy",
 			"paragraphs": [
-				"The weight comes from a {{beta}} distribution. In code a shuffled copy of the batch supplies the partners, so it needs just a few lines and little compute."
+				"Suppose you use a standard framework loss like PyTorch's CrossEntropyLoss that expects integer class indices rather than soft one-hot vectors. Because cross-entropy $\\ell(p, y) = -\\sum_c y_c \\log p_c$ is linear in $y$, $\\ell(f(\\tilde{x}), \\lambda y_a + (1 - \\lambda) y_b)$ equals $\\lambda\\,\\ell(f(\\tilde{x}), y_a) + (1 - \\lambda)\\,\\ell(f(\\tilde{x}), y_b)$ identically.",
+				"Notice the network still runs only one forward pass on $\\tilde{x}$, and you only combine two scalar losses at the end. In CIFAR-10 ablations, mixing raw inputs and targets outperformed {{labelsmooth}}, Gaussian input noise, and interpolating deeper hidden feature maps (Layers 1–5)."
 			],
-			"equation": "draw",
+			"equation": "loss",
 			"callout": null
+		},
+		{
+			"id": "worked-example",
+			"title": "Worked example: blending two 3-class examples",
+			"paragraphs": [
+				"Suppose a 2-example batch has feature vectors $x_0 = [2.0, 0.0]$, $x_1 = [0.0, 4.0]$, one-hot labels $y_0 = [1, 0, 0]$, $y_1 = [0, 0, 1]$, permutation $\\pi = [1, 0]$, and sampled weight $\\lambda = 0.7$.",
+				"Blending inputs gives $\\tilde{x}_0 = 0.7[2.0, 0.0] + 0.3[0.0, 4.0] = [1.4, 1.2]$ and $\\tilde{x}_1 = 0.7[0.0, 4.0] + 0.3[2.0, 0.0] = [0.6, 2.8]$. Blending targets gives $\\tilde{y}_0 = [0.7, 0.0, 0.3]$ and $\\tilde{y}_1 = [0.3, 0.0, 0.7]$ (both sum to 1). If the model predicts probabilities $p_0 = [0.6, 0.1, 0.3]$ for $\\tilde{x}_0$, then $\\ell(p_0, y_0) = -\\ln(0.6) \\approx 0.511$ and $\\ell(p_0, y_1) = -\\ln(0.3) \\approx 1.204$, giving $\\mathcal{L}_0 = 0.7(0.511) + 0.3(1.204) = 0.719$—identical to $-0.7\\ln(0.6) - 0.3\\ln(0.3)$."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "hyperparameters-and-tricks",
+			"title": "Choosing alpha and training tips",
+			"paragraphs": [
+				"The single hyperparameter $\\alpha$ in $\\mathrm{Beta}(\\alpha, \\alpha)$ tunes the regularization strength: $\\alpha \\to 0$ recovers ERM, $\\alpha \\in [0.1, 0.4]$ improves {{imagenet}} models (larger $\\alpha$ causes underfitting there), while $\\alpha = 1$ (uniform $\\lambda$) works strongly on CIFAR-10 and CIFAR-100.",
+				"Higher-capacity models and longer training schedules benefit most: on ImageNet ResNet-50, extending training from 90 to 200 epochs leaves ERM flat (23.5% → 23.6% top-1 error) while mixup drops another 1.2% (23.3% → 22.1%). Also note mixup prefers smaller weight decay ($10^{-4}$ vs $5\\times 10^{-4}$ on CIFAR-10) and no dropout on clean CIFAR runs, while on Google commands spectrograms a 5-epoch unmixed warm-up sped convergence."
+			],
+			"equation": null,
+			"callout": "If a model underfits with mixup, lower α (e.g. from 1.0 down to 0.2–0.4) and reduce explicit regularizers like weight decay or dropout."
 		},
 		{
 			"id": "results",
-			"title": "Results",
+			"title": "Results across vision, speech, noise and GANs",
 			"paragraphs": [
-				"Mixup improved ImageNet, CIFAR-10 and CIFAR-100 accuracy, speech tasks and tabular data, and made nets sturdier to corrupted labels and adversarial inputs. It also stabilised {{gan|GAN}} training."
+				"On {{imagenet}} (200 epochs), mixup cuts top-1 validation error on ResNet-50 (23.6% → 22.1%), ResNet-101 (22.0% → 20.8%), and ResNeXt-101 32×4d (21.3% → 20.1%), while ResNeXt-101 64×4d (90 epochs) hits 19.8% top-1 / 4.9% top-5 (vs 20.4% / 5.3%). On {{cifar}}, test errors drop from 5.6% → 4.2% (PreAct ResNet-18), 3.8% → 2.7% (WideResNet-28-10), and 3.7% → 2.7% (DenseNet-BC-190); on CIFAR-100, DenseNet-BC-190 improves from 19.0% to 16.8%.",
+				"On Google speech commands (VGG-11 spectrograms), test error drops from 4.6% to 3.4% (α=0.2); on 6 UCI tabular datasets, mixup improves 4 and ties 2. Under 50% and 80% corrupted CIFAR-10 labels, mixup + dropout cuts best test error from 18.8% → 10.9% and 36.5% → 24.0%. Against FGSM ($\\epsilon=4$) on ImageNet ResNet-101, white-box top-1 error falls from 90.7% to 75.2%, and training a {{gan}} discriminator on $\\lambda x + (1-\\lambda)g(z)$ with target $\\lambda$ stabilizes convergence."
 			],
 			"equation": null,
-			"callout": "With soft mixed labels use a loss that accepts probability targets."
+			"callout": null
+		},
+		{
+			"id": "limitations",
+			"title": "Limitations and what came next",
+			"paragraphs": [
+				"The authors note there is no closed theory yet for picking the optimal $\\alpha$ bias-variance sweet spot, and extending plain pixel interpolation to structured tasks like semantic segmentation or discrete text tokens is less straightforward than classification or regression.",
+				"mixup launched a large family of interpolation augmentations: Manifold Mixup (interpolating hidden states with compatible training), CutMix (cutting and pasting spatial patches proportionally to mixed labels), and TokenMix/Mixup variants for Vision Transformers and speech."
+			],
+			"equation": null,
+			"callout": null
 		}
 	]
 }
