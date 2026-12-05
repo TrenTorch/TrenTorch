@@ -1,0 +1,102 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import type { GuidePrerequisite } from '$processes/papers/types';
+
+	interface Props {
+		slug: string;
+		prerequisites: GuidePrerequisite[];
+		onstart: () => void;
+	}
+
+	let { slug, prerequisites, onstart }: Props = $props();
+
+	type Choice = 'know' | 'rev' | 'ctx';
+	const OPTIONS: { value: Choice; label: string }[] = [
+		{ value: 'know', label: 'know it' },
+		{ value: 'rev', label: 'quick revision' },
+		{ value: 'ctx', label: 'learn in context' }
+	];
+
+	let marks = $state<Record<string, Choice>>({});
+	const key = $derived(`trentorch:paper-prereq:v1:${slug}`);
+	const marked = $derived(prerequisites.filter((p) => marks[p.id]).length);
+
+	onMount(() => {
+		try {
+			const raw: unknown = JSON.parse(localStorage.getItem(key) ?? '{}');
+			if (raw && typeof raw === 'object') {
+				const next: Record<string, Choice> = {};
+				for (const [id, v] of Object.entries(raw)) {
+					if (OPTIONS.some((o) => o.value === v)) next[id] = v as Choice;
+				}
+				marks = next;
+			}
+		} catch {
+			// unreadable saved marks: start fresh
+		}
+	});
+
+	function choose(id: string, value: Choice) {
+		const next = { ...marks };
+		if (next[id] === value) delete next[id];
+		else next[id] = value;
+		marks = next;
+		try {
+			localStorage.setItem(key, JSON.stringify(next));
+		} catch {
+			// storage blocked: the marks last for this visit only
+		}
+	}
+</script>
+
+<div class="mx-auto max-w-[640px]">
+	<h1 class="mb-2 font-mono text-2xl font-bold tracking-tight sm:text-3xl">
+		Before you <i class="font-medium">read</i>
+	</h1>
+	<p class="mb-6 text-muted-foreground">
+		Mark what applies to you. <span class="font-mono text-sm tabular-nums"
+			>{marked} of {prerequisites.length} marked</span
+		>
+	</p>
+	<ul class="space-y-3">
+		{#each prerequisites as pre (pre.id)}
+			<li class="bg-card rounded-xl border border-border p-4">
+				<h2 class="mb-3 font-semibold">{pre.title}</h2>
+				<div
+					class="inline-flex flex-wrap gap-1 rounded-full border border-border p-1"
+					role="group"
+					aria-label="{pre.title}: how well do you know it"
+				>
+					{#each OPTIONS as opt (opt.value)}
+						<button
+							type="button"
+							aria-pressed={marks[pre.id] === opt.value}
+							onclick={() => choose(pre.id, opt.value)}
+							class="rounded-full px-3 py-1 font-mono text-xs transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none {marks[
+								pre.id
+							] === opt.value
+								? 'bg-primary text-primary-foreground'
+								: 'text-muted-foreground hover:text-foreground'}"
+						>
+							{opt.label}
+						</button>
+					{/each}
+				</div>
+				{#if marks[pre.id] === 'rev'}
+					<p class="mt-3 rounded-lg bg-secondary/60 px-3 py-2 text-sm leading-relaxed">
+						{pre.revision}
+					</p>
+				{/if}
+			</li>
+		{/each}
+	</ul>
+	<p class="mt-6">
+		<button
+			type="button"
+			onclick={onstart}
+			class="rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+		>
+			Start reading →
+		</button>
+	</p>
+</div>

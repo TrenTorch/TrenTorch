@@ -205,7 +205,7 @@
 		{ name: 'Blue', value: '#2563eb' },
 		{ name: 'Green', value: '#16a34a' },
 		{ name: 'Yellow', value: '#facc15' },
-		{ name: 'Black', value: '#111827' }
+		{ name: 'Navy', value: '#1f2a44' }
 	];
 	const PEN_WIDTH = 0.0032;
 	const HIGHLIGHT_WIDTH = 0.02;
