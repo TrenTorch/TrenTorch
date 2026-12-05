@@ -2,8 +2,9 @@
 // nothing an author writes is ever treated as markup; only the term spans and the KaTeX output
 // produced here reach the page. Runs on the server while the page is prerendered.
 import katex from 'katex';
-import { termIdsIn } from './read-papers';
-import type { PaperGuide } from './types';
+import { sectionTexts, termIdsIn } from './read-papers';
+import { sectionNumbers } from './numbering';
+import type { CalloutKind, GuideBlock, PaperGuide } from './types';
 
 export function escapeHtml(value: string): string {
 	return value
@@ -50,13 +51,25 @@ export function renderParagraph(text: string, glossary: PaperGuide['glossary']):
 		.join('');
 }
 
+export type RenderedBlock =
+	| { type: 'p'; html: string }
+	| { type: 'eq'; id: string }
+	| { type: 'list'; ordered: boolean; items: string[] }
+	| { type: 'table'; caption: string | null; head: string[]; rows: string[][] }
+	| { type: 'example'; title: string; steps: string[] }
+	| { type: 'callout'; kind: CalloutKind; html: string }
+	| { type: 'figure'; caption: string; html: string };
+
 export interface RenderedSection {
 	id: string;
 	title: string;
-	paragraphs: string[];
-	equation: string | null;
-	callout: string | null;
-	/** Glossary ids marked in this section's paragraphs. */
+	ref: string | null;
+	depth: 1 | 2;
+	/** Display number: "3" for a top-level section, "3.1" for a subsection. */
+	number: string;
+	simple: string | null;
+	blocks: RenderedBlock[];
+	/** Glossary ids marked anywhere in this section. */
 	terms: string[];
 }
 
@@ -68,15 +81,43 @@ export interface RenderedGuide {
 	symbols: Record<string, string>;
 }
 
+function renderBlock(block: GuideBlock, glossary: PaperGuide['glossary']): RenderedBlock {
+	const r = (t: string) => renderParagraph(t, glossary);
+	switch (block.type) {
+		case 'p':
+			return { type: 'p', html: r(block.text) };
+		case 'eq':
+			return block;
+		case 'list':
+			return { type: 'list', ordered: block.ordered, items: block.items.map(r) };
+		case 'table':
+			return {
+				type: 'table',
+				caption: block.caption === null ? null : r(block.caption),
+				head: block.head.map(r),
+				rows: block.rows.map((row) => row.map(r))
+			};
+		case 'example':
+			return { type: 'example', title: r(block.title), steps: block.steps.map(r) };
+		case 'callout':
+			return { type: 'callout', kind: block.kind, html: r(block.text) };
+		case 'figure':
+			return { type: 'figure', caption: r(block.caption), html: r(block.text) };
+	}
+}
+
 export function renderGuide(guide: PaperGuide): RenderedGuide {
+	const numbers = sectionNumbers(guide.sections);
 	return {
-		sections: guide.sections.map((section) => ({
+		sections: guide.sections.map((section, i) => ({
 			id: section.id,
 			title: section.title,
-			paragraphs: section.paragraphs.map((p) => renderParagraph(p, guide.glossary)),
-			equation: section.equation,
-			callout: section.callout === null ? null : escapeHtml(section.callout),
-			terms: termIdsIn(section.paragraphs)
+			ref: section.ref,
+			depth: section.depth,
+			number: numbers[i],
+			simple: section.simple === null ? null : renderParagraph(section.simple, guide.glossary),
+			blocks: section.blocks.map((b) => renderBlock(b, guide.glossary)),
+			terms: termIdsIn(sectionTexts(section))
 		})),
 		equations: Object.fromEntries(
 			Object.entries(guide.equations).map(([id, eq]) => [id, renderTex(eq.tex, true)])

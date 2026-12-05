@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import type { RenderedGuide } from '$processes/papers/render-guide';
 	import type { Paper, PaperGuide } from '$processes/papers/types';
-	import EquationBlock from './EquationBlock.svelte';
+	import GuideBlocks from './GuideBlocks.svelte';
 
 	interface Props {
 		paper: Paper;
@@ -36,16 +36,18 @@
 	>
 		<p class="mb-2 font-mono text-[11px] text-muted-foreground">On this page</p>
 		<nav class="flex flex-col gap-0.5 text-sm">
-			{#each rendered.sections as section, i (section.id)}
+			{#each rendered.sections as section (section.id)}
 				<a
 					href="#s-{section.id}"
 					aria-current={current === section.id ? 'location' : undefined}
-					class="rounded px-2 py-1 transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none {current ===
+					class="rounded py-1 transition-colors {section.depth === 2
+						? 'pr-2 pl-5 text-xs'
+						: 'px-2'} focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none {current ===
 					section.id
 						? 'bg-primary/10 text-primary'
 						: 'text-muted-foreground hover:text-foreground'}"
 				>
-					{i + 1}. {section.title}
+					{section.number}. {section.title}
 				</a>
 			{/each}
 		</nav>
@@ -98,34 +100,42 @@
 			</details>
 		</header>
 
-		{#each rendered.sections as section, i (section.id)}
+		{#each rendered.sections as section (section.id)}
 			<section
 				id="s-{section.id}"
 				data-section
-				class="scroll-mt-32 border-t border-border py-6 first:border-t-0"
+				class="scroll-mt-32 {section.depth === 2
+					? 'pt-2 pb-5'
+					: 'border-t border-border py-6 first:border-t-0'}"
 			>
-				<h2 class="mb-3 flex items-baseline gap-3 font-mono text-xl font-semibold tracking-tight">
-					<span class="text-primary tabular-nums">{i + 1}</span>
-					{section.title}
-				</h2>
-				{#each section.paragraphs as html, p (p)}
-					<!-- eslint-disable-next-line svelte/no-at-html-tags -- escaped at build time by render-guide.ts; only term spans and KaTeX markup are added -->
-					<p class="mb-3">{@html html}</p>
-				{/each}
-				{#if section.equation}
-					<EquationBlock
-						id={section.equation}
-						equation={guide.equations[section.equation]}
-						html={rendered.equations[section.equation]}
-						symbols={guide.symbols}
-						symbolHtml={rendered.symbols}
-					/>
-				{/if}
-				{#if section.callout}
-					<p class="my-4 rounded-lg border-l-2 border-primary bg-primary/10 px-4 py-2.5 text-sm">
-						{section.callout}
+				<svelte:element
+					this={section.depth === 2 ? 'h3' : 'h2'}
+					class="mb-3 flex flex-wrap items-baseline gap-x-3 font-mono font-semibold tracking-tight {section.depth ===
+					2
+						? 'text-lg'
+						: 'text-xl'}"
+				>
+					<span class="text-primary tabular-nums">{section.number}</span>
+					<span>{section.title}</span>
+					{#if section.ref}
+						<span class="text-xs font-normal text-muted-foreground">{section.ref}</span>
+					{/if}
+				</svelte:element>
+				{#if section.simple}
+					<p class="mb-4 border-l-2 border-primary pl-4 text-[1.0625rem] leading-[1.7]">
+						<span class="mr-2 font-mono text-[11px] font-semibold text-primary uppercase"
+							>In short</span
+						>
+						<!-- eslint-disable-next-line svelte/no-at-html-tags -- escaped at build time by render-guide.ts -->
+						{@html section.simple}
 					</p>
 				{/if}
+				<GuideBlocks
+					blocks={section.blocks}
+					{guide}
+					equations={rendered.equations}
+					symbols={rendered.symbols}
+				/>
 				{#if section.terms.length}
 					<details class="disclosure mt-3">
 						<summary>Terms in this section ({section.terms.length})</summary>

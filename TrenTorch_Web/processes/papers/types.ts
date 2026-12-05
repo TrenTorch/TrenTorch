@@ -40,12 +40,25 @@ export interface GuideEquation {
 	inPaper: string;
 }
 
+export type CalloutKind = 'tip' | 'warning' | 'intuition';
+
+export type GuideBlock =
+	| { type: 'p'; text: string }
+	| { type: 'eq'; id: string }
+	| { type: 'list'; ordered: boolean; items: string[] }
+	| { type: 'table'; caption: string | null; head: string[]; rows: string[][] }
+	| { type: 'example'; title: string; steps: string[] }
+	| { type: 'callout'; kind: CalloutKind; text: string }
+	| { type: 'figure'; caption: string; text: string };
+
+/** A section as the app sees it: old-style paragraphs are already normalised into blocks. */
 export interface GuideSection {
 	id: string;
 	title: string;
-	paragraphs: string[];
-	equation: string | null;
-	callout: string | null;
+	ref: string | null;
+	depth: 1 | 2;
+	simple: string | null;
+	blocks: GuideBlock[];
 }
 
 /** The optional guide.json next to a paper's meta.json. */

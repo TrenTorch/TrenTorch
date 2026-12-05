@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { sectionNumbers } from '$processes/papers/numbering';
 	import type { GuidePrerequisite, GuideSection } from '$processes/papers/types';
 
 	interface Props {
@@ -22,10 +23,11 @@
 	const key = $derived(`trentorch:paper-prereq:v1:${slug}`);
 	const marked = $derived(prerequisites.filter((p) => marks[p.id]).length);
 
+	const numbers = $derived(sectionNumbers(sections));
 	const sectionInfo = (sectionId: string | null) => {
 		if (!sectionId) return null;
 		const index = sections.findIndex((s) => s.id === sectionId);
-		return index >= 0 ? { index: index + 1, section: sections[index] } : null;
+		return index >= 0 ? { index: numbers[index], section: sections[index] } : null;
 	};
 
 	onMount(() => {

@@ -12,6 +12,8 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
+	CalloutKind,
+	GuideBlock,
 	GuideEquation,
 	GuideLevel,
 	GuideSection,
@@ -125,14 +127,114 @@ function object(value: unknown, field: string, path: string): Record<string, unk
 }
 
 const TERM_MARKER = /\{\{(\w+)(?:\|[^}]*)?\}\}/g;
+const CALLOUT_KINDS: CalloutKind[] = ['tip', 'warning', 'intuition'];
 
-/** Ids of the glossary terms marked in a paragraph, in order of first use. */
-export function termIdsIn(paragraphs: string[]): string[] {
+/** Ids of the glossary terms marked in some text, in order of first use. */
+export function termIdsIn(texts: string[]): string[] {
 	const ids = new Set<string>();
-	for (const paragraph of paragraphs) {
-		for (const match of paragraph.matchAll(TERM_MARKER)) ids.add(match[1]);
+	for (const t of texts) {
+		for (const match of t.matchAll(TERM_MARKER)) ids.add(match[1]);
 	}
 	return [...ids];
+}
+
+/** Every author-written text field of a block, in reading order. */
+export function blockTexts(block: GuideBlock): string[] {
+	switch (block.type) {
+		case 'p':
+			return [block.text];
+		case 'eq':
+			return [];
+		case 'list':
+			return block.items;
+		case 'table':
+			return [...(block.caption ? [block.caption] : []), ...block.head, ...block.rows.flat()];
+		case 'example':
+			return [block.title, ...block.steps];
+		case 'callout':
+			return [block.text];
+		case 'figure':
+			return [block.caption, block.text];
+	}
+}
+
+/** Every text field of a section, `simple` first. */
+export function sectionTexts(section: GuideSection): string[] {
+	return [...(section.simple ? [section.simple] : []), ...section.blocks.flatMap(blockTexts)];
+}
+
+function readBlock(
+	value: unknown,
+	where: string,
+	path: string,
+	equations: Record<string, unknown>
+): GuideBlock {
+	const o = object(value, where, path);
+	const strings = (v: unknown, field: string) =>
+		list(v, `${where}.${field}`, path).map((x) => text(x, `${where}.${field}[]`, path));
+	switch (o.type) {
+		case 'p':
+			return { type: 'p', text: text(o.text, `${where}.text`, path) };
+		case 'eq': {
+			const id = text(o.id, `${where}.id`, path);
+			if (!(id in equations)) {
+				throw new Error(`${path}: ${where} uses equation "${id}" missing from "equations"`);
+			}
+			return { type: 'eq', id };
+		}
+		case 'list': {
+			if (o.ordered !== undefined && typeof o.ordered !== 'boolean') {
+				throw new Error(`${path}: "${where}.ordered" must be true or false`);
+			}
+			const items = strings(o.items, 'items');
+			if (items.length === 0) throw new Error(`${path}: "${where}.items" must not be empty`);
+			return { type: 'list', ordered: o.ordered === true, items };
+		}
+		case 'table': {
+			const head = strings(o.head, 'head');
+			if (head.length === 0) throw new Error(`${path}: "${where}.head" must not be empty`);
+			const rows = list(o.rows, `${where}.rows`, path).map((row, r) => {
+				if (!Array.isArray(row)) throw new Error(`${path}: "${where}.rows[${r}]" must be an array`);
+				if (row.length !== head.length) {
+					throw new Error(
+						`${path}: "${where}.rows[${r}]" has ${row.length} cells but "head" has ${head.length}`
+					);
+				}
+				return row.map((c) => text(c, `${where}.rows[${r}][]`, path));
+			});
+			return {
+				type: 'table',
+				caption: optionalText(o.caption, `${where}.caption`, path),
+				head,
+				rows
+			};
+		}
+		case 'example': {
+			const steps = strings(o.steps, 'steps');
+			if (steps.length === 0) throw new Error(`${path}: "${where}.steps" must not be empty`);
+			return { type: 'example', title: text(o.title, `${where}.title`, path), steps };
+		}
+		case 'callout': {
+			if (!CALLOUT_KINDS.includes(o.kind as CalloutKind)) {
+				throw new Error(`${path}: "${where}.kind" must be one of ${CALLOUT_KINDS.join(', ')}`);
+			}
+			return {
+				type: 'callout',
+				kind: o.kind as CalloutKind,
+				text: text(o.text, `${where}.text`, path)
+			};
+		}
+		case 'figure':
+			return {
+				type: 'figure',
+				caption: text(o.caption, `${where}.caption`, path),
+				text: text(o.text, `${where}.text`, path)
+			};
+		default:
+			throw new Error(
+				`${path}: "${where}.type" must be one of p, eq, list, table, example, callout, figure`
+			);
+	}
 }
 
 export function readGuide(path: string): PaperGuide {
@@ -222,27 +324,55 @@ export function readGuide(path: string): PaperGuide {
 		if (!SLUG.test(id)) throw new Error(`${path}: section id "${id}" must be a lower-case slug`);
 		if (sectionIds.has(id)) throw new Error(`${path}: section id "${id}" is used twice`);
 		sectionIds.add(id);
-		const paragraphs = list(o.paragraphs, `sections[${i}].paragraphs`, path).map((p) =>
-			text(p, `sections[${i}].paragraphs[]`, path)
-		);
-		for (const termId of termIdsIn(paragraphs)) {
+		const where = `sections[${i}]`;
+		let blocks: GuideBlock[];
+		if (o.blocks !== undefined) {
+			if (o.paragraphs !== undefined || o.equation !== undefined || o.callout !== undefined) {
+				throw new Error(
+					`${path}: section "${id}" has "blocks" and also "paragraphs"/"equation"/"callout"; use one shape`
+				);
+			}
+			const raws = list(o.blocks, `${where}.blocks`, path);
+			if (raws.length === 0) throw new Error(`${path}: section "${id}" has empty "blocks"`);
+			blocks = raws.map((b, j) => readBlock(b, `${where}.blocks[${j}]`, path, equations));
+		} else {
+			blocks = list(o.paragraphs, `${where}.paragraphs`, path).map((p): GuideBlock => ({
+				type: 'p',
+				text: text(p, `${where}.paragraphs[]`, path)
+			}));
+			const equation = optionalText(o.equation, `${where}.equation`, path);
+			if (equation !== null) {
+				if (!(equation in equations)) {
+					throw new Error(
+						`${path}: section "${id}" uses equation "${equation}" missing from "equations"`
+					);
+				}
+				blocks.push({ type: 'eq', id: equation });
+			}
+			const callout = optionalText(o.callout, `${where}.callout`, path);
+			if (callout !== null) blocks.push({ type: 'callout', kind: 'tip', text: callout });
+		}
+		let depth: 1 | 2 = 1;
+		if (o.depth !== undefined) {
+			if (o.depth !== 1 && o.depth !== 2) {
+				throw new Error(`${path}: "${where}.depth" must be 1 or 2`);
+			}
+			depth = o.depth;
+		}
+		const section: GuideSection = {
+			id,
+			title: text(o.title, `${where}.title`, path),
+			ref: optionalText(o.ref, `${where}.ref`, path),
+			depth,
+			simple: optionalText(o.simple, `${where}.simple`, path),
+			blocks
+		};
+		for (const termId of termIdsIn(sectionTexts(section))) {
 			if (!(termId in glossary)) {
 				throw new Error(`${path}: section "${id}" marks term "${termId}" missing from "glossary"`);
 			}
 		}
-		const equation = optionalText(o.equation, `sections[${i}].equation`, path);
-		if (equation !== null && !(equation in equations)) {
-			throw new Error(
-				`${path}: section "${id}" uses equation "${equation}" missing from "equations"`
-			);
-		}
-		return {
-			id,
-			title: text(o.title, `sections[${i}].title`, path),
-			paragraphs,
-			equation,
-			callout: optionalText(o.callout, `sections[${i}].callout`, path)
-		};
+		return section;
 	});
 
 	for (const pre of prerequisites) {
