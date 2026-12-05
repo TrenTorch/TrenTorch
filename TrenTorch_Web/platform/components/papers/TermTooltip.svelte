@@ -70,7 +70,9 @@
 	function onClick(e: MouseEvent) {
 		const next = find(e.target);
 		if (!next) return show(null);
-		if (target && target.anchor === next.anchor && target.kind === next.kind) show(null);
+		// A mouse already opened it on hover, so only a second tap closes it.
+		const touch = (e as PointerEvent).pointerType === 'touch';
+		if (touch && target && target.anchor === next.anchor && target.kind === next.kind) show(null);
 		else show(next);
 	}
 
@@ -92,6 +94,9 @@
 	onfocusout={onFocusOut}
 	onclick={onClick}
 />
+
+<!-- The tooltip is fixed-position, so it would drift away from its anchor on scroll. -->
+<svelte:window onscroll={() => show(null)} />
 
 {#if term || symbol}
 	<div
