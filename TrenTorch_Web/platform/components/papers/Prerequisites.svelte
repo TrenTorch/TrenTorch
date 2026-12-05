@@ -69,7 +69,7 @@
 	<ul class="space-y-3">
 		{#each prerequisites as pre (pre.id)}
 			{@const target = sectionInfo(pre.sectionId)}
-			<li class="bg-card rounded-xl border border-border p-4">
+			<li class="bg-card rounded-md border border-border p-4">
 				<h2 class="mb-3 font-semibold">{pre.title}</h2>
 				<div
 					class="inline-flex flex-wrap gap-1 rounded-full border border-border p-1"
@@ -92,12 +92,12 @@
 					{/each}
 				</div>
 				{#if marks[pre.id] === 'rev'}
-					<p class="mt-3 rounded-lg bg-secondary/60 px-3 py-2 text-sm leading-relaxed">
+					<p class="bg-card mt-3 rounded-md border border-border px-3 py-2 text-sm leading-relaxed">
 						{pre.revision}
 					</p>
 				{:else if marks[pre.id] === 'ctx'}
 					<div
-						class="mt-3 space-y-2.5 rounded-lg bg-secondary/60 px-3 py-2.5 text-sm leading-relaxed"
+						class="bg-card mt-3 space-y-2.5 rounded-md border border-border px-3 py-2.5 text-sm leading-relaxed"
 					>
 						<p>
 							{pre.context ??

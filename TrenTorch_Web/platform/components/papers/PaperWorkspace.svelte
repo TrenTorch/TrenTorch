@@ -130,7 +130,7 @@
 
 	const showTitle = $derived(tab !== 'read');
 	const pill =
-		'inline-flex h-8 items-center gap-1.5 rounded-full border border-primary px-3 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none';
+		'inline-flex h-8 items-center gap-1.5 rounded-full border border-primary px-3 text-xs font-medium transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none';
 </script>
 
 <svelte:window onkeydown={onKeydown} />
@@ -142,10 +142,7 @@
 	type="article"
 />
 
-<nav
-	class="sticky top-14 z-40 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/70"
-	aria-label="Paper sections"
->
+<nav class="sticky top-14 z-40 border-b border-border bg-background" aria-label="Paper sections">
 	<div class="mx-auto flex max-w-[1180px] items-center gap-3 px-4 py-2 md:px-6">
 		<a
 			href={resolve('/papers/[slug]', { slug: topic.slug })}

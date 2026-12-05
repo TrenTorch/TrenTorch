@@ -13,17 +13,9 @@
 	let { blocks, guide, equations, symbols }: Props = $props();
 
 	const callouts = {
-		tip: { label: 'Tip', box: 'border-primary bg-primary/10', text: 'text-primary' },
-		warning: {
-			label: 'Watch out',
-			box: 'border-amber-500 bg-amber-500/10',
-			text: 'text-amber-600 dark:text-amber-400'
-		},
-		intuition: {
-			label: 'Intuition',
-			box: 'border-indigo-500 bg-indigo-500/10',
-			text: 'text-indigo-600 dark:text-indigo-400'
-		}
+		tip: { label: 'Tip', text: 'text-muted-foreground' },
+		warning: { label: 'Warning', text: 'text-primary' },
+		intuition: { label: 'Intuition', text: 'text-muted-foreground' }
 	} as const;
 </script>
 
@@ -47,7 +39,7 @@
 				{/each}
 			</ol>
 		{:else}
-			<ul class="mb-3 list-disc space-y-1.5 pl-6 marker:text-primary">
+			<ul class="mb-3 list-disc space-y-1.5 pl-6 marker:text-muted-foreground">
 				{#each block.items as item, i (i)}
 					<li class="min-w-0 overflow-x-auto">{@html item}</li>
 				{/each}
@@ -55,16 +47,16 @@
 		{/if}
 	{:else if block.type === 'table'}
 		<figure class="my-4">
-			<div class="overflow-x-auto rounded-lg border border-border">
+			<div class="overflow-x-auto rounded-md border border-border">
 				<table class="w-full border-collapse text-left text-sm leading-normal">
-					<thead class="bg-secondary/60 font-mono text-xs">
-						<tr>
+					<thead class="font-mono text-xs text-muted-foreground">
+						<tr class="border-b border-border">
 							{#each block.head as cell, c (c)}
-								<th scope="col" class="px-3 py-2 font-semibold whitespace-nowrap">{@html cell}</th>
+								<th scope="col" class="px-3 py-2 font-normal whitespace-nowrap">{@html cell}</th>
 							{/each}
 						</tr>
 					</thead>
-					<tbody>
+					<tbody class="[&>tr:first-child]:border-t-0">
 						{#each block.rows as row, r (r)}
 							<tr class="border-t border-border">
 								{#each row as cell, c (c)}
@@ -82,11 +74,13 @@
 			{/if}
 		</figure>
 	{:else if block.type === 'example'}
-		<div class="my-4 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3">
-			<p class="mb-2 font-mono text-xs font-semibold text-primary">
+		<div class="bg-card my-4 rounded-md border border-border px-4 py-3">
+			<p class="mb-2 font-mono text-[11px] tracking-wide text-muted-foreground uppercase">
 				Worked example: {@html block.title}
 			</p>
-			<ol class="list-decimal space-y-1.5 pl-5 text-[0.95rem] marker:font-mono marker:text-primary">
+			<ol
+				class="list-decimal space-y-1.5 pl-5 text-[0.95rem] marker:font-mono marker:text-muted-foreground"
+			>
 				{#each block.steps as step, i (i)}
 					<li class="min-w-0 overflow-x-auto">{@html step}</li>
 				{/each}
@@ -94,15 +88,18 @@
 		</div>
 	{:else if block.type === 'callout'}
 		{@const style = callouts[block.kind]}
-		<div class="my-4 rounded-lg border-l-2 px-4 py-2.5 text-sm {style.box}">
-			<p class="mb-0.5 font-mono text-[11px] font-semibold uppercase {style.text}">
+		<div class="my-4 border-l border-border pl-4">
+			<p class="mb-0.5 font-mono text-[11px] tracking-wide uppercase {style.text}">
 				{style.label}
 			</p>
 			<p>{@html block.html}</p>
 		</div>
 	{:else if block.type === 'figure'}
-		<figure class="bg-card my-4 rounded-lg border border-border px-4 py-3">
-			<figcaption class="mb-1.5 font-mono text-xs text-muted-foreground">
+		<figure class="bg-card my-4 rounded-md border border-border px-4 py-3">
+			<figcaption
+				class="mb-1.5 font-mono text-[11px] tracking-wide text-muted-foreground uppercase"
+			>
+				Figure:
 				{@html block.caption}
 			</figcaption>
 			<p class="text-sm">{@html block.html}</p>

@@ -101,7 +101,7 @@
 {#if term || symbol}
 	<div
 		role="tooltip"
-		class="pointer-events-none fixed z-[70] w-72 max-w-[calc(100vw-1rem)] rounded-lg border border-border bg-popover p-3 text-sm leading-snug text-popover-foreground shadow-xl"
+		class="bg-card pointer-events-none fixed z-[70] w-72 max-w-[calc(100vw-1rem)] rounded-md border border-border p-3 text-sm leading-snug text-foreground shadow-sm"
 		style="left: {pos.left}px; top: {pos.top}px"
 	>
 		{#if term}

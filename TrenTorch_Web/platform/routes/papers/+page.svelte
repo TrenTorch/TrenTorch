@@ -183,9 +183,9 @@
 					<li class="border-b border-border">
 						<a
 							href={resolve('/papers/[slug]', { slug: paper.slug })}
-							class="group flex items-center gap-4 px-2 py-4 transition-colors hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
+							class="group flex items-center gap-4 px-2 py-4 transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
 						>
-							<span class="w-7 shrink-0 font-mono text-sm text-muted-foreground/70 tabular-nums"
+							<span class="w-7 shrink-0 font-mono text-sm text-muted-foreground tabular-nums"
 								>{pad(i + 1)}</span
 							>
 							<span class="min-w-0 flex-1">
@@ -222,13 +222,13 @@
 				{@const done = doneIn(topic)}
 				{@const variant = i % 3}
 				<li
-					class="track-card group relative isolate flex flex-col overflow-hidden rounded-3xl border border-border shadow-sm transition-[transform,box-shadow] duration-300 hover:-translate-y-0.5 hover:shadow-xl"
+					class="track-card group relative isolate flex flex-col overflow-hidden rounded-md border border-border"
 					style="--hue: {HUES[
 						i % HUES.length
 					]}; background-color: color-mix(in oklab, var(--hue) 13%, var(--background));"
 				>
 					<div
-						class="m-4 mb-0 overflow-hidden rounded-xl border border-border bg-background/70"
+						class="m-4 mb-0 overflow-hidden rounded-xl border border-border bg-background"
 						aria-hidden="true"
 					>
 						<div
@@ -296,17 +296,17 @@
 							<h2 class="font-mono text-2xl leading-tight font-bold tracking-tight">
 								{lead}{#if last}&nbsp;<i class="font-medium">{last}</i>{/if}
 							</h2>
-							<p class="mt-2 text-sm text-foreground/70">{topic.description}</p>
+							<p class="mt-2 text-sm text-muted-foreground">{topic.description}</p>
 						</div>
 						<div class="mt-auto flex items-center justify-between gap-3">
 							<div class="min-w-0">
-								<div class="h-1 w-28 overflow-hidden rounded-full bg-foreground/10">
+								<div class="h-1 w-28 overflow-hidden rounded-full bg-secondary">
 									<div
 										class="h-full rounded-full"
 										style="background: var(--hue); width: {(done / topic.papers.length) * 100}%"
 									></div>
 								</div>
-								<p class="mt-1.5 font-mono text-xs text-foreground/70 tabular-nums">
+								<p class="mt-1.5 font-mono text-xs text-muted-foreground tabular-nums">
 									{done}/{topic.papers.length}
 								</p>
 							</div>
