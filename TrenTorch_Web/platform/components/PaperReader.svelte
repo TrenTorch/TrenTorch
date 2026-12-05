@@ -2,7 +2,7 @@
 	import { browser } from '$app/environment';
 	import { tick, untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
-	import type { PDFDocumentProxy } from 'pdfjs-dist';
+	import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 	import {
 		ZoomIn,
 		ZoomOut,
@@ -42,6 +42,7 @@
 	let pageWidth = $state(PAGE_MAX_WIDTH);
 
 	let pdf: PDFDocumentProxy | null = null;
+	let loadingTask: PDFDocumentLoadingTask | null = null;
 	const renderedAt = new SvelteMap<number, string>();
 	let observers: IntersectionObserver[] = [];
 
@@ -112,9 +113,12 @@
 				const pdfjs = await import('pdfjs-dist');
 				const workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
 				pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
-				const doc = await pdfjs.getDocument({ url: source }).promise;
+				// pdfjs 6 destroys a document through its loading task, not the document itself.
+				const task = pdfjs.getDocument({ url: source });
+				loadingTask = task;
+				const doc = await task.promise;
 				if (cancelled) {
-					void doc.destroy();
+					void task.destroy();
 					return;
 				}
 				pdf = doc;
@@ -135,7 +139,8 @@
 			for (const observer of observers) observer.disconnect();
 			observers = [];
 			renderedAt.clear();
-			void pdf?.destroy();
+			void loadingTask?.destroy();
+			loadingTask = null;
 			pdf = null;
 			status = 'loading';
 			pageCount = 0;
