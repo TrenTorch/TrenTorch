@@ -23,9 +23,11 @@
 	}
 </script>
 
-<div class="bg-card my-5 rounded-xl border border-border">
+<div class="bg-card my-5 rounded-md border border-border">
 	<div class="flex items-center justify-between gap-3 px-4 pt-3">
-		<span class="font-mono text-xs text-muted-foreground">{equation.caption}</span>
+		<span class="font-mono text-[11px] tracking-wide text-muted-foreground uppercase"
+			>{equation.caption}</span
+		>
 		<span class="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
 			({equation.number})
 			<button
@@ -36,7 +38,7 @@
 				aria-label="Explain this equation"
 				title="Explain"
 				class="grid size-7 place-items-center rounded-full border border-border transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none {open
-					? 'border-primary bg-primary/10 text-primary'
+					? 'border-primary text-primary'
 					: ''}"
 			>
 				<Info class="size-4" aria-hidden="true" />
@@ -61,8 +63,10 @@
 				</li>
 			{/each}
 		</ul>
-		<div class="mt-3 rounded-lg bg-primary/10 px-3 py-2.5 text-sm leading-relaxed">
-			<b class="mb-1 block font-mono text-xs text-primary">In this paper</b>
+		<div class="mt-3 border-t border-border pt-3 text-sm leading-relaxed">
+			<p class="mb-1 font-mono text-[11px] tracking-wide text-muted-foreground uppercase">
+				In this paper
+			</p>
 			{equation.inPaper}
 		</div>
 	</div>

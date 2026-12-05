@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { ChevronRight, PanelLeftClose, PanelLeftOpen } from '@lucide/svelte';
 	import type { RenderedGuide } from '$processes/papers/render-guide';
 	import type { Paper, PaperGuide } from '$processes/papers/types';
 	import GuideBlocks from './GuideBlocks.svelte';
@@ -17,7 +18,53 @@
 	let active = $state('');
 	const current = $derived(active || rendered.sections[0]?.id);
 
+	const STORAGE_KEY = 'trentorch:paper-outline:v1';
+	let collapsed = $state(false);
+	let manual = $state<Record<string, 'open' | 'closed'>>({});
+
+	// Each depth-2 section belongs to the depth-1 section before it.
+	const parentOf = $derived.by(() => {
+		const map: Record<string, string> = {};
+		let top = '';
+		for (const s of rendered.sections) {
+			if (s.depth === 2) map[s.id] = top;
+			else top = s.id;
+		}
+		return map;
+	});
+	const childIds = $derived(Object.values(parentOf));
+	const activeGroup = $derived(parentOf[current ?? ''] ?? current ?? '');
+
+	function isOpen(id: string) {
+		const m = manual[id];
+		return m ? m === 'open' : id === activeGroup;
+	}
+	function toggleGroup(id: string) {
+		manual[id] = isOpen(id) ? 'closed' : 'open';
+	}
+	function setCollapsed(value: boolean) {
+		collapsed = value;
+		try {
+			localStorage.setItem(STORAGE_KEY, value ? '1' : '0');
+		} catch {
+			/* storage unavailable */
+		}
+	}
+
+	// When scroll moves into another group, forget manual closes so the new group can open.
+	$effect(() => {
+		void activeGroup;
+		untrack(() => {
+			for (const id of Object.keys(manual)) if (manual[id] === 'closed') delete manual[id];
+		});
+	});
+
 	onMount(() => {
+		try {
+			collapsed = localStorage.getItem(STORAGE_KEY) === '1';
+		} catch {
+			/* storage unavailable */
+		}
 		const observer = new IntersectionObserver(
 			(entries) => {
 				for (const e of entries) if (e.isIntersecting) active = e.target.id.replace(/^s-/, '');
@@ -29,75 +76,113 @@
 	});
 </script>
 
-<div class="mx-auto flex max-w-[960px] gap-10">
-	<aside
-		class="sticky top-32 hidden h-fit w-48 shrink-0 min-[900px]:block"
-		aria-label="On this page"
-	>
-		<p class="mb-2 font-mono text-[11px] text-muted-foreground">On this page</p>
-		<nav class="flex flex-col gap-0.5 text-sm">
-			{#each rendered.sections as section (section.id)}
-				<a
-					href="#s-{section.id}"
-					aria-current={current === section.id ? 'location' : undefined}
-					class="rounded py-1 transition-colors {section.depth === 2
-						? 'pr-2 pl-5 text-xs'
-						: 'px-2'} focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none {current ===
-					section.id
-						? 'bg-primary/10 text-primary'
-						: 'text-muted-foreground hover:text-foreground'}"
+<div class="guide-wrap" class:outline-open={!collapsed}>
+	{#if collapsed}
+		<button
+			type="button"
+			onclick={() => setCollapsed(false)}
+			aria-label="Show outline"
+			aria-expanded="false"
+			aria-controls="paper-outline"
+			class="bg-card fixed top-32 left-6 z-30 hidden size-9 place-items-center rounded-md border border-border text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none min-[900px]:grid"
+		>
+			<PanelLeftOpen class="size-4" aria-hidden="true" />
+		</button>
+	{:else}
+		<aside
+			id="paper-outline"
+			class="fixed top-32 left-6 z-30 hidden max-h-[calc(100vh-9rem)] w-52 overflow-y-auto outline min-[900px]:block min-[1100px]:w-60"
+			aria-label="On this page"
+		>
+			<div class="mb-2 flex items-center justify-between">
+				<p class="font-mono text-[11px] tracking-wide text-muted-foreground uppercase">
+					On this page
+				</p>
+				<button
+					type="button"
+					onclick={() => setCollapsed(true)}
+					aria-label="Hide outline"
+					aria-expanded="true"
+					aria-controls="paper-outline"
+					class="grid size-7 place-items-center rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
 				>
-					{section.number}. {section.title}
-				</a>
-			{/each}
-		</nav>
-		<label class="mt-5 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-			<button
-				type="button"
-				role="switch"
-				aria-checked={hints}
-				aria-label="Underline hard terms"
-				onclick={() => onhints(!hints)}
-				class="relative h-4 w-7 shrink-0 rounded-full border border-border transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none {hints
-					? 'bg-primary'
-					: 'bg-secondary'}"
-			>
-				<span
-					class="absolute top-0.5 left-0.5 size-2.5 rounded-full bg-white transition-transform {hints
-						? 'translate-x-3'
-						: ''}"
-				></span>
-			</button>
-			Term hints
-		</label>
-	</aside>
+					<PanelLeftClose class="size-4" aria-hidden="true" />
+				</button>
+			</div>
+			<nav class="flex flex-col text-sm">
+				{#each rendered.sections as section (section.id)}
+					{#if section.depth === 1 || isOpen(parentOf[section.id])}
+						{@const isCurrent = current === section.id}
+						<div class="flex items-stretch">
+							{#if section.depth === 1}
+								{#if childIds.includes(section.id)}
+									<button
+										type="button"
+										onclick={() => toggleGroup(section.id)}
+										aria-expanded={isOpen(section.id)}
+										aria-controls="outline-sub-{section.id}"
+										aria-label="Show subsections of {section.title}"
+										class="grid w-5 shrink-0 place-items-center text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+									>
+										<ChevronRight
+											class="size-3.5 motion-safe:transition-transform {isOpen(section.id)
+												? 'rotate-90'
+												: ''}"
+											aria-hidden="true"
+										/>
+									</button>
+								{:else}
+									<span class="w-5 shrink-0"></span>
+								{/if}
+							{:else}
+								<span class="w-9 shrink-0" id="outline-sub-{section.id}"></span>
+							{/if}
+							<a
+								href="#s-{section.id}"
+								aria-current={isCurrent ? 'location' : undefined}
+								class="min-w-0 flex-1 border-l-2 py-1 pl-2 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none {section.depth ===
+								2
+									? 'text-xs'
+									: ''} {isCurrent
+									? 'border-primary text-foreground'
+									: 'border-transparent text-muted-foreground hover:text-foreground'}"
+							>
+								{section.number}. {section.title}
+							</a>
+						</div>
+					{/if}
+				{/each}
+			</nav>
+			<label class="mt-5 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+				<button
+					type="button"
+					role="switch"
+					aria-checked={hints}
+					aria-label="Underline hard terms"
+					onclick={() => onhints(!hints)}
+					class="relative h-4 w-7 shrink-0 rounded-full border border-border transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none {hints
+						? 'bg-primary'
+						: 'bg-secondary'}"
+				>
+					<span
+						class="absolute top-0.5 left-0.5 size-2.5 rounded-full bg-white transition-transform {hints
+							? 'translate-x-3'
+							: ''}"
+					></span>
+				</button>
+				Term hints
+			</label>
+		</aside>
+	{/if}
 
-	<article class="guide max-w-[680px] min-w-0 flex-1 text-base leading-[1.8]" class:nohint={!hints}>
+	<article
+		class="guide mx-auto max-w-[680px] min-w-0 text-base leading-[1.8]"
+		class:nohint={!hints}
+	>
 		<header class="mb-8">
-			<h1 class="mb-2 font-mono text-2xl leading-tight font-bold tracking-tight sm:text-3xl">
+			<h1 class="font-mono text-2xl leading-tight font-bold tracking-tight sm:text-3xl">
 				{paper.title}
 			</h1>
-			<p class="mb-3 font-mono text-xs text-muted-foreground">
-				{paper.authors} · {paper.year}{guide.readMinutes ? ` · ~${guide.readMinutes} min` : ''}
-			</p>
-			<p class="text-muted-foreground">{guide.summary}</p>
-			<details class="disclosure mt-3">
-				<summary>Problem · Idea · Result</summary>
-				<dl class="mt-2 space-y-1 text-sm">
-					<div>
-						<dt class="inline font-semibold">Problem</dt>
-						<dd class="inline text-muted-foreground">{guide.problem}</dd>
-					</div>
-					<div>
-						<dt class="inline font-semibold">Idea</dt>
-						<dd class="inline text-muted-foreground">{guide.idea}</dd>
-					</div>
-					<div>
-						<dt class="inline font-semibold">Result</dt>
-						<dd class="inline text-muted-foreground">{guide.result}</dd>
-					</div>
-				</dl>
-			</details>
 		</header>
 
 		{#each rendered.sections as section (section.id)}
@@ -122,10 +207,7 @@
 					{/if}
 				</svelte:element>
 				{#if section.simple}
-					<p class="mb-4 border-l-2 border-primary pl-4 text-[1.0625rem] leading-[1.7]">
-						<span class="mr-2 font-mono text-[11px] font-semibold text-primary uppercase"
-							>In short</span
-						>
+					<p class="mb-5 text-[1.0625rem] leading-[1.7] text-muted-foreground">
 						<!-- eslint-disable-next-line svelte/no-at-html-tags -- escaped at build time by render-guide.ts -->
 						{@html section.simple}
 					</p>
@@ -157,6 +239,17 @@
 </div>
 
 <style>
+	/* Keep the article centred, but nudge it right just enough to clear the fixed outline. */
+	@media (min-width: 900px) {
+		.guide-wrap.outline-open {
+			padding-left: max(0px, calc(14.5rem - (100vw - 680px) / 2));
+		}
+	}
+	@media (min-width: 1100px) {
+		.guide-wrap.outline-open {
+			padding-left: max(0px, calc(16.5rem - (100vw - 680px) / 2));
+		}
+	}
 	.guide :global(.g) {
 		cursor: help;
 		text-decoration: underline dotted;
