@@ -1,0 +1,163 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "Raw audio is generated one sample at a time by a stack of dilated causal convolutions with a wide, cheap-to-compute view of the past.",
+	"problem": "Audio has tens of thousands of samples per second, which is too long for ordinary models.",
+	"idea": "Double the dilation each layer so the receptive field grows exponentially.",
+	"result": "Speech that sounds markedly more natural than prior text-to-speech, and plausible music.",
+	"prerequisites": [
+		{
+			"id": "conv",
+			"title": "1D convolution",
+			"revision": "A small filter slides along a sequence, mixing neighbouring values."
+		},
+		{
+			"id": "ar",
+			"title": "Autoregressive models",
+			"revision": "Predict each value from the ones before it, so the joint probability is a product of conditionals."
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Turns scores into a probability for each class."
+		}
+	],
+	"glossary": {
+		"causal": {
+			"term": "Causal convolution",
+			"abbr": null,
+			"definition": "A convolution that only looks at past samples, never future ones.",
+			"why": null
+		},
+		"dil": {
+			"term": "Dilated convolution",
+			"abbr": null,
+			"definition": "A convolution whose taps are spaced apart, so the filter covers a wider span with the same number of weights.",
+			"why": "The source of the long receptive field."
+		},
+		"rf": {
+			"term": "Receptive field",
+			"abbr": null,
+			"definition": "The span of past inputs that can influence one output.",
+			"why": null
+		},
+		"mulaw": {
+			"term": "Mu-law companding",
+			"abbr": null,
+			"definition": "A curve that squashes loud amplitudes so 256 levels capture quiet sounds finely.",
+			"why": "Turns audio into a 256-way classification."
+		},
+		"ar": {
+			"term": "Autoregressive model",
+			"abbr": null,
+			"definition": "Generates a sequence one item at a time, each conditioned on the earlier ones.",
+			"why": null
+		},
+		"gate": {
+			"term": "Gated activation",
+			"abbr": null,
+			"definition": "Multiply a tanh output by a sigmoid gate, as in LSTMs.",
+			"why": null
+		},
+		"tts": {
+			"term": "Text-to-speech",
+			"abbr": null,
+			"definition": "Turning written text into spoken audio.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"p": {
+			"name": "Joint probability",
+			"tex": "p(x)",
+			"meaning": "Probability of the whole waveform.",
+			"shape": "scalar",
+			"analogy": "The odds of the whole recording."
+		},
+		"x": {
+			"name": "Audio sample",
+			"tex": "x_t",
+			"meaning": "Amplitude at time step t.",
+			"shape": "integer 0 to 255",
+			"analogy": "One tick of the waveform."
+		},
+		"L": {
+			"name": "Layers",
+			"tex": "L",
+			"meaning": "Number of dilated layers in a block.",
+			"shape": "integer",
+			"analogy": "Stack height."
+		},
+		"k": {
+			"name": "Kernel size",
+			"tex": "k",
+			"meaning": "Number of taps per filter.",
+			"shape": "integer",
+			"analogy": "Filter width."
+		},
+		"mu": {
+			"name": "Companding strength",
+			"tex": "\\mu",
+			"meaning": "Constant 255 in the mu-law curve.",
+			"shape": "scalar",
+			"analogy": "How aggressively loud sounds are squashed."
+		}
+	},
+	"equations": {
+		"ar": {
+			"number": 1,
+			"caption": "Autoregressive factorisation",
+			"tex": "\\htmlClass{s-p}{p(\\mathbf x)}=\\prod_{t=1}^{T}p(\\htmlClass{s-x}{x_t}\\mid x_1,\\ldots,x_{t-1})",
+			"plain": "The probability of a waveform is built from the chance of each sample given all earlier ones.",
+			"symbols": ["p", "x"],
+			"inPaper": "WaveNet implements each factor with causal convolutions. The model never sees the future, so it can be sampled step by step at generation time."
+		},
+		"mu": {
+			"number": 2,
+			"caption": "Mu-law curve",
+			"tex": "f(\\htmlClass{s-x}{x_t})=\\operatorname{sign}(\\htmlClass{s-x}{x_t})\\frac{\\ln(1+\\htmlClass{s-mu}{\\mu}|\\htmlClass{s-x}{x_t}|)}{\\ln(1+\\htmlClass{s-mu}{\\mu})}",
+			"plain": "Compress the amplitude so quiet details get more of the 256 levels.",
+			"symbols": ["x", "mu"],
+			"inPaper": "The compressed value is quantised to 256 classes. A softmax over them is easier to model than a continuous output and sounds better than plain linear quantisation."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Raw audio is long",
+			"paragraphs": [
+				"Natural audio at 16,000 samples a second needs a model that sees thousands of steps back. Earlier systems worked with hand-built features instead of the waveform."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "arch",
+			"title": "Dilated causal stacks",
+			"paragraphs": [
+				"The network uses {{causal|causal convolutions}} so each prediction depends only on the past. {{dil|Dilations}} of 1, 2, 4 and up to 512 repeat in blocks, so the {{rf|receptive field}} doubles with each layer.",
+				"Filters use {{gate|gated activations}} and residual links to train deep stacks."
+			],
+			"equation": "ar",
+			"callout": null
+		},
+		{
+			"id": "quant",
+			"title": "Predicting 256 levels",
+			"paragraphs": [
+				"The signal is passed through {{mulaw}} and each sample is classified into one of 256 values. This keeps the {{ar|autoregressive}} model simple."
+			],
+			"equation": "mu",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Speech and music",
+			"paragraphs": [
+				"Conditioned on text features for {{tts}}, listeners rated the output as more natural than the best earlier systems. Trained on music it produces realistic fragments."
+			],
+			"equation": null,
+			"callout": "Sampling is slow because each sample needs a forward pass, but training is parallel."
+		}
+	]
+}

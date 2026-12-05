@@ -1,0 +1,218 @@
+{
+	"readMinutes": 18,
+	"level": "Advanced",
+	"summary": "State space layers whose parameters depend on the current token can choose what to remember, and a fused scan keeps them fast.",
+	"problem": "Fixed-dynamics state space models cannot filter content, and attention costs quadratic time.",
+	"idea": "Make step size, input and output maps functions of the input.",
+	"result": "Matches or beats Transformers of twice the size on language, with linear scaling and fast generation.",
+	"prerequisites": [
+		{
+			"id": "ssm",
+			"title": "State space models",
+			"revision": "A hidden state evolves under a linear rule driven by the input, and an output is read from it."
+		},
+		{
+			"id": "rnn",
+			"title": "Recurrence",
+			"revision": "Carry a state forward step by step so the cost grows linearly with length."
+		},
+		{
+			"id": "scan",
+			"title": "Parallel scan",
+			"revision": "Compute running combinations of an associative operation in logarithmic depth on parallel hardware."
+		},
+		{
+			"id": "attn",
+			"title": "Attention cost",
+			"revision": "Self-attention compares every pair of positions, so cost grows with the square of length."
+		}
+	],
+	"glossary": {
+		"ssm": {
+			"term": "State space model",
+			"abbr": "SSM",
+			"definition": "A linear recurrence with a hidden state, used as a sequence layer.",
+			"why": null
+		},
+		"sel": {
+			"term": "Selection mechanism",
+			"abbr": null,
+			"definition": "Letting the model parameters depend on the current input, so it can ignore or keep tokens.",
+			"why": "The paper's main idea."
+		},
+		"zoh": {
+			"term": "Zero-order hold",
+			"abbr": null,
+			"definition": "A rule to turn a continuous system into discrete steps by holding the input constant across each step.",
+			"why": null
+		},
+		"delta": {
+			"term": "Step size",
+			"abbr": null,
+			"definition": "A learned size of each time step. Large means focus on this token and reset, small means ignore it.",
+			"why": null
+		},
+		"scan": {
+			"term": "Scan",
+			"abbr": null,
+			"definition": "A running accumulation across the sequence.",
+			"why": "Done in a fused, hardware-aware way."
+		},
+		"sram": {
+			"term": "Fast on-chip memory",
+			"abbr": null,
+			"definition": "Small, quick GPU memory. Keeping the state there avoids slow transfers.",
+			"why": null
+		},
+		"lti": {
+			"term": "Time-invariant",
+			"abbr": null,
+			"definition": "Parameters that do not change with position or input.",
+			"why": "What Mamba gives up to gain selectivity."
+		},
+		"copy": {
+			"term": "Selective copying",
+			"abbr": null,
+			"definition": "A task needing the model to remember some tokens and ignore filler.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"A": {
+			"name": "State matrix",
+			"tex": "A",
+			"meaning": "Continuous rule for how the state evolves.",
+			"shape": "N by N",
+			"analogy": "How memory decays."
+		},
+		"B": {
+			"name": "Input matrix",
+			"tex": "B",
+			"meaning": "How input writes to the state.",
+			"shape": "N",
+			"analogy": "The write port."
+		},
+		"C": {
+			"name": "Output matrix",
+			"tex": "C",
+			"meaning": "How the state is read out.",
+			"shape": "N",
+			"analogy": "The read port."
+		},
+		"D": {
+			"name": "Step size",
+			"tex": "\\Delta",
+			"meaning": "Time step used in discretisation.",
+			"shape": "scalar per channel",
+			"analogy": "Length of a tick."
+		},
+		"Ab": {
+			"name": "Discrete state matrix",
+			"tex": "\\bar A",
+			"meaning": "Discrete version of A.",
+			"shape": "N by N",
+			"analogy": "Decay per step."
+		},
+		"Bb": {
+			"name": "Discrete input matrix",
+			"tex": "\\bar B",
+			"meaning": "Discrete version of B.",
+			"shape": "N",
+			"analogy": "Write per step."
+		},
+		"hh": {
+			"name": "State",
+			"tex": "h_t",
+			"meaning": "Hidden state at step t.",
+			"shape": "vector, length N",
+			"analogy": "What is remembered."
+		},
+		"x": {
+			"name": "Input",
+			"tex": "x_t",
+			"meaning": "Input at step t.",
+			"shape": "scalar per channel",
+			"analogy": "The current token feature."
+		},
+		"y": {
+			"name": "Output",
+			"tex": "y_t",
+			"meaning": "Output at step t.",
+			"shape": "scalar per channel",
+			"analogy": "What the layer says."
+		}
+	},
+	"equations": {
+		"zoh": {
+			"number": 1,
+			"caption": "Discretise",
+			"tex": "\\htmlClass{s-Ab}{\\bar A}=\\exp(\\htmlClass{s-D}{\\Delta}\\htmlClass{s-A}{A}),\\quad \\htmlClass{s-Bb}{\\bar B}=(\\htmlClass{s-D}{\\Delta}\\htmlClass{s-A}{A})^{-1}\\bigl(\\exp(\\htmlClass{s-D}{\\Delta}\\htmlClass{s-A}{A})-I\\bigr)\\htmlClass{s-D}{\\Delta}\\htmlClass{s-B}{B}",
+			"plain": "Convert the continuous rule into one discrete step of size delta.",
+			"symbols": ["Ab", "Bb", "D", "A", "B"],
+			"inPaper": "Because delta is chosen per token, the amount of decay and writing is too. A big step lets the new token overwrite memory, a tiny one leaves memory alone."
+		},
+		"rec": {
+			"number": 2,
+			"caption": "Recurrent update",
+			"tex": "\\htmlClass{s-hh}{h_t}=\\htmlClass{s-Ab}{\\bar A}\\,\\htmlClass{s-hh}{h_{t-1}}+\\htmlClass{s-Bb}{\\bar B}\\,\\htmlClass{s-x}{x_t},\\qquad \\htmlClass{s-y}{y_t}=\\htmlClass{s-C}{C}\\,\\htmlClass{s-hh}{h_t}",
+			"plain": "The new state is the old state decayed plus the new input, and the output reads the state.",
+			"symbols": ["hh", "Ab", "Bb", "x", "y", "C"],
+			"inPaper": "Constant memory per step makes generation cheap. Since the maps vary with the input, the convolution trick no longer applies, hence the custom scan."
+		},
+		"sel": {
+			"number": 3,
+			"caption": "Selective parameters",
+			"tex": "\\htmlClass{s-B}{B}=s_B(\\htmlClass{s-x}{x_t}),; \\htmlClass{s-C}{C}=s_C(\\htmlClass{s-x}{x_t}),; \\htmlClass{s-D}{\\Delta}=\\operatorname{softplus}(s_\\Delta(\\htmlClass{s-x}{x_t}))",
+			"plain": "Small learned maps of the current input produce the write, read and step size.",
+			"symbols": ["B", "C", "D", "x"],
+			"inPaper": "This is the selection mechanism. It lets the model ignore filler and keep what matters, which fixed-dynamics models cannot do."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Why not just attention?",
+			"paragraphs": [
+				"Transformers work well but cost grows quadratically with length. Earlier {{ssm|state space models}} are linear but are {{lti|time-invariant}}, so they treat every token alike."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "select",
+			"title": "Selection",
+			"paragraphs": [
+				"Mamba lets {{sel|selection}} decide, per token, how the state is written, read and decayed. On {{copy|selective copying}} tasks this solves what fixed models fail."
+			],
+			"equation": "sel",
+			"callout": null
+		},
+		{
+			"id": "disc",
+			"title": "Discretising",
+			"paragraphs": [
+				"The continuous system is converted with a {{zoh}} rule using a learned {{delta|step size}}."
+			],
+			"equation": "zoh",
+			"callout": null
+		},
+		{
+			"id": "rec",
+			"title": "Recurrence and fast scan",
+			"paragraphs": [
+				"The update is a simple recurrence. Because it no longer reduces to a convolution, the authors write a fused {{scan}} that keeps the expanded state in {{sram}}."
+			],
+			"equation": "rec",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Mamba matches Transformers about twice its size on language modelling and wins on DNA and audio. Throughput is several times higher at inference."
+			],
+			"equation": null,
+			"callout": "It is attention-free: just stacked blocks with a gated SSM."
+		}
+	]
+}

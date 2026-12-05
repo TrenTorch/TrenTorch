@@ -1,0 +1,236 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "A small student network is trained to copy the softened probabilities of a large teacher, picking up knowledge hidden in the wrong-answer scores.",
+	"problem": "Big models and ensembles are accurate but too heavy to deploy.",
+	"idea": "Train a small model on the teacher's temperature-softened outputs.",
+	"result": "A small net recovers most of the teacher's accuracy, including on classes it never saw labelled.",
+	"prerequisites": [
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Softmax turns a vector of scores into probabilities that sum to 1. Bigger scores get bigger probabilities."
+		},
+		{
+			"id": "xent",
+			"title": "Cross-entropy loss",
+			"revision": "It measures how far predicted probabilities are from a target distribution. It is lowest when they match."
+		},
+		{
+			"id": "logits",
+			"title": "Logits",
+			"revision": "The raw scores a network produces before softmax. Their differences set the probabilities."
+		},
+		{
+			"id": "ensemble",
+			"title": "Ensembles",
+			"revision": "Averaging several models usually beats one, but costs more at inference time."
+		}
+	],
+	"glossary": {
+		"ensemble": {
+			"term": "Ensemble",
+			"abbr": null,
+			"definition": "Several models whose predictions are averaged. More accurate than one model but slower and larger.",
+			"why": null
+		},
+		"teacher": {
+			"term": "Teacher",
+			"abbr": null,
+			"definition": "The large, accurate model or ensemble whose behaviour is copied.",
+			"why": null
+		},
+		"student": {
+			"term": "Student",
+			"abbr": null,
+			"definition": "The small model trained to reproduce the teacher.",
+			"why": null
+		},
+		"temp": {
+			"term": "Temperature",
+			"abbr": null,
+			"definition": "A number that divides the logits before softmax. Higher values flatten the probabilities.",
+			"why": "The knob that reveals the teacher's hidden detail."
+		},
+		"soft": {
+			"term": "Soft targets",
+			"abbr": null,
+			"definition": "The teacher's full probability vector, as opposed to a single correct label.",
+			"why": null
+		},
+		"hard": {
+			"term": "Hard label",
+			"abbr": null,
+			"definition": "The one correct class for an example, written as a one-hot vector.",
+			"why": null
+		},
+		"dark": {
+			"term": "Dark knowledge",
+			"abbr": null,
+			"definition": "The information in the small probabilities of wrong classes, such as a 2 looking a bit like a 3.",
+			"why": null
+		},
+		"logit": {
+			"term": "Logit",
+			"abbr": null,
+			"definition": "A raw score a network gives each class before softmax.",
+			"why": null
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "A function that turns scores into probabilities that sum to 1.",
+			"why": null
+		},
+		"xent": {
+			"term": "Cross-entropy",
+			"abbr": null,
+			"definition": "A loss that is small when predicted probabilities match the target distribution.",
+			"why": null
+		},
+		"mnist": {
+			"term": "MNIST",
+			"abbr": "Modified National Institute of Standards and Technology",
+			"definition": "70,000 small images of handwritten digits, a classic benchmark.",
+			"why": "Used to show the student learning an unseen digit."
+		},
+		"specialist": {
+			"term": "Specialist model",
+			"abbr": null,
+			"definition": "A model trained on a confusable subset of classes to complement a generalist.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"q": {
+			"name": "Soft probability",
+			"tex": "q_i",
+			"meaning": "Probability for class i after softmax with temperature.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "A confidence score for class i."
+		},
+		"z": {
+			"name": "Logit",
+			"tex": "z_i",
+			"meaning": "Raw score for class i.",
+			"shape": "scalar",
+			"analogy": "The unnormalised vote."
+		},
+		"T": {
+			"name": "Temperature",
+			"tex": "T",
+			"meaning": "Softening factor. T = 1 is the normal softmax.",
+			"shape": "scalar, at least 1",
+			"analogy": "A dimmer that blurs the scores."
+		},
+		"L": {
+			"name": "Total loss",
+			"tex": "\\mathcal{L}",
+			"meaning": "Weighted sum of soft and hard losses.",
+			"shape": "scalar",
+			"analogy": "The student's report card."
+		},
+		"al": {
+			"name": "Mix weight",
+			"tex": "\\alpha",
+			"meaning": "Share given to the soft-target term.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "How much to listen to the teacher."
+		},
+		"ps": {
+			"name": "Student soft output",
+			"tex": "p^{s}_T",
+			"meaning": "Student probabilities at temperature T.",
+			"shape": "vector, length C",
+			"analogy": "The student's softened answer."
+		},
+		"pt": {
+			"name": "Teacher soft output",
+			"tex": "p^{t}_T",
+			"meaning": "Teacher probabilities at temperature T.",
+			"shape": "vector, length C",
+			"analogy": "The teacher's softened answer."
+		},
+		"y": {
+			"name": "Hard label",
+			"tex": "y",
+			"meaning": "Correct class as a one-hot vector.",
+			"shape": "vector, length C",
+			"analogy": "The answer key."
+		},
+		"p1": {
+			"name": "Student normal output",
+			"tex": "p^{s}_1",
+			"meaning": "Student probabilities at temperature 1.",
+			"shape": "vector, length C",
+			"analogy": "The student's everyday answer."
+		}
+	},
+	"equations": {
+		"sm": {
+			"number": 1,
+			"caption": "Softmax with temperature",
+			"tex": "\\htmlClass{s-q}{q_i}=\\frac{\\exp(\\htmlClass{s-z}{z_i}/\\htmlClass{s-T}{T})}{\\sum_j\\exp(\\htmlClass{s-z}{z_j}/\\htmlClass{s-T}{T})}",
+			"plain": "Divide every score by a temperature before normalising, so a larger temperature gives a flatter distribution.",
+			"symbols": ["q", "z", "T"],
+			"inPaper": "At normal temperature the teacher is nearly certain, which hides its sense of which wrong classes are close. Raising the temperature exposes those relative sizes so the student can learn from them."
+		},
+		"loss": {
+			"number": 2,
+			"caption": "Distillation loss",
+			"tex": "\\htmlClass{s-L}{\\mathcal{L}}=\\htmlClass{s-al}{\\alpha}\\,\\htmlClass{s-T}{T}^2\\,H(\\htmlClass{s-pt}{p^{t}_T},\\htmlClass{s-ps}{p^{s}_T})+(1-\\htmlClass{s-al}{\\alpha})\\,H(\\htmlClass{s-y}{y},\\htmlClass{s-p1}{p^{s}_1})",
+			"plain": "Match the teacher at high temperature and the true label at normal temperature, and blend the two.",
+			"symbols": ["L", "al", "T", "pt", "ps", "y", "p1"],
+			"inPaper": "Soft-target gradients shrink by about 1/T squared, so that term is multiplied by T squared to keep both parts balanced. Here H is cross-entropy; the paper found a small weight on the hard-label term works best."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Deploying big models",
+			"paragraphs": [
+				"An {{ensemble}} or a huge net predicts well but is expensive to serve. The aim is to compress it into one small model without losing most of the accuracy."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "knowledge",
+			"title": "What a teacher knows",
+			"paragraphs": [
+				"A trained {{teacher}} assigns tiny but meaningful probabilities to wrong classes. That {{dark|dark knowledge}} says how classes relate, and a {{hard|hard label}} throws it away.",
+				"The {{student}} is trained to match the teacher's {{soft|soft targets}} instead."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "temperature",
+			"title": "Softening with temperature",
+			"paragraphs": [
+				"Dividing the {{logit|logits}} by a {{temp|temperature}} before {{softmax}} flattens the probabilities so the small ones become visible."
+			],
+			"equation": "sm",
+			"callout": null
+		},
+		{
+			"id": "loss",
+			"title": "The training objective",
+			"paragraphs": [
+				"The student minimises a blend of {{xent|cross-entropy}} against the teacher at high temperature and against the true label at temperature 1."
+			],
+			"equation": "loss",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Experiments",
+			"paragraphs": [
+				"On {{mnist}}, a student told nothing about the digit 3 still classified most 3s correctly after matching a teacher's soft outputs. A speech recogniser distilled from an ensemble kept most of the ensemble's gain.",
+				"The paper also proposes {{specialist}} models for confusable classes, trained alongside a generalist."
+			],
+			"equation": null,
+			"callout": "Soft targets act as a rich training signal, which is why students can learn from less data."
+		}
+	]
+}

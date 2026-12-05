@@ -1,0 +1,229 @@
+{
+	"readMinutes": 19,
+	"level": "Advanced",
+	"summary": "One network guides Monte Carlo tree search and is trained from the search's own results via self-play, mastering chess, shogi and Go from the rules alone.",
+	"problem": "Strong game programs relied on hand-tuned evaluation and domain knowledge.",
+	"idea": "Let a policy-value network steer a tree search and learn from the games it plays against itself.",
+	"result": "Beat world-champion programs in all three games after hours of self-play.",
+	"prerequisites": [
+		{
+			"id": "mcts",
+			"title": "Tree search",
+			"revision": "Search plays out many possible futures from the current position. It spends more effort on promising moves."
+		},
+		{
+			"id": "selfplay",
+			"title": "Self-play",
+			"revision": "The agent plays against its own current version, generating training games without any human data."
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax and cross-entropy",
+			"revision": "Softmax turns scores into probabilities. Cross-entropy measures how well predicted probabilities match a target distribution."
+		}
+	],
+	"glossary": {
+		"policy": {
+			"term": "Policy",
+			"abbr": null,
+			"definition": "The agent's rule for choosing actions, usually a network that outputs action probabilities.",
+			"why": "Output as move priors that guide the search."
+		},
+		"valuefn": {
+			"term": "Value function",
+			"abbr": null,
+			"definition": "The expected return from a state if the agent keeps following its policy.",
+			"why": "Output as the predicted game result."
+		},
+		"reward": {
+			"term": "Reward",
+			"abbr": null,
+			"definition": "A number the environment hands back after each action. It says how good that step was.",
+			"why": null
+		},
+		"entropy": {
+			"term": "Entropy",
+			"abbr": null,
+			"definition": "A measure of how spread out a probability distribution is. High entropy means the policy stays random and keeps exploring.",
+			"why": null
+		},
+		"sgd": {
+			"term": "Gradient descent",
+			"abbr": null,
+			"definition": "Adjust parameters a little in the direction that lowers a loss.",
+			"why": null
+		},
+		"mcts": {
+			"term": "Monte Carlo tree search",
+			"abbr": "MCTS",
+			"definition": "A search that builds a tree of positions by repeatedly simulating moves and averaging the results.",
+			"why": "The planner at the heart of AlphaZero."
+		},
+		"puct": {
+			"term": "PUCT",
+			"abbr": "Predictor + Upper Confidence bounds applied to Trees",
+			"definition": "A rule for choosing which move to explore next, balancing the average result so far with a prior and a bonus for rarely tried moves.",
+			"why": null
+		},
+		"selfplay": {
+			"term": "Self-play",
+			"abbr": null,
+			"definition": "Generating training games by letting the agent play against itself.",
+			"why": "The only source of data."
+		},
+		"visit": {
+			"term": "Visit count",
+			"abbr": null,
+			"definition": "How many times the search tried a move from a position.",
+			"why": "Becomes the training target for the policy."
+		},
+		"dirichlet": {
+			"term": "Dirichlet noise",
+			"abbr": null,
+			"definition": "Random noise drawn from a Dirichlet distribution and mixed into the priors at the root to force some exploration.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"q": {
+			"name": "Mean action value",
+			"tex": "Q(s,a)",
+			"meaning": "Average result of simulations that took move a.",
+			"shape": "scalar",
+			"analogy": "Track record of the move."
+		},
+		"p": {
+			"name": "Prior probability",
+			"tex": "P(s,a)",
+			"meaning": "Network's initial belief that move a is good.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "Gut feeling."
+		},
+		"n": {
+			"name": "Visit count",
+			"tex": "N(s,a)",
+			"meaning": "Times the search has tried move a.",
+			"shape": "integer",
+			"analogy": "Times tried."
+		},
+		"c": {
+			"name": "Exploration constant",
+			"tex": "c_{\\text{puct}}",
+			"meaning": "Weight of the exploration bonus.",
+			"shape": "scalar",
+			"analogy": "Curiosity dial."
+		},
+		"z": {
+			"name": "Game outcome",
+			"tex": "z",
+			"meaning": "Final result of a self-play game: win, draw or loss.",
+			"shape": "scalar in -1 to 1",
+			"analogy": "The final score."
+		},
+		"v": {
+			"name": "Predicted value",
+			"tex": "v",
+			"meaning": "Network's estimate of the outcome from the position.",
+			"shape": "scalar in -1 to 1",
+			"analogy": "Who looks to be winning."
+		},
+		"pi": {
+			"name": "Search policy",
+			"tex": "\\boldsymbol{\\pi}",
+			"meaning": "Move probabilities from search visit counts.",
+			"shape": "vector over moves",
+			"analogy": "What deliberation concluded."
+		},
+		"pp": {
+			"name": "Network policy",
+			"tex": "\\mathbf{p}",
+			"meaning": "Network's move probabilities.",
+			"shape": "vector over moves",
+			"analogy": "Gut feeling."
+		},
+		"cr": {
+			"name": "Regularisation weight",
+			"tex": "c",
+			"meaning": "Strength of the weight penalty.",
+			"shape": "scalar, small",
+			"analogy": "How much to keep weights modest."
+		},
+		"th": {
+			"name": "Network weights",
+			"tex": "\\theta",
+			"meaning": "All parameters of the network.",
+			"shape": "vector",
+			"analogy": "The brain."
+		}
+	},
+	"equations": {
+		"puct": {
+			"number": 1,
+			"caption": "Move selection",
+			"tex": "a=\\arg\\max_{a}\\Big(\\htmlClass{s-q}{Q(s,a)}+\\htmlClass{s-c}{c_{\\text{puct}}}\\,\\htmlClass{s-p}{P(s,a)}\\,\\frac{\\sqrt{\\sum_b N(s,b)}}{1+\\htmlClass{s-n}{N(s,a)}}\\Big)",
+			"plain": "Pick the move with the best mix of its average result and an exploration bonus that favours likely, rarely tried moves.",
+			"symbols": ["q", "c", "p", "n"],
+			"inPaper": "Inside each simulation the search follows this rule down the tree, so the network's priors focus effort on plausible moves while the bonus shrinks as a move is tried more often."
+		},
+		"loss": {
+			"number": 2,
+			"caption": "Training loss",
+			"tex": "l=(\\htmlClass{s-z}{z}-\\htmlClass{s-v}{v})^2-\\htmlClass{s-pi}{\\boldsymbol{\\pi}}^{\\top}\\log \\htmlClass{s-pp}{\\mathbf{p}}+\\htmlClass{s-cr}{c}\\lVert\\htmlClass{s-th}{\\theta}\\rVert^2",
+			"plain": "Make the value match the game outcome, make the move probabilities match the search's choices, and keep weights small.",
+			"symbols": ["z", "v", "pi", "pp", "cr", "th"],
+			"inPaper": "The search acts as a policy improvement step: its visit counts are a better move distribution than the raw network output, and the network learns to imitate it. Better network then gives better search, a loop that needs no human games."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Top chess and shogi engines used handcrafted evaluation functions and deep search tuned by experts for each game.",
+				"The question is whether a single general algorithm, given only the rules, can learn all of them from scratch."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Network plus search",
+			"paragraphs": [
+				"A neural network takes a board and outputs move {{policy|probabilities}} and a {{valuefn|value}}. These guide {{mcts|MCTS}}, which in turn produces stronger moves than the network alone.",
+				"Games are generated by {{selfplay}} and the network is trained on them, with no human data or opening books."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "search",
+			"title": "How search chooses moves",
+			"paragraphs": [
+				"At each node the search picks a move with a {{puct}} rule, shown below. It prefers moves with good results, high priors or few {{visit|visits}}.",
+				"At the root, {{dirichlet|noise}} is mixed into the priors so that new moves are tried."
+			],
+			"equation": "puct",
+			"callout": null
+		},
+		{
+			"id": "train",
+			"title": "Learning from search",
+			"paragraphs": [
+				"After each move, the {{visit|visit counts}} are turned into a target policy, and the final game result is the value target.",
+				"Training minimises a combined loss with {{sgd|gradient descent}}."
+			],
+			"equation": "loss",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Experiments and takeaways",
+			"paragraphs": [
+				"Within a few hours the system beat top engines in chess and shogi, and a leading Go program, with the same settings across games.",
+				"The takeaway is that search and learning reinforce each other, and that a general method can surpass decades of game-specific engineering."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

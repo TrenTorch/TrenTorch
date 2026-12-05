@@ -1,0 +1,226 @@
+{
+	"readMinutes": 16,
+	"level": "Advanced",
+	"summary": "A deterministic actor and a Q-critic, each with a slowly updated target copy, learn continuous control off-policy from replayed data.",
+	"problem": "Q-learning needs a max over actions, which is impractical when actions are continuous.",
+	"idea": "Learn an actor that outputs the best action directly and train it through the critic.",
+	"result": "Solved more than twenty simulated physics tasks, some directly from pixels.",
+	"prerequisites": [
+		{
+			"id": "dpg",
+			"title": "Deterministic policy",
+			"revision": "The actor maps a state straight to one action instead of a distribution. The critic tells it which way to move that action."
+		},
+		{
+			"id": "dqn",
+			"title": "DQN tricks",
+			"revision": "A replay memory and a target network make bootstrapped Q-learning stable with neural networks."
+		},
+		{
+			"id": "explore",
+			"title": "Exploration noise",
+			"revision": "A deterministic actor never tries anything new on its own, so noise is added to its action during training."
+		}
+	],
+	"glossary": {
+		"qlearning": {
+			"term": "Q-learning",
+			"abbr": null,
+			"definition": "Learn Q-values by pushing each estimate toward the reward plus the best next estimate.",
+			"why": null
+		},
+		"actorcritic": {
+			"term": "Actor-critic",
+			"abbr": null,
+			"definition": "Two parts trained together: an actor that picks actions and a critic that estimates values to guide it.",
+			"why": null
+		},
+		"qvalue": {
+			"term": "Q-value",
+			"abbr": null,
+			"definition": "The expected return from taking a given action in a given state and acting well afterwards.",
+			"why": null
+		},
+		"continuous": {
+			"term": "Continuous action",
+			"abbr": null,
+			"definition": "An action that is a real number, such as a torque, rather than one choice from a short list.",
+			"why": "The reason the max over actions cannot be enumerated."
+		},
+		"replay": {
+			"term": "Experience replay",
+			"abbr": null,
+			"definition": "A memory of past transitions from which random mini-batches are drawn, breaking the order of the data.",
+			"why": null
+		},
+		"targetnet": {
+			"term": "Target network",
+			"abbr": null,
+			"definition": "A slowly changing copy of the network used only to compute training targets, so the targets do not shift on every step.",
+			"why": "Both actor and critic get one."
+		},
+		"offpolicy": {
+			"term": "Off-policy learning",
+			"abbr": null,
+			"definition": "Learning from data that was collected by a different (older or exploratory) policy than the one being improved.",
+			"why": null
+		},
+		"bootstrap": {
+			"term": "Bootstrapping",
+			"abbr": null,
+			"definition": "Building a target from your own current estimate of a later state instead of waiting for the real outcome.",
+			"why": null
+		},
+		"discount": {
+			"term": "Discount factor",
+			"abbr": null,
+			"definition": "A number just below 1 that shrinks future rewards, so near-term reward matters more.",
+			"why": null
+		},
+		"policy": {
+			"term": "Policy",
+			"abbr": null,
+			"definition": "The agent's rule for choosing actions, usually a network that outputs action probabilities.",
+			"why": null
+		},
+		"ou": {
+			"term": "Ornstein-Uhlenbeck noise",
+			"abbr": "OU noise",
+			"definition": "Random noise in which each value drifts back toward zero but is correlated with the previous one, so it moves smoothly.",
+			"why": "Used to explore physical control tasks."
+		},
+		"polyak": {
+			"term": "Soft update",
+			"abbr": null,
+			"definition": "Move a copy of the weights only a small fraction of the way toward the live weights each step.",
+			"why": "How target networks are updated here."
+		}
+	},
+	"symbols": {
+		"y": {
+			"name": "Critic target",
+			"tex": "y_i",
+			"meaning": "Value the critic is trained toward.",
+			"shape": "scalar",
+			"analogy": "Grade to aim for."
+		},
+		"r": {
+			"name": "Reward",
+			"tex": "r_i",
+			"meaning": "Reward from the sampled transition.",
+			"shape": "scalar",
+			"analogy": "Points this step."
+		},
+		"g": {
+			"name": "Discount factor",
+			"tex": "\\gamma",
+			"meaning": "Weight on the future.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "Patience."
+		},
+		"qp": {
+			"name": "Target critic",
+			"tex": "Q'",
+			"meaning": "Slow copy of the critic.",
+			"shape": "function",
+			"analogy": "Stable judge."
+		},
+		"mp": {
+			"name": "Target actor",
+			"tex": "\\mu'",
+			"meaning": "Slow copy of the actor.",
+			"shape": "function",
+			"analogy": "Stable chooser."
+		},
+		"tp": {
+			"name": "Target weights",
+			"tex": "\\theta'",
+			"meaning": "Weights of a target network.",
+			"shape": "vector",
+			"analogy": "The slow copy."
+		},
+		"th": {
+			"name": "Live weights",
+			"tex": "\\theta",
+			"meaning": "Weights of the trained network.",
+			"shape": "vector",
+			"analogy": "The fast learner."
+		},
+		"tau": {
+			"name": "Update rate",
+			"tex": "\\tau",
+			"meaning": "Fraction of the live weights mixed in each step, much less than 1.",
+			"shape": "scalar, e.g. 0.001",
+			"analogy": "A pinch of change."
+		}
+	},
+	"equations": {
+		"ct": {
+			"number": 1,
+			"caption": "Critic target",
+			"tex": "\\htmlClass{s-y}{y_i}=\\htmlClass{s-r}{r_i}+\\htmlClass{s-g}{\\gamma}\\,\\htmlClass{s-qp}{Q'}\\big(s_{i+1},\\htmlClass{s-mp}{\\mu'}(s_{i+1})\\big)",
+			"plain": "Reward plus the discounted value the target critic gives to the action the target actor would take next.",
+			"symbols": ["y", "r", "g", "qp", "mp"],
+			"inPaper": "Instead of a max over actions, the target actor supplies the next action, which works for continuous controls. Both parts are slow copies, which keeps the target from chasing itself."
+		},
+		"soft": {
+			"number": 2,
+			"caption": "Soft target update",
+			"tex": "\\htmlClass{s-tp}{\\theta'}\\leftarrow \\htmlClass{s-tau}{\\tau}\\,\\htmlClass{s-th}{\\theta}+(1-\\htmlClass{s-tau}{\\tau})\\,\\htmlClass{s-tp}{\\theta'}",
+			"plain": "Each target weight moves a tiny step toward the live weight.",
+			"symbols": ["tp", "tau", "th"],
+			"inPaper": "Unlike DQN's occasional hard copy, targets here change smoothly every step. This makes the learning problem look more like ordinary supervised regression and is a big reason training stays stable."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"{{qlearning}} chooses actions by taking a max over {{qvalue|Q-values}}, which is impractical for {{continuous|continuous actions}} such as torques.",
+				"Discretising the actions loses precision and explodes in size for robots with many joints."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Actor and critic",
+			"paragraphs": [
+				"An {{actorcritic|actor}} outputs one action for each state and the critic scores state-action pairs. The actor is improved by following the critic's gradient with respect to the action.",
+				"Learning is {{offpolicy|off-policy}} from {{replay|replayed}} transitions, as in DQN."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "method",
+			"title": "Targets and updates",
+			"paragraphs": [
+				"The critic is trained on a {{bootstrap|bootstrapped}} target built from copies of both networks.",
+				"Those copies track the live networks by a {{polyak|soft update}} with a small rate."
+			],
+			"equation": "ct",
+			"callout": null
+		},
+		{
+			"id": "soft",
+			"title": "Soft target update",
+			"paragraphs": [
+				"The slow copies make the target change gradually, avoiding the oscillations of hard copies."
+			],
+			"equation": "soft",
+			"callout": "To explore, the actor's output gets {{ou|OU noise}} added during training."
+		},
+		{
+			"id": "results",
+			"title": "Experiments and takeaways",
+			"paragraphs": [
+				"With one set of hyper-parameters the method solved over twenty simulated tasks, including walking and car driving, with some learned directly from pixels.",
+				"The takeaway is that DQN's stabilising tricks carry over to continuous actions when paired with a deterministic actor."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

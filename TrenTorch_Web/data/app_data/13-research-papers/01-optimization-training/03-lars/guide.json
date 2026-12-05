@@ -1,0 +1,176 @@
+{
+	"readMinutes": 18,
+	"level": "Intermediate",
+	"summary": "LARS sets each layer's learning rate from the ratio of its weight norm to its gradient norm, so huge batches stay stable.",
+	"problem": "Very large batches need big learning rates, which make training diverge.",
+	"idea": "Scale each layer's step by how large its weights are relative to its gradient.",
+	"result": "Stable AlexNet and ResNet training with batches up to 32K.",
+	"prerequisites": [
+		{
+			"id": "sgd",
+			"title": "Gradient descent & SGD",
+			"revision": "Parameters move a small step against the gradient of the loss. SGD estimates that gradient from a small random batch of data."
+		},
+		{
+			"id": "batch",
+			"title": "Batch size",
+			"revision": "The number of examples used to estimate one gradient. Bigger batches use more hardware in parallel but need bigger steps to make progress."
+		},
+		{
+			"id": "norm",
+			"title": "Vector norm",
+			"revision": "The length of a vector, the square root of the sum of squared entries. It measures how large a set of weights or gradients is."
+		},
+		{
+			"id": "momentum",
+			"title": "Momentum",
+			"revision": "A running average of past updates that smooths noise and keeps travelling in consistent directions."
+		}
+	],
+	"glossary": {
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The vector of slopes that says how the loss changes when each parameter is nudged.",
+			"why": null
+		},
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "Training by nudging parameters a little after each small batch of data, against the gradient.",
+			"why": null
+		},
+		"largebatch": {
+			"term": "Large-batch training",
+			"abbr": null,
+			"definition": "Using thousands of examples per step so many machines can work together.",
+			"why": "The setting the paper targets."
+		},
+		"norm": {
+			"term": "Norm",
+			"abbr": null,
+			"definition": "The overall size of a vector, the square root of the sum of its squared entries.",
+			"why": null
+		},
+		"trust": {
+			"term": "Trust ratio",
+			"abbr": null,
+			"definition": "The ratio of a layer's weight norm to its gradient norm. It says how big a step is safe for that layer.",
+			"why": "LARS multiplies the step by it."
+		},
+		"warmup": {
+			"term": "Warm-up",
+			"abbr": null,
+			"definition": "Starting with a small learning rate and raising it over the first steps.",
+			"why": null
+		},
+		"layer": {
+			"term": "Layer-wise learning rate",
+			"abbr": null,
+			"definition": "A separate learning rate for each layer instead of one for the whole network.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"w": {
+			"name": "Layer weights",
+			"tex": "w^l",
+			"meaning": "All the weights of layer l.",
+			"shape": "tensor",
+			"analogy": "The layer's position."
+		},
+		"g": {
+			"name": "Layer gradient",
+			"tex": "\\nabla L(w^l)",
+			"meaning": "Gradient of the loss with respect to layer l.",
+			"shape": "same as weights",
+			"analogy": "The slope for that layer."
+		},
+		"eta": {
+			"name": "Trust coefficient",
+			"tex": "\\eta",
+			"meaning": "A small constant controlling how much a layer may change per step.",
+			"shape": "scalar, about 0.001",
+			"analogy": "How bold each layer may be."
+		},
+		"beta": {
+			"name": "Weight decay",
+			"tex": "\\beta",
+			"meaning": "Strength of weight decay folded into the denominator.",
+			"shape": "scalar",
+			"analogy": "A leash on the weights."
+		},
+		"lam": {
+			"name": "Local rate",
+			"tex": "\\lambda^l",
+			"meaning": "Learning rate of layer l.",
+			"shape": "scalar",
+			"analogy": "A personal stride length."
+		},
+		"gam": {
+			"name": "Global rate",
+			"tex": "\\gamma",
+			"meaning": "The base learning rate set by the schedule.",
+			"shape": "scalar",
+			"analogy": "The overall speed dial."
+		}
+	},
+	"equations": {
+		"local": {
+			"number": 1,
+			"caption": "Layer trust ratio",
+			"tex": "\\htmlClass{s-lam}{\\lambda^l}=\\htmlClass{s-eta}{\\eta}\\,\\frac{\\lVert \\htmlClass{s-w}{w^l}\\rVert}{\\lVert \\htmlClass{s-g}{\\nabla L(w^l)}\\rVert+\\htmlClass{s-beta}{\\beta}\\lVert \\htmlClass{s-w}{w^l}\\rVert}",
+			"plain": "A layer's own rate is its weight size divided by its gradient size, with a small allowance for decay.",
+			"symbols": ["lam", "eta", "w", "g", "beta"],
+			"inPaper": "Layers whose gradients are large compared with their weights get a small rate, and the reverse. This keeps every layer's relative update about the same size, which is what prevents divergence when the global rate is raised for a big batch."
+		},
+		"step": {
+			"number": 2,
+			"caption": "Layer-wise step",
+			"tex": "\\Delta \\htmlClass{s-w}{w^l}=\\htmlClass{s-gam}{\\gamma}\\,\\htmlClass{s-lam}{\\lambda^l}\\,\\htmlClass{s-g}{\\nabla L(w^l)}",
+			"plain": "Each layer moves against its gradient by the global rate times its own local rate.",
+			"symbols": ["w", "gam", "lam", "g"],
+			"inPaper": "The global rate follows a schedule such as polynomial decay with warm-up, and the local rate adjusts it layer by layer. Momentum is then applied to this scaled step."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"{{largebatch|Large-batch training}} spreads work over many machines, but scaling the learning rate with the batch size eventually causes divergence. {{warmup|Warm-up}} helps only part of the way.",
+				"The authors observe that the ratio of weight size to {{gradient}} size differs a lot between layers, so one rate cannot suit all."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "ratio",
+			"title": "A rate for each layer",
+			"paragraphs": [
+				"LARS computes a {{layer|layer-wise learning rate}} from the {{norm|norms}} of that layer's weights and gradient. This {{trust|trust ratio}} lets a layer move only a small fraction of its own size per step."
+			],
+			"equation": "local",
+			"callout": null
+		},
+		{
+			"id": "update",
+			"title": "Using it in training",
+			"paragraphs": [
+				"The local rate rescales the gradient before {{sgd}} with momentum is applied. A global schedule still sets the overall speed."
+			],
+			"equation": "step",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"With LARS the authors train AlexNet with batch 8K and ResNet-50 with batch 32K on ImageNet, losing little accuracy.",
+				"Batch Normalization makes AlexNet easier to scale, which is why the paper uses the variant with it."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

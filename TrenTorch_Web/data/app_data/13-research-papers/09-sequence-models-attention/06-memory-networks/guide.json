@@ -1,0 +1,162 @@
+{
+	"readMinutes": 15,
+	"level": "Intermediate",
+	"summary": "A model stores facts as embedded memories, finds the ones that match a question, and can chain several lookups to answer.",
+	"problem": "Question answering needs long-term storage that RNN states lack.",
+	"idea": "Embed facts, score them against the question, then read the best.",
+	"result": "Beats RNN and LSTM baselines on synthetic question answering needing one or two supporting facts.",
+	"prerequisites": [
+		{
+			"id": "embed",
+			"title": "Embeddings",
+			"revision": "Learned vectors that represent words or sentences so similar items sit close together."
+		},
+		{
+			"id": "dot",
+			"title": "Dot-product similarity",
+			"revision": "Multiplying two vectors entry by entry and summing measures how aligned they are."
+		},
+		{
+			"id": "hinge",
+			"title": "Ranking loss",
+			"revision": "Train so the correct item scores higher than wrong ones by at least a margin."
+		}
+	],
+	"glossary": {
+		"mem": {
+			"term": "Memory",
+			"abbr": null,
+			"definition": "An array of stored facts, each kept as a vector.",
+			"why": null
+		},
+		"igen": {
+			"term": "I, G, O, R components",
+			"abbr": null,
+			"definition": "The four modules: turn input into features, update memory, produce output features, and write the response.",
+			"why": null
+		},
+		"hop": {
+			"term": "Hop",
+			"abbr": null,
+			"definition": "One lookup in memory. Chaining hops lets the model combine facts.",
+			"why": "The two-hop case handles questions needing two facts."
+		},
+		"embed": {
+			"term": "Embedding",
+			"abbr": null,
+			"definition": "A learned vector for a word or sentence.",
+			"why": null
+		},
+		"margin": {
+			"term": "Margin ranking loss",
+			"abbr": null,
+			"definition": "Penalise the model unless the correct answer beats every wrong one by a fixed gap.",
+			"why": null
+		},
+		"supp": {
+			"term": "Supporting fact",
+			"abbr": null,
+			"definition": "A stored sentence that is needed to answer the question.",
+			"why": null
+		},
+		"bow": {
+			"term": "Bag of words",
+			"abbr": null,
+			"definition": "Representing a sentence by the words it contains, ignoring order.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "Question",
+			"tex": "x",
+			"meaning": "The input text of the question.",
+			"shape": "bag of words",
+			"analogy": "What is being asked."
+		},
+		"m": {
+			"name": "Memory item",
+			"tex": "m_i",
+			"meaning": "One stored fact.",
+			"shape": "bag of words",
+			"analogy": "A card in the file."
+		},
+		"U": {
+			"name": "Embedding matrix",
+			"tex": "U",
+			"meaning": "Learned map from words to vectors.",
+			"shape": "matrix",
+			"analogy": "The dictionary of meanings."
+		},
+		"s": {
+			"name": "Match score",
+			"tex": "s_O(x,m_i)",
+			"meaning": "How well memory i matches the question.",
+			"shape": "scalar",
+			"analogy": "A relevance mark."
+		},
+		"o1": {
+			"name": "Best memory",
+			"tex": "o_1",
+			"meaning": "The index of the highest scoring memory.",
+			"shape": "integer",
+			"analogy": "The page pulled from the file."
+		}
+	},
+	"equations": {
+		"score": {
+			"number": 1,
+			"caption": "Memory match score",
+			"tex": "\\htmlClass{s-s}{s_O(x,m_i)}=\\Phi(\\htmlClass{s-x}{x})^{\\top}\\htmlClass{s-U}{U^{\\top}U}\\,\\Phi(\\htmlClass{s-m}{m_i})",
+			"plain": "The question and each memory are embedded and compared by an inner product.",
+			"symbols": ["s", "x", "U", "m"],
+			"inPaper": "Both sides use the same learned embedding space, so facts that bear on a question end up near it. The score is the basis of both the first and the second lookup."
+		},
+		"hop": {
+			"number": 2,
+			"caption": "First hop",
+			"tex": "\\htmlClass{s-o1}{o_1}=\\arg\\max_{i}\\,\\htmlClass{s-s}{s_O(x,m_i)}",
+			"plain": "Pick the memory that scores highest against the question.",
+			"symbols": ["o1", "s"],
+			"inPaper": "For two-fact questions, the question and the first memory together form the query for a second lookup, so the answer can depend on both."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Memory in language models",
+			"paragraphs": [
+				"Recurrent nets squeeze all history into one state, which is poor at remembering specific facts over long text. The authors want an explicit, readable store."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "arch",
+			"title": "The four components",
+			"paragraphs": [
+				"A memory network has the {{igen}} modules. Input sentences are written to {{mem|memory}} as embeddings, and a question triggers reads."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "read",
+			"title": "Matching and hopping",
+			"paragraphs": [
+				"Each memory is scored against the question, and the best one is read out. A second {{hop}} scores memories against the question plus the first result."
+			],
+			"equation": "score",
+			"callout": null
+		},
+		{
+			"id": "train",
+			"title": "Training and results",
+			"paragraphs": [
+				"The model learns with a {{margin}} so that the true {{supp|supporting facts}} outrank all others. On synthetic stories and a large question set it outperforms RNN and LSTM baselines, especially when two facts are needed."
+			],
+			"equation": "hop",
+			"callout": null
+		}
+	]
+}

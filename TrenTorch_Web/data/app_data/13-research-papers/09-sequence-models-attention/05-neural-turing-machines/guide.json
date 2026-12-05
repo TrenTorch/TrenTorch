@@ -1,0 +1,202 @@
+{
+	"readMinutes": 17,
+	"level": "Advanced",
+	"summary": "A neural controller reads and writes an external memory through differentiable addressing, so it can learn simple algorithms.",
+	"problem": "Recurrent nets store little and struggle to copy or sort.",
+	"idea": "Give the net a memory matrix with soft, trainable read and write heads.",
+	"result": "It learns copy, repeat copy, associative recall and sorting, and generalises to longer inputs.",
+	"prerequisites": [
+		{
+			"id": "rnn",
+			"title": "Recurrent controller",
+			"revision": "An LSTM or feedforward net that decides what to do at each step."
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Normalises scores into weights that sum to one."
+		},
+		{
+			"id": "cos",
+			"title": "Cosine similarity",
+			"revision": "A measure of how closely two vectors point the same way, between -1 and 1."
+		},
+		{
+			"id": "attn",
+			"title": "Soft attention",
+			"revision": "Blend items using weights so the selection can be trained by gradient descent."
+		}
+	],
+	"glossary": {
+		"mem": {
+			"term": "Memory matrix",
+			"abbr": null,
+			"definition": "A table of N rows, each a vector, the controller can read and write.",
+			"why": null
+		},
+		"head": {
+			"term": "Head",
+			"abbr": null,
+			"definition": "A read or write unit that picks which memory rows to touch.",
+			"why": null
+		},
+		"content": {
+			"term": "Content addressing",
+			"abbr": null,
+			"definition": "Choosing rows by how similar they are to a key the controller emits.",
+			"why": null
+		},
+		"loc": {
+			"term": "Location addressing",
+			"abbr": null,
+			"definition": "Shifting the focus to neighbouring rows, which enables iteration along the memory.",
+			"why": null
+		},
+		"erase": {
+			"term": "Erase and add",
+			"abbr": null,
+			"definition": "The two-step write: first scale rows down, then add new content.",
+			"why": null
+		},
+		"ctrl": {
+			"term": "Controller",
+			"abbr": null,
+			"definition": "The neural net that reads inputs and outputs and drives the heads.",
+			"why": null
+		},
+		"cos": {
+			"term": "Cosine similarity",
+			"abbr": null,
+			"definition": "Closeness in direction of two vectors.",
+			"why": null
+		},
+		"focus": {
+			"term": "Sharpening",
+			"abbr": null,
+			"definition": "Raising weights to a power and renormalising to make the focus narrower.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"w": {
+			"name": "Head weighting",
+			"tex": "w_t(i)",
+			"meaning": "How much the head attends to memory row i at time t.",
+			"shape": "vector, N",
+			"analogy": "A spotlight over rows."
+		},
+		"M": {
+			"name": "Memory",
+			"tex": "M_t(i)",
+			"meaning": "Contents of row i.",
+			"shape": "N by M matrix",
+			"analogy": "A notebook page per row."
+		},
+		"k": {
+			"name": "Key",
+			"tex": "k_t",
+			"meaning": "Vector the controller wants to match.",
+			"shape": "vector",
+			"analogy": "The search query."
+		},
+		"b": {
+			"name": "Key strength",
+			"tex": "\\beta_t",
+			"meaning": "How sharply to focus on the best match.",
+			"shape": "scalar",
+			"analogy": "Zoom."
+		},
+		"r": {
+			"name": "Read vector",
+			"tex": "r_t",
+			"meaning": "What the read head returns.",
+			"shape": "vector",
+			"analogy": "The line copied from the page."
+		},
+		"e": {
+			"name": "Erase vector",
+			"tex": "e_t",
+			"meaning": "What fraction of each element to wipe.",
+			"shape": "vector in [0,1]",
+			"analogy": "An eraser."
+		},
+		"a": {
+			"name": "Add vector",
+			"tex": "a_t",
+			"meaning": "New content to write.",
+			"shape": "vector",
+			"analogy": "A pencil."
+		}
+	},
+	"equations": {
+		"cont": {
+			"number": 1,
+			"caption": "Content weights",
+			"tex": "\\htmlClass{s-w}{w_t^{c}(i)}=\\frac{\\exp(\\htmlClass{s-b}{\\beta_t}\\,K[\\htmlClass{s-k}{k_t},\\htmlClass{s-M}{M_t(i)}])}{\\sum_j\\exp(\\htmlClass{s-b}{\\beta_t}\\,K[\\htmlClass{s-k}{k_t},\\htmlClass{s-M}{M_t(j)}])}",
+			"plain": "Rows more similar to the key get more weight, and the strength sets how peaked this is.",
+			"symbols": ["w", "b", "k", "M"],
+			"inPaper": "K is the cosine similarity. This is how the head finds content by what it looks like."
+		},
+		"read": {
+			"number": 2,
+			"caption": "Read",
+			"tex": "\\htmlClass{s-r}{r_t}=\\sum_i \\htmlClass{s-w}{w_t(i)}\\,\\htmlClass{s-M}{M_t(i)}",
+			"plain": "The read vector is the weighted average of memory rows.",
+			"symbols": ["r", "w", "M"],
+			"inPaper": "Reading is a differentiable blend, so gradients flow back to the weights and controller."
+		},
+		"write": {
+			"number": 3,
+			"caption": "Write",
+			"tex": "M_t(i)=M_{t-1}(i)\\bigl[\\mathbf 1-\\htmlClass{s-w}{w_t(i)}\\htmlClass{s-e}{e_t}\\bigr]+\\htmlClass{s-w}{w_t(i)}\\htmlClass{s-a}{a_t}",
+			"plain": "Each row is partly erased and then added to, in proportion to the head weighting.",
+			"symbols": ["w", "e", "a"],
+			"inPaper": "The two stage write copies the LSTM gating idea to memory. Rows far from the focus stay nearly unchanged."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Networks without scratch space",
+			"paragraphs": [
+				"Recurrent nets keep everything in a fixed-size hidden state, which makes variable-length tasks like copying hard. The authors take inspiration from a computer with working memory."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "arch",
+			"title": "Controller, memory and heads",
+			"paragraphs": [
+				"A {{ctrl|controller}} emits parameters for read and write {{head|heads}} that act on a {{mem|memory matrix}}. Every step is differentiable, so the whole system trains with gradient descent."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "addr",
+			"title": "How to address memory",
+			"paragraphs": [
+				"{{content|Content addressing}} matches a key to rows. {{loc|Location addressing}} then interpolates with the last weighting, shifts it, and sharpens it so the head can walk along memory."
+			],
+			"equation": "cont",
+			"callout": null
+		},
+		{
+			"id": "rw",
+			"title": "Reading and writing",
+			"paragraphs": ["Reading averages rows. Writing uses an {{erase|erase and add}} step."],
+			"equation": "write",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Tasks",
+			"paragraphs": [
+				"On copy, repeat copy, associative recall and sorting, the NTM learns faster than an LSTM and generalises to far longer sequences."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

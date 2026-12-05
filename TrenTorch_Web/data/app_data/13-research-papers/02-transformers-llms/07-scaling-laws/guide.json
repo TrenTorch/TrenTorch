@@ -1,0 +1,204 @@
+{
+	"readMinutes": 20,
+	"level": "Advanced",
+	"summary": "Language-model loss falls as a smooth power law in model size, data and compute, over many orders of magnitude.",
+	"problem": "Nobody knew how loss should change as models grow.",
+	"idea": "Fit power laws to loss versus parameters, data and compute.",
+	"result": "Predictable trends; larger models are more sample efficient.",
+	"prerequisites": [
+		{
+			"id": "loss",
+			"title": "Cross-entropy loss",
+			"revision": "The average surprise of the model on held-out text. Lower is better."
+		},
+		{
+			"id": "power",
+			"title": "Power laws",
+			"revision": "A quantity that scales as x raised to a fixed power. On log-log axes it is a straight line."
+		},
+		{
+			"id": "log",
+			"title": "Logarithms",
+			"revision": "Logs turn multiplication into addition, so a straight line in log space means a constant ratio."
+		},
+		{
+			"id": "flops",
+			"title": "Compute budget",
+			"revision": "Total arithmetic operations used in training, measured in FLOPs."
+		}
+	],
+	"glossary": {
+		"scalinglaw": {
+			"term": "Scaling law",
+			"abbr": null,
+			"definition": "A formula predicting model performance from size, data or compute.",
+			"why": null
+		},
+		"powerlaw": {
+			"term": "Power law",
+			"abbr": null,
+			"definition": "A relationship y = a x^b; each doubling of x multiplies y by a fixed factor.",
+			"why": null
+		},
+		"loss": {
+			"term": "Test loss",
+			"abbr": null,
+			"definition": "Cross-entropy on text the model did not train on.",
+			"why": null
+		},
+		"params": {
+			"term": "Non-embedding parameters",
+			"abbr": null,
+			"definition": "Weights excluding the token lookup table; the size measure used here.",
+			"why": "Shown to predict loss best."
+		},
+		"tokens": {
+			"term": "Tokens",
+			"abbr": null,
+			"definition": "The word pieces a model reads. Dataset size is counted in them.",
+			"why": null
+		},
+		"compute": {
+			"term": "Compute",
+			"abbr": "Floating point operations",
+			"definition": "Total training operations, measured in floating-point operations.",
+			"why": null
+		},
+		"sampleeff": {
+			"term": "Sample efficiency",
+			"abbr": null,
+			"definition": "How much a model learns from each example.",
+			"why": "Larger models reach the same loss with fewer examples."
+		},
+		"overfit": {
+			"term": "Overfitting",
+			"abbr": null,
+			"definition": "Doing much better on training than on new data.",
+			"why": "Appears if size grows without data."
+		},
+		"earlystop": {
+			"term": "Early stopping",
+			"abbr": null,
+			"definition": "Ending training before convergence to save compute.",
+			"why": "Optimal when budget is limited."
+		}
+	},
+	"symbols": {
+		"L": {
+			"name": "Loss",
+			"tex": "L",
+			"meaning": "Test loss in nats per token.",
+			"shape": "scalar",
+			"analogy": "The error score."
+		},
+		"N": {
+			"name": "Parameters",
+			"tex": "N",
+			"meaning": "Number of non-embedding parameters.",
+			"shape": "scalar",
+			"analogy": "Model size."
+		},
+		"Nc": {
+			"name": "Scale constant",
+			"tex": "N_c",
+			"meaning": "A fitted constant setting the units of N.",
+			"shape": "scalar",
+			"analogy": "The reference size."
+		},
+		"aN": {
+			"name": "Exponent",
+			"tex": "\\alpha_N",
+			"meaning": "Slope of the loss-size trend, about 0.076.",
+			"shape": "scalar",
+			"analogy": "How steep the line is."
+		},
+		"D": {
+			"name": "Dataset size",
+			"tex": "D",
+			"meaning": "Number of training tokens.",
+			"shape": "scalar",
+			"analogy": "Reading volume."
+		},
+		"Dc": {
+			"name": "Data constant",
+			"tex": "D_c",
+			"meaning": "Fitted constant for data.",
+			"shape": "scalar",
+			"analogy": "Reference data size."
+		},
+		"aD": {
+			"name": "Data exponent",
+			"tex": "\\alpha_D",
+			"meaning": "Slope of the loss-data trend, about 0.095.",
+			"shape": "scalar",
+			"analogy": "Steepness for data."
+		}
+	},
+	"equations": {
+		"n": {
+			"number": 1,
+			"caption": "Loss versus size",
+			"tex": "\\htmlClass{s-L}{L}(\\htmlClass{s-N}{N})=\\left(\\frac{\\htmlClass{s-Nc}{N_c}}{\\htmlClass{s-N}{N}}\\right)^{\\htmlClass{s-aN}{\\alpha_N}}",
+			"plain": "Loss shrinks as a small power of model size.",
+			"symbols": ["L", "N", "Nc", "aN"],
+			"inPaper": "This is the central finding for model size, with enough data. A small exponent means that big gains need very large increases."
+		},
+		"d": {
+			"number": 2,
+			"caption": "Loss versus data",
+			"tex": "\\htmlClass{s-L}{L}(\\htmlClass{s-D}{D})=\\left(\\frac{\\htmlClass{s-Dc}{D_c}}{\\htmlClass{s-D}{D}}\\right)^{\\htmlClass{s-aD}{\\alpha_D}}",
+			"plain": "Loss shrinks as a small power of dataset size.",
+			"symbols": ["L", "D", "Dc", "aD"],
+			"inPaper": "Data follows the same kind of law with its own exponent. The paper also combines both into a single formula that predicts overfitting."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The question",
+			"paragraphs": [
+				"How does {{loss}} change as we scale a model? The paper studies size, data and {{compute}} together."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "law",
+			"title": "Power laws",
+			"paragraphs": [
+				"Loss follows a {{powerlaw}} in {{params}} when data is ample.",
+				"Because it is a straight line on log-log axes, the {{scalinglaw|law}} can be extrapolated."
+			],
+			"equation": "n",
+			"callout": null
+		},
+		{
+			"id": "data",
+			"title": "Data and overfitting",
+			"paragraphs": [
+				"The same shape holds for {{tokens}} of data, with a different exponent.",
+				"If model size grows faster than data, {{overfit}} appears, which gives a rule for how the two should grow together."
+			],
+			"equation": "d",
+			"callout": null
+		},
+		{
+			"id": "compute",
+			"title": "Compute-efficient training",
+			"paragraphs": [
+				"Larger models are more {{sampleeff|sample efficient}}. For a fixed budget, the best choice is a large model stopped early, using {{earlystop}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Takeaways",
+			"paragraphs": [
+				"Architecture details matter little compared with scale. These trends guided the push to ever larger models."
+			],
+			"equation": null,
+			"callout": "Later work (Chinchilla) revised how to split compute between size and data."
+		}
+	]
+}

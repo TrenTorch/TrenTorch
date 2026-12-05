@@ -1,0 +1,214 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "Instead of updating a huge weight matrix, learn a small low-rank correction and leave the original weights alone.",
+	"problem": "Fine-tuning every weight of a huge model is costly in memory and storage.",
+	"idea": "Freeze the weights and train two thin matrices whose product is the update.",
+	"result": "Thousands of times fewer trainable parameters, with quality on par with full fine-tuning.",
+	"prerequisites": [
+		{
+			"id": "finetune",
+			"title": "Fine-tuning",
+			"revision": "A pretrained model is trained further on a specific task. Doing this on all weights needs gradients and optimizer states for every one."
+		},
+		{
+			"id": "rank",
+			"title": "Matrix rank",
+			"revision": "The rank is the number of independent directions in a matrix. A rank-r matrix can be written as a product of two matrices that share an inner size r."
+		},
+		{
+			"id": "linear",
+			"title": "Linear layers",
+			"revision": "A layer multiplies its input by a weight matrix to give its output."
+		},
+		{
+			"id": "adam",
+			"title": "Optimizer memory",
+			"revision": "Training stores gradients and optimizer states for each trainable weight, which often exceeds the weights themselves."
+		}
+	],
+	"glossary": {
+		"finetune": {
+			"term": "Fine-tuning",
+			"abbr": null,
+			"definition": "Continuing to train a pretrained model on a smaller task-specific dataset.",
+			"why": null
+		},
+		"optstate": {
+			"term": "Optimizer states",
+			"abbr": null,
+			"definition": "Extra numbers the optimizer keeps per weight, such as running averages of gradients.",
+			"why": null
+		},
+		"frozen": {
+			"term": "Frozen weights",
+			"abbr": null,
+			"definition": "Weights that are held fixed and get no gradient updates.",
+			"why": "The pretrained matrix W0 is never updated."
+		},
+		"lowrank": {
+			"term": "Low-rank matrix",
+			"abbr": null,
+			"definition": "A large matrix written as the product of two thin ones, so it has few independent directions.",
+			"why": "The update is the product of a tall and a wide thin matrix."
+		},
+		"transformer": {
+			"term": "Transformer",
+			"abbr": null,
+			"definition": "A network built from stacked attention and feed-forward layers.",
+			"why": null
+		},
+		"latency": {
+			"term": "Latency",
+			"abbr": null,
+			"definition": "How long one request takes from start to finish.",
+			"why": null
+		},
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The direction and size by which each weight should change to lower the loss.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "Input",
+			"tex": "x",
+			"meaning": "Activation entering the layer.",
+			"shape": "vector, length k",
+			"analogy": "What goes in."
+		},
+		"h": {
+			"name": "Output",
+			"tex": "h",
+			"meaning": "Activation leaving the layer.",
+			"shape": "vector, length d",
+			"analogy": "What comes out."
+		},
+		"W0": {
+			"name": "Frozen weights",
+			"tex": "W_0",
+			"meaning": "Pretrained weight matrix, kept fixed.",
+			"shape": "matrix, d × k",
+			"analogy": "The original book."
+		},
+		"B": {
+			"name": "Up matrix",
+			"tex": "B",
+			"meaning": "Trainable thin matrix. It starts at zero.",
+			"shape": "matrix, d × r",
+			"analogy": "The right-hand factor of the correction."
+		},
+		"A": {
+			"name": "Down matrix",
+			"tex": "A",
+			"meaning": "Trainable thin matrix with random start.",
+			"shape": "matrix, r × k",
+			"analogy": "The left-hand factor of the correction."
+		},
+		"r": {
+			"name": "Rank",
+			"tex": "r",
+			"meaning": "Inner size of the update, much smaller than d or k.",
+			"shape": "scalar",
+			"analogy": "The width of the bottleneck."
+		},
+		"al": {
+			"name": "Scale",
+			"tex": "\\alpha",
+			"meaning": "Constant that scales the update.",
+			"shape": "scalar",
+			"analogy": "Volume knob."
+		},
+		"d": {
+			"name": "Output size",
+			"tex": "d",
+			"meaning": "Rows of the weight matrix.",
+			"shape": "scalar",
+			"analogy": "Height."
+		},
+		"k": {
+			"name": "Input size",
+			"tex": "k",
+			"meaning": "Columns of the weight matrix.",
+			"shape": "scalar",
+			"analogy": "Width."
+		},
+		"P": {
+			"name": "Trainable parameters",
+			"tex": "P_{\\text{LoRA}}",
+			"meaning": "Number of weights LoRA trains in one matrix.",
+			"shape": "scalar",
+			"analogy": "Size of the patch."
+		}
+	},
+	"equations": {
+		"fwd": {
+			"number": 1,
+			"caption": "LoRA forward pass",
+			"tex": "\\htmlClass{s-h}{h}=\\htmlClass{s-W0}{W_0}\\,\\htmlClass{s-x}{x}+\\frac{\\htmlClass{s-al}{\\alpha}}{\\htmlClass{s-r}{r}}\\,\\htmlClass{s-B}{B}\\htmlClass{s-A}{A}\\,\\htmlClass{s-x}{x}",
+			"plain": "The layer output is the original output plus a small learned correction computed through a narrow bottleneck.",
+			"symbols": ["h", "W0", "x", "al", "r", "B", "A"],
+			"inPaper": "Only the two thin matrices receive gradients. After training, their product can be folded into the original weights, so serving has no extra delay."
+		},
+		"cnt": {
+			"number": 2,
+			"caption": "Parameter count",
+			"tex": "\\htmlClass{s-P}{P_{\\text{LoRA}}}=\\htmlClass{s-r}{r}\\,(\\htmlClass{s-d}{d}+\\htmlClass{s-k}{k})\\ \\ll\\ \\htmlClass{s-d}{d}\\,\\htmlClass{s-k}{k}",
+			"plain": "Two thin matrices contain far fewer numbers than one full matrix of the same shape.",
+			"symbols": ["P", "r", "d", "k"],
+			"inPaper": "This is where the savings come from. For GPT-3 the authors cut trainable parameters by about ten thousand times and checkpoint size from hundreds of gigabytes to tens of megabytes."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"{{finetune|Fine-tuning}} a big model for each task means a full copy of the weights per task, plus the memory for gradients and {{optstate|optimizer states}}. Other lightweight approaches add layers that slow inference or eat into usable input length."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "A low-rank update",
+			"paragraphs": [
+				"The paper hypothesises that the change in weights during adaptation has a low intrinsic rank. So the pretrained matrix stays {{frozen}} and the update is written as a product of two thin matrices, which is {{lowrank|low-rank}}.",
+				"One factor starts at zero, so training begins exactly from the pretrained model."
+			],
+			"equation": "fwd",
+			"callout": null
+		},
+		{
+			"id": "count",
+			"title": "How much is saved",
+			"paragraphs": [
+				"A small rank, often one to eight, is enough in practice. LoRA is typically applied to the attention projections of a {{transformer}}."
+			],
+			"equation": "cnt",
+			"callout": null
+		},
+		{
+			"id": "merge",
+			"title": "No inference penalty",
+			"paragraphs": [
+				"Because the correction is a plain matrix, it can be added into the original weights before deployment. Switching tasks means swapping one small file and subtracting or adding the update.",
+				"This avoids the extra {{latency}} of adapter layers."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"On RoBERTa, DeBERTa, GPT-2 and GPT-3, LoRA matches or beats full fine-tuning on many benchmarks with a tiny fraction of the trainable weights.",
+				"The authors also study which matrices to adapt and how small the rank can be."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

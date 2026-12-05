@@ -1,0 +1,204 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "An autoencoder code is forced to follow a chosen prior by an adversarial game, which makes it a generative model.",
+	"problem": "Autoencoders cannot generate because their codes follow no known distribution.",
+	"idea": "Add a discriminator that tells prior samples from encoder codes, and train the encoder to fool it.",
+	"result": "Sharp generation, semi-supervised classification and disentangled style and content.",
+	"prerequisites": [
+		{
+			"id": "autoenc",
+			"title": "Autoencoders",
+			"revision": "An encoder compresses data into a code and a decoder rebuilds it. Training minimises reconstruction error."
+		},
+		{
+			"id": "ganp",
+			"title": "GAN basics",
+			"revision": "A discriminator separates real from fake while a generator learns to fool it. The two alternate in training."
+		},
+		{
+			"id": "vaep",
+			"title": "Variational autoencoders",
+			"revision": "A VAE pushes the code towards a prior with a KL penalty. The AAE does the same job with a game instead."
+		},
+		{
+			"id": "priorp",
+			"title": "Priors over latents",
+			"revision": "A simple distribution chosen for the code, for example a Gaussian. Samples from it are fed to the decoder to generate."
+		}
+	],
+	"glossary": {
+		"recon": {
+			"term": "Reconstruction loss",
+			"abbr": null,
+			"definition": "The error between an input and its rebuilt copy.",
+			"why": null
+		},
+		"aggprior": {
+			"term": "Aggregated posterior",
+			"abbr": null,
+			"definition": "The distribution of codes obtained by encoding the whole dataset.",
+			"why": "What the adversary pushes towards the prior."
+		},
+		"prior": {
+			"term": "Prior",
+			"abbr": null,
+			"definition": "The target distribution for codes, chosen in advance.",
+			"why": null
+		},
+		"discriminator": {
+			"term": "Discriminator",
+			"abbr": null,
+			"definition": "A classifier that outputs the probability that a code came from the prior, not the encoder.",
+			"why": null
+		},
+		"mse": {
+			"term": "Mean squared error",
+			"abbr": null,
+			"definition": "The average of squared differences between two vectors.",
+			"why": null
+		},
+		"semisup": {
+			"term": "Semi-supervised learning",
+			"abbr": null,
+			"definition": "Training with a small labelled set plus a large unlabelled set.",
+			"why": null
+		},
+		"disent": {
+			"term": "Disentanglement",
+			"abbr": null,
+			"definition": "Splitting a code so that separate parts carry separate factors, such as digit identity and writing style.",
+			"why": null
+		},
+		"encoder": {
+			"term": "Encoder",
+			"abbr": null,
+			"definition": "The network mapping data to a code.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "Input",
+			"tex": "x",
+			"meaning": "A data example.",
+			"shape": "vector",
+			"analogy": "The original."
+		},
+		"xh": {
+			"name": "Reconstruction",
+			"tex": "\\hat{x}",
+			"meaning": "The decoder output for the encoded input.",
+			"shape": "vector like x",
+			"analogy": "The rebuilt copy."
+		},
+		"z": {
+			"name": "Code",
+			"tex": "z",
+			"meaning": "Hidden code of the input made by the encoder.",
+			"shape": "vector, length d",
+			"analogy": "The summary."
+		},
+		"zp": {
+			"name": "Prior sample",
+			"tex": "z'",
+			"meaning": "A random draw from the chosen prior.",
+			"shape": "vector, length d",
+			"analogy": "A coin from the target jar."
+		},
+		"D": {
+			"name": "Discriminator",
+			"tex": "D",
+			"meaning": "Probability that a code is a prior sample.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "The inspector."
+		},
+		"q": {
+			"name": "Encoder",
+			"tex": "q(z\\mid x)",
+			"meaning": "The encoder viewed as a distribution over codes.",
+			"shape": "function",
+			"analogy": "The summariser."
+		},
+		"p": {
+			"name": "Prior",
+			"tex": "p(z)",
+			"meaning": "The target code distribution.",
+			"shape": "distribution",
+			"analogy": "The template."
+		}
+	},
+	"equations": {
+		"rec": {
+			"number": 1,
+			"caption": "Reconstruction loss",
+			"tex": "\\mathcal{L}_{\\text{rec}}=\\left\\lVert \\htmlClass{s-x}{x}-\\htmlClass{s-xh}{\\hat{x}}\\right\\rVert^{2}",
+			"plain": "Penalise the squared difference between an input and its rebuilt copy.",
+			"symbols": ["x", "xh"],
+			"inPaper": "This is the ordinary autoencoder phase, run on every minibatch. It keeps the code informative about the input."
+		},
+		"dl": {
+			"number": 2,
+			"caption": "Discriminator loss",
+			"tex": "\\max_{\\htmlClass{s-D}{D}}\\ \\mathbb{E}_{\\htmlClass{s-zp}{z'}\\sim \\htmlClass{s-p}{p(z)}}\\left[\\log \\htmlClass{s-D}{D}(\\htmlClass{s-zp}{z'})\\right]+\\mathbb{E}_{\\htmlClass{s-z}{z}\\sim \\htmlClass{s-q}{q(z\\mid x)}}\\left[\\log\\left(1-\\htmlClass{s-D}{D}(\\htmlClass{s-z}{z})\\right)\\right]",
+			"plain": "Reward the judge for calling prior draws real and encoder codes fake.",
+			"symbols": ["D", "zp", "p", "z", "q"],
+			"inPaper": "The discriminator sees codes rather than images. Samples from the prior are the real class and encoded data is the fake class."
+		},
+		"fool": {
+			"number": 3,
+			"caption": "Encoder fooling loss",
+			"tex": "\\min_{\\htmlClass{s-q}{q}}\\ \\mathbb{E}_{\\htmlClass{s-z}{z}\\sim \\htmlClass{s-q}{q(z\\mid x)}}\\left[-\\log \\htmlClass{s-D}{D}(\\htmlClass{s-z}{z})\\right]",
+			"plain": "Update the encoder so its codes look like prior samples.",
+			"symbols": ["q", "z", "D"],
+			"inPaper": "Training alternates this with the reconstruction step. Over time the codes spread to fill the prior, so decoding prior samples gives realistic outputs."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"An autoencoder rebuilds inputs well but its codes follow no known pattern, so decoding a random code gives rubbish. A {{prior}} that codes should follow is needed."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "two",
+			"title": "Two phases per step",
+			"paragraphs": [
+				"In the reconstruction phase the encoder and decoder minimise the {{recon}}, a {{mse|mean squared error}}."
+			],
+			"equation": "rec",
+			"callout": null
+		},
+		{
+			"id": "adv",
+			"title": "The adversarial phase",
+			"paragraphs": [
+				"A {{discriminator}} learns to separate samples of the prior from encoded data. Then the {{encoder}} is updated to fool it, pulling the {{aggprior}} onto the prior."
+			],
+			"equation": "dl",
+			"callout": null
+		},
+		{
+			"id": "fool",
+			"title": "Training the encoder",
+			"paragraphs": [
+				"The encoder acts as the generator of this game. Its update uses the loss that rewards fooling the judge."
+			],
+			"equation": "fool",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"Using different priors, the authors generated clean digits and faces. They also added label information for {{semisup|semi-supervised}} classification and for {{disent|disentangling}} style from class."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

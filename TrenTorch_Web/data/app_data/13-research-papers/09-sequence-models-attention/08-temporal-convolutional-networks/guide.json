@@ -1,0 +1,148 @@
+{
+	"readMinutes": 15,
+	"level": "Intermediate",
+	"summary": "A plain convolutional network with causal, dilated, residual layers matches or beats recurrent nets on a broad set of sequence tasks.",
+	"problem": "Practitioners default to RNNs for sequences without evidence.",
+	"idea": "Benchmark a simple generic TCN against LSTM and GRU.",
+	"result": "TCN wins most tasks and has longer effective memory.",
+	"prerequisites": [
+		{
+			"id": "conv",
+			"title": "1D convolution",
+			"revision": "A filter that slides along time and mixes neighbouring steps."
+		},
+		{
+			"id": "res",
+			"title": "Residual connection",
+			"revision": "Add a layer's input to its output so deep stacks train."
+		},
+		{
+			"id": "rnn",
+			"title": "LSTM and GRU",
+			"revision": "Gated recurrent nets that process one step at a time."
+		}
+	],
+	"glossary": {
+		"tcn": {
+			"term": "TCN",
+			"abbr": "Temporal Convolutional Network",
+			"definition": "A causal, dilated, residual convolutional net for sequences.",
+			"why": null
+		},
+		"causal": {
+			"term": "Causal convolution",
+			"abbr": null,
+			"definition": "A convolution that uses only the current and earlier steps.",
+			"why": null
+		},
+		"dil": {
+			"term": "Dilated convolution",
+			"abbr": null,
+			"definition": "A convolution with spaced-out taps that sees further back for the same cost.",
+			"why": null
+		},
+		"rf": {
+			"term": "Receptive field",
+			"abbr": null,
+			"definition": "How many past steps can influence one output.",
+			"why": null
+		},
+		"res": {
+			"term": "Residual block",
+			"abbr": null,
+			"definition": "A layer pair whose output is added to its input.",
+			"why": null
+		},
+		"wn": {
+			"term": "Weight normalization",
+			"abbr": null,
+			"definition": "Reparameterise weights by direction and length to stabilise training.",
+			"why": null
+		},
+		"bench": {
+			"term": "Benchmark task",
+			"abbr": null,
+			"definition": "Standard tests such as adding problem, copy memory, sequential MNIST and language modelling.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"d": {
+			"name": "Dilation factor",
+			"tex": "d",
+			"meaning": "Gap between filter taps in a layer.",
+			"shape": "integer, 1,2,4,...",
+			"analogy": "Stride of the glance."
+		},
+		"k": {
+			"name": "Kernel size",
+			"tex": "k",
+			"meaning": "Taps per filter.",
+			"shape": "integer",
+			"analogy": "Filter width."
+		},
+		"n": {
+			"name": "Depth",
+			"tex": "n",
+			"meaning": "Number of residual blocks.",
+			"shape": "integer",
+			"analogy": "Stack height."
+		},
+		"R": {
+			"name": "Receptive field size",
+			"tex": "R",
+			"meaning": "Past steps seen by the top output.",
+			"shape": "integer",
+			"analogy": "How far back memory reaches."
+		}
+	},
+	"equations": {
+		"rf": {
+			"number": 1,
+			"caption": "Receptive field growth",
+			"tex": "\\htmlClass{s-R}{R}=1+2(\\htmlClass{s-k}{k}-1)\\sum_{i=0}^{\\htmlClass{s-n}{n}-1}\\htmlClass{s-d}{2^{i}}=1+2(\\htmlClass{s-k}{k}-1)(2^{\\htmlClass{s-n}{n}}-1)",
+			"plain": "With doubling dilations, the reach grows exponentially with depth.",
+			"symbols": ["R", "k", "n", "d"],
+			"inPaper": "This is why a modest stack can cover thousands of steps, and why memory tasks that need very long recall are tractable. The factor 2 counts two convolutions per residual block."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "RNN by default?",
+			"paragraphs": [
+				"Many treat recurrence as the natural tool for sequences, though convolutions were used successfully in audio and translation. The authors test the assumption directly."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "arch",
+			"title": "The generic TCN",
+			"paragraphs": [
+				"A {{tcn}} uses {{causal}} and {{dil|dilated}} convolutions in {{res|residual blocks}}, with {{wn}} and dropout. Padding keeps the output the same length as the input."
+			],
+			"equation": "rf",
+			"callout": null
+		},
+		{
+			"id": "exp",
+			"title": "Experiments",
+			"paragraphs": [
+				"It is compared with LSTM and GRU across a set of {{bench|benchmark tasks}} at similar parameter counts, using the same simple settings."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Findings",
+			"paragraphs": [
+				"The TCN is better on most tasks, trains faster in parallel, and uses less memory than gated RNNs. On the copy-memory test it recalls far more.",
+				"The authors caution that on some language tasks, tuned LSTMs remain close."
+			],
+			"equation": null,
+			"callout": "Choose TCN first when inputs are fully known and parallelism matters."
+		}
+	]
+}

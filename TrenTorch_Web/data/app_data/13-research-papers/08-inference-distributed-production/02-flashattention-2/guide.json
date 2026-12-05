@@ -1,0 +1,224 @@
+{
+	"readMinutes": 20,
+	"level": "Advanced",
+	"summary": "Rearranging the attention loops and the split of work among GPU threads lifts exact attention to a much larger share of peak speed.",
+	"problem": "The first FlashAttention still left much of the GPU idle.",
+	"idea": "Do fewer non-matmul operations and spread work better across blocks and warps.",
+	"result": "About twice as fast as version one.",
+	"prerequisites": [
+		{
+			"id": "fa1",
+			"title": "FlashAttention (v1)",
+			"revision": "Attention is computed tile by tile in fast memory, with softmax statistics merged as new tiles arrive."
+		},
+		{
+			"id": "gpuexec",
+			"title": "GPU execution model",
+			"revision": "Work is split into thread blocks, each made of warps. Blocks run on separate processors, and warps inside a block can share data."
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Exponentiate each score and divide by the total so the weights sum to 1."
+		},
+		{
+			"id": "flops",
+			"title": "FLOP counting",
+			"revision": "A multiplication of an a×b and a b×c matrix takes about 2abc operations."
+		}
+	],
+	"glossary": {
+		"matmul": {
+			"term": "Matrix multiplication",
+			"abbr": null,
+			"definition": "The core operation of neural nets, and the one GPUs are fastest at.",
+			"why": "The only operations GPUs run at full speed."
+		},
+		"warp": {
+			"term": "Warp",
+			"abbr": null,
+			"definition": "A group of 32 GPU threads that execute together and can share data cheaply.",
+			"why": "How the work of one block is divided up."
+		},
+		"batchsize": {
+			"term": "Batch size",
+			"abbr": null,
+			"definition": "How many examples are processed together in one step.",
+			"why": null
+		},
+		"sequence": {
+			"term": "Sequence length",
+			"abbr": null,
+			"definition": "The number of tokens in the input the model reads at once.",
+			"why": null
+		},
+		"occupancy": {
+			"term": "Occupancy",
+			"abbr": null,
+			"definition": "How well the GPU's many processors are kept busy at once.",
+			"why": null
+		},
+		"causal": {
+			"term": "Causal mask",
+			"abbr": null,
+			"definition": "A rule that stops a token from attending to later tokens, as needed when generating text.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"Ot": {
+			"name": "Unnormalised output",
+			"tex": "\\tilde O_j",
+			"meaning": "Running output before the final division.",
+			"shape": "matrix, rows × d",
+			"analogy": "A mixture not yet scaled to total 1."
+		},
+		"Op": {
+			"name": "Previous output",
+			"tex": "\\tilde O_{j-1}",
+			"meaning": "Running output after the previous tile.",
+			"shape": "matrix, rows × d",
+			"analogy": "Yesterday's mixture."
+		},
+		"mp": {
+			"name": "Previous max",
+			"tex": "m_{j-1}",
+			"meaning": "Row maximum before this tile.",
+			"shape": "scalar per row",
+			"analogy": "Old tallest bar."
+		},
+		"mc": {
+			"name": "Current max",
+			"tex": "m_j",
+			"meaning": "Row maximum after this tile.",
+			"shape": "scalar per row",
+			"analogy": "New tallest bar."
+		},
+		"S": {
+			"name": "Scores",
+			"tex": "S_j",
+			"meaning": "Query-key scores for the current tile.",
+			"shape": "matrix, rows × block",
+			"analogy": "Match strengths in this batch."
+		},
+		"V": {
+			"name": "Values",
+			"tex": "V_j",
+			"meaning": "Value rows for the current tile.",
+			"shape": "matrix, block × d",
+			"analogy": "Files in this batch."
+		},
+		"O": {
+			"name": "Final output",
+			"tex": "O",
+			"meaning": "Attention result after all tiles.",
+			"shape": "matrix, rows × d",
+			"analogy": "The finished blend."
+		},
+		"OT": {
+			"name": "Last running output",
+			"tex": "\\tilde O_T",
+			"meaning": "Unnormalised output after the final tile.",
+			"shape": "matrix, rows × d",
+			"analogy": "Mixture before scaling."
+		},
+		"lT": {
+			"name": "Final sum",
+			"tex": "\\ell_T",
+			"meaning": "Softmax total after the final tile.",
+			"shape": "scalar per row",
+			"analogy": "Grand total of weights."
+		},
+		"F": {
+			"name": "Forward FLOPs",
+			"tex": "F",
+			"meaning": "Arithmetic operations in one attention forward pass.",
+			"shape": "scalar",
+			"analogy": "Total work."
+		},
+		"N": {
+			"name": "Sequence length",
+			"tex": "N",
+			"meaning": "Number of tokens.",
+			"shape": "scalar",
+			"analogy": "Length of the page."
+		},
+		"d": {
+			"name": "Head size",
+			"tex": "d",
+			"meaning": "Width of each head.",
+			"shape": "scalar",
+			"analogy": "Card length."
+		}
+	},
+	"equations": {
+		"upd": {
+			"number": 1,
+			"caption": "Deferred rescaling",
+			"tex": "\\htmlClass{s-Ot}{\\tilde O_j}=e^{\\htmlClass{s-mp}{m_{j-1}}-\\htmlClass{s-mc}{m_j}}\\,\\htmlClass{s-Op}{\\tilde O_{j-1}}+e^{\\htmlClass{s-S}{S_j}-\\htmlClass{s-mc}{m_j}}\\htmlClass{s-V}{V_j},\\qquad \\htmlClass{s-O}{O}=\\htmlClass{s-OT}{\\tilde O_T}/\\htmlClass{s-lT}{\\ell_T}",
+			"plain": "Keep the output unnormalised while looping over tiles and divide by the softmax total only once, at the end.",
+			"symbols": ["Ot", "mp", "mc", "Op", "S", "V", "O", "OT", "lT"],
+			"inPaper": "Version one divided by the running total after every tile. Deferring that division removes many slow non-matmul operations from the inner loop, which is one of the paper's main tweaks."
+		},
+		"flops": {
+			"number": 2,
+			"caption": "Attention FLOP count",
+			"tex": "\\htmlClass{s-F}{F}=4\\,\\htmlClass{s-N}{N}^{2}\\htmlClass{s-d}{d}",
+			"plain": "Two matrix products, each costing about twice the product of the sizes, give the forward arithmetic for one head.",
+			"symbols": ["F", "N", "d"],
+			"inPaper": "The authors use this count to report speed as a fraction of peak arithmetic throughput. It shows how far a kernel is from what the hardware can do, which motivated the redesign."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Why version one was not enough",
+			"paragraphs": [
+				"FlashAttention reached only a modest share of the GPU's peak speed. The chip does {{matmul|matrix multiplication}} very quickly but other operations slowly, so every extra scaling or exponent step hurts.",
+				"Work was also split among {{warp|warps}} in a way that forced them to exchange partial results through shared memory."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "fewer",
+			"title": "Fewer non-matmul operations",
+			"paragraphs": [
+				"The inner loop is rewritten so the running output is not rescaled to a final form on every tile. The division by the softmax total is done once at the end.",
+				"The method still saves only a small set of statistics for the backward pass, so memory stays low."
+			],
+			"equation": "upd",
+			"callout": null
+		},
+		{
+			"id": "parallel",
+			"title": "Better parallelism",
+			"paragraphs": [
+				"Version one parallelised over batch and heads only, which leaves a GPU underused when {{batchsize|batches}} are small and the {{sequence|sequences}} are long. Version two also splits across the sequence dimension to raise {{occupancy}}.",
+				"For a {{causal|causal}} model, blocks that lie entirely above the diagonal are skipped, saving roughly half the work."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "partition",
+			"title": "Work partitioning within a block",
+			"paragraphs": [
+				"Inside a block, the earlier design split the keys across warps, forcing a reduction. The new design splits the queries across warps while all warps share the same keys and values.",
+				"Each warp then finishes its own rows with no communication."
+			],
+			"equation": "flops",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"The paper reports roughly twice the speed of version one, reaching around half of peak arithmetic throughput on A100 GPUs, and faster end-to-end GPT training.",
+				"The takeaway is that after fixing memory traffic, the next bottleneck is keeping the fast units busy."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

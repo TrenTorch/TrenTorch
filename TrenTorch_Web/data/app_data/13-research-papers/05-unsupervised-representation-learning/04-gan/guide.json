@@ -1,0 +1,197 @@
+{
+	"readMinutes": 18,
+	"level": "Intermediate",
+	"summary": "A generator and a discriminator play a game, so the generator learns to make samples the discriminator cannot tell from real data.",
+	"problem": "Generative models needed hard likelihood or sampling computations.",
+	"idea": "Skip explicit likelihoods and train the generator purely by trying to fool a classifier.",
+	"result": "Sharp samples from plain backprop, with a proof that the game optimum matches the data.",
+	"prerequisites": [
+		{
+			"id": "classif",
+			"title": "Binary classifier",
+			"revision": "A network that outputs the probability that an input belongs to one class. It is trained with log loss."
+		},
+		{
+			"id": "genm",
+			"title": "Generative models",
+			"revision": "A model that can produce new samples resembling the training data. It learns a distribution rather than a label."
+		},
+		{
+			"id": "minimaxp",
+			"title": "Minimax games",
+			"revision": "Two players pull the same score in opposite directions. One tries to maximise it and the other to minimise it."
+		},
+		{
+			"id": "noisep",
+			"title": "Sampling from noise",
+			"revision": "A simple random vector is fed into a network to produce a complex output. The network reshapes the noise into data-like samples."
+		}
+	],
+	"glossary": {
+		"generator": {
+			"term": "Generator",
+			"abbr": null,
+			"definition": "The network that turns random noise into a fake sample.",
+			"why": null
+		},
+		"discriminator": {
+			"term": "Discriminator",
+			"abbr": null,
+			"definition": "The network that outputs the probability that an input is real, not made by the generator.",
+			"why": null
+		},
+		"minimax": {
+			"term": "Minimax game",
+			"abbr": null,
+			"definition": "Two players with opposite goals on one score. Here the discriminator maximises it and the generator minimises it.",
+			"why": null
+		},
+		"latentnoise": {
+			"term": "Noise prior",
+			"abbr": null,
+			"definition": "A simple distribution such as a standard normal that supplies the random input to the generator.",
+			"why": null
+		},
+		"saturate": {
+			"term": "Saturation",
+			"abbr": null,
+			"definition": "A flat region of a loss where gradients nearly vanish, so learning stalls.",
+			"why": "Why the paper switches the generator loss."
+		},
+		"jsd": {
+			"term": "JS divergence",
+			"abbr": "Jensen-Shannon divergence",
+			"definition": "A symmetric score of how different two distributions are. Zero when they are identical.",
+			"why": "The quantity minimised at the optimum."
+		},
+		"equil": {
+			"term": "Nash equilibrium",
+			"abbr": null,
+			"definition": "A state where neither player gains by changing alone. Here the generator matches the data and the discriminator outputs one half.",
+			"why": null
+		},
+		"logloss": {
+			"term": "Log loss",
+			"abbr": null,
+			"definition": "A cross-entropy score for a probability prediction against a true label.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"D": {
+			"name": "Discriminator",
+			"tex": "D",
+			"meaning": "Probability that its input is real.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "A judge verdict."
+		},
+		"G": {
+			"name": "Generator",
+			"tex": "G",
+			"meaning": "Network that makes a fake sample from noise.",
+			"shape": "function",
+			"analogy": "The forger."
+		},
+		"x": {
+			"name": "Real sample",
+			"tex": "x",
+			"meaning": "A training example drawn from the data.",
+			"shape": "vector",
+			"analogy": "The genuine article."
+		},
+		"z": {
+			"name": "Noise",
+			"tex": "z",
+			"meaning": "Random input to the generator.",
+			"shape": "vector, length d",
+			"analogy": "A fresh seed."
+		},
+		"pd": {
+			"name": "Data distribution",
+			"tex": "p_{\\text{data}}",
+			"meaning": "Where real samples come from.",
+			"shape": "distribution",
+			"analogy": "The real world."
+		},
+		"pg": {
+			"name": "Generator distribution",
+			"tex": "p_g",
+			"meaning": "Where fake samples come from.",
+			"shape": "distribution",
+			"analogy": "The forger output."
+		}
+	},
+	"equations": {
+		"dloss": {
+			"number": 1,
+			"caption": "Discriminator objective",
+			"tex": "\\max_{\\htmlClass{s-D}{D}}\\ \\mathbb{E}_{\\htmlClass{s-x}{x}\\sim \\htmlClass{s-pd}{p_{\\text{data}}}}\\left[\\log \\htmlClass{s-D}{D}(\\htmlClass{s-x}{x})\\right]+\\mathbb{E}_{\\htmlClass{s-z}{z}\\sim p_z}\\left[\\log\\left(1-\\htmlClass{s-D}{D}(\\htmlClass{s-G}{G}(\\htmlClass{s-z}{z}))\\right)\\right]",
+			"plain": "Give high scores to real samples and low scores to fakes.",
+			"symbols": ["D", "x", "pd", "z", "G"],
+			"inPaper": "This is just binary log loss on real versus generated data. The generator minimises the same quantity, which makes the setup a game."
+		},
+		"ns": {
+			"number": 2,
+			"caption": "Non-saturating generator",
+			"tex": "\\max_{\\htmlClass{s-G}{G}}\\ \\mathbb{E}_{\\htmlClass{s-z}{z}\\sim p_z}\\left[\\log \\htmlClass{s-D}{D}(\\htmlClass{s-G}{G}(\\htmlClass{s-z}{z}))\\right]",
+			"plain": "The generator tries to make the discriminator say real for its fakes.",
+			"symbols": ["G", "D", "z"],
+			"inPaper": "Early on the discriminator rejects fakes easily, which flattens the original loss. This alternative gives the generator strong gradients when it is weak."
+		},
+		"opt": {
+			"number": 3,
+			"caption": "Optimal discriminator",
+			"tex": "\\htmlClass{s-D}{D}^{*}(\\htmlClass{s-x}{x})=\\frac{\\htmlClass{s-pd}{p_{\\text{data}}}(\\htmlClass{s-x}{x})}{\\htmlClass{s-pd}{p_{\\text{data}}}(\\htmlClass{s-x}{x})+\\htmlClass{s-pg}{p_g}(\\htmlClass{s-x}{x})}",
+			"plain": "The best judge reports the share of real density at each point.",
+			"symbols": ["D", "x", "pd", "pg"],
+			"inPaper": "With this best judge the generator objective equals a constant plus the JS divergence between data and model. So the optimum of the game is exactly where the model matches the data."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Many generative models need hard probability calculations. The authors want a way to train a model that only needs to produce samples, scored with a plain {{logloss}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "game",
+			"title": "The adversarial game",
+			"paragraphs": [
+				"A {{generator}} turns {{latentnoise|noise}} into samples and a {{discriminator}} tries to separate them from real data. This is a {{minimax}} game trained with ordinary backprop."
+			],
+			"equation": "dloss",
+			"callout": null
+		},
+		{
+			"id": "practice",
+			"title": "A practical generator loss",
+			"paragraphs": [
+				"At the start the discriminator wins easily, so the generator loss goes flat, a case of {{saturate|saturation}}. Maximising the discriminator belief in the fakes keeps gradients alive."
+			],
+			"equation": "ns",
+			"callout": null
+		},
+		{
+			"id": "theory",
+			"title": "Why it works",
+			"paragraphs": [
+				"For a fixed generator the best discriminator has a closed form. Plugging it in shows the generator is minimising the {{jsd}}, and the {{equil|equilibrium}} is a perfect match with the data."
+			],
+			"equation": "opt",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"Samples on digits, faces and small images looked sharp and competitive. Training can be unstable and the two networks must be balanced, which later work addresses."
+			],
+			"equation": null,
+			"callout": "Alternate a few discriminator steps with one generator step so the judge stays slightly ahead."
+		}
+	]
+}

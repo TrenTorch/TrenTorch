@@ -1,0 +1,191 @@
+{
+	"readMinutes": 20,
+	"level": "Advanced",
+	"summary": "Adafactor stores only row and column sums of squared gradients instead of one value per weight, so adaptive training needs far less memory.",
+	"problem": "Adam stores two extra numbers per parameter, which strains memory for huge models.",
+	"idea": "Approximate the squared-gradient matrix by the outer product of its row and column statistics.",
+	"result": "Similar quality to Adam on translation with sublinear optimizer memory.",
+	"prerequisites": [
+		{
+			"id": "adam",
+			"title": "Adam optimizer",
+			"revision": "Adam keeps running averages of the gradient and its square for every parameter, costing two extra copies of the model."
+		},
+		{
+			"id": "outer",
+			"title": "Outer product",
+			"revision": "Multiplying a column vector by a row vector gives a matrix of rank one. It stores a large matrix with only two short vectors."
+		},
+		{
+			"id": "rms",
+			"title": "Root mean square",
+			"revision": "The square root of the average of squared values. It measures typical magnitude."
+		},
+		{
+			"id": "matrix",
+			"title": "Weight matrices",
+			"revision": "Many layers hold their weights in a matrix with n rows and m columns, so there are n times m numbers."
+		}
+	],
+	"glossary": {
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The vector of slopes that says how the loss changes when each parameter is nudged.",
+			"why": null
+		},
+		"secondmoment": {
+			"term": "Second-moment estimate",
+			"abbr": null,
+			"definition": "A running average of squared gradients, used to set each parameter's step size.",
+			"why": "What Adafactor compresses."
+		},
+		"factor": {
+			"term": "Factored estimate",
+			"abbr": null,
+			"definition": "Approximating a large matrix by combining a vector of row statistics with a vector of column statistics.",
+			"why": null
+		},
+		"sublinear": {
+			"term": "Sublinear memory",
+			"abbr": null,
+			"definition": "Memory that grows slower than the number of parameters. A matrix with n times m weights needs only about n plus m numbers.",
+			"why": null
+		},
+		"clip": {
+			"term": "Update clipping",
+			"abbr": null,
+			"definition": "Shrinking an update when its size exceeds a threshold, to prevent instability.",
+			"why": null
+		},
+		"relative": {
+			"term": "Relative step size",
+			"abbr": null,
+			"definition": "A learning rate measured as a fraction of the current size of the parameters, instead of an absolute number.",
+			"why": null
+		},
+		"rmsterm": {
+			"term": "RMS",
+			"abbr": "Root Mean Square",
+			"definition": "The square root of the mean of squares; a measure of typical size.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"G": {
+			"name": "Gradient matrix",
+			"tex": "G_t",
+			"meaning": "Gradient for a weight matrix.",
+			"shape": "matrix, n × m",
+			"analogy": "The slope for the whole layer."
+		},
+		"R": {
+			"name": "Row statistic",
+			"tex": "R_t",
+			"meaning": "Running average of the row sums of squared gradients.",
+			"shape": "vector, length n",
+			"analogy": "How bumpy each row is."
+		},
+		"C": {
+			"name": "Column statistic",
+			"tex": "C_t",
+			"meaning": "Running average of the column sums of squared gradients.",
+			"shape": "vector, length m",
+			"analogy": "How bumpy each column is."
+		},
+		"V": {
+			"name": "Factored estimate",
+			"tex": "\\hat V_t",
+			"meaning": "Rebuilt estimate of the squared-gradient average for each entry.",
+			"shape": "matrix, n × m",
+			"analogy": "A bumpiness map from two rulers."
+		},
+		"U": {
+			"name": "Scaled update",
+			"tex": "U_t",
+			"meaning": "Gradient divided by the root of the estimate.",
+			"shape": "matrix, n × m",
+			"analogy": "The proposed step."
+		},
+		"rho": {
+			"name": "Relative step",
+			"tex": "\\rho_t",
+			"meaning": "Step size schedule, min(0.01, 1/√t).",
+			"shape": "scalar",
+			"analogy": "A fading stride fraction."
+		},
+		"X": {
+			"name": "Parameters",
+			"tex": "X_{t-1}",
+			"meaning": "The weight matrix before the update.",
+			"shape": "matrix",
+			"analogy": "Your position."
+		},
+		"e2": {
+			"name": "Minimum scale",
+			"tex": "\\epsilon_2",
+			"meaning": "Floor on the parameter scale, about 0.001.",
+			"shape": "scalar",
+			"analogy": "Prevents zero-size steps."
+		}
+	},
+	"equations": {
+		"fac": {
+			"number": 1,
+			"caption": "Factored second moment",
+			"tex": "\\htmlClass{s-V}{\\hat V_t}=\\frac{\\htmlClass{s-R}{R_t}\\,\\htmlClass{s-C}{C_t}}{\\mathbf 1_n^{\\top}\\htmlClass{s-R}{R_t}}",
+			"plain": "Rebuild the full table of squared-gradient averages by multiplying row sums by column sums and dividing by the total.",
+			"symbols": ["V", "R", "C"],
+			"inPaper": "Only the vectors R and C are stored, which takes about n plus m numbers rather than n times m. The paper shows this rank-one rebuild is the best fit under a divergence measure, so the memory saving costs little quality."
+		},
+		"step": {
+			"number": 2,
+			"caption": "Relative step",
+			"tex": "\\htmlClass{s-X}{X_t}=\\htmlClass{s-X}{X_{t-1}}-\\max(\\htmlClass{s-e2}{\\epsilon_2},\\mathrm{RMS}(X_{t-1}))\\,\\htmlClass{s-rho}{\\rho_t}\\,\\htmlClass{s-U}{U_t},\\quad \\htmlClass{s-U}{U_t}=\\frac{\\htmlClass{s-G}{G_t}}{\\sqrt{\\htmlClass{s-V}{\\hat V_t}}}",
+			"plain": "Move each matrix by a step sized relative to how large its weights are.",
+			"symbols": ["X", "e2", "rho", "U", "G", "V"],
+			"inPaper": "Scaling the step by the weights' own size removes the need to tune an absolute learning rate. Together with update clipping and no momentum, this is what lets Adafactor train large Transformers stably."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Adam stores a {{secondmoment|second-moment estimate}} for every parameter, and momentum too. For very large models this extra memory is a real limit."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "factor",
+			"title": "Storing rows and columns",
+			"paragraphs": [
+				"For a weight matrix, Adafactor keeps only a running row sum and column sum of squared {{gradient|gradients}}. The full estimate is rebuilt as a {{factor|factored estimate}}.",
+				"The result is {{sublinear|sublinear memory}} for the optimizer state."
+			],
+			"equation": "fac",
+			"callout": null
+		},
+		{
+			"id": "stability",
+			"title": "Keeping it stable",
+			"paragraphs": [
+				"Dropping momentum and using a decay on the squared average that rises with time can cause large unstable updates, so Adafactor applies {{clip|update clipping}}.",
+				"The step size is also {{relative|relative}} to the parameter {{rmsterm}}, as in the update below."
+			],
+			"equation": "step",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"On Transformer translation, Adafactor with these changes matches Adam's quality while using much less optimizer memory.",
+				"It became a standard optimizer for training large language models."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

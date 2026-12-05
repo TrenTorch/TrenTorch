@@ -1,0 +1,204 @@
+{
+	"readMinutes": 18,
+	"level": "Advanced",
+	"summary": "An autoencoder snaps its codes to the nearest entry of a learned codebook, giving discrete latents that avoid posterior collapse.",
+	"problem": "Continuous VAEs often ignore their latents, and many data types are naturally discrete.",
+	"idea": "Replace each encoder output with its nearest codebook vector and copy gradients past that step.",
+	"result": "High-quality images, audio and speech from discrete codes.",
+	"prerequisites": [
+		{
+			"id": "vaep",
+			"title": "Variational autoencoders",
+			"revision": "An encoder maps data to latents and a decoder rebuilds it. A penalty keeps the latents close to a prior."
+		},
+		{
+			"id": "nnp",
+			"title": "Nearest neighbour search",
+			"revision": "Find the stored item with the smallest distance to a query. The distance is usually Euclidean."
+		},
+		{
+			"id": "kmeansp",
+			"title": "Clustering",
+			"revision": "Points are grouped around centres that are learned from data. A codebook works like a set of cluster centres."
+		},
+		{
+			"id": "backprop",
+			"title": "Backprop & gradients",
+			"revision": "Errors flow backward through every differentiable step. A step with no gradient blocks learning."
+		}
+	],
+	"glossary": {
+		"codebook": {
+			"term": "Codebook",
+			"abbr": null,
+			"definition": "A table of learned vectors. Each row is one possible discrete code.",
+			"why": null
+		},
+		"quant": {
+			"term": "Vector quantization",
+			"abbr": null,
+			"definition": "Replacing a vector with the closest entry of a codebook.",
+			"why": null
+		},
+		"ste": {
+			"term": "Straight-through estimator",
+			"abbr": null,
+			"definition": "Copy the gradient from the decoder input straight to the encoder output, ignoring the non-differentiable snap in between.",
+			"why": "How training passes through the lookup."
+		},
+		"sg": {
+			"term": "Stop-gradient",
+			"abbr": null,
+			"definition": "An operator that acts as the identity going forward but blocks gradients going backward.",
+			"why": null
+		},
+		"commit": {
+			"term": "Commitment loss",
+			"abbr": null,
+			"definition": "A penalty that keeps the encoder output close to its chosen code, so outputs do not drift away.",
+			"why": null
+		},
+		"collapse": {
+			"term": "Posterior collapse",
+			"abbr": null,
+			"definition": "When the decoder ignores the latents, so they carry no information.",
+			"why": "Avoided by the discrete bottleneck."
+		},
+		"discrete": {
+			"term": "Discrete latent",
+			"abbr": null,
+			"definition": "A hidden code that takes one of a finite number of values, like an index.",
+			"why": null
+		},
+		"arprior": {
+			"term": "Autoregressive prior",
+			"abbr": null,
+			"definition": "A second model trained on the code indices that generates them one after another.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"ze": {
+			"name": "Encoder output",
+			"tex": "z_e(x)",
+			"meaning": "Continuous vector made by the encoder.",
+			"shape": "vector, length d",
+			"analogy": "The raw guess."
+		},
+		"e": {
+			"name": "Codebook entry",
+			"tex": "e",
+			"meaning": "A vector in the codebook, indexed by j or k.",
+			"shape": "vector, length d",
+			"analogy": "One prototype."
+		},
+		"k": {
+			"name": "Chosen index",
+			"tex": "k",
+			"meaning": "Index of the closest codebook entry.",
+			"shape": "integer, 1 to K",
+			"analogy": "The nearest label."
+		},
+		"zq": {
+			"name": "Quantized vector",
+			"tex": "z_q(x)",
+			"meaning": "The codebook vector passed to the decoder.",
+			"shape": "vector, length d",
+			"analogy": "The snapped value."
+		},
+		"beta": {
+			"name": "Commitment weight",
+			"tex": "\\beta",
+			"meaning": "Scales the commitment term. Around 0.25.",
+			"shape": "scalar",
+			"analogy": "How firmly to stay close."
+		},
+		"sgop": {
+			"name": "Stop-gradient",
+			"tex": "\\operatorname{sg}",
+			"meaning": "Blocks gradients through its argument.",
+			"shape": "operator",
+			"analogy": "A one-way valve."
+		},
+		"j": {
+			"name": "Code index",
+			"tex": "j",
+			"meaning": "Runs over the codebook rows.",
+			"shape": "integer",
+			"analogy": "Row number."
+		}
+	},
+	"equations": {
+		"near": {
+			"number": 1,
+			"caption": "Nearest code",
+			"tex": "\\htmlClass{s-k}{k}=\\arg\\min_{\\htmlClass{s-j}{j}}\\ \\left\\lVert \\htmlClass{s-ze}{z_e(x)}-\\htmlClass{s-e}{e}_{\\htmlClass{s-j}{j}}\\right\\rVert_2",
+			"plain": "Pick the codebook row closest to the encoder output.",
+			"symbols": ["k", "j", "ze", "e"],
+			"inPaper": "This lookup is what makes the latent discrete: only the index is kept. It works like assigning a point to its closest cluster centre."
+		},
+		"q": {
+			"number": 2,
+			"caption": "Quantize",
+			"tex": "\\htmlClass{s-zq}{z_q(x)}=\\htmlClass{s-e}{e}_{\\htmlClass{s-k}{k}}",
+			"plain": "Hand the chosen codebook vector to the decoder in place of the encoder output.",
+			"symbols": ["zq", "e", "k"],
+			"inPaper": "The decoder only ever sees codebook entries. The gradient is copied from here to the encoder output using the straight-through trick."
+		},
+		"loss": {
+			"number": 3,
+			"caption": "VQ-VAE loss",
+			"tex": "\\mathcal{L}=\\log p(x\\mid \\htmlClass{s-zq}{z_q(x)})+\\left\\lVert \\htmlClass{s-sgop}{\\operatorname{sg}}[\\htmlClass{s-ze}{z_e(x)}]-\\htmlClass{s-e}{e}_{\\htmlClass{s-k}{k}}\\right\\rVert_2^2+\\htmlClass{s-beta}{\\beta}\\left\\lVert \\htmlClass{s-ze}{z_e(x)}-\\htmlClass{s-sgop}{\\operatorname{sg}}[\\htmlClass{s-e}{e}_{\\htmlClass{s-k}{k}}]\\right\\rVert_2^2",
+			"plain": "Reconstruct well, move the codes towards the outputs, and keep outputs close to their codes.",
+			"symbols": ["zq", "sgop", "ze", "e", "k", "beta"],
+			"inPaper": "The first term trains the encoder and decoder, the second trains the codebook, and the third is the commitment loss. The stop-gradients decide which part each term updates."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Continuous VAE latents often suffer {{collapse}}, and text, speech and symbols are naturally {{discrete|discrete}}. The authors want learned discrete codes."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "quant",
+			"title": "Snap to a codebook",
+			"paragraphs": [
+				"The encoder output is replaced by its nearest entry in a {{codebook}}, a form of {{quant}}."
+			],
+			"equation": "near",
+			"callout": null
+		},
+		{
+			"id": "ste",
+			"title": "Training through the snap",
+			"paragraphs": [
+				"The lookup has no gradient, so the {{ste|straight-through estimator}} copies the decoder gradient to the encoder."
+			],
+			"equation": "q",
+			"callout": null
+		},
+		{
+			"id": "loss",
+			"title": "Three loss terms",
+			"paragraphs": [
+				"A {{sg|stop-gradient}} assigns each term to its own parameters. The {{commit}} term stops encoder outputs from drifting."
+			],
+			"equation": "loss",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"Images, audio and speech reconstructed well from small sets of codes, and a learned {{arprior}} over codes generated new samples. The model discovered phoneme-like units without labels."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

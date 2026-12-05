@@ -1,0 +1,170 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "Lookahead lets an inner optimizer explore k steps, then pulls a slow copy of the weights part of the way towards where it ended.",
+	"problem": "Training is sensitive to learning rate and noisy along the path.",
+	"idea": "Keep slow weights that interpolate towards fast weights every k steps.",
+	"result": "More stable training and gains across image, language and translation tasks.",
+	"prerequisites": [
+		{
+			"id": "sgd",
+			"title": "Gradient descent & SGD",
+			"revision": "Parameters move a small step against the gradient of the loss. SGD estimates that gradient from a small random batch of data."
+		},
+		{
+			"id": "adam",
+			"title": "Adam optimizer",
+			"revision": "A common inner optimizer that gives each parameter its own step size using running averages of the gradient."
+		},
+		{
+			"id": "interp",
+			"title": "Linear interpolation",
+			"revision": "A weighted blend of two points: a fraction alpha of the way from the first to the second."
+		},
+		{
+			"id": "variance",
+			"title": "Variance of updates",
+			"revision": "Noisy gradients make each update jitter. Averaging over several steps reduces that jitter."
+		}
+	],
+	"glossary": {
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "Training by nudging parameters a little after each small batch of data, against the gradient.",
+			"why": null
+		},
+		"fast": {
+			"term": "Fast weights",
+			"abbr": null,
+			"definition": "The parameters updated every step by the inner optimizer.",
+			"why": "They explore ahead."
+		},
+		"slow": {
+			"term": "Slow weights",
+			"abbr": null,
+			"definition": "A second copy of the parameters, updated only every k steps by moving towards the fast weights.",
+			"why": "They are what you finally keep."
+		},
+		"inner": {
+			"term": "Inner optimizer",
+			"abbr": null,
+			"definition": "Any ordinary optimizer, such as SGD or Adam, that Lookahead wraps.",
+			"why": null
+		},
+		"variance": {
+			"term": "Variance",
+			"abbr": null,
+			"definition": "How much a noisy quantity jumps around from one sample to the next.",
+			"why": "Slow weights shrink it."
+		},
+		"ema": {
+			"term": "Exponential moving average",
+			"abbr": null,
+			"definition": "A running average that blends the old value with new ones, so recent values count most.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"phi": {
+			"name": "Slow weights",
+			"tex": "\\phi_t",
+			"meaning": "The slow copy after t outer rounds.",
+			"shape": "vector",
+			"analogy": "The patient leader."
+		},
+		"th": {
+			"name": "Fast weights",
+			"tex": "\\theta_{t,k}",
+			"meaning": "Fast weights after k inner steps in round t.",
+			"shape": "vector",
+			"analogy": "The scout who ran ahead."
+		},
+		"a": {
+			"name": "Slow step size",
+			"tex": "\\alpha",
+			"meaning": "Fraction of the way the slow weights move towards the fast ones. Typically 0.5.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "How far the leader follows."
+		},
+		"k": {
+			"name": "Sync period",
+			"tex": "k",
+			"meaning": "Number of fast steps before each slow update.",
+			"shape": "integer",
+			"analogy": "Length of the scouting trip."
+		},
+		"A": {
+			"name": "Inner optimizer",
+			"tex": "A",
+			"meaning": "The update rule of the inner optimizer.",
+			"shape": "function",
+			"analogy": "The scout's way of walking."
+		},
+		"d": {
+			"name": "Minibatch",
+			"tex": "d",
+			"meaning": "The data sampled for one step.",
+			"shape": "set of examples",
+			"analogy": "The terrain sample."
+		}
+	},
+	"equations": {
+		"fast": {
+			"number": 1,
+			"caption": "Fast steps",
+			"tex": "\\htmlClass{s-th}{\\theta_{t,i}}=\\htmlClass{s-th}{\\theta_{t,i-1}}+\\htmlClass{s-A}{A}(L,\\theta_{t,i-1},\\htmlClass{s-d}{d})\\quad\\text{for } i=1,\\dots,\\htmlClass{s-k}{k}",
+			"plain": "Run the inner optimizer for k ordinary steps from the slow weights.",
+			"symbols": ["th", "A", "d", "k"],
+			"inPaper": "Each round starts the fast weights at the current slow weights and lets the inner optimizer wander for k steps. Any optimizer can play this role, which is why Lookahead is a wrapper rather than a new optimizer."
+		},
+		"slow": {
+			"number": 2,
+			"caption": "Slow update",
+			"tex": "\\htmlClass{s-phi}{\\phi_{t+1}}=\\htmlClass{s-phi}{\\phi_t}+\\htmlClass{s-a}{\\alpha}\\left(\\htmlClass{s-th}{\\theta_{t,k}}-\\htmlClass{s-phi}{\\phi_t}\\right)",
+			"plain": "Move the slow weights a fraction of the way towards where the fast weights ended.",
+			"symbols": ["phi", "a", "th", "k"],
+			"inPaper": "The slow weights average out the jitter of the fast ones and can step back when the fast weights overshoot. The paper argues this reduces variance and makes the method robust to the inner learning rate."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Optimizers such as {{sgd}} and Adam are sensitive to learning rate and to batch noise, so they need careful tuning."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Fast and slow weights",
+			"paragraphs": [
+				"Lookahead keeps two sets of parameters. The {{fast|fast weights}} are updated by an {{inner|inner optimizer}} and the {{slow|slow weights}} only every k steps."
+			],
+			"equation": "fast",
+			"callout": null
+		},
+		{
+			"id": "sync",
+			"title": "Synchronisation",
+			"paragraphs": [
+				"After k steps the slow weights move a fraction alpha towards the fast ones, and the fast weights restart there. The slow weights behave like a moving average along the trajectory, much like an {{ema|exponential moving average}}.",
+				"Their path has lower {{variance}} and survives bad inner steps."
+			],
+			"equation": "slow",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"The authors test on CIFAR and ImageNet, language modelling and machine translation, with SGD and Adam as inner optimizers, and see faster convergence and less tuning.",
+				"The cost is one extra copy of the weights and negligible compute."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

@@ -1,0 +1,225 @@
+{
+	"readMinutes": 20,
+	"level": "Advanced",
+	"summary": "A latent-variable model is trained end to end by maximising a lower bound on the data likelihood, made differentiable by a reparameterised sample.",
+	"problem": "The true posterior over latents is intractable, so ordinary inference stalls.",
+	"idea": "Learn an encoder as an approximate posterior and sample through a deterministic transform.",
+	"result": "Fast training on images with a smooth, usable latent space.",
+	"prerequisites": [
+		{
+			"id": "gauss",
+			"title": "Gaussian distribution",
+			"revision": "A bell curve described by a mean and a spread. Sampling from it can be written as shifting and scaling a standard bell curve."
+		},
+		{
+			"id": "klp",
+			"title": "KL divergence",
+			"revision": "A non-negative score for how different one distribution is from another. It is zero only when they match."
+		},
+		{
+			"id": "autoenc",
+			"title": "Autoencoders",
+			"revision": "A network squeezes an input into a short code and then rebuilds it. Training minimises the rebuilding error."
+		},
+		{
+			"id": "bayes",
+			"title": "Bayes rule & likelihood",
+			"revision": "The likelihood says how probable the data is under a model. Bayes rule turns it around to infer hidden causes from observations."
+		}
+	],
+	"glossary": {
+		"latent": {
+			"term": "Latent variable",
+			"abbr": null,
+			"definition": "A hidden quantity that is never observed directly but is assumed to generate the data.",
+			"why": null
+		},
+		"posterior": {
+			"term": "Posterior",
+			"abbr": null,
+			"definition": "The distribution over hidden causes after seeing the data. Here it answers which latent produced this input.",
+			"why": "It cannot be computed exactly, which is the core obstacle."
+		},
+		"encoder": {
+			"term": "Encoder",
+			"abbr": null,
+			"definition": "The network that maps an input to the parameters of a distribution over latents.",
+			"why": "Plays the role of the approximate posterior."
+		},
+		"decoder": {
+			"term": "Decoder",
+			"abbr": null,
+			"definition": "The network that maps a latent back to a distribution over inputs.",
+			"why": null
+		},
+		"elbo": {
+			"term": "ELBO",
+			"abbr": "Evidence Lower BOund",
+			"definition": "A computable lower bound on the log-likelihood of the data. Raising it pushes the likelihood up.",
+			"why": "The training objective."
+		},
+		"reparam": {
+			"term": "Reparameterization trick",
+			"abbr": null,
+			"definition": "Write a random sample as a deterministic function of the parameters plus independent noise, so gradients can flow through it.",
+			"why": "What makes the bound trainable by backprop."
+		},
+		"kl": {
+			"term": "KL divergence",
+			"abbr": "Kullback-Leibler divergence",
+			"definition": "A score of how far one distribution is from another, zero only when they agree.",
+			"why": null
+		},
+		"prior": {
+			"term": "Prior",
+			"abbr": null,
+			"definition": "The distribution over latents chosen before seeing any data. Here a standard normal.",
+			"why": null
+		},
+		"elementwise": {
+			"term": "Elementwise product (⊙)",
+			"abbr": null,
+			"definition": "Multiply two vectors entry by entry.",
+			"why": null
+		},
+		"mc": {
+			"term": "Monte Carlo estimate",
+			"abbr": null,
+			"definition": "Approximating an average by drawing a few random samples and averaging them.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"mu": {
+			"name": "Mean",
+			"tex": "\\mu",
+			"meaning": "Encoder output giving the centre of the latent distribution.",
+			"shape": "vector, length d",
+			"analogy": "Where the guess is aimed."
+		},
+		"sg": {
+			"name": "Std deviation",
+			"tex": "\\sigma",
+			"meaning": "Encoder output giving the spread of the latent distribution.",
+			"shape": "vector, length d",
+			"analogy": "How wide the guess is."
+		},
+		"ep": {
+			"name": "Noise",
+			"tex": "\\epsilon",
+			"meaning": "A standard normal random draw, independent of everything learnable.",
+			"shape": "vector, length d",
+			"analogy": "The dice roll."
+		},
+		"z": {
+			"name": "Latent code",
+			"tex": "z",
+			"meaning": "The hidden vector that the decoder turns into data.",
+			"shape": "vector, length d",
+			"analogy": "A short recipe for the image."
+		},
+		"x": {
+			"name": "Data point",
+			"tex": "x",
+			"meaning": "One observed input such as an image.",
+			"shape": "vector, length n",
+			"analogy": "The finished picture."
+		},
+		"phi": {
+			"name": "Encoder weights",
+			"tex": "\\phi",
+			"meaning": "Parameters of the encoder network.",
+			"shape": "set of tensors",
+			"analogy": "The encoder knobs."
+		},
+		"th": {
+			"name": "Decoder weights",
+			"tex": "\\theta",
+			"meaning": "Parameters of the decoder network.",
+			"shape": "set of tensors",
+			"analogy": "The decoder knobs."
+		},
+		"j": {
+			"name": "Dimension index",
+			"tex": "j",
+			"meaning": "Picks one latent dimension.",
+			"shape": "integer, 1 to d",
+			"analogy": "A slot in the code."
+		}
+	},
+	"equations": {
+		"rep": {
+			"number": 1,
+			"caption": "Reparameterized sample",
+			"tex": "\\htmlClass{s-z}{z}=\\htmlClass{s-mu}{\\mu}+\\htmlClass{s-sg}{\\sigma}\\odot\\htmlClass{s-ep}{\\epsilon},\\qquad \\htmlClass{s-ep}{\\epsilon}\\sim\\mathcal{N}(0,I)",
+			"plain": "Draw plain noise, then shift and stretch it with the encoder outputs.",
+			"symbols": ["z", "mu", "sg", "ep"],
+			"inPaper": "The sample is now a smooth function of the encoder outputs, so the error signal can travel back through it. This single move lets the whole model be trained with ordinary gradient descent."
+		},
+		"kl": {
+			"number": 2,
+			"caption": "Closed-form KL",
+			"tex": "D_{\\mathrm{KL}}=-\\tfrac12\\sum_{\\htmlClass{s-j}{j}=1}^{d}\\left(1+\\log \\htmlClass{s-sg}{\\sigma}_{\\htmlClass{s-j}{j}}^2-\\htmlClass{s-mu}{\\mu}_{\\htmlClass{s-j}{j}}^2-\\htmlClass{s-sg}{\\sigma}_{\\htmlClass{s-j}{j}}^2\\right)",
+			"plain": "The distance from the encoder Gaussian to a standard normal has a simple formula, summed over dimensions.",
+			"symbols": ["sg", "mu", "j"],
+			"inPaper": "Because both distributions are Gaussian, the regulariser needs no sampling. It pulls every latent towards a mean of zero and spread of one, keeping the code space tidy."
+		},
+		"elbo": {
+			"number": 3,
+			"caption": "The bound",
+			"tex": "\\mathcal{L}(\\htmlClass{s-th}{\\theta},\\htmlClass{s-phi}{\\phi};\\htmlClass{s-x}{x})=\\mathbb{E}_{q_{\\htmlClass{s-phi}{\\phi}}(\\htmlClass{s-z}{z}\\mid \\htmlClass{s-x}{x})}\\left[\\log p_{\\htmlClass{s-th}{\\theta}}(\\htmlClass{s-x}{x}\\mid \\htmlClass{s-z}{z})\\right]-D_{\\mathrm{KL}}\\left(q_{\\htmlClass{s-phi}{\\phi}}(\\htmlClass{s-z}{z}\\mid \\htmlClass{s-x}{x})\\,\\|\\,p(\\htmlClass{s-z}{z})\\right)",
+			"plain": "Reward good reconstructions, and penalise a code distribution that strays from the prior.",
+			"symbols": ["th", "phi", "x", "z"],
+			"inPaper": "This is the objective the paper maximises. The first term trains the decoder to rebuild the input and the second keeps the encoder honest, so sampling from the prior later gives sensible new data."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"We want a model with a hidden {{latent}} code that generates data, but the {{posterior}} over that code cannot be computed for flexible networks. Older sampling methods are too slow for large datasets."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Encoder, decoder and a bound",
+			"paragraphs": [
+				"The authors add an {{encoder}} that approximates the posterior and a {{decoder}} that generates data. Both are trained together by raising the {{elbo}}.",
+				"It has two parts: a reconstruction reward and a {{kl}} penalty towards a simple {{prior}}."
+			],
+			"equation": "elbo",
+			"callout": null
+		},
+		{
+			"id": "trick",
+			"title": "Making sampling differentiable",
+			"paragraphs": [
+				"A random draw normally blocks gradients. The {{reparam}} moves the randomness into a separate noise term, combined by an {{elementwise}} product, so the sample depends smoothly on the encoder outputs.",
+				"A single sample per example gives a usable {{mc}} estimate, so training is fast."
+			],
+			"equation": "rep",
+			"callout": null
+		},
+		{
+			"id": "kl",
+			"title": "A tidy regulariser",
+			"paragraphs": [
+				"With a Gaussian encoder and prior the penalty is available in closed form, as a sum over latent dimensions. No extra sampling noise is added to this term."
+			],
+			"equation": "kl",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"On handwritten digits and faces the method trains stably and beats older wake-sleep style training on the bound. The latent space is smooth, so nearby codes give similar images."
+			],
+			"equation": null,
+			"callout": "The bound is not the likelihood itself, so higher is better only up to the gap."
+		}
+	]
+}

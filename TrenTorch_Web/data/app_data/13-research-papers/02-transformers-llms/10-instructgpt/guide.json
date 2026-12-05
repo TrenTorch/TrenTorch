@@ -1,0 +1,224 @@
+{
+	"readMinutes": 25,
+	"level": "Advanced",
+	"summary": "Fine-tuning a language model with human preference feedback makes smaller models preferred over a much larger plain one.",
+	"problem": "Large models do not follow user intent and can be untruthful or toxic.",
+	"idea": "Learn a reward from human rankings, then optimise the model against it with reinforcement learning.",
+	"result": "A 1.3B tuned model was preferred to the 175B GPT-3.",
+	"prerequisites": [
+		{
+			"id": "lm",
+			"title": "Language models",
+			"revision": "A model that predicts next tokens. Its outputs can be sampled as a policy."
+		},
+		{
+			"id": "rl",
+			"title": "Reinforcement learning",
+			"revision": "An agent picks actions and gets rewards. It adjusts its behaviour to earn more."
+		},
+		{
+			"id": "kl",
+			"title": "KL divergence",
+			"revision": "A measure of how far one probability distribution has drifted from another."
+		},
+		{
+			"id": "sigmoid",
+			"title": "Sigmoid",
+			"revision": "Maps a score difference into a probability between 0 and 1."
+		}
+	],
+	"glossary": {
+		"rlhf": {
+			"term": "RLHF",
+			"abbr": "Reinforcement Learning from Human Feedback",
+			"definition": "Training a model with reinforcement learning from human feedback.",
+			"why": null
+		},
+		"sft": {
+			"term": "Supervised fine-tuning",
+			"abbr": "SFT",
+			"definition": "Training on human-written example responses.",
+			"why": "The first stage."
+		},
+		"rm": {
+			"term": "Reward model",
+			"abbr": null,
+			"definition": "A network trained to predict which response people prefer, giving a score.",
+			"why": "The second stage."
+		},
+		"ppo": {
+			"term": "PPO",
+			"abbr": "Proximal Policy Optimization",
+			"definition": "A reinforcement learning method that limits how far each update can move the policy.",
+			"why": "The third stage."
+		},
+		"policy": {
+			"term": "Policy",
+			"abbr": null,
+			"definition": "The language model viewed as a chooser of the next token.",
+			"why": null
+		},
+		"kl": {
+			"term": "KL penalty",
+			"abbr": null,
+			"definition": "A cost for drifting away from the starting model.",
+			"why": "Keeps outputs fluent."
+		},
+		"align": {
+			"term": "Alignment",
+			"abbr": null,
+			"definition": "Making a model behave as its users intend.",
+			"why": null
+		},
+		"ptx": {
+			"term": "PPO-ptx",
+			"abbr": null,
+			"definition": "PPO mixed with pre-training updates so earlier skills are not lost.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"r": {
+			"name": "Reward",
+			"tex": "r_\\theta(x,y)",
+			"meaning": "Score of response y to prompt x.",
+			"shape": "scalar",
+			"analogy": "A grade."
+		},
+		"yw": {
+			"name": "Preferred answer",
+			"tex": "y_w",
+			"meaning": "The response people ranked higher.",
+			"shape": "text",
+			"analogy": "The winner."
+		},
+		"yl": {
+			"name": "Rejected answer",
+			"tex": "y_l",
+			"meaning": "The response ranked lower.",
+			"shape": "text",
+			"analogy": "The loser."
+		},
+		"beta": {
+			"name": "KL weight",
+			"tex": "\\beta",
+			"meaning": "Strength of the drift penalty.",
+			"shape": "scalar",
+			"analogy": "Leash length."
+		},
+		"pi": {
+			"name": "Policy",
+			"tex": "\\pi_\\phi",
+			"meaning": "The model being trained.",
+			"shape": "distribution",
+			"analogy": "The student."
+		},
+		"sft": {
+			"name": "Reference policy",
+			"tex": "\\pi^{\\text{SFT}}",
+			"meaning": "The fine-tuned model it started from.",
+			"shape": "distribution",
+			"analogy": "The teacher."
+		},
+		"rho": {
+			"name": "Probability ratio",
+			"tex": "\\rho_t",
+			"meaning": "New policy probability over old for the chosen token.",
+			"shape": "scalar",
+			"analogy": "How much behaviour changed."
+		},
+		"A": {
+			"name": "Advantage",
+			"tex": "\\hat{A}_t",
+			"meaning": "How much better the action was than expected.",
+			"shape": "scalar",
+			"analogy": "Better than average."
+		},
+		"eps": {
+			"name": "Clip range",
+			"tex": "\\epsilon",
+			"meaning": "Largest allowed change in the ratio.",
+			"shape": "scalar",
+			"analogy": "A guardrail."
+		}
+	},
+	"equations": {
+		"rm": {
+			"number": 1,
+			"caption": "Preference loss",
+			"tex": "-\\log\\sigma\\big(\\htmlClass{s-r}{r_\\theta(x,y_w)}-\\htmlClass{s-r}{r_\\theta(x,y_l)}\\big)",
+			"plain": "Reward the model for scoring the preferred answer above the rejected one.",
+			"symbols": ["r"],
+			"inPaper": "Labelers rank several outputs, and every pair is turned into this loss. The scores themselves are unitless; only differences matter."
+		},
+		"kl": {
+			"number": 2,
+			"caption": "Penalised reward",
+			"tex": "R(x,y)=\\htmlClass{s-r}{r_\\theta(x,y)}-\\htmlClass{s-beta}{\\beta}\\log\\frac{\\htmlClass{s-pi}{\\pi_\\phi(y\\mid x)}}{\\htmlClass{s-sft}{\\pi^{\\text{SFT}}(y\\mid x)}}",
+			"plain": "The reward minus a cost for departing from the supervised model.",
+			"symbols": ["r", "beta", "pi", "sft"],
+			"inPaper": "Without the penalty the policy would find strange outputs that fool the reward model. The paper adds this term at each token."
+		},
+		"clip": {
+			"number": 3,
+			"caption": "Clipped update",
+			"tex": "\\min\\big(\\htmlClass{s-rho}{\\rho_t}\\htmlClass{s-A}{\\hat{A}_t},\\ \\mathrm{clip}(\\htmlClass{s-rho}{\\rho_t},1-\\htmlClass{s-eps}{\\epsilon},1+\\htmlClass{s-eps}{\\epsilon})\\htmlClass{s-A}{\\hat{A}_t}\\big)",
+			"plain": "The update is capped so the new policy cannot change too much in one step.",
+			"symbols": ["rho", "A", "eps"],
+			"inPaper": "This is the PPO objective used to maximise the penalised reward."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Models trained to predict the web are not {{align|aligned}} with what users want; they may ignore instructions or invent facts."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "sft",
+			"title": "Step one: demonstrations",
+			"paragraphs": ["Labelers write ideal responses, and the model undergoes {{sft}}."],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "rm",
+			"title": "Step two: reward model",
+			"paragraphs": ["Labelers rank outputs, and a {{rm}} learns their taste."],
+			"equation": "rm",
+			"callout": null
+		},
+		{
+			"id": "rl",
+			"title": "Step three: optimise",
+			"paragraphs": [
+				"The {{policy}} is tuned with {{ppo}}. A {{kl}} keeps it near the supervised model.",
+				"Mixing in pre-training updates gives {{ptx}}."
+			],
+			"equation": "kl",
+			"callout": null
+		},
+		{
+			"id": "clip",
+			"title": "The PPO update",
+			"paragraphs": [
+				"PPO keeps each step small by clipping the ratio between new and old probabilities."
+			],
+			"equation": "clip",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Raters preferred the 1.3B {{rlhf}} model over the 175B GPT-3 output, with gains in truthfulness and less toxicity, at small cost on benchmarks."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

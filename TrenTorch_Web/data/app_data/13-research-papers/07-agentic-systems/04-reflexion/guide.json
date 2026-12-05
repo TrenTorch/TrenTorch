@@ -1,0 +1,131 @@
+{
+	"readMinutes": 14,
+	"level": "Beginner",
+	"summary": "An agent improves across attempts by writing short verbal lessons about its failures and reading them next time.",
+	"problem": "Trial-and-error learning normally needs costly weight updates.",
+	"idea": "Store a written reflection after each failure and reuse it.",
+	"result": "Large success-rate gains over repeated trials on coding, reasoning and decision tasks.",
+	"prerequisites": [
+		{
+			"id": "rl",
+			"title": "Reinforcement learning",
+			"revision": "An agent tries actions and gets a reward. It improves from experience over many episodes."
+		},
+		{
+			"id": "agentloop",
+			"title": "Agent loops",
+			"revision": "Decide, act, observe, repeat. The model sees its history in the prompt."
+		},
+		{
+			"id": "feedback",
+			"title": "Environment feedback",
+			"revision": "A signal after an attempt, such as a pass/fail result or error message."
+		},
+		{
+			"id": "context",
+			"title": "Context window",
+			"revision": "The limited amount of text a model can read at once. Long histories must be trimmed."
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Language model",
+			"abbr": null,
+			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
+			"why": null
+		},
+		"agent": {
+			"term": "Agent",
+			"abbr": null,
+			"definition": "A language model wrapped in a loop that lets it choose actions and see their results.",
+			"why": null
+		},
+		"prompt": {
+			"term": "Prompt",
+			"abbr": null,
+			"definition": "The text given to a language model to steer what it writes next.",
+			"why": null
+		},
+		"reflection": {
+			"term": "Reflection",
+			"abbr": null,
+			"definition": "A short written lesson about what went wrong and what to try differently.",
+			"why": "The learning signal in this paper."
+		},
+		"episodicmem": {
+			"term": "Episodic memory",
+			"abbr": null,
+			"definition": "A store of notes about earlier attempts that the agent reads at the start of a new one.",
+			"why": null
+		},
+		"trial": {
+			"term": "Trial",
+			"abbr": null,
+			"definition": "One full attempt at a task, from start to success or failure.",
+			"why": null
+		},
+		"reward": {
+			"term": "Reward",
+			"abbr": null,
+			"definition": "A number or pass/fail signal saying how well an attempt went.",
+			"why": null
+		},
+		"verbalrl": {
+			"term": "Verbal reinforcement",
+			"abbr": null,
+			"definition": "Learning from feedback by writing and reading text, instead of changing the model's weights.",
+			"why": null
+		}
+	},
+	"symbols": {},
+	"equations": {},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Teaching an {{agent}} by {{reward|reward}} usually means many {{trial|trials}} and updating the model's weights, which is slow and expensive for a large {{llm|language model}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "The idea: learn in words",
+			"paragraphs": [
+				"After a failed {{trial}}, the model reads the task, its own steps and the feedback, and writes a {{reflection}} saying what to change. This is {{verbalrl|verbal reinforcement}}.",
+				"The reflection prompt is simply those three items followed by a request for a plan."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "memory",
+			"title": "Remembering lessons",
+			"paragraphs": [
+				"Reflections go into an {{episodicmem|episodic memory}} that is added to the {{prompt}} on the next attempt. Because the prompt is limited, only the most recent few are kept."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"Success rate is measured as the fraction of tasks solved after each additional trial. Across decision-making, reasoning and coding tasks it climbed with every round of reflection.",
+				"Clear, informative feedback gives the model the most useful lessons."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "takeaways",
+			"title": "Takeaways",
+			"paragraphs": [
+				"A model can improve its own behaviour using only text it writes for itself. The method depends on honest feedback and on the model diagnosing its mistakes correctly."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

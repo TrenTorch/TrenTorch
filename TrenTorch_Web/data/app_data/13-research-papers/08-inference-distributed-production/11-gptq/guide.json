@@ -1,0 +1,214 @@
+{
+	"readMinutes": 24,
+	"level": "Advanced",
+	"summary": "Rounding each weight to 3 or 4 bits while updating the remaining weights to compensate keeps big language models accurate in a fraction of the memory.",
+	"problem": "Huge models are too large to serve, and naive rounding ruins them at low bit widths.",
+	"idea": "Quantize one weight at a time and use second-order information to fix up the not-yet-quantized weights.",
+	"result": "175-billion-parameter models compressed to 3 or 4 bits in a few hours.",
+	"prerequisites": [
+		{
+			"id": "quant",
+			"title": "Uniform quantization",
+			"revision": "Real numbers are mapped to a small set of evenly spaced levels, stored as integers with a scale and offset. Dequantizing maps them back approximately."
+		},
+		{
+			"id": "lsq",
+			"title": "Least squares",
+			"revision": "Choosing a result that minimises the squared difference from a target. Here the target is the layer's original outputs."
+		},
+		{
+			"id": "hess",
+			"title": "Second derivatives",
+			"revision": "The curvature of the error tells how much changing one weight should be compensated by changing others."
+		},
+		{
+			"id": "lm",
+			"title": "Language-model inference",
+			"revision": "Generation is limited by loading weights from memory, so smaller weights mean faster decoding."
+		}
+	],
+	"glossary": {
+		"membound": {
+			"term": "Memory-bound",
+			"abbr": null,
+			"definition": "Limited by how fast data can be moved, not by how fast the chip can calculate.",
+			"why": null
+		},
+		"quant": {
+			"term": "Quantization",
+			"abbr": null,
+			"definition": "Storing numbers with fewer bits, for example 4-bit integers instead of 16-bit decimals, by rounding to a coarse grid.",
+			"why": null
+		},
+		"ptq": {
+			"term": "Post-training quantization",
+			"abbr": null,
+			"definition": "Compressing a finished model by rounding its weights, without retraining it.",
+			"why": "Takes hours for the largest model, with no retraining."
+		},
+		"calib": {
+			"term": "Calibration data",
+			"abbr": null,
+			"definition": "A small sample of inputs run through the model to measure how its layers behave.",
+			"why": null
+		},
+		"hessian": {
+			"term": "Hessian",
+			"abbr": null,
+			"definition": "The matrix of second derivatives of the loss. It describes how sensitive the loss is to changes in pairs of weights.",
+			"why": "For a layer, it comes from the calibration inputs alone."
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": null,
+			"definition": "A language-model score where lower means the model predicts text better.",
+			"why": null
+		},
+		"matmul": {
+			"term": "Matrix multiplication",
+			"abbr": null,
+			"definition": "The core operation of neural nets, and the one GPUs are fastest at.",
+			"why": null
+		},
+		"gpu": {
+			"term": "GPU",
+			"abbr": "Graphics Processing Unit",
+			"definition": "A chip with thousands of small cores, built to do many multiplications at once.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"w": {
+			"name": "Weight",
+			"tex": "w",
+			"meaning": "A full-precision weight.",
+			"shape": "scalar",
+			"analogy": "The exact value."
+		},
+		"s": {
+			"name": "Scale",
+			"tex": "s",
+			"meaning": "Spacing between quantization levels.",
+			"shape": "scalar",
+			"analogy": "Step size on the grid."
+		},
+		"z": {
+			"name": "Zero point",
+			"tex": "z",
+			"meaning": "Integer that represents zero.",
+			"shape": "integer",
+			"analogy": "Where zero sits on the grid."
+		},
+		"q": {
+			"name": "Integer code",
+			"tex": "q",
+			"meaning": "The stored low-bit integer.",
+			"shape": "integer, 0 to 2^b-1",
+			"analogy": "The number on the ruler."
+		},
+		"b": {
+			"name": "Bits",
+			"tex": "b",
+			"meaning": "Bits per stored weight.",
+			"shape": "scalar, e.g. 3 or 4",
+			"analogy": "Resolution of the ruler."
+		},
+		"W": {
+			"name": "Original weights",
+			"tex": "W",
+			"meaning": "The layer's full-precision weight matrix.",
+			"shape": "matrix",
+			"analogy": "Exact blueprint."
+		},
+		"Wh": {
+			"name": "Quantized weights",
+			"tex": "\\widehat W",
+			"meaning": "The layer's low-bit weight matrix, after dequantizing.",
+			"shape": "matrix",
+			"analogy": "The rounded copy."
+		},
+		"X": {
+			"name": "Calibration inputs",
+			"tex": "X",
+			"meaning": "Inputs seen by the layer on calibration data.",
+			"shape": "matrix",
+			"analogy": "Sample questions."
+		}
+	},
+	"equations": {
+		"qz": {
+			"number": 1,
+			"caption": "Quantize a weight",
+			"tex": "\\htmlClass{s-q}{q}=\\mathrm{clamp}\\!\\left(\\mathrm{round}\\!\\left(\\frac{\\htmlClass{s-w}{w}}{\\htmlClass{s-s}{s}}\\right)+\\htmlClass{s-z}{z},\\,0,\\,2^{\\htmlClass{s-b}{b}}-1\\right)",
+			"plain": "Divide by the step size, round to the nearest level, shift by the zero point, and clip to the allowed range.",
+			"symbols": ["q", "w", "s", "z", "b"],
+			"inPaper": "This is the basic rounding step applied to each weight. GPTQ does not change the rounding itself, but chooses what the other weights become after each rounding."
+		},
+		"dq": {
+			"number": 2,
+			"caption": "Dequantize",
+			"tex": "\\htmlClass{s-w}{\\hat w}=\\htmlClass{s-s}{s}\\,(\\htmlClass{s-q}{q}-\\htmlClass{s-z}{z})",
+			"plain": "Subtract the zero point and multiply by the step size to recover an approximate weight.",
+			"symbols": ["w", "s", "q", "z"],
+			"inPaper": "Weights are stored as integers and expanded back to decimals on the fly. The difference between the original and this value is the rounding error GPTQ tries to cancel."
+		},
+		"obj": {
+			"number": 3,
+			"caption": "Layer-wise objective",
+			"tex": "\\widehat W=\\arg\\min_{\\htmlClass{s-Wh}{\\widehat W}}\\ \\big\\lVert \\htmlClass{s-W}{W}\\htmlClass{s-X}{X}-\\htmlClass{s-Wh}{\\widehat W}\\htmlClass{s-X}{X}\\big\\rVert_2^{2}",
+			"plain": "Choose the low-bit weights whose outputs on the calibration data stay closest to the original outputs.",
+			"symbols": ["Wh", "W", "X"],
+			"inPaper": "The paper compresses one layer at a time against this goal, rather than the whole network. The second-order information in the Hessian follows directly from this objective, which is why updates to other weights can offset each rounding error."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"A model with hundreds of billions of weights needs many GPUs just to be loaded, and decoding is {{membound}}. {{quant|Quantization}} to few bits would cut memory and speed things up, but simple rounding hurts quality badly below 8 bits.",
+				"Methods that retrain the model are too costly at this scale, so the paper targets {{ptq}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "basic",
+			"title": "Quantization basics",
+			"paragraphs": [
+				"Each weight is stored as a small integer plus a shared scale and zero point."
+			],
+			"equation": "qz",
+			"callout": null
+		},
+		{
+			"id": "obj",
+			"title": "Layer-wise objective",
+			"paragraphs": [
+				"The aim is to keep each layer's outputs on a small set of {{calib|calibration data}} close to the original ones. The curvature of this error is the {{hessian}}."
+			],
+			"equation": "dq",
+			"callout": null
+		},
+		{
+			"id": "gptq",
+			"title": "The GPTQ algorithm",
+			"paragraphs": [
+				"Weights in a row are quantized one at a time, and after each one the remaining weights are adjusted using the inverse Hessian to cancel the error. The paper shows the same fixed column order works for all rows, so the heavy inverse is shared.",
+				"Weights are processed in lazy batches of columns so the GPU is kept busy, and a stable matrix factorisation prevents numerical trouble."
+			],
+			"equation": "obj",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"OPT-175B and BLOOM-176B are quantized in about four GPU hours. At 4 bits {{perplexity}} barely rises, and at 3 bits it stays usable where plain rounding fails.",
+				"Custom kernels run these models roughly two to four times faster, fitting 175B parameters on one or two GPUs."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

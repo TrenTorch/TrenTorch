@@ -1,0 +1,183 @@
+{
+	"readMinutes": 24,
+	"level": "Advanced",
+	"summary": "A network trained to predict the noise in a corrupted image can generate sharp images by removing noise step by step.",
+	"problem": "Generative models were unstable or low quality.",
+	"idea": "Gradually add noise, then learn to reverse each small step.",
+	"result": "FID 3.17 on CIFAR-10, sample quality rivalling GANs.",
+	"prerequisites": [
+		{
+			"id": "gauss",
+			"title": "Gaussian distribution",
+			"revision": "A bell curve with a mean and variance. Sums of Gaussians are Gaussian, which keeps the maths closed-form."
+		},
+		{
+			"id": "markov",
+			"title": "Markov chain",
+			"revision": "A sequence where each state depends only on the previous one."
+		},
+		{
+			"id": "unet",
+			"title": "U-Net",
+			"revision": "An encoder-decoder with skip connections that outputs an image the same size as its input."
+		}
+	],
+	"glossary": {
+		"forward": {
+			"term": "Forward process",
+			"abbr": null,
+			"definition": "A fixed chain that adds a little Gaussian noise at each of T steps until the image is pure noise.",
+			"why": null
+		},
+		"reverse": {
+			"term": "Reverse process",
+			"abbr": null,
+			"definition": "The learned chain that removes noise one step at a time, starting from random noise.",
+			"why": null
+		},
+		"schedule": {
+			"term": "Noise schedule",
+			"abbr": null,
+			"definition": "The list of noise amounts β_t, rising linearly from 0.0001 to 0.02 over 1000 steps in this paper.",
+			"why": null
+		},
+		"alphabar": {
+			"term": "Cumulative signal",
+			"abbr": null,
+			"definition": "The product of (1 − β) up to step t. It says how much of the original image remains.",
+			"why": null
+		},
+		"eps": {
+			"term": "Noise prediction",
+			"abbr": null,
+			"definition": "Having the network output the noise that was added rather than the clean image.",
+			"why": "The simplification that made training work well."
+		},
+		"fid": {
+			"term": "FID",
+			"abbr": "Fréchet Inception Distance",
+			"definition": "A score for how close generated images are to real ones; lower is better.",
+			"why": null
+		},
+		"elbo": {
+			"term": "Variational bound",
+			"abbr": null,
+			"definition": "A lower bound on the data likelihood that the model is trained to improve.",
+			"why": "The simple loss is a reweighted form of it."
+		},
+		"langevin": {
+			"term": "Langevin dynamics",
+			"abbr": null,
+			"definition": "Sampling by repeatedly nudging toward higher probability while adding small noise.",
+			"why": "The reverse chain resembles it."
+		}
+	},
+	"symbols": {
+		"L": {
+			"name": "Loss",
+			"tex": "L",
+			"meaning": "The training loss being minimised.",
+			"shape": "scalar",
+			"analogy": "The penalty."
+		},
+		"x0": {
+			"name": "Clean image",
+			"tex": "x_0",
+			"meaning": "The original training image.",
+			"shape": "tensor, C × H × W",
+			"analogy": "The photo."
+		},
+		"xt": {
+			"name": "Noisy image",
+			"tex": "x_t",
+			"meaning": "The image after t noising steps.",
+			"shape": "tensor, C × H × W",
+			"analogy": "The photo, smudged."
+		},
+		"ab": {
+			"name": "Cumulative signal",
+			"tex": "\\bar{\\alpha}_t",
+			"meaning": "Fraction of signal variance left at step t.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "Remaining ink."
+		},
+		"e": {
+			"name": "True noise",
+			"tex": "\\epsilon",
+			"meaning": "The standard Gaussian noise sample used to corrupt the image.",
+			"shape": "tensor, same as x",
+			"analogy": "The smudge."
+		},
+		"et": {
+			"name": "Predicted noise",
+			"tex": "\\epsilon_\\theta",
+			"meaning": "The network's guess of the noise from x_t and t.",
+			"shape": "tensor, same as x",
+			"analogy": "The restorer's guess."
+		},
+		"t": {
+			"name": "Time step",
+			"tex": "t",
+			"meaning": "Which noising step, fed to the network.",
+			"shape": "integer, 1 to T",
+			"analogy": "Hours of weathering."
+		}
+	},
+	"equations": {
+		"fwd": {
+			"number": 1,
+			"caption": "Noising in one jump",
+			"tex": "\\htmlClass{s-xt}{x_t}=\\sqrt{\\htmlClass{s-ab}{\\bar{\\alpha}_t}}\\,\\htmlClass{s-x0}{x_0}+\\sqrt{1-\\htmlClass{s-ab}{\\bar{\\alpha}_t}}\\,\\htmlClass{s-e}{\\epsilon},\\quad \\htmlClass{s-e}{\\epsilon}\\sim\\mathcal{N}(0,\\mathbf{I})",
+			"plain": "Any noise level can be reached directly by mixing the clean image with fresh noise.",
+			"symbols": ["xt", "ab", "x0", "e"],
+			"inPaper": "Because Gaussians add up, no step-by-step simulation is needed during training. We can pick a random t, jump to x_t, and ask the network to find the noise."
+		},
+		"loss": {
+			"number": 2,
+			"caption": "Noise-prediction loss",
+			"tex": "\\htmlClass{s-L}{L}=\\mathbb{E}\\left\\|\\htmlClass{s-e}{\\epsilon}-\\htmlClass{s-et}{\\epsilon_\\theta}(\\sqrt{\\htmlClass{s-ab}{\\bar{\\alpha}_t}}\\htmlClass{s-x0}{x_0}+\\sqrt{1-\\htmlClass{s-ab}{\\bar{\\alpha}_t}}\\htmlClass{s-e}{\\epsilon},\\,\\htmlClass{s-t}{t})\\right\\|^2",
+			"plain": "Train the network to match the noise that was actually added, using mean squared error.",
+			"symbols": ["L", "e", "et", "ab", "x0", "t"],
+			"inPaper": "This simplified objective drops the weighting of the full bound and works better in practice. At sampling time the predicted noise is used to step from x_t toward x_{t-1}."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "A new kind of generator",
+			"paragraphs": [
+				"GANs and autoregressive models produced good images but were hard to train or slow. The authors revive diffusion models and show they can match top quality."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "forward",
+			"title": "Destroying an image",
+			"paragraphs": [
+				"The {{forward}} adds Gaussian noise on a {{schedule}} until nothing of the image is left. The {{alphabar}} gives a closed form to reach any step directly."
+			],
+			"equation": "fwd",
+			"callout": null
+		},
+		{
+			"id": "reverse",
+			"title": "Learning to undo it",
+			"paragraphs": [
+				"A {{reverse|reverse process}} starts at pure noise and denoises step by step using a network, with weights shared across steps and a U-Net conditioned on $t$.",
+				"Training uses {{eps}}, a reweighted version of the {{elbo}}. Sampling resembles {{langevin}}."
+			],
+			"equation": "loss",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"On CIFAR-10 the model reaches an {{fid}} of 3.17 and produces sharp 256×256 samples. A drawback is slow generation, needing about a thousand network passes per image."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

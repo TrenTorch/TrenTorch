@@ -30,7 +30,11 @@
 			line: `${data.cudaChapters} chapters · ${data.cudaIds.length} problems`,
 			ids: data.cudaIds
 		},
-		software: { line: `${dsaSteps.length} steps · ${dsaIds.length} questions`, ids: dsaIds }
+		software: { line: `${dsaSteps.length} steps · ${dsaIds.length} questions`, ids: dsaIds },
+		papers: {
+			line: `${data.paperTracks} tracks · ${data.paperCount} papers`,
+			ids: data.paperExerciseIds
+		}
 	}));
 	const doneIn = (ids: string[]) => ids.filter((id) => solved.isSolved(id)).length;
 
@@ -39,6 +43,7 @@
 		aisys: '#d28b7a',
 		gpu: '#7fb59a',
 		software: '#a597d1',
+		papers: '#d17b96',
 		'system-design': '#c9a86a',
 		robotics: '#7fa7c9'
 	};

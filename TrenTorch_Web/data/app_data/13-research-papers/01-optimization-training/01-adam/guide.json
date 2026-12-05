@@ -1,0 +1,212 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "Adam gives every parameter its own step size by tracking running averages of the gradient and of its square.",
+	"problem": "One global learning rate suits few problems with noisy, sparse gradients.",
+	"idea": "Divide a smoothed gradient by a smoothed gradient magnitude, with bias correction.",
+	"result": "Fast, robust training across many models with little tuning.",
+	"prerequisites": [
+		{
+			"id": "sgd",
+			"title": "Gradient descent & SGD",
+			"revision": "Parameters move a small step against the gradient of the loss. SGD estimates that gradient from a small random batch of data."
+		},
+		{
+			"id": "ema",
+			"title": "Exponential moving average",
+			"revision": "A running average that blends the old value with each new one using a weight close to 1. Recent values count most and old ones fade away."
+		},
+		{
+			"id": "momentum",
+			"title": "Momentum",
+			"revision": "Keeping a running average of past gradients smooths noise and speeds up travel along consistent directions."
+		},
+		{
+			"id": "lr",
+			"title": "Learning rate",
+			"revision": "A number that scales how far each update moves the parameters. Too big diverges, too small crawls."
+		}
+	],
+	"glossary": {
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The vector of slopes that says how the loss changes when each parameter is nudged.",
+			"why": null
+		},
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "Training by nudging parameters a little after each small batch of data, against the gradient.",
+			"why": null
+		},
+		"loss": {
+			"term": "Loss",
+			"abbr": null,
+			"definition": "A single number measuring how wrong the model is. Training tries to make it small.",
+			"why": null
+		},
+		"moment": {
+			"term": "Moment estimate",
+			"abbr": null,
+			"definition": "A running average of a quantity (the gradient, or its square) that summarises its recent typical size.",
+			"why": "Adam keeps two of these per parameter."
+		},
+		"bias": {
+			"term": "Initialisation bias",
+			"abbr": null,
+			"definition": "A running average that starts at zero is pulled towards zero early on, so its early values are too small.",
+			"why": "Adam divides it out."
+		},
+		"adaptive": {
+			"term": "Adaptive learning rate",
+			"abbr": null,
+			"definition": "A step size that differs for each parameter and changes during training.",
+			"why": null
+		},
+		"epsilon": {
+			"term": "Epsilon",
+			"abbr": null,
+			"definition": "A tiny constant added to a denominator to avoid division by zero.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"g": {
+			"name": "Gradient",
+			"tex": "g_t",
+			"meaning": "Gradient of the loss at step t.",
+			"shape": "vector, one entry per parameter",
+			"analogy": "The slope under your feet right now."
+		},
+		"m": {
+			"name": "First moment",
+			"tex": "m_t",
+			"meaning": "Running average of the gradient.",
+			"shape": "vector, same as parameters",
+			"analogy": "Where you have been heading lately."
+		},
+		"v": {
+			"name": "Second moment",
+			"tex": "v_t",
+			"meaning": "Running average of the squared gradient.",
+			"shape": "vector, same as parameters",
+			"analogy": "How bumpy the ground has been."
+		},
+		"b1": {
+			"name": "Decay rate 1",
+			"tex": "\\beta_1",
+			"meaning": "How slowly the gradient average forgets. Paper default 0.9.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "Memory length of the compass."
+		},
+		"b2": {
+			"name": "Decay rate 2",
+			"tex": "\\beta_2",
+			"meaning": "How slowly the squared-gradient average forgets. Default 0.999.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "Memory length of the bumpiness gauge."
+		},
+		"mh": {
+			"name": "Corrected first moment",
+			"tex": "\\hat{m}_t",
+			"meaning": "First moment after bias correction.",
+			"shape": "vector",
+			"analogy": "The compass with its start-up lag removed."
+		},
+		"vh": {
+			"name": "Corrected second moment",
+			"tex": "\\hat{v}_t",
+			"meaning": "Second moment after bias correction.",
+			"shape": "vector",
+			"analogy": "The gauge with its start-up lag removed."
+		},
+		"a": {
+			"name": "Step size",
+			"tex": "\\alpha",
+			"meaning": "Base learning rate. Default 0.001.",
+			"shape": "scalar",
+			"analogy": "Stride length."
+		},
+		"th": {
+			"name": "Parameters",
+			"tex": "\\theta_t",
+			"meaning": "The weights being trained.",
+			"shape": "vector",
+			"analogy": "Your position."
+		},
+		"eps": {
+			"name": "Epsilon",
+			"tex": "\\epsilon",
+			"meaning": "Tiny constant for safety. Default 1e-8.",
+			"shape": "scalar",
+			"analogy": "A safety cushion in the denominator."
+		},
+		"t": {
+			"name": "Step count",
+			"tex": "t",
+			"meaning": "How many updates have happened.",
+			"shape": "integer",
+			"analogy": "The clock."
+		}
+	},
+	"equations": {
+		"mom": {
+			"number": 1,
+			"caption": "Moment averages",
+			"tex": "\\htmlClass{s-m}{m_t}=\\htmlClass{s-b1}{\\beta_1}\\,m_{t-1}+(1-\\htmlClass{s-b1}{\\beta_1})\\,\\htmlClass{s-g}{g_t},\\qquad \\htmlClass{s-v}{v_t}=\\htmlClass{s-b2}{\\beta_2}\\,v_{t-1}+(1-\\htmlClass{s-b2}{\\beta_2})\\,\\htmlClass{s-g}{g_t}^2",
+			"plain": "Blend each new gradient, and its square, into two slowly forgetting averages.",
+			"symbols": ["m", "b1", "g", "v", "b2"],
+			"inPaper": "These two averages are the whole state of the optimizer. The first smooths direction like momentum, and the second records how large each parameter's gradient tends to be, which later sets its personal step size."
+		},
+		"upd": {
+			"number": 2,
+			"caption": "Adam update",
+			"tex": "\\htmlClass{s-th}{\\theta_t}=\\htmlClass{s-th}{\\theta_{t-1}}-\\htmlClass{s-a}{\\alpha}\\,\\frac{\\htmlClass{s-mh}{\\hat m_t}}{\\sqrt{\\htmlClass{s-vh}{\\hat v_t}}+\\htmlClass{s-eps}{\\epsilon}},\\quad \\hat m_t=\\frac{m_t}{1-\\htmlClass{s-b1}{\\beta_1}^{\\htmlClass{s-t}{t}}},\\ \\hat v_t=\\frac{v_t}{1-\\htmlClass{s-b2}{\\beta_2}^{\\htmlClass{s-t}{t}}}",
+			"plain": "Move each parameter by the corrected average gradient divided by the corrected typical gradient size.",
+			"symbols": ["th", "a", "mh", "vh", "eps", "b1", "b2", "t"],
+			"inPaper": "Dividing by the root of the second moment makes steps roughly the size of the learning rate whatever the gradient scale. The correction terms fix the pull towards zero in early steps, which the paper shows matters most when the second decay rate is close to 1."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Training with plain {{sgd}} uses one learning rate for every parameter, yet gradients can be noisy, tiny for some parameters and huge for others.",
+				"The authors want a method that needs little memory, copes with noisy and sparse {{gradient|gradients}}, and works well with default settings."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "moments",
+			"title": "Two running averages",
+			"paragraphs": [
+				"Adam keeps a {{moment|moment estimate}} of the gradient, which acts like momentum, and one of the squared gradient, which tracks scale. Both are exponential averages."
+			],
+			"equation": "mom",
+			"callout": null
+		},
+		{
+			"id": "update",
+			"title": "The update and its correction",
+			"paragraphs": [
+				"Each step divides the smoothed gradient by the root of the smoothed square, giving every parameter an {{adaptive|adaptive learning rate}}. Because both averages start at zero they are too small early on, so the paper removes this {{bias|initialisation bias}}.",
+				"The step is roughly bounded by the base step size, which makes the setting easy to reason about."
+			],
+			"equation": "upd",
+			"callout": "A small {{epsilon}} keeps the division safe when the second moment is near zero."
+		},
+		{
+			"id": "results",
+			"title": "Experiments and takeaways",
+			"paragraphs": [
+				"The paper tests logistic regression, multilayer networks and convolutional networks on image and text tasks, and Adam matches or beats other first-order methods in {{loss}} reduction.",
+				"It also gives a regret bound for the convex case and a variant, AdaMax, based on the infinity norm."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

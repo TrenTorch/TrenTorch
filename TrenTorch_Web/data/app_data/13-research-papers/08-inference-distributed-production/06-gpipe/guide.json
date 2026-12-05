@@ -1,0 +1,173 @@
+{
+	"readMinutes": 18,
+	"level": "Intermediate",
+	"summary": "Cutting a model into stages and feeding small micro-batches through them keeps many devices busy and trains networks too large for one.",
+	"problem": "A model too big for one device leaves the others idle when split naively.",
+	"idea": "Split each batch into micro-batches and pipeline them through the stages.",
+	"result": "Near-linear speed-up and a 557-million-parameter image model that set new records.",
+	"prerequisites": [
+		{
+			"id": "layers",
+			"title": "Layer-wise model splitting",
+			"revision": "A deep network is a chain of layers, so consecutive layers can be assigned to different devices as stages."
+		},
+		{
+			"id": "backprop",
+			"title": "Backpropagation",
+			"revision": "Gradients are computed layer by layer from the output back to the input, so the backward pass runs in reverse stage order."
+		},
+		{
+			"id": "accum",
+			"title": "Gradient accumulation",
+			"revision": "Summing gradients from several small batches before one update gives the same result as one big batch."
+		},
+		{
+			"id": "remat",
+			"title": "Activation recomputation",
+			"revision": "Instead of storing every intermediate activation, recompute them during the backward pass to save memory."
+		}
+	],
+	"glossary": {
+		"pipeline": {
+			"term": "Pipeline parallelism",
+			"abbr": null,
+			"definition": "Cutting the model into consecutive stages on different devices and passing activations from one stage to the next.",
+			"why": null
+		},
+		"microbatch": {
+			"term": "Micro-batch",
+			"abbr": null,
+			"definition": "A small slice of the training batch pushed through the pipeline separately so several stages can work at once.",
+			"why": null
+		},
+		"gradaccum": {
+			"term": "Gradient accumulation",
+			"abbr": null,
+			"definition": "Adding up gradients from several small batches before making a single weight update.",
+			"why": null
+		},
+		"bubble": {
+			"term": "Pipeline bubble",
+			"abbr": null,
+			"definition": "Idle time when a stage waits because no work has reached it yet or all of it has passed through.",
+			"why": "The overhead the micro-batch trick shrinks."
+		},
+		"activation": {
+			"term": "Activations",
+			"abbr": null,
+			"definition": "The intermediate outputs of the layers during the forward pass.",
+			"why": null
+		},
+		"batchsize": {
+			"term": "Batch size",
+			"abbr": null,
+			"definition": "How many examples are processed together in one step.",
+			"why": null
+		},
+		"gpu": {
+			"term": "GPU",
+			"abbr": "Graphics Processing Unit",
+			"definition": "A chip with thousands of small cores, built to do many multiplications at once.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"K": {
+			"name": "Stages",
+			"tex": "K",
+			"meaning": "Number of pipeline stages, one per device.",
+			"shape": "scalar",
+			"analogy": "Stations on the line."
+		},
+		"M": {
+			"name": "Micro-batches",
+			"tex": "M",
+			"meaning": "Number of micro-batches per batch.",
+			"shape": "scalar",
+			"analogy": "Parcels sent down the line."
+		},
+		"f": {
+			"name": "Bubble fraction",
+			"tex": "f_{\\text{bubble}}",
+			"meaning": "Share of time a device sits idle.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "Idle time at the station."
+		},
+		"T": {
+			"name": "Time steps",
+			"tex": "T",
+			"meaning": "Steps needed for the forward pass of one batch.",
+			"shape": "scalar",
+			"analogy": "Clock ticks to finish."
+		}
+	},
+	"equations": {
+		"sched": {
+			"number": 1,
+			"caption": "Forward schedule length",
+			"tex": "\\htmlClass{s-T}{T}=\\htmlClass{s-M}{M}+\\htmlClass{s-K}{K}-1",
+			"plain": "The forward pass takes one step per micro-batch plus extra steps to fill the pipeline.",
+			"symbols": ["T", "M", "K"],
+			"inPaper": "The first micro-batch takes several steps to reach the last stage, and every later one follows right behind it. This is the timeline from which the idle fraction is derived."
+		},
+		"bub": {
+			"number": 2,
+			"caption": "Bubble fraction",
+			"tex": "\\htmlClass{s-f}{f_{\\text{bubble}}}=\\frac{\\htmlClass{s-K}{K}-1}{\\htmlClass{s-M}{M}+\\htmlClass{s-K}{K}-1}",
+			"plain": "The share of idle time falls as more micro-batches are used for the same number of stages.",
+			"symbols": ["f", "K", "M"],
+			"inPaper": "The paper finds the bubble becomes negligible once the number of micro-batches is at least about four times the number of stages. Recomputation during the backward pass keeps memory low enough to allow that."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Larger networks are more accurate, but one accelerator's memory is limited. Putting layers on different devices works, yet at any moment only one device is computing because each needs its predecessor's output."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Micro-batches and stages",
+			"paragraphs": [
+				"GPipe divides the network into {{pipeline|pipeline stages}} and splits each batch into {{microbatch|micro-batches}}. Once stage one finishes the first micro-batch, it starts the second while stage two works on the first.",
+				"All gradients are accumulated, so the update is the same as with a single large batch and training stays synchronous. See {{gradaccum}}."
+			],
+			"equation": "sched",
+			"callout": null
+		},
+		{
+			"id": "bubble",
+			"title": "The bubble",
+			"paragraphs": [
+				"At the start and end of each batch some stages have nothing to do. This idle time is the {{bubble}}.",
+				"More micro-batches amortise it, which is why the schedule matters."
+			],
+			"equation": "bub",
+			"callout": null
+		},
+		{
+			"id": "memory",
+			"title": "Saving memory",
+			"paragraphs": [
+				"Storing every {{activation|activation}} for all micro-batches would be expensive. GPipe keeps only those at stage boundaries and recomputes the rest during the backward pass.",
+				"This makes the peak memory almost independent of the number of layers on a device."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"The authors train a 557-million-parameter AmoebaNet and a 6-billion-parameter multilingual translation model. Speed-up is close to linear when the stages are balanced.",
+				"It needs no special interconnect between devices, so it works well on ordinary hardware."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

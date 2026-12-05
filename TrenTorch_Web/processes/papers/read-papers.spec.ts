@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { renderGuide } from './render-guide';
 import { PAPERS_DIR, readPaperTopics, readPapers } from './read-papers';
 
 const paperMeta = (overrides: Record<string, unknown> = {}) => ({
@@ -23,6 +24,7 @@ const readme = (name: string, title: string, difficulty = 'Beginner') =>
 interface PaperSpec {
 	folder: string;
 	meta?: object;
+	guide?: object;
 	exercises?: { folder: string; readme: string }[];
 }
 
@@ -49,6 +51,7 @@ function build(topics: { folder: string; meta?: object; papers: PaperSpec[] }[])
 			const paperDir = join(topicDir, paper.folder);
 			mkdirSync(paperDir, { recursive: true });
 			writeFileSync(join(paperDir, 'meta.json'), JSON.stringify(paper.meta ?? paperMeta()));
+			if (paper.guide) writeFileSync(join(paperDir, 'guide.json'), JSON.stringify(paper.guide));
 			for (const ex of paper.exercises ?? [
 				{
 					folder: '01-forward',
@@ -167,6 +170,190 @@ describe('readPaperTopics', () => {
 	});
 });
 
+const richSection = {
+	id: 'rich',
+	title: 'Rich',
+	ref: '§3.2',
+	depth: 2,
+	simple: 'Gist.',
+	blocks: [
+		{ type: 'p', text: 'A {{term|word}}.' },
+		{ type: 'eq', id: 'eq' },
+		{ type: 'list', ordered: true, items: ['one $p$', 'two'] },
+		{ type: 'table', caption: 'Cap', head: ['a', 'b'], rows: [['1', '{{term}}']] },
+		{ type: 'example', title: 'T', steps: ['s1', 's2'] },
+		{ type: 'callout', kind: 'intuition', text: 'i' },
+		{ type: 'figure', caption: 'Figure 1', text: 'desc' }
+	]
+};
+
+const guide = (overrides: Record<string, unknown> = {}) => ({
+	readMinutes: 10,
+	level: 'Beginner',
+	summary: 'One sentence.',
+	problem: 'p',
+	idea: 'i',
+	result: 'r',
+	prerequisites: [{ id: 'coin', title: 'Coin', revision: 'Two. Sentences.' }],
+	glossary: { term: { term: 'Term', abbr: null, definition: 'A word.', why: null } },
+	symbols: { p: { name: 'p', tex: 'p', meaning: 'm', shape: 'scalar', analogy: 'a' } },
+	equations: {
+		eq: { number: 1, caption: 'Cap', tex: 'p', plain: 'x', symbols: ['p'], inPaper: 'y' }
+	},
+	sections: [
+		{
+			id: 'one',
+			title: 'One',
+			paragraphs: ['A {{term|word}} here.'],
+			equation: 'eq',
+			callout: null
+		}
+	],
+	...overrides
+});
+
+describe('guide.json', () => {
+	const one = (g: object) => build([{ folder: '00-t', papers: [{ folder: '01-p', guide: g }] }]);
+
+	it('is optional, and parsed when present', () => {
+		const plain = readPapers(build([{ folder: '00-t', papers: [{ folder: '01-p' }] }]));
+		expect(plain[0].guide).toBeNull();
+		expect(plain[0].topicSlug).toBe('t');
+		const [paper] = readPapers(one(guide()));
+		expect(paper.guide?.sections[0].blocks).toEqual([
+			{ type: 'p', text: 'A {{term|word}} here.' },
+			{ type: 'eq', id: 'eq' }
+		]);
+		expect(paper.guide?.level).toBe('Beginner');
+	});
+
+	it('normalises the old shape: paragraphs, then equation, then callout as a tip', () => {
+		const [paper] = readPapers(
+			one(
+				guide({
+					sections: [{ id: 'a', title: 'A', paragraphs: ['x', 'y'], equation: 'eq', callout: 'c' }]
+				})
+			)
+		);
+		const [section] = paper.guide!.sections;
+		expect(section).toMatchObject({ depth: 1, ref: null, simple: null });
+		expect(section.blocks.map((b) => b.type)).toEqual(['p', 'p', 'eq', 'callout']);
+		expect(section.blocks[3]).toEqual({ type: 'callout', kind: 'tip', text: 'c' });
+	});
+
+	it('parses the new block shape', () => {
+		const [paper] = readPapers(one(guide({ sections: [richSection] })));
+		const [section] = paper.guide!.sections;
+		expect(section).toMatchObject({ ref: '§3.2', depth: 2, simple: 'Gist.' });
+		expect(section.blocks.map((b) => b.type)).toEqual([
+			'p',
+			'eq',
+			'list',
+			'table',
+			'example',
+			'callout',
+			'figure'
+		]);
+	});
+
+	const sectionWith = (patch: Record<string, unknown>) =>
+		guide({ sections: [{ ...richSection, ...patch }] });
+	const withBlock = (block: object) => sectionWith({ blocks: [block] });
+
+	it.each([
+		['an unknown block type', withBlock({ type: 'video' }), /\.type" must be one of/],
+		['a missing eq id', withBlock({ type: 'eq', id: 'nope' }), /equation "nope"/],
+		[
+			'a bad table row length',
+			withBlock({ type: 'table', head: ['a', 'b'], rows: [['1']] }),
+			/rows\[0\]" has 1 cells/
+		],
+		[
+			'an unknown term in a list item',
+			withBlock({ type: 'list', items: ['ok', '{{nope}}'] }),
+			/term "nope"/
+		],
+		[
+			'an unknown term in a table cell',
+			withBlock({ type: 'table', head: ['a'], rows: [['{{nope}}']] }),
+			/term "nope"/
+		],
+		[
+			'an unknown term in an example step',
+			withBlock({ type: 'example', title: 't', steps: ['{{nope}}'] }),
+			/term "nope"/
+		],
+		['an unknown term in simple', sectionWith({ simple: '{{nope}}' }), /term "nope"/],
+		['blocks and paragraphs together', sectionWith({ paragraphs: ['x'] }), /use one shape/],
+		['empty blocks', sectionWith({ blocks: [] }), /empty "blocks"/],
+		['a bad depth', sectionWith({ depth: 3 }), /\.depth" must be 1 or 2/],
+		[
+			'a bad callout kind',
+			withBlock({ type: 'callout', kind: 'danger', text: 'x' }),
+			/\.kind" must be one of/
+		],
+		['an empty ref', sectionWith({ ref: '' }), /\.ref"/]
+	])('rejects %s', (_label, bad, message) => {
+		const base = one(bad);
+		expect(() => readPapers(base)).toThrow(message);
+		expect(() => readPapers(base)).toThrow(/guide\.json/);
+	});
+
+	it.each([
+		[
+			'a term missing from the glossary',
+			{ sections: [{ id: 'a', title: 'A', paragraphs: ['{{nope}}'], equation: null }] },
+			/term "nope"/
+		],
+		[
+			'an equation that does not exist',
+			{ sections: [{ id: 'a', title: 'A', paragraphs: ['x'], equation: 'zzz' }] },
+			/equation "zzz"/
+		],
+		[
+			'a symbol that does not exist',
+			{
+				equations: {
+					eq: { number: 1, caption: 'c', tex: 'p', plain: 'x', symbols: ['q'], inPaper: 'y' }
+				}
+			},
+			/symbol "q"/
+		],
+		['a bad level', { level: 'Expert' }, /"level"/],
+		[
+			'duplicate section ids',
+			{
+				sections: [
+					{ id: 'a', title: 'A', paragraphs: ['x'], equation: null },
+					{ id: 'a', title: 'B', paragraphs: ['y'], equation: null }
+				]
+			},
+			/used twice/
+		]
+	])('rejects %s with a message that names the file', (_label, bad, message) => {
+		const base = one(guide(bad));
+		expect(() => readPapers(base)).toThrow(message);
+		expect(() => readPapers(base)).toThrow(/guide\.json/);
+	});
+
+	it('rejects a topic slug that equals a paper slug', () => {
+		const base = build([
+			{ folder: '00-same', papers: [{ folder: '01-a' }] },
+			{
+				folder: '01-other',
+				papers: [
+					{
+						folder: '01-same',
+						meta: paperMeta({ arxivId: '1111.1111' }),
+						exercises: [{ folder: '01-a', readme: readme('ex-same', 'Same: Thing') }]
+					}
+				]
+			}
+		]);
+		expect(() => readPaperTopics(base)).toThrow(/Topic slug "same"/);
+	});
+});
+
 describe('the real papers folder', () => {
 	const topics = readPaperTopics();
 	const papers = topics.flatMap((t) => t.papers);
@@ -176,6 +363,15 @@ describe('the real papers folder', () => {
 		expect(new Set(papers.map((p) => p.slug)).size).toBe(papers.length);
 		const exercises = papers.flatMap((p) => p.implementations.map((i) => i.slug));
 		expect(new Set(exercises).size).toBe(exercises.length);
+	});
+
+	it('renders every guide.json to KaTeX without errors', () => {
+		for (const paper of papers) {
+			if (!paper.guide) continue;
+			const rendered = renderGuide(paper.guide);
+			const html = JSON.stringify(rendered);
+			expect(html, `${paper.slug}: KaTeX error`).not.toContain('katex-error');
+		}
 	});
 
 	it('gives every paper at least one exercise', () => {

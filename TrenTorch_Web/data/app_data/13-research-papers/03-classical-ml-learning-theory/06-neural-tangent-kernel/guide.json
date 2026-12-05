@@ -1,0 +1,237 @@
+{
+	"readMinutes": 22,
+	"level": "Advanced",
+	"summary": "As layers get infinitely wide, training a network by gradient descent becomes kernel regression with a fixed, explicit kernel.",
+	"problem": "Training a deep network is nonconvex, and its dynamics seemed impossible to analyse.",
+	"idea": "Track the network function instead of its weights: it evolves under a kernel that stays constant at infinite width.",
+	"result": "Convergence to zero training error and a closed-form prediction, linking nets with kernel methods.",
+	"prerequisites": [
+		{
+			"id": "gd",
+			"title": "Gradient descent",
+			"revision": "Weights move a small step against the gradient of the loss. Done continuously this is called gradient flow."
+		},
+		{
+			"id": "kernel",
+			"title": "Kernel methods",
+			"revision": "A kernel scores how similar two inputs are. Kernel regression predicts with a weighted sum of similarities to training points."
+		},
+		{
+			"id": "jacobian",
+			"title": "Gradients and the chain rule",
+			"revision": "The gradient of the output with respect to the weights says how each weight changes the output. The chain rule combines such effects."
+		},
+		{
+			"id": "linalg",
+			"title": "Linear algebra",
+			"revision": "Positive definite matrices have positive eigenvalues. Solving a linear system gives the exact fit of a linear model."
+		}
+	],
+	"glossary": {
+		"ntk": {
+			"term": "Neural tangent kernel",
+			"abbr": null,
+			"definition": "The inner product of the network's weight-gradients at two inputs. It measures how much training on one input moves the output at another.",
+			"why": "The paper's central object."
+		},
+		"kernel": {
+			"term": "Kernel",
+			"abbr": null,
+			"definition": "A function giving the similarity of two inputs, used to build predictions from stored training points.",
+			"why": null
+		},
+		"width": {
+			"term": "Infinite-width limit",
+			"abbr": null,
+			"definition": "Letting every hidden layer have unboundedly many units while the scale of the weights is chosen to keep outputs finite.",
+			"why": null
+		},
+		"flow": {
+			"term": "Gradient flow",
+			"abbr": null,
+			"definition": "Gradient descent with infinitely small steps, described by a differential equation.",
+			"why": null
+		},
+		"lazy": {
+			"term": "Lazy training",
+			"abbr": null,
+			"definition": "A regime where weights barely move from their initial values, so the network stays close to its linearisation.",
+			"why": null
+		},
+		"gp": {
+			"term": "Gaussian process",
+			"abbr": null,
+			"definition": "A random function whose values at any set of points follow a joint Gaussian. Wide nets at initialization look like one.",
+			"why": "Describes the network before training."
+		},
+		"ridge": {
+			"term": "Kernel ridge regression",
+			"abbr": null,
+			"definition": "Fit a function as a weighted sum of kernel values at training points, with an optional penalty that prevents exact interpolation.",
+			"why": null
+		},
+		"psd": {
+			"term": "Positive definite",
+			"abbr": null,
+			"definition": "A matrix that is always positive in every direction, which guarantees training error shrinks under the dynamics.",
+			"why": null
+		},
+		"arccos": {
+			"term": "Arc-cosine kernel",
+			"abbr": null,
+			"definition": "A kernel derived from the angle between two inputs, which arises from an infinitely wide ReLU layer.",
+			"why": null
+		},
+		"param": {
+			"term": "NTK parametrization",
+			"abbr": null,
+			"definition": "Scaling each layer's weights by one over the square root of its width so outputs stay finite as width grows.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"th": {
+			"name": "Neural tangent kernel",
+			"tex": "\\Theta(x,x^{\\prime})",
+			"meaning": "Similarity of the weight-gradients of the output at two inputs.",
+			"shape": "scalar, or matrix over a dataset",
+			"analogy": "How much a nudge for one input moves another."
+		},
+		"f": {
+			"name": "Network output",
+			"tex": "f_\\theta(x)",
+			"meaning": "Prediction of the network with weights theta at input x.",
+			"shape": "scalar",
+			"analogy": "The model's answer."
+		},
+		"th2": {
+			"name": "Weights",
+			"tex": "\\theta",
+			"meaning": "All parameters of the network.",
+			"shape": "vector",
+			"analogy": "The dials."
+		},
+		"X": {
+			"name": "Training inputs",
+			"tex": "X",
+			"meaning": "The training examples.",
+			"shape": "matrix, n × d",
+			"analogy": "The textbook."
+		},
+		"y": {
+			"name": "Targets",
+			"tex": "y",
+			"meaning": "Training labels.",
+			"shape": "vector, length n",
+			"analogy": "The answer key."
+		},
+		"ft": {
+			"name": "Training outputs",
+			"tex": "f_t(X)",
+			"meaning": "Network outputs on the training set at time t.",
+			"shape": "vector, length n",
+			"analogy": "Current answers on the textbook."
+		},
+		"lam": {
+			"name": "Ridge strength",
+			"tex": "\\lambda",
+			"meaning": "Penalty weight; zero means exact interpolation.",
+			"shape": "scalar, at least 0",
+			"analogy": "A cushion against noise."
+		},
+		"fs": {
+			"name": "Test prediction",
+			"tex": "\\hat{f}(x^{*})",
+			"meaning": "Prediction at a new input after training to convergence.",
+			"shape": "scalar",
+			"analogy": "The answer for a new question."
+		},
+		"K": {
+			"name": "Gram matrix",
+			"tex": "\\Theta(X,X)",
+			"meaning": "Kernel values between all pairs of training inputs.",
+			"shape": "matrix, n × n",
+			"analogy": "Table of pairwise similarities."
+		},
+		"k": {
+			"name": "Test kernel row",
+			"tex": "\\Theta(x^{*},X)",
+			"meaning": "Kernel values between a new input and each training input.",
+			"shape": "row vector, length n",
+			"analogy": "Similarity of the new point to each old one."
+		}
+	},
+	"equations": {
+		"ntk": {
+			"number": 1,
+			"caption": "Neural tangent kernel",
+			"tex": "\\htmlClass{s-th}{\\Theta(x,x^{\\prime})}=\\big\\langle\\nabla_{\\htmlClass{s-th2}{\\theta}}\\htmlClass{s-f}{f_\\theta(x)},\\ \\nabla_{\\htmlClass{s-th2}{\\theta}}\\htmlClass{s-f}{f_\\theta(x^{\\prime})}\\big\\rangle",
+			"plain": "The kernel is the dot product of how the output at each input responds to the weights.",
+			"symbols": ["th", "th2", "f"],
+			"inPaper": "This measures how a weight update helping one example also changes another. In the infinite-width limit it is deterministic at initialization and stays constant during training."
+		},
+		"dyn": {
+			"number": 2,
+			"caption": "Training dynamics",
+			"tex": "\\frac{d}{dt}\\htmlClass{s-ft}{f_t(X)}=-\\htmlClass{s-K}{\\Theta(X,X)}\\big(\\htmlClass{s-ft}{f_t(X)}-\\htmlClass{s-y}{y}\\big)",
+			"plain": "Under gradient flow the training outputs decay toward the targets at a rate set by the kernel.",
+			"symbols": ["ft", "K", "y"],
+			"inPaper": "Because the kernel is fixed, this is a linear equation whose solution decays exponentially. A positive definite kernel therefore guarantees convergence to zero training error."
+		},
+		"pred": {
+			"number": 3,
+			"caption": "Kernel prediction",
+			"tex": "\\htmlClass{s-fs}{\\hat f(x^{*})}=\\htmlClass{s-k}{\\Theta(x^{*},X)}\\big(\\htmlClass{s-K}{\\Theta(X,X)}+\\htmlClass{s-lam}{\\lambda}I\\big)^{-1}\\htmlClass{s-y}{y}",
+			"plain": "A new input is predicted as a similarity-weighted combination of the training labels.",
+			"symbols": ["fs", "k", "K", "lam", "y"],
+			"inPaper": "The fully trained wide network predicts exactly like kernel regression with the tangent kernel; with lambda zero it interpolates the data. This gives a closed-form theory of what such a network learns."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Training a deep net is a nonconvex search in a huge weight space, and theory could say little. The paper switches to studying the {{flow|gradient flow}} of the network function itself."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "kernel",
+			"title": "The tangent kernel",
+			"paragraphs": [
+				"As the layers grow in {{width|width}} under the {{param}}, a network at initialization becomes a {{gp}}, and its {{ntk}} converges to a fixed {{kernel}}."
+			],
+			"equation": "ntk",
+			"callout": null
+		},
+		{
+			"id": "dynamics",
+			"title": "Training becomes linear",
+			"paragraphs": [
+				"In this limit the weights barely move, a regime later called {{lazy}}, so the kernel stays constant and the outputs obey a linear equation. A {{psd|positive definite}} kernel makes the error shrink."
+			],
+			"equation": "dyn",
+			"callout": null
+		},
+		{
+			"id": "prediction",
+			"title": "What the network predicts",
+			"paragraphs": [
+				"The converged network equals {{ridge|kernel regression}} with the tangent kernel. For ReLU layers the kernel is built from the {{arccos}}, which gives explicit formulas."
+			],
+			"equation": "pred",
+			"callout": null
+		},
+		{
+			"id": "takeaways",
+			"title": "Takeaways",
+			"paragraphs": [
+				"Wide networks are tractable: convergence and generalization reduce to properties of one kernel. The catch is that real finite networks do move their features, so the theory describes only one regime of training."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

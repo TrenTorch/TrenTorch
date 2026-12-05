@@ -1,0 +1,161 @@
+{
+	"readMinutes": 14,
+	"level": "Intermediate",
+	"summary": "Sampling many different reasoning chains and voting on the final answer beats taking a single greedy chain.",
+	"problem": "One reasoning chain can go wrong and nothing catches it.",
+	"idea": "Sample diverse chains, then take the most common answer.",
+	"result": "Large gains on math and commonsense reasoning with no extra training.",
+	"prerequisites": [
+		{
+			"id": "cot",
+			"title": "Chain-of-thought",
+			"revision": "Writing out reasoning steps before the answer helps on multi-step problems."
+		},
+		{
+			"id": "sampling",
+			"title": "Temperature sampling",
+			"revision": "Instead of always picking the top word, draw from the probabilities. Higher temperature gives more varied text."
+		},
+		{
+			"id": "marginal",
+			"title": "Marginalisation",
+			"revision": "To get the chance of an answer, add up the chance of every route that leads to it."
+		},
+		{
+			"id": "voting",
+			"title": "Majority voting",
+			"revision": "The answer with the most votes wins. Ties need a rule."
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Language model",
+			"abbr": null,
+			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
+			"why": null
+		},
+		"cot": {
+			"term": "Chain of thought",
+			"abbr": null,
+			"definition": "Intermediate reasoning steps written before the final answer.",
+			"why": null
+		},
+		"greedy": {
+			"term": "Greedy decoding",
+			"abbr": null,
+			"definition": "Always picking the single most likely next word, so the output is the same every time.",
+			"why": "The baseline this paper replaces."
+		},
+		"sampling": {
+			"term": "Sampling",
+			"abbr": null,
+			"definition": "Drawing the next word at random according to the model's probabilities, so repeated runs differ.",
+			"why": null
+		},
+		"majority": {
+			"term": "Majority vote",
+			"abbr": null,
+			"definition": "Choosing the answer given by the most reasoning paths.",
+			"why": null
+		},
+		"normalize": {
+			"term": "Normalization",
+			"abbr": null,
+			"definition": "Rewriting answers into one canonical form, such as lowercase without punctuation, so equal answers compare equal.",
+			"why": null
+		},
+		"agreement": {
+			"term": "Agreement rate",
+			"abbr": null,
+			"definition": "The share of sampled answers that match the winning one. High agreement signals a trustworthy answer.",
+			"why": null
+		},
+		"reasoningpath": {
+			"term": "Reasoning path",
+			"abbr": null,
+			"definition": "One complete chain of reasoning ending in an answer.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"a": {
+			"name": "Candidate answer",
+			"tex": "a",
+			"meaning": "One possible final answer.",
+			"shape": "text or number",
+			"analogy": "A name on the ballot."
+		},
+		"ai": {
+			"name": "Sampled answer",
+			"tex": "a_i",
+			"meaning": "The answer reached by the i-th sampled path.",
+			"shape": "text or number",
+			"analogy": "One voter's choice."
+		},
+		"m": {
+			"name": "Number of paths",
+			"tex": "m",
+			"meaning": "How many reasoning paths are sampled.",
+			"shape": "integer",
+			"analogy": "How many voters."
+		}
+	},
+	"equations": {
+		"vote": {
+			"number": 1,
+			"caption": "Majority vote",
+			"tex": "\\hat{a}=\\arg\\max_{\\htmlClass{s-a}{a}}\\sum_{i=1}^{\\htmlClass{s-m}{m}}\\mathbf{1}\\big[\\htmlClass{s-ai}{a_i}=\\htmlClass{s-a}{a}\\big]",
+			"plain": "Count how many paths gave each answer and pick the answer with the largest count.",
+			"symbols": ["a", "ai", "m"],
+			"inPaper": "Greedy decoding commits to one path. Here many paths are sampled and only their final answers are compared, so occasional mistaken paths are outvoted by the many that agree on the right result."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"{{cot|Chain-of-thought}} prompting usually decodes {{greedy|greedily}}, giving one {{reasoningpath|reasoning path}}. If that single path slips, the answer is wrong and there is no second opinion."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "The idea: sample, then vote",
+			"paragraphs": [
+				"A hard problem tends to have several routes to the same correct answer, while errors scatter in different directions. So the {{llm|model}} is run with {{sampling}} to produce many paths.",
+				"Only the final answers are compared, and the {{majority}} wins."
+			],
+			"equation": "vote",
+			"callout": null
+		},
+		{
+			"id": "practical",
+			"title": "Making votes comparable",
+			"paragraphs": [
+				"Equivalent answers can look different, so each is passed through {{normalize|normalization}} before counting. The {{agreement|agreement rate}} of the winner doubles as a confidence measure."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"Across arithmetic, commonsense and symbolic benchmarks, voting over sampled paths improved on greedy chain-of-thought by large margins, and gains grew with the number of samples before levelling off."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "takeaways",
+			"title": "Takeaways",
+			"paragraphs": [
+				"Extra compute at inference time buys accuracy without retraining. The price is multiple generations per question, and it needs a final answer that can be compared directly."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

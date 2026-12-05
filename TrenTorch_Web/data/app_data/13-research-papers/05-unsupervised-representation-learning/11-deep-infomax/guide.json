@@ -1,0 +1,195 @@
+{
+	"readMinutes": 17,
+	"level": "Advanced",
+	"summary": "Features are trained to share as much information as possible with the whole input, estimated by a discriminator.",
+	"problem": "Reconstruction-based learning wastes capacity on pixel detail and gives weak features.",
+	"idea": "Maximise mutual information between a global summary and local patches, using a classifier.",
+	"result": "Features that beat other unsupervised methods on image classification.",
+	"prerequisites": [
+		{
+			"id": "mip",
+			"title": "Mutual information",
+			"revision": "Measures how much one variable reveals about another. A high value means they strongly depend on each other."
+		},
+		{
+			"id": "discp",
+			"title": "Discriminators",
+			"revision": "A classifier tells samples from a joint distribution from samples of independent ones. Its accuracy reflects how dependent they are."
+		},
+		{
+			"id": "cnn",
+			"title": "Convolutional features",
+			"revision": "A CNN yields a grid of local feature vectors and a single global vector. Both describe the same image."
+		},
+		{
+			"id": "jsdp",
+			"title": "Jensen-Shannon divergence",
+			"revision": "A symmetric distance between two distributions. It can be estimated using a classifier."
+		}
+	],
+	"glossary": {
+		"mi": {
+			"term": "Mutual information",
+			"abbr": null,
+			"definition": "How much knowing one variable tells you about another.",
+			"why": null
+		},
+		"local": {
+			"term": "Local features",
+			"abbr": null,
+			"definition": "Feature vectors for small patches of the input, taken from an intermediate layer.",
+			"why": null
+		},
+		"global": {
+			"term": "Global features",
+			"abbr": null,
+			"definition": "A single vector summarising the whole input, taken from the top of the encoder.",
+			"why": null
+		},
+		"jsd": {
+			"term": "JS divergence",
+			"abbr": "Jensen-Shannon divergence",
+			"definition": "A symmetric score of the difference between two distributions.",
+			"why": "Used instead of the KL bound for stability."
+		},
+		"softplus": {
+			"term": "Softplus",
+			"abbr": null,
+			"definition": "A smooth version of max(0, x), equal to log(1 + e^x).",
+			"why": null
+		},
+		"joint": {
+			"term": "Joint and marginal samples",
+			"abbr": null,
+			"definition": "Joint pairs a patch with its own image summary. Marginal pairs it with a summary from a different image.",
+			"why": null
+		},
+		"disc": {
+			"term": "Discriminator",
+			"abbr": null,
+			"definition": "A network that scores whether a pair is a true match or a mixed-up one.",
+			"why": null
+		},
+		"priormatch": {
+			"term": "Prior matching",
+			"abbr": null,
+			"definition": "An extra adversarial term that pushes the code towards a chosen distribution.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"T": {
+			"name": "Discriminator score",
+			"tex": "T_\\omega",
+			"meaning": "Score that a feature pair belongs together.",
+			"shape": "scalar",
+			"analogy": "A match rating."
+		},
+		"sp": {
+			"name": "Softplus",
+			"tex": "\\mathrm{sp}(a)",
+			"meaning": "Smooth non-negative function of a score.",
+			"shape": "scalar",
+			"analogy": "A soft rectifier."
+		},
+		"x": {
+			"name": "Input",
+			"tex": "x",
+			"meaning": "The input image.",
+			"shape": "tensor",
+			"analogy": "The picture."
+		},
+		"M": {
+			"name": "Local map",
+			"tex": "M",
+			"meaning": "Grid of local feature vectors.",
+			"shape": "tensor, h × w × d",
+			"analogy": "The patch descriptions."
+		},
+		"Dw": {
+			"name": "Score network",
+			"tex": "D_\\omega",
+			"meaning": "Network that rates a local-global pair.",
+			"shape": "function",
+			"analogy": "The judge."
+		},
+		"Ep": {
+			"name": "Encoder",
+			"tex": "E_\\psi",
+			"meaning": "Encoder producing local and global features.",
+			"shape": "function",
+			"analogy": "The feature maker."
+		}
+	},
+	"equations": {
+		"jsd": {
+			"number": 1,
+			"caption": "JSD estimate",
+			"tex": "\\widehat{I}^{(\\mathrm{JSD})}=\\mathbb{E}_{\\mathbb{J}}\\left[-\\mathrm{sp}\\left(-\\htmlClass{s-T}{T_\\omega}\\right)\\right]-\\mathbb{E}_{\\mathbb{P}\\times\\tilde{\\mathbb{P}}}\\left[\\mathrm{sp}\\left(\\htmlClass{s-T}{T_\\omega}\\right)\\right]",
+			"plain": "Reward high scores on matched pairs and low scores on mismatched pairs.",
+			"symbols": ["T"],
+			"inPaper": "Joint pairs come from the same image and the product pairs mix an image with another one summary. Training the encoder and discriminator to raise this estimate drives up the information shared."
+		},
+		"sp": {
+			"number": 2,
+			"caption": "Softplus",
+			"tex": "\\htmlClass{s-sp}{\\mathrm{sp}(a)}=\\log\\left(1+e^{a}\\right)",
+			"plain": "A smooth, always positive curve that is near zero for very negative scores.",
+			"symbols": ["sp"],
+			"inPaper": "The estimator uses this function so each term is well behaved and gradients do not blow up. It is a stable stand-in for the log-sigmoid loss."
+		},
+		"score": {
+			"number": 3,
+			"caption": "Pair score",
+			"tex": "\\htmlClass{s-T}{T_\\omega}=\\htmlClass{s-Dw}{D_\\omega}\\left(\\htmlClass{s-Ep}{E_\\psi}(\\htmlClass{s-x}{x}),\\,\\htmlClass{s-M}{M}\\right)",
+			"plain": "The score comes from a network that reads the global code with the local map.",
+			"symbols": ["T", "Dw", "Ep", "x", "M"],
+			"inPaper": "The same encoder yields both the local map and the global vector. Scoring them together ties each patch to the whole."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Reconstruction wastes capacity on pixel detail. The authors want features that share the most {{mi|information}} with the input."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Local meets global",
+			"paragraphs": [
+				"The encoder gives {{local}} and {{global}} features. The aim is to raise their shared information so that the summary captures what all patches agree on."
+			],
+			"equation": "score",
+			"callout": null
+		},
+		{
+			"id": "est",
+			"title": "Estimating the information",
+			"paragraphs": [
+				"A {{disc|discriminator}} separates {{joint|joint from marginal}} pairs, giving a {{jsd}} estimate that is easier to optimise than the exact bound."
+			],
+			"equation": "jsd",
+			"callout": null
+		},
+		{
+			"id": "sp",
+			"title": "A stable form",
+			"paragraphs": ["The estimate uses {{softplus}}, which keeps both terms smooth."],
+			"equation": "sp",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"Combining the local objective with {{priormatch|prior matching}} gave the best features. Linear and nonlinear classifiers on top beat earlier unsupervised methods on CIFAR and Tiny ImageNet."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

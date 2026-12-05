@@ -1,0 +1,177 @@
+{
+	"readMinutes": 16,
+	"level": "Beginner",
+	"summary": "A tiny block that rescales each feature channel using global context improves almost any CNN for little extra cost.",
+	"problem": "Convolutions treat all channels equally and ignore global context.",
+	"idea": "Squeeze each channel to a number, learn a gate, rescale the channel.",
+	"result": "Won ILSVRC 2017 with 2.25% top-5 error.",
+	"prerequisites": [
+		{
+			"id": "channels",
+			"title": "Feature channels",
+			"revision": "Each channel of a conv layer is one detector's map across the image."
+		},
+		{
+			"id": "mlp",
+			"title": "Small MLP & sigmoid",
+			"revision": "Two dense layers with a nonlinearity between; a sigmoid squeezes outputs into 0 to 1."
+		},
+		{
+			"id": "resnet",
+			"title": "Residual networks",
+			"revision": "Blocks add their output to the input, and SE blocks can be inserted in each branch."
+		}
+	],
+	"glossary": {
+		"squeeze": {
+			"term": "Squeeze",
+			"abbr": null,
+			"definition": "Average each channel over all positions so it is summarised by a single number.",
+			"why": null
+		},
+		"excite": {
+			"term": "Excitation",
+			"abbr": null,
+			"definition": "A small network that turns those summaries into one gate between 0 and 1 for each channel.",
+			"why": null
+		},
+		"recal": {
+			"term": "Channel recalibration",
+			"abbr": null,
+			"definition": "Multiplying each channel by its gate to boost useful channels and mute weak ones.",
+			"why": null
+		},
+		"gap": {
+			"term": "Global average pooling",
+			"abbr": null,
+			"definition": "Averaging a feature map over its whole height and width.",
+			"why": null
+		},
+		"reduction": {
+			"term": "Reduction ratio",
+			"abbr": null,
+			"definition": "How much the gating network's middle layer is narrower than the channel count; the paper uses 16.",
+			"why": null
+		},
+		"sigmoid": {
+			"term": "Sigmoid",
+			"abbr": null,
+			"definition": "A curve mapping any number to between 0 and 1, used to build gates.",
+			"why": null
+		},
+		"attention": {
+			"term": "Channel attention",
+			"abbr": null,
+			"definition": "Letting the network decide which channels matter for the current input.",
+			"why": null
+		},
+		"ilsvrc": {
+			"term": "ILSVRC",
+			"abbr": "Large Scale Visual Recognition Challenge",
+			"definition": "The yearly ImageNet contest.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"u": {
+			"name": "Feature maps",
+			"tex": "u_c",
+			"meaning": "Output of the conv layer for channel c.",
+			"shape": "H × W per channel",
+			"analogy": "One detector's map."
+		},
+		"z": {
+			"name": "Channel summary",
+			"tex": "z_c",
+			"meaning": "Mean of channel c over all positions.",
+			"shape": "scalar per channel",
+			"analogy": "One-line report."
+		},
+		"s": {
+			"name": "Channel gates",
+			"tex": "s",
+			"meaning": "Learned scale between 0 and 1 for each channel.",
+			"shape": "vector, C",
+			"analogy": "A dimmer per channel."
+		},
+		"W1": {
+			"name": "Reduce weights",
+			"tex": "W_1",
+			"meaning": "First dense layer, shrinking C to C/r.",
+			"shape": "matrix, C/r × C",
+			"analogy": "Squeezer."
+		},
+		"W2": {
+			"name": "Expand weights",
+			"tex": "W_2",
+			"meaning": "Second dense layer, restoring C.",
+			"shape": "matrix, C × C/r",
+			"analogy": "Expander."
+		},
+		"x": {
+			"name": "Recalibrated map",
+			"tex": "\\tilde{x}_c",
+			"meaning": "Channel after scaling by its gate.",
+			"shape": "H × W",
+			"analogy": "Dimmed map."
+		}
+	},
+	"equations": {
+		"sq": {
+			"number": 1,
+			"caption": "Squeeze",
+			"tex": "\\htmlClass{s-z}{z_c}=\\dfrac{1}{HW}\\sum_{i=1}^{H}\\sum_{j=1}^{W}\\htmlClass{s-u}{u_c}(i,j)",
+			"plain": "Average a channel over every position to get one number.",
+			"symbols": ["z", "u"],
+			"inPaper": "This gives each channel a view of the whole image, something a small convolution filter cannot see by itself."
+		},
+		"ex": {
+			"number": 2,
+			"caption": "Excitation",
+			"tex": "\\htmlClass{s-s}{s}=\\sigma\\big(\\htmlClass{s-W2}{W_2}\\,\\delta(\\htmlClass{s-W1}{W_1}\\,\\mathbf{z})\\big),\\quad \\htmlClass{s-x}{\\tilde{x}_c}=s_c\\,\\htmlClass{s-u}{u_c}",
+			"plain": "Pass the summaries through a bottleneck of two dense layers, then use the result to scale each channel.",
+			"symbols": ["s", "W2", "W1", "x", "u"],
+			"inPaper": "The narrow middle layer limits cost and parameters. The gates let the network emphasise informative channels, which is why accuracy improves with under 1% extra computation."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Channels ignore the whole",
+			"paragraphs": [
+				"A convolution only sees a local area, yet deciding which feature channels matter often needs the whole image. Earlier work focused on spatial structure rather than channel relations."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "squeeze",
+			"title": "Squeeze: summarise",
+			"paragraphs": [
+				"The first step is {{squeeze}}, which uses {{gap}} to reduce each channel to one number describing the whole image."
+			],
+			"equation": "sq",
+			"callout": null
+		},
+		{
+			"id": "excite",
+			"title": "Excite: gate",
+			"paragraphs": [
+				"Next, {{excite|excitation}} sends these numbers through two dense layers with a {{reduction}}, then a {{sigmoid}}. The outputs scale each channel in {{recal}}, a form of {{attention|channel attention}}.",
+				"The block drops into existing networks such as ResNet."
+			],
+			"equation": "ex",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"SE blocks improved many architectures on ImageNet by a consistent margin for roughly 10% more parameters. The ensemble won {{ilsvrc}} 2017 classification.",
+				"Early layers learn near-identical gates across classes, while later layers become class-specific."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

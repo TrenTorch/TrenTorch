@@ -1,0 +1,223 @@
+{
+	"readMinutes": 17,
+	"level": "Intermediate",
+	"summary": "Test error can rise and then fall again as models grow, with a peak where the model barely fits the training set.",
+	"problem": "Classical theory says bigger models eventually overfit, yet modern nets improve as they grow.",
+	"idea": "Measure test error against a unified notion of model complexity across size, training time and data.",
+	"result": "A double-descent curve in width, epochs and sample size, with a critical peak.",
+	"prerequisites": [
+		{
+			"id": "biasvar",
+			"title": "Bias-variance tradeoff",
+			"revision": "Simple models underfit and complex models overfit, giving a U-shaped test error. The classical view picks the bottom of the U."
+		},
+		{
+			"id": "overparam",
+			"title": "Overparameterization",
+			"revision": "A model with more parameters than training examples can fit every example exactly. Many weight settings then achieve zero error."
+		},
+		{
+			"id": "linreg",
+			"title": "Linear regression",
+			"revision": "Fit a line by least squares. When there are more features than examples, infinitely many exact fits exist."
+		},
+		{
+			"id": "norm",
+			"title": "Vector norms",
+			"revision": "The norm of a vector is its length. Among many solutions you can ask for the one with the smallest norm."
+		}
+	],
+	"glossary": {
+		"dd": {
+			"term": "Double descent",
+			"abbr": null,
+			"definition": "Test error that falls, rises to a peak, then falls again as model size or training grows.",
+			"why": "The paper's main phenomenon."
+		},
+		"emc": {
+			"term": "Effective model complexity",
+			"abbr": null,
+			"definition": "The largest number of training examples a training procedure can fit to near-zero error.",
+			"why": "The yardstick that explains where the peak sits."
+		},
+		"interp": {
+			"term": "Interpolation threshold",
+			"abbr": null,
+			"definition": "The point where the model is just able to fit the training set exactly.",
+			"why": "Where the test error peaks."
+		},
+		"under": {
+			"term": "Under-parameterized regime",
+			"abbr": null,
+			"definition": "Complexity far below the number of examples, where the classical bias-variance picture holds.",
+			"why": null
+		},
+		"over": {
+			"term": "Over-parameterized regime",
+			"abbr": null,
+			"definition": "Complexity far above the number of examples, where more size again lowers test error.",
+			"why": null
+		},
+		"pinv": {
+			"term": "Pseudoinverse",
+			"abbr": null,
+			"definition": "A generalised matrix inverse that gives the smallest-norm exact solution when many exist.",
+			"why": null
+		},
+		"ridge": {
+			"term": "Ridge regression",
+			"abbr": null,
+			"definition": "Least squares with a penalty on weight size, which keeps solutions stable and tames the peak.",
+			"why": null
+		},
+		"noise": {
+			"term": "Label noise",
+			"abbr": null,
+			"definition": "A share of training labels replaced by wrong ones, which sharpens the peak.",
+			"why": null
+		},
+		"epoch": {
+			"term": "Epoch",
+			"abbr": null,
+			"definition": "One full pass through the training set.",
+			"why": null
+		},
+		"resnet": {
+			"term": "ResNet",
+			"abbr": "Residual Network",
+			"definition": "A convolutional network with skip connections, used here at varying widths.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"w": {
+			"name": "Weights",
+			"tex": "\\hat{w}",
+			"meaning": "Fitted linear weights.",
+			"shape": "vector, length d",
+			"analogy": "The dials."
+		},
+		"X": {
+			"name": "Design matrix",
+			"tex": "X",
+			"meaning": "Training features, one row per example.",
+			"shape": "matrix, n × d",
+			"analogy": "The textbook."
+		},
+		"y": {
+			"name": "Targets",
+			"tex": "y",
+			"meaning": "Training labels.",
+			"shape": "vector, length n",
+			"analogy": "The answer key."
+		},
+		"lam": {
+			"name": "Ridge strength",
+			"tex": "\\lambda",
+			"meaning": "Penalty on weight size.",
+			"shape": "scalar, at least 0",
+			"analogy": "A brake."
+		},
+		"n": {
+			"name": "Sample size",
+			"tex": "n",
+			"meaning": "Number of training examples.",
+			"shape": "integer",
+			"analogy": "Size of the textbook."
+		},
+		"emc": {
+			"name": "Complexity",
+			"tex": "\\mathrm{EMC}",
+			"meaning": "Effective model complexity of the training procedure.",
+			"shape": "scalar",
+			"analogy": "How much the method can memorise."
+		},
+		"eps": {
+			"name": "Error tolerance",
+			"tex": "\\epsilon",
+			"meaning": "Small training error counted as a fit.",
+			"shape": "scalar",
+			"analogy": "What counts as a fit."
+		},
+		"T": {
+			"name": "Training procedure",
+			"tex": "\\mathcal{T}",
+			"meaning": "Architecture plus optimizer and epochs.",
+			"shape": "procedure",
+			"analogy": "The recipe."
+		}
+	},
+	"equations": {
+		"mn": {
+			"number": 1,
+			"caption": "Minimum-norm fit",
+			"tex": "\\htmlClass{s-w}{\\hat{w}}=\\htmlClass{s-X}{X}^{+}\\htmlClass{s-y}{y}=\\htmlClass{s-X}{X}^{\\top}(\\htmlClass{s-X}{X}\\htmlClass{s-X}{X}^{\\top})^{-1}\\htmlClass{s-y}{y}",
+			"plain": "With more features than examples, pick the exact fit with the smallest weight length.",
+			"symbols": ["w", "X", "y"],
+			"inPaper": "When the model can interpolate, many weight vectors fit the data and the minimum-norm one is a natural choice. Near the threshold this solution is badly conditioned and its variance blows up, which makes the test error peak."
+		},
+		"rg": {
+			"number": 2,
+			"caption": "Ridge fit",
+			"tex": "\\htmlClass{s-w}{\\hat{w}}=(\\htmlClass{s-X}{X}^{\\top}\\htmlClass{s-X}{X}+\\htmlClass{s-lam}{\\lambda}I)^{-1}\\htmlClass{s-X}{X}^{\\top}\\htmlClass{s-y}{y}",
+			"plain": "Least squares with a penalty on weight size.",
+			"symbols": ["w", "X", "lam", "y"],
+			"inPaper": "Increasing lambda stabilises the inversion, so the peak shrinks and can vanish with optimal regularization. This matches the paper's finding that the peak is a sign of just barely fitting the data."
+		},
+		"emcdef": {
+			"number": 3,
+			"caption": "Effective complexity",
+			"tex": "\\htmlClass{s-emc}{\\mathrm{EMC}}(\\htmlClass{s-T}{\\mathcal{T}})=\\max\\{\\htmlClass{s-n}{n}:\\ \\mathbb{E}[\\text{train error}]\\le\\htmlClass{s-eps}{\\epsilon}\\}",
+			"plain": "Complexity is the largest sample size the procedure can still fit.",
+			"symbols": ["emc", "T", "n", "eps"],
+			"inPaper": "The paper claims the peak occurs when this complexity is about equal to the number of training samples. It explains why more data can hurt: it moves a model into the critical region."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Two stories that clash",
+			"paragraphs": [
+				"Classical theory predicts a U-shaped test error, while deep learning practice says larger models do better. {{dd|Double descent}} was seen before in simple models; this paper shows it in deep nets."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "simple",
+			"title": "A linear warm-up",
+			"paragraphs": [
+				"With more features than examples the exact fit is not unique, and the {{pinv|pseudoinverse}} gives the smallest-weight one. Near the {{interp|interpolation threshold}} its error spikes."
+			],
+			"equation": "mn",
+			"callout": null
+		},
+		{
+			"id": "ridge",
+			"title": "Taming the peak",
+			"paragraphs": [
+				"Adding a {{ridge}} penalty smooths the spike. In deep nets, {{noise}} makes the peak larger and so easier to see."
+			],
+			"equation": "rg",
+			"callout": null
+		},
+		{
+			"id": "emc",
+			"title": "One unifying quantity",
+			"paragraphs": [
+				"Because size, training time and data all change what the procedure can fit, the paper defines {{emc|effective model complexity}}. The peak sits where it equals the sample count, separating the {{under}} from the {{over}} regime."
+			],
+			"equation": "emcdef",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Experiments on {{resnet}} models, CNNs and transformers show double descent as width grows, as {{epoch|epochs}} increase, and as data grows, so more data can hurt in the critical region."
+			],
+			"equation": null,
+			"callout": "Deep nets often sit far to the right of the peak, which is why bigger usually works."
+		}
+	]
+}

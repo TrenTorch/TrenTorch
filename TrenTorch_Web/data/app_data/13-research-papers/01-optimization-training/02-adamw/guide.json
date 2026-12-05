@@ -1,0 +1,185 @@
+{
+	"readMinutes": 18,
+	"level": "Intermediate",
+	"summary": "Adding an L2 penalty is not the same as weight decay under Adam, so the decay should be applied separately from the adaptive step.",
+	"problem": "Adam with L2 regularization generalises worse than SGD with momentum.",
+	"idea": "Apply weight decay directly to the weights, outside the adaptive gradient scaling.",
+	"result": "Better generalisation and a decay setting that is independent of the learning rate.",
+	"prerequisites": [
+		{
+			"id": "adam",
+			"title": "Adam optimizer",
+			"revision": "Adam divides a smoothed gradient by a smoothed gradient magnitude, per parameter. Parameters with large past gradients take smaller steps."
+		},
+		{
+			"id": "l2",
+			"title": "L2 regularization",
+			"revision": "Adding a penalty on the squared size of the weights to the loss. Its gradient is just a multiple of the weights."
+		},
+		{
+			"id": "wd",
+			"title": "Weight decay",
+			"revision": "Shrinking each weight by a small fraction at every step. For plain SGD this equals L2 regularization."
+		},
+		{
+			"id": "sgd",
+			"title": "Gradient descent & SGD",
+			"revision": "Parameters move a small step against the gradient of the loss. SGD estimates that gradient from a small random batch of data."
+		}
+	],
+	"glossary": {
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The vector of slopes that says how the loss changes when each parameter is nudged.",
+			"why": null
+		},
+		"l2": {
+			"term": "L2 regularization",
+			"abbr": null,
+			"definition": "A penalty equal to a constant times the squared weights, added to the loss to keep weights small.",
+			"why": "The thing that behaves differently under Adam."
+		},
+		"decay": {
+			"term": "Weight decay",
+			"abbr": null,
+			"definition": "Multiplying the weights by a number slightly below 1 at each step so they shrink.",
+			"why": "The paper applies it directly to the weights."
+		},
+		"adaptive": {
+			"term": "Adaptive method",
+			"abbr": null,
+			"definition": "An optimizer that rescales each parameter's step using past gradients, as Adam does.",
+			"why": null
+		},
+		"generalize": {
+			"term": "Generalisation",
+			"abbr": null,
+			"definition": "How well a trained model performs on data it has not seen.",
+			"why": null
+		},
+		"schedule": {
+			"term": "Learning rate schedule",
+			"abbr": null,
+			"definition": "A rule that changes the learning rate during training.",
+			"why": "Decay can follow the same schedule."
+		}
+	},
+	"symbols": {
+		"th": {
+			"name": "Parameters",
+			"tex": "\\theta_{t-1}",
+			"meaning": "The weights before the update.",
+			"shape": "vector",
+			"analogy": "Your current position."
+		},
+		"g": {
+			"name": "Loss gradient",
+			"tex": "\\nabla f_t",
+			"meaning": "Gradient of the data loss alone, without any penalty.",
+			"shape": "vector",
+			"analogy": "The slope of the real task."
+		},
+		"lam": {
+			"name": "Decay strength",
+			"tex": "\\lambda",
+			"meaning": "How strongly weights are shrunk or penalised.",
+			"shape": "scalar",
+			"analogy": "How tight the leash is."
+		},
+		"v": {
+			"name": "Gradient scale",
+			"tex": "\\sqrt{\\hat v_t}",
+			"meaning": "Adam's corrected typical gradient size per parameter.",
+			"shape": "vector",
+			"analogy": "The local bumpiness gauge."
+		},
+		"m": {
+			"name": "Corrected momentum",
+			"tex": "\\hat m_t",
+			"meaning": "Adam's smoothed gradient after bias correction.",
+			"shape": "vector",
+			"analogy": "The compass."
+		},
+		"a": {
+			"name": "Step size",
+			"tex": "\\alpha",
+			"meaning": "Base step size of the adaptive step.",
+			"shape": "scalar",
+			"analogy": "Stride length."
+		},
+		"eta": {
+			"name": "Schedule multiplier",
+			"tex": "\\eta_t",
+			"meaning": "A factor from the schedule that scales the whole update.",
+			"shape": "scalar",
+			"analogy": "A volume knob over time."
+		},
+		"eps": {
+			"name": "Epsilon",
+			"tex": "\\epsilon",
+			"meaning": "Tiny constant for safety.",
+			"shape": "scalar",
+			"analogy": "Cushion in the denominator."
+		}
+	},
+	"equations": {
+		"l2": {
+			"number": 1,
+			"caption": "L2 inside Adam",
+			"tex": "\\htmlClass{s-g}{g_t}=\\htmlClass{s-g}{\\nabla f_t}(\\htmlClass{s-th}{\\theta_{t-1}})+\\htmlClass{s-lam}{\\lambda}\\,\\htmlClass{s-th}{\\theta_{t-1}}",
+			"plain": "The penalty adds a multiple of the weights to the gradient, and Adam then rescales that sum.",
+			"symbols": ["g", "th", "lam"],
+			"inPaper": "Because the penalty is folded into the gradient it passes through the second-moment division. Weights whose gradients have been large are shrunk less, so the regularization is uneven and no longer equals weight decay."
+		},
+		"adamw": {
+			"number": 2,
+			"caption": "Decoupled update",
+			"tex": "\\htmlClass{s-th}{\\theta_t}=\\htmlClass{s-th}{\\theta_{t-1}}-\\htmlClass{s-eta}{\\eta_t}\\left(\\htmlClass{s-a}{\\alpha}\\,\\frac{\\htmlClass{s-m}{\\hat m_t}}{\\sqrt{\\hat v_t}+\\htmlClass{s-eps}{\\epsilon}}+\\htmlClass{s-lam}{\\lambda}\\,\\htmlClass{s-th}{\\theta_{t-1}}\\right)",
+			"plain": "Take the usual adaptive step and shrink the weights separately by a fixed fraction.",
+			"symbols": ["th", "eta", "a", "m", "eps", "lam"],
+			"inPaper": "The decay term sits outside the division, so every weight decays at the same relative rate. This restores the behaviour of SGD, lets the best decay value stay stable when the learning rate changes, and gives the paper its better results."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"For plain SGD, an {{l2|L2 penalty}} and {{decay|weight decay}} give identical updates, so people use the names interchangeably. Many frameworks therefore implement decay as an L2 term even for Adam.",
+				"Yet Adam with L2 often {{generalize|generalises}} worse than SGD with momentum, which the authors trace to this mismatch."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "why",
+			"title": "Why L2 and decay differ",
+			"paragraphs": [
+				"Under an {{adaptive|adaptive method}}, the penalty gradient is divided by the gradient scale, so weights with big gradients get less shrinkage. The paper shows the two are not equivalent."
+			],
+			"equation": "l2",
+			"callout": null
+		},
+		{
+			"id": "fix",
+			"title": "Decoupling the decay",
+			"paragraphs": [
+				"The remedy is to leave the penalty out of the {{gradient}} and subtract a multiple of the weights at the end of the step. They call the result AdamW.",
+				"As a bonus the best decay and learning rate become more independent, and decay can follow a {{schedule|learning rate schedule}}."
+			],
+			"equation": "adamw",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"On image classification with small networks, AdamW closes much of the gap to SGD with momentum and makes hyperparameter search easier.",
+				"The same idea is adopted widely, including for large language models."
+			],
+			"equation": null,
+			"callout": "If your framework applies weight_decay inside the gradient for Adam, you get the older, coupled behaviour."
+		}
+	]
+}

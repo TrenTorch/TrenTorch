@@ -1,0 +1,183 @@
+{
+	"readMinutes": 14,
+	"level": "Beginner",
+	"summary": "Instead of only lowering the learning rate, let it rise and fall between two bounds on a triangular schedule, and find those bounds with a quick test.",
+	"problem": "Picking a single learning rate and a decay schedule takes many tuning runs.",
+	"idea": "Cycle the rate linearly between a minimum and maximum, and read the bounds off a range test.",
+	"result": "Similar or better accuracy in fewer iterations on CIFAR and ImageNet.",
+	"prerequisites": [
+		{
+			"id": "sgd",
+			"title": "Gradient descent & SGD",
+			"revision": "Parameters move a small step against the gradient of the loss. SGD estimates that gradient from a small random batch of data."
+		},
+		{
+			"id": "lr",
+			"title": "Learning rate",
+			"revision": "A number that scales how far each update moves the parameters. Too big diverges, too small crawls."
+		},
+		{
+			"id": "plateau",
+			"title": "Saddle points & plateaus",
+			"revision": "Flat regions of the loss slow training. A larger step can cross them faster."
+		},
+		{
+			"id": "schedule",
+			"title": "Learning rate schedule",
+			"revision": "A rule that changes the rate over time, most often by lowering it."
+		}
+	],
+	"glossary": {
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "Training by nudging parameters a little after each small batch of data, against the gradient.",
+			"why": null
+		},
+		"lrg": {
+			"term": "Learning rate",
+			"abbr": null,
+			"definition": "A number that scales how far each update moves the parameters.",
+			"why": null
+		},
+		"iter": {
+			"term": "Iteration",
+			"abbr": null,
+			"definition": "One parameter update, made after one minibatch.",
+			"why": null
+		},
+		"cycle": {
+			"term": "Cycle",
+			"abbr": null,
+			"definition": "One full rise and fall of the learning rate, from the lower bound to the upper bound and back.",
+			"why": null
+		},
+		"stepsize": {
+			"term": "Step size (half cycle)",
+			"abbr": null,
+			"definition": "The number of iterations in half a cycle, one rise or one fall.",
+			"why": "Often set to 2 to 10 epochs."
+		},
+		"rangetest": {
+			"term": "LR range test",
+			"abbr": null,
+			"definition": "A short run in which the learning rate rises steadily while you watch accuracy, to find good lower and upper bounds.",
+			"why": null
+		},
+		"saddle": {
+			"term": "Saddle point",
+			"abbr": null,
+			"definition": "A flat point of the loss that is a minimum in some directions and a maximum in others, where training can stall.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"it": {
+			"name": "Iteration",
+			"tex": "\\text{it}",
+			"meaning": "Number of updates done so far.",
+			"shape": "integer",
+			"analogy": "The clock."
+		},
+		"ss": {
+			"name": "Step size",
+			"tex": "s",
+			"meaning": "Iterations in half a cycle.",
+			"shape": "integer",
+			"analogy": "Half the period."
+		},
+		"c": {
+			"name": "Cycle index",
+			"tex": "c",
+			"meaning": "Which cycle you are in, starting from 1.",
+			"shape": "integer",
+			"analogy": "The lap count."
+		},
+		"x": {
+			"name": "Position in cycle",
+			"tex": "x",
+			"meaning": "Distance from the cycle's peak, 1 at the ends and 0 at the peak.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "How far from the top."
+		},
+		"lo": {
+			"name": "Base rate",
+			"tex": "\\eta_{\\min}",
+			"meaning": "Lower bound of the learning rate.",
+			"shape": "scalar",
+			"analogy": "The valley."
+		},
+		"hi": {
+			"name": "Max rate",
+			"tex": "\\eta_{\\max}",
+			"meaning": "Upper bound of the learning rate.",
+			"shape": "scalar",
+			"analogy": "The peak."
+		},
+		"eta": {
+			"name": "Learning rate",
+			"tex": "\\eta",
+			"meaning": "Rate used at this iteration.",
+			"shape": "scalar",
+			"analogy": "The current stride."
+		}
+	},
+	"equations": {
+		"pos": {
+			"number": 1,
+			"caption": "Cycle position",
+			"tex": "\\htmlClass{s-c}{c}=\\left\\lfloor 1+\\frac{\\htmlClass{s-it}{\\text{it}}}{2\\htmlClass{s-ss}{s}}\\right\\rfloor,\\qquad \\htmlClass{s-x}{x}=\\left|\\frac{\\htmlClass{s-it}{\\text{it}}}{\\htmlClass{s-ss}{s}}-2\\htmlClass{s-c}{c}+1\\right|",
+			"plain": "Work out which cycle you are in and how far you are from its peak.",
+			"symbols": ["c", "it", "ss", "x"],
+			"inPaper": "A cycle is two half cycles of s iterations each. The first formula counts the laps, and the second maps the iteration to a number that falls from 1 to 0 and back."
+		},
+		"lr": {
+			"number": 2,
+			"caption": "Triangular rate",
+			"tex": "\\htmlClass{s-eta}{\\eta}=\\htmlClass{s-lo}{\\eta_{\\min}}+(\\htmlClass{s-hi}{\\eta_{\\max}}-\\htmlClass{s-lo}{\\eta_{\\min}})\\max(0,\\,1-\\htmlClass{s-x}{x})",
+			"plain": "Interpolate between the lower and upper bounds according to the position in the cycle.",
+			"symbols": ["eta", "lo", "hi", "x"],
+			"inPaper": "The rate climbs linearly to the maximum and falls back linearly. The paper argues that the brief high-rate phases help leave saddle points even if they briefly raise loss."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Training with {{sgd}} depends heavily on the {{lrg|learning rate}}, and the usual practice of only lowering it needs many experiments to tune."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "cycle",
+			"title": "Cycling the rate",
+			"paragraphs": [
+				"The authors let the rate rise and fall repeatedly between two bounds. Each {{cycle}} lasts two half cycles of one {{stepsize}}.",
+				"First compute where the {{iter|iteration}} falls in the cycle."
+			],
+			"equation": "pos",
+			"callout": null
+		},
+		{
+			"id": "tri",
+			"title": "The triangular schedule",
+			"paragraphs": [
+				"Within the cycle the rate moves in a straight line, giving a triangle shape. Higher rates can help escape a {{saddle|saddle point}}, and lower ones refine the solution."
+			],
+			"equation": "lr",
+			"callout": null
+		},
+		{
+			"id": "range",
+			"title": "Finding the bounds",
+			"paragraphs": [
+				"An {{rangetest|LR range test}} runs a few epochs with the rate increasing steadily. The rate where accuracy starts to rise is the lower bound, and where it flattens or drops is the upper bound.",
+				"The paper reports equal or better accuracy in fewer iterations on CIFAR-10, CIFAR-100 and ImageNet."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

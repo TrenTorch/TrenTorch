@@ -1,0 +1,192 @@
+{
+	"readMinutes": 22,
+	"level": "Intermediate",
+	"summary": "Cutting an image into 16×16 patches and feeding them to a plain transformer rivals the best CNNs once pre-training data is large enough.",
+	"problem": "Transformers dominated language but vision relied on convolutions.",
+	"idea": "Treat image patches like word tokens in a standard transformer.",
+	"result": "Matches or beats CNNs on ImageNet and others at lower pre-training cost.",
+	"prerequisites": [
+		{
+			"id": "attn",
+			"title": "Self-attention",
+			"revision": "Each token computes a weighted mix of all tokens, with weights from query-key similarity. It lets distant positions interact directly."
+		},
+		{
+			"id": "transformer",
+			"title": "Transformer encoder",
+			"revision": "Alternating attention and MLP blocks with residual connections and layer normalization."
+		},
+		{
+			"id": "pretrain",
+			"title": "Pre-training and fine-tuning",
+			"revision": "Train first on a huge dataset, then adapt to a smaller one with fewer steps."
+		}
+	],
+	"glossary": {
+		"patch": {
+			"term": "Patch",
+			"abbr": null,
+			"definition": "A small square crop of the image, such as 16×16 pixels, treated as one token.",
+			"why": null
+		},
+		"token": {
+			"term": "Token",
+			"abbr": null,
+			"definition": "One element in the sequence a transformer reads.",
+			"why": "Here a flattened patch."
+		},
+		"patchembed": {
+			"term": "Patch embedding",
+			"abbr": null,
+			"definition": "A learned linear map turning a flattened patch into a vector of model width.",
+			"why": null
+		},
+		"posemb": {
+			"term": "Position embedding",
+			"abbr": null,
+			"definition": "A learned vector added to each token so the model knows where in the image it came from.",
+			"why": null
+		},
+		"cls": {
+			"term": "Class token",
+			"abbr": null,
+			"definition": "An extra learned token whose final state is used to predict the label.",
+			"why": null
+		},
+		"inductive": {
+			"term": "Inductive bias",
+			"abbr": null,
+			"definition": "Built-in assumptions a model makes, like CNNs assuming nearby pixels matter most.",
+			"why": "ViT has far less, so it needs more data."
+		},
+		"jft": {
+			"term": "JFT-300M",
+			"abbr": null,
+			"definition": "A private Google dataset of about 300 million labelled images used for large-scale pre-training.",
+			"why": null
+		},
+		"attention": {
+			"term": "Self-attention",
+			"abbr": null,
+			"definition": "Mechanism where every token weighs every other token when updating itself.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"N": {
+			"name": "Number of patches",
+			"tex": "N",
+			"meaning": "How many patch tokens an image yields.",
+			"shape": "scalar",
+			"analogy": "Tiles on a floor."
+		},
+		"H": {
+			"name": "Image height",
+			"tex": "H",
+			"meaning": "Pixel height.",
+			"shape": "scalar",
+			"analogy": "Floor length."
+		},
+		"Wd": {
+			"name": "Image width",
+			"tex": "W",
+			"meaning": "Pixel width.",
+			"shape": "scalar",
+			"analogy": "Floor width."
+		},
+		"P": {
+			"name": "Patch size",
+			"tex": "P",
+			"meaning": "Side of each square patch.",
+			"shape": "scalar",
+			"analogy": "Tile size."
+		},
+		"z": {
+			"name": "Input sequence",
+			"tex": "z_0",
+			"meaning": "Class token plus embedded patches plus positions.",
+			"shape": "matrix, (N+1) × D",
+			"analogy": "The row of words."
+		},
+		"E": {
+			"name": "Embedding matrix",
+			"tex": "\\mathbf{E}",
+			"meaning": "Projects a flattened patch to width D.",
+			"shape": "matrix, P²C × D",
+			"analogy": "A translator."
+		},
+		"xp": {
+			"name": "Flattened patch",
+			"tex": "x_p^i",
+			"meaning": "Pixels of patch i as one vector.",
+			"shape": "vector, P²C",
+			"analogy": "A tile unrolled."
+		},
+		"Epos": {
+			"name": "Position embeddings",
+			"tex": "\\mathbf{E}_{pos}",
+			"meaning": "Learned location code for each token.",
+			"shape": "matrix, (N+1) × D",
+			"analogy": "Seat numbers."
+		}
+	},
+	"equations": {
+		"npatch": {
+			"number": 1,
+			"caption": "Patch count",
+			"tex": "\\htmlClass{s-N}{N}=\\dfrac{\\htmlClass{s-H}{H}\\htmlClass{s-Wd}{W}}{\\htmlClass{s-P}{P}^2}",
+			"plain": "Count how many patch-sized tiles fit in the image.",
+			"symbols": ["N", "H", "Wd", "P"],
+			"inPaper": "A 224×224 image with 16×16 patches gives 196 tokens, a manageable sequence. Because attention cost grows with the square of this count, patch size sets the compute budget."
+		},
+		"embed": {
+			"number": 2,
+			"caption": "Input embedding",
+			"tex": "\\htmlClass{s-z}{z_0}=[x_{\\text{class}};\\,\\htmlClass{s-xp}{x_p^1}\\htmlClass{s-E}{\\mathbf{E}};\\dots;\\,\\htmlClass{s-xp}{x_p^N}\\htmlClass{s-E}{\\mathbf{E}}]+\\htmlClass{s-Epos}{\\mathbf{E}_{pos}}",
+			"plain": "Embed each flattened patch, prepend a class token, and add position codes.",
+			"symbols": ["z", "xp", "E", "Epos"],
+			"inPaper": "This is the only image-specific step. After it, the model is a standard transformer encoder, which is the paper's point: few vision-specific changes are needed."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Transformers for pixels?",
+			"paragraphs": [
+				"Self-attention had taken over language, but vision models still leaned on convolutions. Attention applied to individual pixels is far too costly, since cost grows with the square of sequence length."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "patch",
+			"title": "Images as patch sequences",
+			"paragraphs": [
+				"The image is split into {{patch|patches}}, each flattened and passed through a {{patchembed}}. Each becomes a {{token}}, and a {{posemb}} records its location.",
+				"A {{cls|class token}} is prepended and its output feeds the classifier."
+			],
+			"equation": "npatch",
+			"callout": null
+		},
+		{
+			"id": "model",
+			"title": "A plain encoder",
+			"paragraphs": [
+				"The tokens go into an unmodified transformer encoder using {{attention}}. There are no convolutions apart from the patch step.",
+				"Having little {{inductive}} for images, the model must learn spatial structure from data."
+			],
+			"equation": "embed",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Pre-trained on {{jft}} and fine-tuned, the largest ViT matches or beats the best CNNs on ImageNet and other benchmarks, with less training compute. On small datasets alone, CNNs still win.",
+				"Scale of data, not architecture, is what unlocks the transformer in vision."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

@@ -1,0 +1,193 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "Standard data parallelism wastes memory by copying everything on every GPU. Sharding that state removes the duplication.",
+	"problem": "Data parallelism copies weights, gradients and optimizer states on every GPU.",
+	"idea": "Partition those three things across GPUs in stages and gather them only when needed.",
+	"result": "Memory per GPU falls roughly in proportion to the number of GPUs.",
+	"prerequisites": [
+		{
+			"id": "dp",
+			"title": "Data parallelism",
+			"revision": "Every GPU holds a full model, processes different data, and the gradients are averaged. It scales well but wastes memory."
+		},
+		{
+			"id": "adam",
+			"title": "Adam optimizer",
+			"revision": "Adam keeps two extra running averages per weight, plus a full-precision copy of the weights in mixed-precision training."
+		},
+		{
+			"id": "mixed",
+			"title": "Mixed-precision training",
+			"revision": "Weights and gradients are kept in 16 bits for speed, with 32-bit copies in the optimizer for accuracy."
+		},
+		{
+			"id": "collective",
+			"title": "All-reduce and all-gather",
+			"revision": "Collectives sum or assemble tensors across devices. Their cost depends on tensor size."
+		}
+	],
+	"glossary": {
+		"dataparallel": {
+			"term": "Data parallelism",
+			"abbr": null,
+			"definition": "Every device holds a full copy of the model and trains on a different slice of the batch, then gradients are averaged.",
+			"why": null
+		},
+		"mixedprec": {
+			"term": "Mixed precision",
+			"abbr": null,
+			"definition": "Training mostly in 16-bit numbers while keeping a 32-bit master copy of the weights for accuracy.",
+			"why": null
+		},
+		"optstate": {
+			"term": "Optimizer states",
+			"abbr": null,
+			"definition": "Extra numbers the optimizer keeps per weight, such as running averages of gradients.",
+			"why": null
+		},
+		"adam": {
+			"term": "Adam",
+			"abbr": null,
+			"definition": "A popular optimizer that keeps two running averages per weight, so it needs extra memory beyond the weights.",
+			"why": null
+		},
+		"shard": {
+			"term": "Shard",
+			"abbr": null,
+			"definition": "One equal slice of a tensor, stored on a single device.",
+			"why": "Each GPU keeps just its own slice."
+		},
+		"allgather": {
+			"term": "All-gather",
+			"abbr": null,
+			"definition": "A collective step where every device receives the full tensor assembled from every device's shard.",
+			"why": null
+		},
+		"reducescatter": {
+			"term": "Reduce-scatter",
+			"abbr": null,
+			"definition": "A collective step that sums tensors across devices and leaves each device with just one shard of the sum.",
+			"why": null
+		},
+		"modelparallel": {
+			"term": "Model parallelism",
+			"abbr": null,
+			"definition": "Splitting the model itself across devices because it is too big for one.",
+			"why": null
+		},
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The direction and size by which each weight should change to lower the loss.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"M": {
+			"name": "Baseline memory",
+			"tex": "M_{\\text{base}}",
+			"meaning": "Memory per GPU for model state with ordinary data parallelism.",
+			"shape": "bytes",
+			"analogy": "Everyone owns the whole library."
+		},
+		"M3": {
+			"name": "Sharded memory",
+			"tex": "M_{\\text{ZeRO-3}}",
+			"meaning": "Memory per GPU when parameters, gradients and optimizer states are all partitioned.",
+			"shape": "bytes",
+			"analogy": "Everyone owns one shelf."
+		},
+		"Psi": {
+			"name": "Parameter count",
+			"tex": "\\Psi",
+			"meaning": "Number of weights in the model.",
+			"shape": "scalar",
+			"analogy": "Size of the library."
+		},
+		"K": {
+			"name": "Optimizer factor",
+			"tex": "K",
+			"meaning": "Bytes of optimizer state per parameter. It is 12 for Adam with mixed precision.",
+			"shape": "scalar",
+			"analogy": "Extra bookkeeping per book."
+		},
+		"Nd": {
+			"name": "GPU count",
+			"tex": "N_d",
+			"meaning": "Number of data-parallel GPUs.",
+			"shape": "scalar",
+			"analogy": "Number of readers."
+		}
+	},
+	"equations": {
+		"base": {
+			"number": 1,
+			"caption": "Baseline memory",
+			"tex": "\\htmlClass{s-M}{M_{\\text{base}}}=(2+2+\\htmlClass{s-K}{K})\\,\\htmlClass{s-Psi}{\\Psi}",
+			"plain": "Each GPU stores two bytes per weight, two per gradient, and the optimizer factor in extra bytes per weight.",
+			"symbols": ["M", "K", "Psi"],
+			"inPaper": "This is the memory the authors set out to cut. With Adam, the optimizer states dominate, taking 12 of the 16 bytes per parameter on every GPU."
+		},
+		"z3": {
+			"number": 2,
+			"caption": "Fully sharded memory",
+			"tex": "\\htmlClass{s-M3}{M_{\\text{ZeRO-3}}}=\\frac{(2+2+\\htmlClass{s-K}{K})\\,\\htmlClass{s-Psi}{\\Psi}}{\\htmlClass{s-Nd}{N_d}}",
+			"plain": "When everything is partitioned, each GPU stores only its share, so memory shrinks in proportion to the number of GPUs.",
+			"symbols": ["M3", "K", "Psi", "Nd"],
+			"inPaper": "This is the headline result of the third stage. With 64 GPUs the model state per GPU drops by a factor of 64, which is what makes trillion-parameter training plausible on paper."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Where memory goes",
+			"paragraphs": [
+				"Under {{dataparallel|data parallelism}} each GPU stores the whole model: {{mixedprec|16-bit}} weights and gradients and the {{optstate|optimizer states}}. For {{adam}} the states alone are about three quarters of the total.",
+				"This duplication is pure waste, since all GPUs hold identical copies."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "baseline",
+			"title": "Counting the bytes",
+			"paragraphs": [
+				"The bookkeeping per parameter is two bytes for weights, two for gradients and twelve for Adam's 32-bit weights and two running averages.",
+				"The paper uses this count to show which part of the state to partition first."
+			],
+			"equation": "base",
+			"callout": null
+		},
+		{
+			"id": "stages",
+			"title": "Three stages of partitioning",
+			"paragraphs": [
+				"Stage one {{shard|shards}} the optimizer states, stage two also shards gradients, and stage three also shards the parameters. Each GPU updates only its own slice.",
+				"In the last stage, parameters are collected with an {{allgather}} just before they are used and then freed. Gradients are summed with a {{reducescatter}}."
+			],
+			"equation": "z3",
+			"callout": null
+		},
+		{
+			"id": "comm",
+			"title": "Communication cost",
+			"paragraphs": [
+				"The first two stages cost no more communication than ordinary data parallelism. The third adds about fifty percent more traffic.",
+				"The authors argue this is a good trade for the memory saved."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Combined with {{modelparallel|model parallelism}}, the approach trains models above 100 billion parameters with super-linear speed-up, because the freed memory allows larger batches. The authors then use it to train a 17-billion-parameter language model.",
+				"The takeaway is that most of the memory in data-parallel training was redundant, not essential."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

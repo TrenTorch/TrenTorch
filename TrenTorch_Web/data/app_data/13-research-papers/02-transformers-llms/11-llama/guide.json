@@ -1,0 +1,190 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "Smaller models trained on far more public data, with a few architecture tweaks, can match much larger ones.",
+	"problem": "Best models were huge, closed and costly to run.",
+	"idea": "Train longer on public data with pre-normalisation, SwiGLU and rotary positions.",
+	"result": "LLaMA-13B beat GPT-3 on most tests and the 65B rivalled the best.",
+	"prerequisites": [
+		{
+			"id": "transformer",
+			"title": "Transformer blocks",
+			"revision": "Each block has attention and a feed-forward network, wrapped in normalisation and residual links."
+		},
+		{
+			"id": "norm",
+			"title": "Normalisation",
+			"revision": "Rescaling activations keeps training stable."
+		},
+		{
+			"id": "swish",
+			"title": "Activation functions",
+			"revision": "A nonlinearity such as SiLU gives the network its non-linear power."
+		},
+		{
+			"id": "chin",
+			"title": "Compute-optimal training",
+			"revision": "For a fixed budget, small models trained longer can be best at inference time."
+		}
+	],
+	"glossary": {
+		"rms": {
+			"term": "RMSNorm",
+			"abbr": "Root Mean Square Normalization",
+			"definition": "Normalisation that divides by the root mean square of the vector, with no mean subtraction.",
+			"why": null
+		},
+		"prenorm": {
+			"term": "Pre-normalisation",
+			"abbr": null,
+			"definition": "Normalising the input of each sub-layer rather than its output.",
+			"why": "Improves training stability."
+		},
+		"swiglu": {
+			"term": "SwiGLU",
+			"abbr": "Swish-Gated Linear Unit",
+			"definition": "A feed-forward layer where one linear path is gated by the SiLU of another.",
+			"why": null
+		},
+		"silu": {
+			"term": "SiLU",
+			"abbr": "Sigmoid Linear Unit",
+			"definition": "The activation x times sigmoid of x.",
+			"why": null
+		},
+		"rope": {
+			"term": "Rotary embedding",
+			"abbr": null,
+			"definition": "Position information added by rotating query and key pairs.",
+			"why": null
+		},
+		"gain": {
+			"term": "Gain",
+			"abbr": null,
+			"definition": "A learned per-feature scale applied after normalising.",
+			"why": null
+		},
+		"open": {
+			"term": "Publicly available data",
+			"abbr": null,
+			"definition": "Training text drawn only from open sources such as web crawls and Wikipedia.",
+			"why": "A selling point of the paper."
+		},
+		"inference": {
+			"term": "Inference budget",
+			"abbr": null,
+			"definition": "The cost of running a model after training, which grows with its size.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "Activation",
+			"tex": "x",
+			"meaning": "Input vector to normalise.",
+			"shape": "vector, length d",
+			"analogy": "The signal."
+		},
+		"g": {
+			"name": "Gain",
+			"tex": "g",
+			"meaning": "Learned scale per feature.",
+			"shape": "vector, length d",
+			"analogy": "Volume knob."
+		},
+		"W": {
+			"name": "Gate weights",
+			"tex": "W_1, W_3",
+			"meaning": "Matrices for gate and value paths.",
+			"shape": "matrices",
+			"analogy": "Two lanes."
+		},
+		"W2": {
+			"name": "Output weights",
+			"tex": "W_2",
+			"meaning": "Projects back to model width.",
+			"shape": "matrix",
+			"analogy": "Exit lane."
+		},
+		"d": {
+			"name": "Model width",
+			"tex": "d",
+			"meaning": "Size of the hidden vectors.",
+			"shape": "integer",
+			"analogy": "Pipe width."
+		},
+		"hd": {
+			"name": "Hidden size",
+			"tex": "d_{\\text{ff}}",
+			"meaning": "Inner width of the feed-forward layer.",
+			"shape": "integer",
+			"analogy": "Inner room."
+		}
+	},
+	"equations": {
+		"rms": {
+			"number": 1,
+			"caption": "RMSNorm",
+			"tex": "\\mathrm{RMSNorm}(\\htmlClass{s-x}{x})=\\frac{\\htmlClass{s-x}{x}}{\\sqrt{\\frac{1}{\\htmlClass{s-d}{d}}\\sum_{i=1}^{\\htmlClass{s-d}{d}}x_i^2+\\varepsilon}}\\odot \\htmlClass{s-g}{g}",
+			"plain": "Divide the vector by its typical size, then apply a learned scale.",
+			"symbols": ["x", "d", "g"],
+			"inPaper": "It is cheaper than layer normalisation and applied before each sub-layer for stable training."
+		},
+		"swi": {
+			"number": 2,
+			"caption": "SwiGLU layer",
+			"tex": "\\mathrm{FFN}(\\htmlClass{s-x}{x})=\\big(\\mathrm{SiLU}(\\htmlClass{s-W}{W_1}\\htmlClass{s-x}{x})\\odot \\htmlClass{s-W}{W_3}\\htmlClass{s-x}{x}\\big)\\htmlClass{s-W2}{W_2}",
+			"plain": "One path is passed through a smooth gate and multiplies a second path before projecting back.",
+			"symbols": ["x", "W", "W2"],
+			"inPaper": "LLaMA swaps the usual ReLU feed-forward for this. To keep parameters equal, the hidden size is reduced to about two thirds of four times d."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Goal",
+			"paragraphs": [
+				"Cost at {{inference}} matters more than training cost. A smaller model trained longer can be best to deploy.",
+				"LLaMA uses only {{open|publicly available data}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "arch",
+			"title": "Architecture tweaks",
+			"paragraphs": [
+				"LLaMA uses {{prenorm}} with {{rms}}, which is cheaper than classic normalisation and carries a {{gain}}."
+			],
+			"equation": "rms",
+			"callout": null
+		},
+		{
+			"id": "ffn",
+			"title": "Feed-forward and positions",
+			"paragraphs": [
+				"The feed-forward layer uses {{swiglu}}, built on {{silu}}, and attention uses {{rope}}."
+			],
+			"equation": "swi",
+			"callout": null
+		},
+		{
+			"id": "train",
+			"title": "Training",
+			"paragraphs": [
+				"Models from 7B to 65B parameters were trained on up to 1.4 trillion tokens, far more than the older compute-optimal guidance."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"LLaMA-13B outperformed GPT-3 on most benchmarks despite being much smaller, and the 65B was competitive with the largest models."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

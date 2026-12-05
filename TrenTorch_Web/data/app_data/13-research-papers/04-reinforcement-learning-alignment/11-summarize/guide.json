@@ -1,0 +1,234 @@
+{
+	"readMinutes": 18,
+	"level": "Advanced",
+	"summary": "A summariser is tuned with RL against a reward model trained on human comparisons, with a KL penalty that keeps it close to its supervised starting point.",
+	"problem": "Models trained to copy reference summaries miss what people actually prefer.",
+	"idea": "Train a reward model on human comparisons, then optimise the policy with PPO plus a KL penalty.",
+	"result": "Human labelers preferred the RL summaries to the reference summaries and to much larger supervised models.",
+	"prerequisites": [
+		{
+			"id": "sft",
+			"title": "Supervised fine-tuning",
+			"revision": "A pretrained language model is further trained to copy human-written targets. It is the usual starting point for RLHF."
+		},
+		{
+			"id": "rm",
+			"title": "Reward from comparisons",
+			"revision": "A network scores a text and is trained so the human-preferred text gets the higher score. A sigmoid of the score difference gives the preference probability."
+		},
+		{
+			"id": "ppo",
+			"title": "PPO",
+			"revision": "A policy-gradient algorithm that clips the probability ratio so each update stays small."
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Language model",
+			"abbr": null,
+			"definition": "A network that predicts the next token of text and can generate whole passages one token at a time.",
+			"why": null
+		},
+		"sft": {
+			"term": "Supervised fine-tuning",
+			"abbr": "SFT",
+			"definition": "Further training of a pretrained language model on human-written examples of the desired output.",
+			"why": null
+		},
+		"rewardmodel": {
+			"term": "Reward model",
+			"abbr": null,
+			"definition": "A network trained to score outputs the way humans would, used in place of a hand-written reward.",
+			"why": "Trained on human comparisons of summaries."
+		},
+		"rlhf": {
+			"term": "RLHF",
+			"abbr": "Reinforcement Learning from Human Feedback",
+			"definition": "Training with a reward signal that was itself learned from human judgements.",
+			"why": null
+		},
+		"kl": {
+			"term": "KL divergence",
+			"abbr": "Kullback-Leibler divergence",
+			"definition": "A non-negative number measuring how far one probability distribution is from another. Zero means they are identical.",
+			"why": "Penalty that keeps the tuned model from drifting away from the supervised one."
+		},
+		"policy": {
+			"term": "Policy",
+			"abbr": null,
+			"definition": "The agent's rule for choosing actions, usually a network that outputs action probabilities.",
+			"why": null
+		},
+		"sigmoid": {
+			"term": "Sigmoid",
+			"abbr": null,
+			"definition": "The squashing function 1/(1+e^-x), which turns any number into a probability between 0 and 1.",
+			"why": null
+		},
+		"logprob": {
+			"term": "Log-probability",
+			"abbr": null,
+			"definition": "The logarithm of a probability. Sums replace products, which keeps numbers stable.",
+			"why": null
+		},
+		"overopt": {
+			"term": "Over-optimisation",
+			"abbr": null,
+			"definition": "Pushing so hard on a learned reward that the output scores high on the proxy while becoming worse for people.",
+			"why": "Why the KL penalty is used."
+		},
+		"bon": {
+			"term": "Best-of-n",
+			"abbr": null,
+			"definition": "Sample n outputs and keep the one the reward model scores highest.",
+			"why": "Used as a comparison and a way to test the reward model."
+		},
+		"tldr": {
+			"term": "TL;DR dataset",
+			"abbr": null,
+			"definition": "Reddit posts paired with short summaries written by their authors. Used for training and evaluation.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"rphi": {
+			"name": "Reward model score",
+			"tex": "r_\\phi(x,y)",
+			"meaning": "The learned score of summary y for post x.",
+			"shape": "scalar",
+			"analogy": "A judge's mark."
+		},
+		"x": {
+			"name": "Post",
+			"tex": "x",
+			"meaning": "The text to be summarised.",
+			"shape": "token sequence",
+			"analogy": "The article."
+		},
+		"y": {
+			"name": "Summary",
+			"tex": "y",
+			"meaning": "A generated summary.",
+			"shape": "token sequence",
+			"analogy": "The answer."
+		},
+		"pr": {
+			"name": "RL policy",
+			"tex": "\\pi^{\\text{RL}}",
+			"meaning": "The summariser being tuned.",
+			"shape": "model",
+			"analogy": "The student."
+		},
+		"ps": {
+			"name": "Reference policy",
+			"tex": "\\pi^{\\text{SFT}}",
+			"meaning": "The supervised model used as an anchor.",
+			"shape": "model",
+			"analogy": "The starting version."
+		},
+		"b": {
+			"name": "KL weight",
+			"tex": "\\beta",
+			"meaning": "Strength of the penalty for straying.",
+			"shape": "scalar",
+			"analogy": "Length of the leash."
+		},
+		"R": {
+			"name": "Total reward",
+			"tex": "R(x,y)",
+			"meaning": "The reward given to PPO.",
+			"shape": "scalar",
+			"analogy": "Mark minus penalty."
+		},
+		"yw": {
+			"name": "Preferred summary",
+			"tex": "y_w",
+			"meaning": "The summary the human picked.",
+			"shape": "token sequence",
+			"analogy": "Winner."
+		},
+		"yl": {
+			"name": "Rejected summary",
+			"tex": "y_l",
+			"meaning": "The summary the human did not pick.",
+			"shape": "token sequence",
+			"analogy": "Loser."
+		},
+		"sg": {
+			"name": "Sigmoid",
+			"tex": "\\sigma",
+			"meaning": "Maps any number to 0..1.",
+			"shape": "function",
+			"analogy": "Probability squasher."
+		}
+	},
+	"equations": {
+		"rew": {
+			"number": 1,
+			"caption": "KL-penalised reward",
+			"tex": "\\htmlClass{s-R}{R(x,y)}=\\htmlClass{s-rphi}{r_\\phi(x,y)}-\\htmlClass{s-b}{\\beta}\\log\\frac{\\htmlClass{s-pr}{\\pi^{\\text{RL}}}(y\\mid x)}{\\htmlClass{s-ps}{\\pi^{\\text{SFT}}}(y\\mid x)}",
+			"plain": "Reward the summary according to the reward model, minus a penalty for how much more likely the tuned model finds it than the supervised model.",
+			"symbols": ["R", "rphi", "b", "pr", "ps"],
+			"inPaper": "The log-ratio term guards against over-optimisation, where the policy exploits quirks of the reward model. It also keeps outputs varied and fluent by tying the policy to the supervised model."
+		},
+		"rm": {
+			"number": 2,
+			"caption": "Comparison loss",
+			"tex": "\\mathrm{loss}(\\phi)=-\\mathbb{E}\\Big[\\log \\htmlClass{s-sg}{\\sigma}\\big(\\htmlClass{s-rphi}{r_\\phi}(x,\\htmlClass{s-yw}{y_w})-r_\\phi(x,\\htmlClass{s-yl}{y_l})\\big)\\Big]",
+			"plain": "Train the reward model to score the human-preferred summary above the rejected one.",
+			"symbols": ["sg", "rphi", "yw", "yl"],
+			"inPaper": "This is the paper's reward-model training objective. It turns pairs of human choices into a scalar score that PPO can then optimise."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Summarisers trained with {{sft|supervised learning}} on reference summaries, and scored by overlap metrics, do not capture what readers value.",
+				"The authors ask whether tuning directly on human preference can do better, using the Reddit {{tldr}} data."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "pipeline",
+			"title": "The three-step pipeline",
+			"paragraphs": [
+				"First, fine-tune a {{llm}} supervised. Second, collect human comparisons between summaries and train a {{rewardmodel}} from them. Third, optimise the {{policy}} against the reward with {{rlhf|RL}}.",
+				"The reward model is trained with a loss on the score gap between the winning and losing summary."
+			],
+			"equation": "rm",
+			"callout": null
+		},
+		{
+			"id": "kl",
+			"title": "Keeping the policy anchored",
+			"paragraphs": [
+				"Optimising the learned reward alone leads to {{overopt|over-optimisation}}. A {{kl|KL}} term based on the {{logprob|log-probability}} ratio to the supervised model is subtracted from the reward."
+			],
+			"equation": "rew",
+			"callout": null
+		},
+		{
+			"id": "analysis",
+			"title": "Reward model and scaling",
+			"paragraphs": [
+				"Reward models improve with more data and size, and their agreement with humans is comparable to agreement between humans. Plain {{bon|best-of-n}} sampling gives gains too, but RL scales better.",
+				"Pushing the optimisation too far eventually lowers true quality, matching the over-optimisation concern."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Experiments and takeaways",
+			"paragraphs": [
+				"Summaries from the RL model were preferred to the human reference summaries and to supervised models many times larger, and the approach transferred to news articles.",
+				"The takeaway is that a learned human preference reward plus a KL anchor is an effective recipe, later used for instruction-following models."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

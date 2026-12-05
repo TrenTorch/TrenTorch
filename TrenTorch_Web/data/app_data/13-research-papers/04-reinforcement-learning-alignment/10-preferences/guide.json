@@ -1,0 +1,187 @@
+{
+	"readMinutes": 17,
+	"level": "Intermediate",
+	"summary": "A reward function is learned from a human choosing the better of two short clips, and an RL agent then optimises it.",
+	"problem": "Many goals are hard to write as a reward but easy to recognise.",
+	"idea": "Fit a reward model so that clips humans prefer get higher total predicted reward.",
+	"result": "Complex behaviours such as a backflip learned from under an hour of human feedback.",
+	"prerequisites": [
+		{
+			"id": "rl",
+			"title": "Reinforcement learning",
+			"revision": "An agent picks actions to maximise cumulative reward. The reward function is normally supplied by the designer."
+		},
+		{
+			"id": "logit",
+			"title": "Logistic and Bradley-Terry models",
+			"revision": "The chance one option beats another is a sigmoid of the difference between their scores. Larger gaps make the winner more certain."
+		},
+		{
+			"id": "xent",
+			"title": "Cross-entropy loss",
+			"revision": "Penalises a model for giving low probability to the label that actually occurred."
+		}
+	],
+	"glossary": {
+		"reward": {
+			"term": "Reward",
+			"abbr": null,
+			"definition": "A number the environment hands back after each action. It says how good that step was.",
+			"why": null
+		},
+		"policy": {
+			"term": "Policy",
+			"abbr": null,
+			"definition": "The agent's rule for choosing actions, usually a network that outputs action probabilities.",
+			"why": null
+		},
+		"rewardmodel": {
+			"term": "Reward model",
+			"abbr": null,
+			"definition": "A network trained to score outputs the way humans would, used in place of a hand-written reward.",
+			"why": "The learned replacement for a coded reward."
+		},
+		"sigmoid": {
+			"term": "Sigmoid",
+			"abbr": null,
+			"definition": "The squashing function 1/(1+e^-x), which turns any number into a probability between 0 and 1.",
+			"why": null
+		},
+		"rlhf": {
+			"term": "RLHF",
+			"abbr": "Reinforcement Learning from Human Feedback",
+			"definition": "Training with a reward signal that was itself learned from human judgements.",
+			"why": "This paper is the origin of the idea."
+		},
+		"return": {
+			"term": "Return",
+			"abbr": null,
+			"definition": "The total reward collected from some step onward, with later rewards counted for less.",
+			"why": null
+		},
+		"segment": {
+			"term": "Trajectory segment",
+			"abbr": null,
+			"definition": "A short clip of the agent's behaviour, a few seconds long, shown to a human.",
+			"why": null
+		},
+		"bt": {
+			"term": "Bradley-Terry model",
+			"abbr": null,
+			"definition": "A model where the probability that A beats B is a function of their scores alone.",
+			"why": "Turns summed rewards into a preference probability."
+		}
+	},
+	"symbols": {
+		"s1": {
+			"name": "First clip",
+			"tex": "\\sigma^1",
+			"meaning": "One of the two clips shown to the human.",
+			"shape": "sequence of observations and actions",
+			"analogy": "Option A."
+		},
+		"s2": {
+			"name": "Second clip",
+			"tex": "\\sigma^2",
+			"meaning": "The other clip.",
+			"shape": "sequence",
+			"analogy": "Option B."
+		},
+		"rh": {
+			"name": "Learned reward",
+			"tex": "\\hat{r}",
+			"meaning": "The reward model, scoring each step.",
+			"shape": "function of observation and action",
+			"analogy": "The judge's scoring rule."
+		},
+		"P": {
+			"name": "Preference probability",
+			"tex": "\\hat{P}",
+			"meaning": "Predicted chance the human prefers clip 1.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "Odds that A wins."
+		},
+		"mu": {
+			"name": "Human label",
+			"tex": "\\mu",
+			"meaning": "Which clip the human picked, as a distribution over the two.",
+			"shape": "pair summing to 1",
+			"analogy": "The verdict."
+		},
+		"l": {
+			"name": "Loss",
+			"tex": "\\mathcal{L}",
+			"meaning": "Cross-entropy between labels and predictions.",
+			"shape": "scalar",
+			"analogy": "Mismatch with the judge."
+		}
+	},
+	"equations": {
+		"pref": {
+			"number": 1,
+			"caption": "Preference probability",
+			"tex": "\\htmlClass{s-P}{\\hat{P}}\\htmlClass{s-s1}{\\sigma^1}\\succ\\htmlClass{s-s2}{\\sigma^2}=\\frac{\\exp\\sum_t \\htmlClass{s-rh}{\\hat{r}}(o_t^1,a_t^1)}{\\exp\\sum_t \\htmlClass{s-rh}{\\hat{r}}(o_t^1,a_t^1)+\\exp\\sum_t \\htmlClass{s-rh}{\\hat{r}}(o_t^2,a_t^2)}",
+			"plain": "The chance clip 1 is preferred rises with its total predicted reward compared with clip 2's.",
+			"symbols": ["P", "s1", "s2", "rh"],
+			"inPaper": "Humans only ever compare clips, so the model never sees a reward. Summing the learned reward over each clip and passing the totals through a softmax links the model to the comparisons."
+		},
+		"loss": {
+			"number": 2,
+			"caption": "Reward model loss",
+			"tex": "\\htmlClass{s-l}{\\mathcal{L}}=-\\sum_{(\\sigma^1,\\sigma^2,\\mu)}\\Big(\\htmlClass{s-mu}{\\mu}_1\\log \\hat{P}[\\sigma^1\\succ\\sigma^2]+\\mu_2\\log \\hat{P}[\\sigma^2\\succ\\sigma^1]\\Big)",
+			"plain": "Penalise the reward model when it gives low probability to the clip the human chose.",
+			"symbols": ["l", "mu"],
+			"inPaper": "Fitting this loss on the human comparisons trains the reward model, while the agent trains on it. The two run together, with fresh clips queried as the agent changes."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Reinforcement learning needs a {{reward}}, but for goals like 'do a backflip' writing one is difficult, and a poorly chosen proxy gets exploited.",
+				"Giving the agent a human's judgement directly would cost too many labels, so the human must be asked sparingly."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Learn the reward from comparisons",
+			"paragraphs": [
+				"A person watches two short {{segment|clips}} and says which is better. A {{rewardmodel}} is then fitted so it agrees, and an ordinary RL method trains the {{policy}} on it.",
+				"This is the first form of {{rlhf}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "method",
+			"title": "From scores to preferences",
+			"paragraphs": [
+				"Sum the learned reward over each clip and compare the totals with a {{bt|Bradley-Terry}} style rule built on the {{sigmoid}} idea."
+			],
+			"equation": "pref",
+			"callout": null
+		},
+		{
+			"id": "loss",
+			"title": "Fitting the reward model",
+			"paragraphs": [
+				"The reward model is trained on all the human choices so far to minimise a cross-entropy loss."
+			],
+			"equation": "loss",
+			"callout": "Training alternates: the policy improves, new clips are shown to the human, and the reward model is refit."
+		},
+		{
+			"id": "results",
+			"title": "Experiments and takeaways",
+			"paragraphs": [
+				"Tasks in simulated robotics and Atari were learned with feedback on well under 1% of the agent's interactions, and a backflip emerged from about an hour of human judgements.",
+				"The takeaway is that human preferences can stand in for a reward, an idea that underlies modern language-model alignment."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

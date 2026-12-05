@@ -1,0 +1,168 @@
+{
+	"readMinutes": 15,
+	"level": "Intermediate",
+	"summary": "Dropout works for LSTM language models if it is applied only to the non-recurrent connections.",
+	"problem": "Dropout on recurrent links destroys memory, so LSTMs overfit.",
+	"idea": "Mask only the vertical, layer-to-layer connections.",
+	"result": "Large regularized LSTMs set new language-modelling and translation scores.",
+	"prerequisites": [
+		{
+			"id": "lstm",
+			"title": "LSTM cells",
+			"revision": "A gated recurrent unit with a memory cell that can carry information across many steps. Gates decide what to write, keep and output."
+		},
+		{
+			"id": "lm",
+			"title": "Language modelling",
+			"revision": "Predict the next word given the words so far. Quality is measured by perplexity."
+		},
+		{
+			"id": "dropout",
+			"title": "Dropout",
+			"revision": "Randomly zero units during training so the network cannot rely on any one of them."
+		},
+		{
+			"id": "bptt",
+			"title": "Backprop through time",
+			"revision": "Unroll the recurrent net over time steps and backpropagate through the unrolled copy."
+		}
+	],
+	"glossary": {
+		"overfit": {
+			"term": "Overfitting",
+			"abbr": null,
+			"definition": "Doing well on training data but badly on new data because the model memorised it.",
+			"why": null
+		},
+		"lstm": {
+			"term": "LSTM",
+			"abbr": "Long Short-Term Memory",
+			"definition": "A recurrent unit with gates and a memory cell that can keep information for many steps.",
+			"why": "The network being regularized."
+		},
+		"recurrent": {
+			"term": "Recurrent connection",
+			"abbr": null,
+			"definition": "A link that carries a unit's state from one time step to the next.",
+			"why": "Where dropout must not be applied."
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "Randomly zeroing units during training so units cannot depend on specific partners.",
+			"why": null
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": null,
+			"definition": "How surprised a language model is by held-out text. Lower is better.",
+			"why": "The score used to compare models."
+		},
+		"ptb": {
+			"term": "Penn Treebank",
+			"abbr": null,
+			"definition": "A standard corpus of news text used to benchmark language models.",
+			"why": null
+		},
+		"bern": {
+			"term": "Bernoulli mask",
+			"abbr": null,
+			"definition": "A vector of random 0s and 1s, one per unit, used to keep or drop units.",
+			"why": null
+		},
+		"bptt": {
+			"term": "BPTT",
+			"abbr": "Backpropagation Through Time",
+			"definition": "Unroll a recurrent net over several steps and backpropagate through the unrolled copy.",
+			"why": null
+		},
+		"hidden": {
+			"term": "Hidden state",
+			"abbr": null,
+			"definition": "The vector a recurrent layer passes on to the next step and to the next layer.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"d": {
+			"name": "Dropout operator",
+			"tex": "D",
+			"meaning": "Randomly zeroes entries of its input and leaves the rest.",
+			"shape": "same as its input",
+			"analogy": "Covering some voices with a hand."
+		},
+		"h": {
+			"name": "Hidden state below",
+			"tex": "h_t^{l-1}",
+			"meaning": "Output of the layer beneath at time t.",
+			"shape": "vector",
+			"analogy": "The message coming up from below."
+		},
+		"hp": {
+			"name": "Previous state",
+			"tex": "h_{t-1}^{l}",
+			"meaning": "This layer's own state from the previous step.",
+			"shape": "vector",
+			"analogy": "Memory handed from yesterday."
+		},
+		"T": {
+			"name": "Affine map",
+			"tex": "T_{n,m}",
+			"meaning": "A learned linear map plus bias taking n inputs to m outputs.",
+			"shape": "matrix n by m",
+			"analogy": "The wiring of a layer."
+		}
+	},
+	"equations": {
+		"lstm": {
+			"number": 1,
+			"caption": "Dropout on LSTM input",
+			"tex": "\\begin{pmatrix}i\\\\f\\\\o\\\\g\\end{pmatrix}=\\begin{pmatrix}\\mathrm{sigm}\\\\\\mathrm{sigm}\\\\\\mathrm{sigm}\\\\\\tanh\\end{pmatrix}\\htmlClass{s-T}{T_{2n,4n}}\\begin{pmatrix}\\htmlClass{s-d}{D}(\\htmlClass{s-h}{h_t^{l-1}})\\\\\\htmlClass{s-hp}{h_{t-1}^{l}}\\end{pmatrix}",
+			"plain": "The gates see a masked copy of the layer below but an untouched copy of the layer's own previous state.",
+			"symbols": ["d", "h", "hp", "T"],
+			"inPaper": "This is the paper's key change. The mask sits on the input coming from the layer beneath, while the previous state passes through clean. Memory can then survive many steps and still get regularized."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Why dropout failed on RNNs",
+			"paragraphs": [
+				"Dropout was known to curb {{overfit|overfitting}} in feedforward nets, yet it gave poor results on recurrent nets, so large networks for sequences were hard to use.",
+				"Applying it naively to {{recurrent|recurrent connections}} injects noise at every step, which compounds and erases what the network is trying to remember."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Skip the recurrent links",
+			"paragraphs": [
+				"The authors apply {{dropout}} only to connections that go up between layers and to the final output. A unit's own state flows forward in time untouched.",
+				"So a piece of information is corrupted by the mask only $L+1$ times, where $L$ is the number of layers, however long it travels through time."
+			],
+			"equation": "lstm",
+			"callout": null
+		},
+		{
+			"id": "setup",
+			"title": "Models and data",
+			"paragraphs": [
+				"They train {{lstm}} language models with 2 layers on {{ptb}}, in medium (650 units) and large (1500 units) sizes, with dropout rates tuned to size. Other tasks include speech recognition, translation and image captioning.",
+				"Each step unrolls the net for 35 words and runs {{bptt}} on that chunk."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What happened",
+			"paragraphs": [
+				"Without dropout bigger models overfit. With it, the large model reached a test {{perplexity}} of about 78, versus about 115 for a non-regularized model.",
+				"Gains also appeared in speech recognition, machine translation and caption generation."
+			],
+			"equation": null,
+			"callout": "Do not mask the hidden state you pass to the next time step."
+		}
+	]
+}

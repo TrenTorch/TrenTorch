@@ -1,0 +1,163 @@
+{
+	"readMinutes": 18,
+	"level": "Intermediate",
+	"summary": "Mapping activations back to pixels with a deconvolutional network shows what each layer detects and guides improvements.",
+	"problem": "CNNs worked well but nobody knew why.",
+	"idea": "Invert each layer (unpool, rectify, filter) to project features to pixels.",
+	"result": "Revealed hierarchical features and led to a better network than AlexNet.",
+	"prerequisites": [
+		{
+			"id": "cnn",
+			"title": "Convolutional layers",
+			"revision": "Learned filters produce feature maps, followed by ReLU and often max pooling."
+		},
+		{
+			"id": "maxpool",
+			"title": "Max pooling",
+			"revision": "Keeps the largest value in each window and discards the rest, shrinking the map."
+		},
+		{
+			"id": "transpose",
+			"title": "Transposed convolution",
+			"revision": "Applying a filter in the opposite direction to grow a small map back toward image size."
+		}
+	],
+	"glossary": {
+		"deconvnet": {
+			"term": "Deconvolutional network",
+			"abbr": null,
+			"definition": "A network that runs a trained CNN backwards, mapping a feature activation back to input pixels.",
+			"why": null
+		},
+		"switches": {
+			"term": "Switch variables",
+			"abbr": null,
+			"definition": "Records of where the maximum sat in each pooling window, saved on the forward pass.",
+			"why": "They let unpooling put values back in the right place."
+		},
+		"unpool": {
+			"term": "Unpooling",
+			"abbr": null,
+			"definition": "Approximate reverse of max pooling that places each value at its recorded switch location and fills the rest with zeros.",
+			"why": null
+		},
+		"featmap": {
+			"term": "Feature map",
+			"abbr": null,
+			"definition": "The grid of responses a single filter produces over its input.",
+			"why": null
+		},
+		"occlusion": {
+			"term": "Occlusion test",
+			"abbr": null,
+			"definition": "Sliding a grey patch over the image to see how the class score drops, revealing which regions matter.",
+			"why": null
+		},
+		"alexnet": {
+			"term": "AlexNet",
+			"abbr": null,
+			"definition": "The 2012 ImageNet-winning CNN the authors started from.",
+			"why": null
+		},
+		"invariance": {
+			"term": "Invariance",
+			"abbr": null,
+			"definition": "A feature staying unchanged when the input is shifted, rotated or scaled.",
+			"why": null
+		},
+		"relu": {
+			"term": "ReLU",
+			"abbr": "Rectified Linear Unit",
+			"definition": "Activation outputting max(0, x).",
+			"why": null
+		}
+	},
+	"symbols": {
+		"p": {
+			"name": "Pooled map",
+			"tex": "p",
+			"meaning": "Output of max pooling.",
+			"shape": "tensor, H/2 × W/2",
+			"analogy": "The summary."
+		},
+		"x": {
+			"name": "Pre-pool map",
+			"tex": "x",
+			"meaning": "Feature map before pooling.",
+			"shape": "tensor, H × W",
+			"analogy": "The detailed original."
+		},
+		"s": {
+			"name": "Switch",
+			"tex": "s",
+			"meaning": "Position of the maximum inside each pooling window.",
+			"shape": "integer map",
+			"analogy": "A bookmark."
+		},
+		"u": {
+			"name": "Unpooled map",
+			"tex": "\\hat{x}",
+			"meaning": "Reconstruction with values at switch positions.",
+			"shape": "tensor, H × W",
+			"analogy": "The summary re-expanded."
+		}
+	},
+	"equations": {
+		"pool": {
+			"number": 1,
+			"caption": "Max pooling with switches",
+			"tex": "\\htmlClass{s-p}{p}_{i,j}=\\max_{(a,b)\\in\\text{win}(i,j)}\\htmlClass{s-x}{x}_{a,b},\\quad \\htmlClass{s-s}{s}_{i,j}=\\arg\\max_{(a,b)}\\htmlClass{s-x}{x}_{a,b}",
+			"plain": "Pooling keeps each window's largest value and remembers where it came from.",
+			"symbols": ["p", "x", "s"],
+			"inPaper": "The forward pass stores the switches so that the reverse pass can restore each strong activation to its original location."
+		},
+		"unpool": {
+			"number": 2,
+			"caption": "Unpooling",
+			"tex": "\\htmlClass{s-u}{\\hat{x}}_{a,b}=\\begin{cases}\\htmlClass{s-p}{p}_{i,j}&(a,b)=\\htmlClass{s-s}{s}_{i,j}\\\\0&\\text{otherwise}\\end{cases}",
+			"plain": "Each pooled value returns to its recorded position and all other positions get zero.",
+			"symbols": ["u", "p", "s"],
+			"inPaper": "This is the paper's central trick. Chaining unpooling, ReLU and transposed filtering layer by layer projects any chosen activation back to pixel space."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Opening the black box",
+			"paragraphs": [
+				"{{alexnet}}-style CNNs set records, but there was little insight into why they worked or how to improve them. The authors seek a way to see what each feature responds to."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "method",
+			"title": "Running the network backwards",
+			"paragraphs": [
+				"A {{deconvnet}} is attached to each layer. To invert a pooling step, it uses {{switches}} saved in the forward pass for {{unpool|unpooling}}, then applies {{relu}} and transposed versions of the learned filters.",
+				"The result is a pixel-space image showing the pattern that excited a chosen {{featmap}}."
+			],
+			"equation": "pool",
+			"callout": null
+		},
+		{
+			"id": "unpool",
+			"title": "What unpooling does",
+			"paragraphs": [
+				"Without switches, there is no way to know which pixel in a window won. Saving them makes the reconstruction faithful to the input structure."
+			],
+			"equation": "unpool",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they saw",
+			"paragraphs": [
+				"Lower layers find edges and colours, middle layers textures and parts, upper layers whole objects, with growing {{invariance}}. An {{occlusion}} test confirmed the model really uses the object, not the background.",
+				"Inspecting early layers exposed problems in AlexNet's first-layer filters, and changing them improved accuracy."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

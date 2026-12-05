@@ -1,0 +1,231 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "Many parallel workers update a shared actor-critic using n-step returns and an entropy bonus, removing the need for a replay buffer.",
+	"problem": "Deep RL needed replay and heavy GPUs to decorrelate data.",
+	"idea": "Let parallel workers explore different parts of the environment and update shared weights asynchronously.",
+	"result": "Faster training on CPUs and top Atari results, plus continuous control and 3D mazes.",
+	"prerequisites": [
+		{
+			"id": "ac",
+			"title": "Actor-critic",
+			"revision": "An actor picks actions and a critic estimates state values. The critic’s estimate lowers the variance of the actor’s gradient."
+		},
+		{
+			"id": "nstep",
+			"title": "n-step returns",
+			"revision": "Sum real rewards for n steps, then add the discounted value estimate of the state reached. Longer n relies less on the estimate."
+		},
+		{
+			"id": "threads",
+			"title": "Parallel workers",
+			"revision": "Several copies of the agent run at once in separate copies of the environment. Their experience is more varied than one copy’s."
+		}
+	],
+	"glossary": {
+		"actorcritic": {
+			"term": "Actor-critic",
+			"abbr": null,
+			"definition": "Two parts trained together: an actor that picks actions and a critic that estimates values to guide it.",
+			"why": null
+		},
+		"policy": {
+			"term": "Policy",
+			"abbr": null,
+			"definition": "The agent's rule for choosing actions, usually a network that outputs action probabilities.",
+			"why": null
+		},
+		"valuefn": {
+			"term": "Value function",
+			"abbr": null,
+			"definition": "The expected return from a state if the agent keeps following its policy.",
+			"why": null
+		},
+		"advantage": {
+			"term": "Advantage",
+			"abbr": null,
+			"definition": "How much better an action is than the average action in that state.",
+			"why": null
+		},
+		"entropy": {
+			"term": "Entropy",
+			"abbr": null,
+			"definition": "A measure of how spread out a probability distribution is. High entropy means the policy stays random and keeps exploring.",
+			"why": "Added to the loss to avoid early convergence."
+		},
+		"return": {
+			"term": "Return",
+			"abbr": null,
+			"definition": "The total reward collected from some step onward, with later rewards counted for less.",
+			"why": null
+		},
+		"discount": {
+			"term": "Discount factor",
+			"abbr": null,
+			"definition": "A number just below 1 that shrinks future rewards, so near-term reward matters more.",
+			"why": null
+		},
+		"bootstrap": {
+			"term": "Bootstrapping",
+			"abbr": null,
+			"definition": "Building a target from your own current estimate of a later state instead of waiting for the real outcome.",
+			"why": null
+		},
+		"replay": {
+			"term": "Experience replay",
+			"abbr": null,
+			"definition": "A memory of past transitions from which random mini-batches are drawn, breaking the order of the data.",
+			"why": "The paper replaces it with parallel workers."
+		},
+		"pg": {
+			"term": "Policy gradient",
+			"abbr": null,
+			"definition": "Improve a policy by nudging its parameters so that actions with high advantage become more likely.",
+			"why": null
+		},
+		"offpolicy": {
+			"term": "Off-policy learning",
+			"abbr": null,
+			"definition": "Learning from data that was collected by a different (older or exploratory) policy than the one being improved.",
+			"why": null
+		},
+		"async": {
+			"term": "Asynchronous update",
+			"abbr": null,
+			"definition": "Each worker applies its gradient to the shared weights as soon as it is ready, without waiting for the others.",
+			"why": "The paper’s main idea."
+		},
+		"hogwild": {
+			"term": "Lock-free updates",
+			"abbr": null,
+			"definition": "Several threads write to shared memory without locking it, accepting rare overlaps for speed.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"R": {
+			"name": "n-step return",
+			"tex": "R_t",
+			"meaning": "Discounted rewards for up to k steps, plus the discounted value of the last state.",
+			"shape": "scalar",
+			"analogy": "Short real story plus a forecast of the ending."
+		},
+		"r": {
+			"name": "Reward",
+			"tex": "r_{t+i}",
+			"meaning": "Reward i steps after t.",
+			"shape": "scalar",
+			"analogy": "Points along the way."
+		},
+		"g": {
+			"name": "Discount factor",
+			"tex": "\\gamma",
+			"meaning": "Shrinks later rewards.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "Patience."
+		},
+		"k": {
+			"name": "Rollout length",
+			"tex": "k",
+			"meaning": "Number of steps a worker takes before updating.",
+			"shape": "integer, up to t_max",
+			"analogy": "How long a story before the forecast."
+		},
+		"v": {
+			"name": "Value estimate",
+			"tex": "V(s_t;\\theta_v)",
+			"meaning": "The critic’s prediction for the state.",
+			"shape": "scalar",
+			"analogy": "Forecast."
+		},
+		"pi": {
+			"name": "Policy probability",
+			"tex": "\\pi(a_t\\mid s_t;\\theta)",
+			"meaning": "Probability of the action actually taken.",
+			"shape": "scalar",
+			"analogy": "Chance of the chosen move."
+		},
+		"H": {
+			"name": "Policy entropy",
+			"tex": "H(\\pi)",
+			"meaning": "Spread of the action distribution.",
+			"shape": "scalar",
+			"analogy": "Open-mindedness."
+		},
+		"b": {
+			"name": "Entropy weight",
+			"tex": "\\beta",
+			"meaning": "Scale of the entropy bonus.",
+			"shape": "scalar, small",
+			"analogy": "How much to value keeping options open."
+		}
+	},
+	"equations": {
+		"ret": {
+			"number": 1,
+			"caption": "n-step return",
+			"tex": "\\htmlClass{s-R}{R_t}=\\sum_{i=0}^{\\htmlClass{s-k}{k}-1}\\htmlClass{s-g}{\\gamma}^{i}\\htmlClass{s-r}{r_{t+i}}+\\htmlClass{s-g}{\\gamma}^{\\htmlClass{s-k}{k}}\\htmlClass{s-v}{V(s_{t+k})}",
+			"plain": "Add up real rewards for a few steps, then finish with the discounted value guess for the state reached.",
+			"symbols": ["R", "g", "r", "k", "v"],
+			"inPaper": "Each worker unrolls a short segment and computes returns backwards from the end. This gives a quicker learning signal than waiting for the episode to finish, while keeping less bias than one-step targets."
+		},
+		"loss": {
+			"number": 2,
+			"caption": "Actor loss with entropy",
+			"tex": "L=-\\log \\htmlClass{s-pi}{\\pi(a_t\\mid s_t)}\\,(\\htmlClass{s-R}{R_t}-\\htmlClass{s-v}{V(s_t)})-\\htmlClass{s-b}{\\beta}\\,\\htmlClass{s-H}{H(\\pi)}",
+			"plain": "Make good actions more likely in proportion to how much the return beat the critic's guess, and reward a more random policy.",
+			"symbols": ["pi", "R", "v", "b", "H"],
+			"inPaper": "The bracketed term is an advantage estimate. The entropy bonus discourages the policy from becoming deterministic too early, which the authors found improves exploration and final scores."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Deep reinforcement learning at the time depended on {{replay|experience replay}}, which uses lots of memory and only works for {{offpolicy|off-policy}} methods.",
+				"The authors seek a lighter alternative that suits ordinary multi-core CPUs."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Asynchronous workers",
+			"paragraphs": [
+				"Many workers each run their own copy of the environment, explore differently, and send {{async|asynchronous}} updates to shared weights, often without locking ({{hogwild|lock-free}} style).",
+				"The variety of experience across workers decorrelates the data in the way replay used to."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "method",
+			"title": "n-step returns",
+			"paragraphs": [
+				"Each worker rolls out a few steps, then forms a {{return}} with {{bootstrap|bootstrapping}} from the {{valuefn|value function}} at the end, shown below."
+			],
+			"equation": "ret",
+			"callout": null
+		},
+		{
+			"id": "loss",
+			"title": "The actor-critic loss",
+			"paragraphs": [
+				"The {{actorcritic|actor}} gradient scales the log-probability of each action by the {{advantage}}, and an {{entropy}} term is added to keep it exploring. The critic is trained to regress the same returns."
+			],
+			"equation": "loss",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Experiments and takeaways",
+			"paragraphs": [
+				"The asynchronous actor-critic (A3C) beat the previous Atari state of the art in half the training time on a CPU, and also solved continuous motor control and navigation in 3D mazes.",
+				"The takeaway is that parallel exploration can replace replay buffers, and it made RL accessible without GPUs."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}
