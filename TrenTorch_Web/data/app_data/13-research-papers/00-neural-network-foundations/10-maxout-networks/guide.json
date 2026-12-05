@@ -1,0 +1,173 @@
+{
+	"readMinutes": 18,
+	"level": "Intermediate",
+	"summary": "A unit that outputs the maximum of several linear pieces can learn its own activation shape and works especially well with dropout.",
+	"problem": "Fixed activations limit what units can learn.",
+	"idea": "Each unit takes the max over k learned linear functions.",
+	"result": "Best results on MNIST, CIFAR-10, CIFAR-100 and SVHN at the time.",
+	"prerequisites": [
+		{
+			"id": "linear",
+			"title": "Linear layers",
+			"revision": "A layer computes a weighted sum of its inputs plus a bias. Stacking them without nonlinearity stays linear."
+		},
+		{
+			"id": "dropout",
+			"title": "Dropout",
+			"revision": "Randomly zeroing units in training and rescaling at test time to average many thinned nets."
+		},
+		{
+			"id": "convex",
+			"title": "Convex functions",
+			"revision": "A function whose graph lies below any line between two of its points. The maximum of linear functions is always convex."
+		},
+		{
+			"id": "relu",
+			"title": "ReLU",
+			"revision": "Outputs max(0, x), itself a maximum of two linear functions."
+		}
+	],
+	"glossary": {
+		"maxout": {
+			"term": "Maxout unit",
+			"abbr": null,
+			"definition": "A unit that computes several linear functions of its input and outputs the largest.",
+			"why": null
+		},
+		"piecewise": {
+			"term": "Piecewise linear",
+			"abbr": null,
+			"definition": "Made of straight segments joined end to end.",
+			"why": null
+		},
+		"convex": {
+			"term": "Convex function",
+			"abbr": null,
+			"definition": "A bowl-shaped function with no dips.",
+			"why": "Any maxout unit is convex."
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "Randomly switching off units while training.",
+			"why": "Maxout was designed to pair well with it."
+		},
+		"approx": {
+			"term": "Universal approximator",
+			"abbr": null,
+			"definition": "A model that can approximate any reasonable function given enough units.",
+			"why": null
+		},
+		"grad": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The direction and amount by which each weight should change.",
+			"why": "Maxout never zeroes the gradient for all of its pieces at once."
+		},
+		"relu": {
+			"term": "ReLU",
+			"abbr": "Rectified Linear Unit",
+			"definition": "Activation that returns max(0, x).",
+			"why": "A special case of maxout."
+		},
+		"pieces": {
+			"term": "Linear piece",
+			"abbr": null,
+			"definition": "One of the k linear functions inside a maxout unit.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"h": {
+			"name": "Unit output",
+			"tex": "h_i(x)",
+			"meaning": "Output of maxout unit i.",
+			"shape": "scalar",
+			"analogy": "The winning bid."
+		},
+		"z": {
+			"name": "Piece value",
+			"tex": "z_{ij}",
+			"meaning": "Value of the j-th linear piece of unit i.",
+			"shape": "scalar",
+			"analogy": "One candidate bid."
+		},
+		"k": {
+			"name": "Pieces",
+			"tex": "k",
+			"meaning": "Number of linear pieces per unit.",
+			"shape": "scalar, integer",
+			"analogy": "Number of bidders."
+		},
+		"W": {
+			"name": "Piece weights",
+			"tex": "W_{ij}",
+			"meaning": "Weights of piece j of unit i.",
+			"shape": "vector",
+			"analogy": "Each bidder's rule."
+		},
+		"b": {
+			"name": "Piece bias",
+			"tex": "b_{ij}",
+			"meaning": "Offset of piece j of unit i.",
+			"shape": "scalar",
+			"analogy": "Starting bid."
+		},
+		"x": {
+			"name": "Input",
+			"tex": "x",
+			"meaning": "Input vector to the layer.",
+			"shape": "vector",
+			"analogy": "What bidders see."
+		}
+	},
+	"equations": {
+		"max": {
+			"number": 1,
+			"caption": "Maxout unit",
+			"tex": "\\htmlClass{s-h}{h_i(x)}=\\max_{j\\in[1,\\htmlClass{s-k}{k}]}\\htmlClass{s-z}{z_{ij}},\\qquad \\htmlClass{s-z}{z_{ij}}=\\htmlClass{s-x}{x}^{\\top}\\htmlClass{s-W}{W_{ij}}+\\htmlClass{s-b}{b_{ij}}",
+			"plain": "Compute several linear scores and keep the largest.",
+			"symbols": ["h", "k", "z", "x", "W", "b"],
+			"inPaper": "The unit's activation shape is learned instead of fixed. With enough pieces it can approximate any convex function, and stacking two maxout layers gives a universal approximator."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Activations are fixed",
+			"paragraphs": [
+				"Normally each unit applies a fixed nonlinearity. The authors want a unit whose shape is learned and which suits {{dropout}} model averaging."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Take the max",
+			"paragraphs": [
+				"A {{maxout}} unit evaluates $k$ {{pieces|linear pieces}} and returns the largest. The result is {{piecewise}} linear and {{convex}}, and {{relu}} is a special case."
+			],
+			"equation": "max",
+			"callout": null
+		},
+		{
+			"id": "why",
+			"title": "Why it pairs with dropout",
+			"paragraphs": [
+				"Dropout averaging is exact for linear models, and maxout is locally linear, so the weight-scaling rule is a better approximation. Because the max passes a {{grad|gradient}} through the winning piece, units are never stuck at zero.",
+				"Stacked maxout layers are an {{approx}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Maxout networks with dropout set best published results on MNIST (permutation invariant), CIFAR-10, CIFAR-100 and SVHN at the time. Ablations showed that maxout, not just dropout, drove the gain."
+			],
+			"equation": null,
+			"callout": "Pieces multiply parameters: each unit stores k weight vectors."
+		}
+	]
+}

@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { renderGuide } from './render-guide';
 import { PAPERS_DIR, readPaperTopics, readPapers } from './read-papers';
 
 const paperMeta = (overrides: Record<string, unknown> = {}) => ({
@@ -270,6 +271,15 @@ describe('the real papers folder', () => {
 		expect(new Set(papers.map((p) => p.slug)).size).toBe(papers.length);
 		const exercises = papers.flatMap((p) => p.implementations.map((i) => i.slug));
 		expect(new Set(exercises).size).toBe(exercises.length);
+	});
+
+	it('renders every guide.json to KaTeX without errors', () => {
+		for (const paper of papers) {
+			if (!paper.guide) continue;
+			const rendered = renderGuide(paper.guide);
+			const html = JSON.stringify(rendered);
+			expect(html, `${paper.slug}: KaTeX error`).not.toContain('katex-error');
+		}
 	});
 
 	it('gives every paper at least one exercise', () => {

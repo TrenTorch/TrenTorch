@@ -1,0 +1,184 @@
+{
+	"readMinutes": 22,
+	"level": "Advanced",
+	"summary": "A network that proposes object regions from the same features used for classification removes the proposal bottleneck and makes detection near real-time.",
+	"problem": "Region proposal algorithms ran slowly on the CPU.",
+	"idea": "A Region Proposal Network shares conv features with the detector.",
+	"result": "5 fps on a GPU with state-of-the-art accuracy on PASCAL VOC.",
+	"prerequisites": [
+		{
+			"id": "cnn",
+			"title": "CNN feature maps",
+			"revision": "A backbone turns an image into a grid of features, where each cell summarises a region of the image."
+		},
+		{
+			"id": "iou",
+			"title": "Intersection over union",
+			"revision": "Overlap area of two boxes divided by their combined area. It measures how well boxes match."
+		},
+		{
+			"id": "detect",
+			"title": "Object detection",
+			"revision": "Output a class and a bounding box for each object in an image."
+		}
+	],
+	"glossary": {
+		"rpn": {
+			"term": "RPN",
+			"abbr": "Region Proposal Network",
+			"definition": "A small network on the shared feature map that scores anchors and refines them into object proposals.",
+			"why": null
+		},
+		"anchor": {
+			"term": "Anchor",
+			"abbr": null,
+			"definition": "A reference box of a set size and shape placed at every feature-map position. The paper uses 3 scales and 3 aspect ratios, giving 9.",
+			"why": null
+		},
+		"proposal": {
+			"term": "Region proposal",
+			"abbr": null,
+			"definition": "A candidate box likely to contain an object, passed to the second stage.",
+			"why": null
+		},
+		"roipool": {
+			"term": "RoI pooling",
+			"abbr": null,
+			"definition": "Cropping the feature map inside a proposal and pooling it to a fixed size for classification.",
+			"why": null
+		},
+		"objectness": {
+			"term": "Objectness",
+			"abbr": null,
+			"definition": "The probability that a box contains any object, regardless of class.",
+			"why": null
+		},
+		"nms": {
+			"term": "Non-maximum suppression",
+			"abbr": null,
+			"definition": "Dropping a box that overlaps a higher-scoring box too much, so each object is reported once.",
+			"why": null
+		},
+		"smoothl1": {
+			"term": "Smooth L1 loss",
+			"abbr": null,
+			"definition": "A regression loss that is quadratic for small errors and linear for large ones, so outliers matter less.",
+			"why": null
+		},
+		"twostage": {
+			"term": "Two-stage detector",
+			"abbr": null,
+			"definition": "A detector that first proposes regions, then classifies and refines each.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"L": {
+			"name": "Loss",
+			"tex": "L",
+			"meaning": "The training loss being minimised.",
+			"shape": "scalar",
+			"analogy": "The penalty."
+		},
+		"t": {
+			"name": "Box offsets",
+			"tex": "t",
+			"meaning": "Regression targets for centre and size, relative to the anchor.",
+			"shape": "vector, 4",
+			"analogy": "Correction instructions."
+		},
+		"xa": {
+			"name": "Anchor box",
+			"tex": "(x_a, y_a, w_a, h_a)",
+			"meaning": "Centre and size of the anchor.",
+			"shape": "vector, 4",
+			"analogy": "The template."
+		},
+		"xg": {
+			"name": "Ground-truth box",
+			"tex": "(x^*, y^*, w^*, h^*)",
+			"meaning": "Centre and size of the true box.",
+			"shape": "vector, 4",
+			"analogy": "The answer."
+		},
+		"p": {
+			"name": "Objectness prob.",
+			"tex": "p_i",
+			"meaning": "Predicted chance anchor i holds an object.",
+			"shape": "scalar",
+			"analogy": "The detector's hunch."
+		},
+		"ps": {
+			"name": "Anchor label",
+			"tex": "p_i^*",
+			"meaning": "1 if the anchor is positive, else 0.",
+			"shape": "scalar",
+			"analogy": "Truth."
+		},
+		"lam": {
+			"name": "Balance weight",
+			"tex": "\\lambda",
+			"meaning": "Weights regression against classification.",
+			"shape": "scalar",
+			"analogy": "A mixing dial."
+		}
+	},
+	"equations": {
+		"enc": {
+			"number": 1,
+			"caption": "Box parametrisation",
+			"tex": "\\htmlClass{s-t}{t_x}=\\dfrac{x-x_a}{w_a},\\quad \\htmlClass{s-t}{t_w}=\\log\\dfrac{w}{\\htmlClass{s-xa}{w_a}}",
+			"plain": "Express the box centre as a shift relative to the anchor size and its width as a log ratio.",
+			"symbols": ["t", "xa"],
+			"inPaper": "Predicting offsets rather than raw coordinates keeps targets small and scale-free, so one shared regressor works for all anchors. The same form holds for y and h."
+		},
+		"loss": {
+			"number": 2,
+			"caption": "RPN loss",
+			"tex": "\\htmlClass{s-L}{L}=\\dfrac{1}{N_{cls}}\\sum_i L_{cls}(\\htmlClass{s-p}{p_i},\\htmlClass{s-ps}{p_i^*})+\\htmlClass{s-lam}{\\lambda}\\dfrac{1}{N_{reg}}\\sum_i \\htmlClass{s-ps}{p_i^*}L_{reg}(t_i,t_i^*)",
+			"plain": "Add a classification loss for every anchor and a box loss only for positive anchors.",
+			"symbols": ["L", "p", "ps", "lam"],
+			"inPaper": "The factor p_i^* switches off box regression for background anchors. With the RPN and detector sharing features, both heads train on the same backbone."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The proposal bottleneck",
+			"paragraphs": [
+				"Fast R-CNN detected quickly once given boxes, but producing those boxes with Selective Search took seconds per image on a CPU. A {{twostage}} detector was limited by its first stage."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "rpn",
+			"title": "Proposals from the same features",
+			"paragraphs": [
+				"The {{rpn}} slides a small network over the shared feature map. At each position it tests {{anchor|anchors}}, giving an {{objectness}} score and a box correction for each.",
+				"Because the backbone is shared, proposals cost almost nothing extra."
+			],
+			"equation": "enc",
+			"callout": null
+		},
+		{
+			"id": "train",
+			"title": "Training both stages",
+			"paragraphs": [
+				"The RPN and the detector are trained by alternating or jointly, both using the same convolution layers. The detector takes proposals, applies {{roipool}}, and classifies each. A {{smoothl1}} loss drives box regression.",
+				"At test time, {{nms}} removes duplicates."
+			],
+			"equation": "loss",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"With a VGG-16 backbone the system runs at about 5 frames per second and set records on PASCAL VOC and MS COCO at the time. Using the RPN instead of Selective Search is both faster and more accurate."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

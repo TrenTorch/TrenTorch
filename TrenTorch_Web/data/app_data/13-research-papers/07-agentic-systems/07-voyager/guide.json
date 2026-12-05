@@ -1,0 +1,136 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "A Minecraft agent keeps writing, testing and storing code skills so it can keep learning without human help.",
+	"problem": "Agents forget what they learn and need hand-set goals.",
+	"idea": "Curriculum plus a growing library of verified code skills.",
+	"result": "More items collected, faster tech-tree progress and skills that transfer to new worlds.",
+	"prerequisites": [
+		{
+			"id": "lifelong",
+			"title": "Lifelong learning",
+			"revision": "An agent that keeps learning new tasks without forgetting old ones. Reuse is the key."
+		},
+		{
+			"id": "codegen",
+			"title": "Code generation",
+			"revision": "A language model writing programs. Code is exact and can be run and checked."
+		},
+		{
+			"id": "embed",
+			"title": "Embeddings",
+			"revision": "Text turned into vectors so that similar meanings sit close together."
+		},
+		{
+			"id": "retrieval",
+			"title": "Retrieval",
+			"revision": "Looking up the few stored items most relevant to a query instead of reading everything."
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Language model",
+			"abbr": null,
+			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
+			"why": null
+		},
+		"agent": {
+			"term": "Agent",
+			"abbr": null,
+			"definition": "A language model wrapped in a loop that lets it choose actions and see their results.",
+			"why": null
+		},
+		"skill": {
+			"term": "Skill",
+			"abbr": null,
+			"definition": "A stored program that does one useful thing in the game, such as crafting a pickaxe.",
+			"why": "Voyager's unit of memory."
+		},
+		"library": {
+			"term": "Skill library",
+			"abbr": null,
+			"definition": "A collection of skills saved under names and descriptions so they can be found and reused.",
+			"why": null
+		},
+		"curriculum": {
+			"term": "Automatic curriculum",
+			"abbr": null,
+			"definition": "A mechanism that proposes the next task based on what the agent has already done.",
+			"why": null
+		},
+		"embedding": {
+			"term": "Embedding",
+			"abbr": null,
+			"definition": "A list of numbers capturing the meaning of text, so similarity can be measured.",
+			"why": null
+		},
+		"openended": {
+			"term": "Open-ended",
+			"abbr": null,
+			"definition": "With no fixed final goal. The agent keeps exploring and improving.",
+			"why": null
+		},
+		"minecraft": {
+			"term": "Minecraft",
+			"abbr": null,
+			"definition": "A sandbox video game where players gather resources and build.",
+			"why": "The paper's test world."
+		},
+		"selfverify": {
+			"term": "Self-verification",
+			"abbr": null,
+			"definition": "Checking whether the last task actually succeeded, using the game state and the model as judge.",
+			"why": null
+		}
+	},
+	"symbols": {},
+	"equations": {},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Most {{agent|agents}} are trained for fixed goals and forget their discoveries. An {{openended|open-ended}} explorer in {{minecraft}} needs to keep finding new things and remember how."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "curriculum",
+			"title": "Choosing what to try next",
+			"paragraphs": [
+				"The {{curriculum|automatic curriculum}} looks at the agent's state and past successes and asks a {{llm|language model}} for a suitable next task. The simplest version walks the proposed tasks and skips those already done."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "skills",
+			"title": "A growing skill library",
+			"paragraphs": [
+				"Each task is solved by writing code. After {{selfverify|self-verification}} confirms it works, the program is stored in the {{library|skill library}} under a name and description.",
+				"New skills can call old ones, so abilities compound."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "retrieve",
+			"title": "Finding the right skill",
+			"paragraphs": [
+				"Putting the entire library into the prompt would not scale. Instead the task description is turned into an {{embedding}} and compared with stored skill descriptions, and only the closest few are shown."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"Compared with other language-model agents, Voyager collected more unique items, reached tech milestones much faster, and could reuse its {{skill|skills}} in a fresh world to solve new tasks."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

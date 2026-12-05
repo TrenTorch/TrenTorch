@@ -1,0 +1,130 @@
+{
+	"readMinutes": 16,
+	"level": "Advanced",
+	"summary": "A chat model plans a task, picks specialist models from a hub to run each part, and combines their outputs.",
+	"problem": "One language model cannot handle images, audio and other modalities alone.",
+	"idea": "Use the language model as a controller over specialist models.",
+	"result": "Complex multi-modal requests solved by chaining many expert models.",
+	"prerequisites": [
+		{
+			"id": "graphs",
+			"title": "Directed graphs",
+			"revision": "Nodes joined by one-way edges. Here an edge means one task needs another's output."
+		},
+		{
+			"id": "topo",
+			"title": "Topological order",
+			"revision": "An ordering of nodes where every task comes after the ones it depends on. It exists only if there is no cycle."
+		},
+		{
+			"id": "hub",
+			"title": "Model hubs",
+			"revision": "Online catalogues of trained models with descriptions. A model can be chosen by reading its description."
+		},
+		{
+			"id": "cycles",
+			"title": "Cycles",
+			"revision": "A chain of dependencies that loops back on itself, so no valid order exists."
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Language model",
+			"abbr": null,
+			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
+			"why": null
+		},
+		"controller": {
+			"term": "Controller",
+			"abbr": null,
+			"definition": "The language model acting as planner, selector and summariser that directs other models.",
+			"why": null
+		},
+		"taskplan": {
+			"term": "Task planning",
+			"abbr": null,
+			"definition": "Breaking a user request into subtasks with their dependencies.",
+			"why": null
+		},
+		"modelselect": {
+			"term": "Model selection",
+			"abbr": null,
+			"definition": "Choosing a suitable expert model for a subtask by reading model descriptions.",
+			"why": null
+		},
+		"taskexec": {
+			"term": "Task execution",
+			"abbr": null,
+			"definition": "Running the chosen expert models in an order that respects dependencies.",
+			"why": null
+		},
+		"dag": {
+			"term": "Dependency graph",
+			"abbr": null,
+			"definition": "Subtasks as nodes with edges to those that need their output. It must contain no loops.",
+			"why": null
+		},
+		"placeholder": {
+			"term": "Placeholder",
+			"abbr": null,
+			"definition": "A marker in a task's arguments standing for the output of an earlier task, to be filled in before running.",
+			"why": null
+		},
+		"response": {
+			"term": "Response generation",
+			"abbr": null,
+			"definition": "The final step where the controller summarises all results for the user.",
+			"why": null
+		}
+	},
+	"symbols": {},
+	"equations": {},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"A {{llm|language model}} reads and writes text, yet real requests involve images, speech and video. Thousands of specialist models exist, but someone has to decide which to use and in what order."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "The idea: a language model as controller",
+			"paragraphs": [
+				"HuggingGPT makes the chat model a {{controller}} with four stages: {{taskplan|task planning}}, {{modelselect|model selection}}, {{taskexec|task execution}} and {{response|response generation}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "plan",
+			"title": "Planning as a graph",
+			"paragraphs": [
+				"The plan is a {{dag|dependency graph}}. Before running it, the system checks that every referenced task exists and that there are no loops, then orders the tasks so each follows its prerequisites."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "exec",
+			"title": "Passing results along",
+			"paragraphs": [
+				"Later tasks refer to earlier outputs with a {{placeholder}}, such as the image from task 1. Before a task runs, these are replaced with actual results.",
+				"Independent tasks can run in parallel."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"The authors show that the controller can solve multi-step, multi-modal requests across many tasks. Limits include extra latency from several model calls, context length, and reliance on the controller's planning quality."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

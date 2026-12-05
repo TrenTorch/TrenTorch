@@ -1,0 +1,203 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "Deep networks can memorise completely random labels, so classical capacity measures fail to explain why they generalise on real data.",
+	"problem": "Nobody knew why huge networks generalise despite having far more parameters than examples.",
+	"idea": "Run randomisation tests: train on shuffled labels or random inputs and see if the net still fits.",
+	"result": "Networks fit random labels perfectly, so complexity measures and regularizers cannot be the whole story.",
+	"prerequisites": [
+		{
+			"id": "generalization",
+			"title": "Generalization",
+			"revision": "A model generalises when it does well on data it was not trained on. The gap between train and test error measures how much it fails to."
+		},
+		{
+			"id": "capacity",
+			"title": "Model capacity",
+			"revision": "How rich a family of functions a model can represent. Classical theory says low capacity relative to data gives good generalization."
+		},
+		{
+			"id": "regularization",
+			"title": "Regularization",
+			"revision": "Weight decay, dropout and early stopping add constraints that limit how well a model can fit the training set."
+		},
+		{
+			"id": "sgd",
+			"title": "Stochastic gradient descent",
+			"revision": "Weights are updated from small random batches. It is the default way to train neural networks."
+		}
+	],
+	"glossary": {
+		"gen": {
+			"term": "Generalization gap",
+			"abbr": null,
+			"definition": "Test error minus training error. A large gap means the model does not carry over to new data.",
+			"why": null
+		},
+		"rand": {
+			"term": "Randomization test",
+			"abbr": null,
+			"definition": "Change the data, for example by shuffling labels, then check whether the model still trains.",
+			"why": "The paper's main experiment."
+		},
+		"memo": {
+			"term": "Memorization",
+			"abbr": null,
+			"definition": "Fitting each training example individually, even when labels carry no pattern.",
+			"why": null
+		},
+		"vc": {
+			"term": "VC dimension",
+			"abbr": "Vapnik-Chervonenkis dimension",
+			"definition": "A classical measure of how many labelings a model family can fit.",
+			"why": "Too large to explain these nets."
+		},
+		"rademacher": {
+			"term": "Rademacher complexity",
+			"abbr": null,
+			"definition": "A measure of how well a model family can fit random noise labels.",
+			"why": "The paper shows it is nearly maximal here."
+		},
+		"explicit": {
+			"term": "Explicit regularization",
+			"abbr": null,
+			"definition": "A deliberate constraint such as weight decay, dropout or data augmentation.",
+			"why": null
+		},
+		"implicit": {
+			"term": "Implicit regularization",
+			"abbr": null,
+			"definition": "A bias toward simple solutions that comes from the optimizer itself, with no extra penalty.",
+			"why": null
+		},
+		"interp": {
+			"term": "Interpolation",
+			"abbr": null,
+			"definition": "Reaching zero training error by fitting every training example exactly.",
+			"why": null
+		},
+		"cifar": {
+			"term": "CIFAR-10",
+			"abbr": "Canadian Institute For Advanced Research",
+			"definition": "60,000 small colour photos in ten classes, a standard image benchmark.",
+			"why": null
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": null,
+			"definition": "More than a million photos in 1,000 classes, the standard large-scale benchmark.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"G": {
+			"name": "Generalization gap",
+			"tex": "\\Delta",
+			"meaning": "Difference between test and training error.",
+			"shape": "scalar",
+			"analogy": "How much worse the model is away from home."
+		},
+		"Rt": {
+			"name": "Test error",
+			"tex": "R_{\\text{test}}",
+			"meaning": "Error rate on unseen data.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "The real exam."
+		},
+		"Rr": {
+			"name": "Training error",
+			"tex": "R_{\\text{train}}",
+			"meaning": "Error rate on training data.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "The practice exam."
+		},
+		"n": {
+			"name": "Sample size",
+			"tex": "n",
+			"meaning": "Number of training examples.",
+			"shape": "integer",
+			"analogy": "Size of the textbook."
+		},
+		"d": {
+			"name": "Input dimension",
+			"tex": "d",
+			"meaning": "Number of input features per example.",
+			"shape": "integer",
+			"analogy": "Pixels per picture."
+		},
+		"p": {
+			"name": "Parameter count",
+			"tex": "p",
+			"meaning": "Number of weights in the network.",
+			"shape": "integer",
+			"analogy": "Number of dials."
+		}
+	},
+	"equations": {
+		"gap": {
+			"number": 1,
+			"caption": "Generalization gap",
+			"tex": "\\htmlClass{s-G}{\\Delta}=\\htmlClass{s-Rt}{R_{\\text{test}}}-\\htmlClass{s-Rr}{R_{\\text{train}}}",
+			"plain": "The gap is the test error minus the training error.",
+			"symbols": ["G", "Rt", "Rr"],
+			"inPaper": "With random labels the training error still reaches zero but the test error is at chance, so the gap is as big as it can be. The same network and optimizer give a small gap on real labels, so the gap cannot come from the architecture alone."
+		},
+		"expr": {
+			"number": 2,
+			"caption": "Finite-sample expressivity",
+			"tex": "\\htmlClass{s-p}{p}=2\\htmlClass{s-n}{n}+\\htmlClass{s-d}{d}",
+			"plain": "A two-layer ReLU network with this many weights can fit any labelling of the sample.",
+			"symbols": ["p", "n", "d"],
+			"inPaper": "The paper proves that even a simple depth-two network with this many parameters can interpolate any n labelled points. Real nets have this many parameters or more, so fitting random labels should not be a surprise."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The puzzle",
+			"paragraphs": [
+				"Modern nets have more parameters than training examples yet still generalise. Standard theory ties a small {{gen|generalization gap}} to limited capacity, so something does not fit."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "experiment",
+			"title": "Fitting random labels",
+			"paragraphs": [
+				"The authors run {{rand|randomization tests}}: replace labels with random ones, or pixels with noise, and train with normal settings on {{cifar}} and {{imagenet}}.",
+				"The nets reach zero training error by {{memo|memorizing}}, only more slowly, so they can fit anything."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "theory",
+			"title": "Why classical measures fail",
+			"paragraphs": [
+				"If a model can fit noise, then {{vc}} and {{rademacher}} are nearly maximal and give vacuous bounds. A simple construction shows a small network can interpolate any labeling."
+			],
+			"equation": "expr",
+			"callout": null
+		},
+		{
+			"id": "reg",
+			"title": "Regularizers are not the answer",
+			"paragraphs": [
+				"Removing {{explicit}} such as weight decay, dropout and augmentation lowers accuracy only a little, and the net still generalises. The training algorithm must also contribute {{implicit}}.",
+				"The gap itself is what any explanation must account for."
+			],
+			"equation": "gap",
+			"callout": null
+		},
+		{
+			"id": "takeaways",
+			"title": "Takeaways",
+			"paragraphs": [
+				"Fitting the training set perfectly ({{interp}}) does not imply poor generalization. A theory must separate real data from noise, using the data and the optimizer rather than only model size."
+			],
+			"equation": null,
+			"callout": "This paper reframed the field and inspired later work on double descent and kernel theory."
+		}
+	]
+}

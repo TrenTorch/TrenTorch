@@ -1,0 +1,198 @@
+{
+	"readMinutes": 16,
+	"level": "Beginner",
+	"summary": "Two shallow models, CBOW and skip-gram, learn useful word vectors cheaply from billions of words.",
+	"problem": "Earlier word-vector models were too slow to train on huge text.",
+	"idea": "Drop the hidden layer and predict words from their neighbours, or neighbours from a word.",
+	"result": "Better vectors than older methods in far less time, with vector arithmetic for analogies.",
+	"prerequisites": [
+		{
+			"id": "onehot",
+			"title": "One-hot encoding",
+			"revision": "A word is a long vector of zeros with a single 1 at its slot in the vocabulary. Multiplying it by a matrix just picks out one row."
+		},
+		{
+			"id": "softmaxp",
+			"title": "Softmax",
+			"revision": "Turns a list of scores into probabilities that add to 1. Bigger scores get bigger shares."
+		},
+		{
+			"id": "dot",
+			"title": "Dot product & similarity",
+			"revision": "The dot product of two vectors is large when they point in similar directions. It is used as a score for how well two things match."
+		},
+		{
+			"id": "lm",
+			"title": "Language modelling",
+			"revision": "Predicting a word from its surroundings. Doing it well forces a model to learn what words mean."
+		}
+	],
+	"glossary": {
+		"embedding": {
+			"term": "Word vector",
+			"abbr": null,
+			"definition": "A short list of numbers that stands for a word. Words used in similar ways get nearby vectors.",
+			"why": null
+		},
+		"cbow": {
+			"term": "CBOW",
+			"abbr": "Continuous Bag of Words",
+			"definition": "A model that predicts the middle word from the average of the words around it.",
+			"why": "One of the two proposed models."
+		},
+		"skipgram": {
+			"term": "Skip-gram",
+			"abbr": null,
+			"definition": "A model that predicts surrounding words given one centre word.",
+			"why": "The other proposed model."
+		},
+		"context": {
+			"term": "Context window",
+			"abbr": null,
+			"definition": "The words within a fixed distance on either side of a centre word.",
+			"why": null
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "A function that turns scores into probabilities that sum to 1.",
+			"why": null
+		},
+		"vocab": {
+			"term": "Vocabulary",
+			"abbr": null,
+			"definition": "The full list of distinct words the model knows.",
+			"why": null
+		},
+		"analogy": {
+			"term": "Analogy task",
+			"abbr": null,
+			"definition": "Questions like king is to man as queen is to what. Answered by adding and subtracting word vectors.",
+			"why": "The main test of vector quality."
+		},
+		"corpus": {
+			"term": "Corpus",
+			"abbr": null,
+			"definition": "The large body of text used for training.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"v": {
+			"name": "Input vector",
+			"tex": "v_{w_I}",
+			"meaning": "Vector of the centre word.",
+			"shape": "vector, length d",
+			"analogy": "The word ID card."
+		},
+		"vo": {
+			"name": "Output vector",
+			"tex": "v'_{w_O}",
+			"meaning": "Vector used when the word appears as a context word.",
+			"shape": "vector, length d",
+			"analogy": "The word as a neighbour."
+		},
+		"W": {
+			"name": "Vocabulary size",
+			"tex": "W",
+			"meaning": "Number of distinct words.",
+			"shape": "scalar",
+			"analogy": "Size of the dictionary."
+		},
+		"T": {
+			"name": "Corpus length",
+			"tex": "T",
+			"meaning": "Number of words in the training text.",
+			"shape": "scalar",
+			"analogy": "Length of the book."
+		},
+		"c": {
+			"name": "Window size",
+			"tex": "c",
+			"meaning": "How many words on each side count as context.",
+			"shape": "scalar",
+			"analogy": "Reach of the neighbourhood."
+		},
+		"h": {
+			"name": "Context average",
+			"tex": "h",
+			"meaning": "Mean of the context word vectors.",
+			"shape": "vector, length d",
+			"analogy": "A blended description of the neighbours."
+		}
+	},
+	"equations": {
+		"avg": {
+			"number": 1,
+			"caption": "CBOW context mean",
+			"tex": "\\htmlClass{s-h}{h}=\\frac{1}{2\\htmlClass{s-c}{c}}\\sum_{-\\htmlClass{s-c}{c}\\le j\\le \\htmlClass{s-c}{c},\\,j\\ne 0} v_{w_{t+j}}",
+			"plain": "Average the vectors of the words surrounding the target position.",
+			"symbols": ["h", "c"],
+			"inPaper": "CBOW feeds this average into a single prediction of the missing centre word. Word order is ignored, which keeps the model very cheap."
+		},
+		"sk": {
+			"number": 2,
+			"caption": "Skip-gram probability",
+			"tex": "p(w_O\\mid w_I)=\\frac{\\exp\\left(\\htmlClass{s-vo}{v'_{w_O}}{}^{\\top}\\htmlClass{s-v}{v_{w_I}}\\right)}{\\sum_{w=1}^{\\htmlClass{s-W}{W}}\\exp\\left(v'^{\\top}_{w}\\htmlClass{s-v}{v_{w_I}}\\right)}",
+			"plain": "The chance of seeing a context word is its similarity score divided by the sum over all words.",
+			"symbols": ["vo", "v", "W"],
+			"inPaper": "This softmax says how likely each word is to appear near the centre word. Training raises it for real neighbours, which pulls their vectors together."
+		},
+		"obj": {
+			"number": 3,
+			"caption": "Skip-gram objective",
+			"tex": "\\frac{1}{\\htmlClass{s-T}{T}}\\sum_{t=1}^{\\htmlClass{s-T}{T}}\\sum_{-\\htmlClass{s-c}{c}\\le j\\le \\htmlClass{s-c}{c},\\,j\\ne0}\\log p(w_{t+j}\\mid w_t)",
+			"plain": "Average the log probability of every real neighbour over the whole text.",
+			"symbols": ["T", "c"],
+			"inPaper": "Maximising this over a huge corpus is the whole training signal. The softmax sum over the vocabulary makes it costly, a problem the follow-up paper fixes."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Neural language models gave good {{embedding|word vectors}} but needed days or weeks on modest data. The authors want quality vectors from a huge {{corpus}} in hours."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "cbow",
+			"title": "CBOW: guess the middle",
+			"paragraphs": [
+				"Take the words in a {{context}} around a position, average their vectors and predict the word in the middle with {{cbow}}. With no hidden layer it is very quick."
+			],
+			"equation": "avg",
+			"callout": null
+		},
+		{
+			"id": "skipgram",
+			"title": "Skip-gram: guess the neighbours",
+			"paragraphs": [
+				"{{skipgram|Skip-gram}} flips the direction: given one word, predict the words around it. Each pair is scored with a {{softmax}} over the {{vocab}}.",
+				"It was slower than CBOW but did better on rare words and meaning-heavy tests."
+			],
+			"equation": "sk",
+			"callout": null
+		},
+		{
+			"id": "train",
+			"title": "The training objective",
+			"paragraphs": [
+				"The model is trained by raising the average log probability of true neighbours across the whole text."
+			],
+			"equation": "obj",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"The vectors capture patterns: king minus man plus woman lands near queen on the {{analogy}}. Skip-gram scored best on meaning tests, and training on billions of words took far less time than older models."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

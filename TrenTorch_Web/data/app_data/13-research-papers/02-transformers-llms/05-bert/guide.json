@@ -1,0 +1,211 @@
+{
+	"readMinutes": 22,
+	"level": "Intermediate",
+	"summary": "Pre-training a Transformer to fill in masked words lets one model use context from both sides and be fine-tuned for many tasks.",
+	"problem": "Language models read in one direction, wasting half the context.",
+	"idea": "Hide random words and predict them from both sides, then fine-tune.",
+	"result": "State of the art on a broad set of language understanding tasks.",
+	"prerequisites": [
+		{
+			"id": "transformer",
+			"title": "Transformer encoder",
+			"revision": "A stack of self-attention and feed-forward layers that turns each token into a context-aware vector."
+		},
+		{
+			"id": "lm",
+			"title": "Language modelling",
+			"revision": "Predicting missing or next words teaches a model grammar and facts without labels."
+		},
+		{
+			"id": "ce",
+			"title": "Cross-entropy",
+			"revision": "Loss that is small when the model gives high probability to the true answer."
+		},
+		{
+			"id": "embed",
+			"title": "Embeddings",
+			"revision": "A lookup table that maps each token to a learned vector."
+		}
+	],
+	"glossary": {
+		"pretrain": {
+			"term": "Pre-training",
+			"abbr": null,
+			"definition": "Training on huge unlabelled text first to learn general language knowledge.",
+			"why": null
+		},
+		"finetune": {
+			"term": "Fine-tuning",
+			"abbr": null,
+			"definition": "Continuing training on a small labelled task so the pre-trained model specialises.",
+			"why": null
+		},
+		"mlm": {
+			"term": "Masked language model",
+			"abbr": "MLM",
+			"definition": "A task where some input words are hidden and the model must recover them.",
+			"why": null
+		},
+		"bidir": {
+			"term": "Bidirectional",
+			"abbr": null,
+			"definition": "Using words on both the left and the right of a position.",
+			"why": "The main advantage over earlier left-to-right models."
+		},
+		"mask": {
+			"term": "[MASK] token",
+			"abbr": null,
+			"definition": "A special placeholder that replaces a hidden word in the input.",
+			"why": null
+		},
+		"nsp": {
+			"term": "Next sentence prediction",
+			"abbr": "NSP",
+			"definition": "A side task asking whether the second sentence really follows the first.",
+			"why": null
+		},
+		"wordpiece": {
+			"term": "WordPiece",
+			"abbr": null,
+			"definition": "A way of splitting rare words into smaller pieces from a fixed vocabulary.",
+			"why": null
+		},
+		"segment": {
+			"term": "Segment embedding",
+			"abbr": null,
+			"definition": "A vector saying whether a token belongs to sentence A or B.",
+			"why": null
+		},
+		"cls": {
+			"term": "[CLS] token",
+			"abbr": null,
+			"definition": "A special first token whose output vector summarises the whole input for classification.",
+			"why": null
+		},
+		"glue": {
+			"term": "GLUE",
+			"abbr": "General Language Understanding Evaluation",
+			"definition": "A set of sentence-understanding tasks used to compare language models.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"M": {
+			"name": "Masked positions",
+			"tex": "M",
+			"meaning": "Set of positions that were hidden.",
+			"shape": "set of indices",
+			"analogy": "The blanks."
+		},
+		"x": {
+			"name": "Original token",
+			"tex": "x_i",
+			"meaning": "The true word at position i.",
+			"shape": "token",
+			"analogy": "The answer key."
+		},
+		"xm": {
+			"name": "Corrupted input",
+			"tex": "\\hat{x}",
+			"meaning": "The input with masks applied.",
+			"shape": "sequence",
+			"analogy": "The worksheet."
+		},
+		"th": {
+			"name": "Parameters",
+			"tex": "\\theta",
+			"meaning": "All learned weights.",
+			"shape": "tensors",
+			"analogy": "The knobs."
+		},
+		"tok": {
+			"name": "Token embedding",
+			"tex": "E_{\\text{tok}}",
+			"meaning": "Meaning vector for the word piece.",
+			"shape": "vector",
+			"analogy": "What it is."
+		},
+		"seg": {
+			"name": "Segment embedding",
+			"tex": "E_{\\text{seg}}",
+			"meaning": "Which sentence the token is in.",
+			"shape": "vector",
+			"analogy": "Which sentence."
+		},
+		"pos": {
+			"name": "Position embedding",
+			"tex": "E_{\\text{pos}}",
+			"meaning": "Where the token is.",
+			"shape": "vector",
+			"analogy": "Which seat."
+		}
+	},
+	"equations": {
+		"loss": {
+			"number": 1,
+			"caption": "Masked-word loss",
+			"tex": "\\mathcal{L}_{\\text{MLM}}=-\\sum_{i\\in \\htmlClass{s-M}{M}}\\log p_{\\htmlClass{s-th}{\\theta}}(\\htmlClass{s-x}{x_i}\\mid \\htmlClass{s-xm}{\\hat{x}})",
+			"plain": "Add up how surprised the model is by each hidden word, given the corrupted text.",
+			"symbols": ["M", "th", "x", "xm"],
+			"inPaper": "Only the hidden positions contribute to the loss. Because the answer is predicted from the whole corrupted sentence, the model must use context from both directions."
+		},
+		"inp": {
+			"number": 2,
+			"caption": "Input representation",
+			"tex": "\\mathrm{input}_i=\\htmlClass{s-tok}{E_{\\text{tok}}}(x_i)+\\htmlClass{s-seg}{E_{\\text{seg}}}(i)+\\htmlClass{s-pos}{E_{\\text{pos}}}(i)",
+			"plain": "Each input vector is the sum of a word meaning, a sentence label and a position.",
+			"symbols": ["tok", "seg", "pos"],
+			"inPaper": "Summing three embeddings gives the Transformer everything it needs, including which sentence a token came from, for pair tasks."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Limits of one direction",
+			"paragraphs": [
+				"Earlier models used {{pretrain|pre-training}} but only read left to right, so each word saw only half its context.",
+				"The paper wants a {{bidir|bidirectional}} model."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "mlm",
+			"title": "Masked language modelling",
+			"paragraphs": [
+				"Some tokens are replaced by {{mask}} and the model predicts them. This {{mlm}} objective allows both sides to be used.",
+				"About 15 percent of tokens are chosen, and not all become the mask, so the model does not rely on it."
+			],
+			"equation": "loss",
+			"callout": null
+		},
+		{
+			"id": "input",
+			"title": "Input and the second task",
+			"paragraphs": [
+				"Text is split with {{wordpiece}}, and a {{segment}} marks sentence A or B. A {{cls}} token starts every input.",
+				"An auxiliary {{nsp}} task teaches relations between sentences."
+			],
+			"equation": "inp",
+			"callout": null
+		},
+		{
+			"id": "ft",
+			"title": "Fine-tuning",
+			"paragraphs": [
+				"After {{pretrain|pre-training}}, one small output layer is added and the whole model is {{finetune|fine-tuned}} on each task."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"BERT set records on {{glue}}, question answering and other tasks, with larger models helping even on small datasets."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

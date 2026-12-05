@@ -1,0 +1,163 @@
+{
+	"readMinutes": 18,
+	"level": "Beginner",
+	"summary": "Depth alone, built from stacks of tiny 3×3 convolutions, is enough to push image recognition far ahead.",
+	"problem": "Large filters are costly and the role of depth was unclear.",
+	"idea": "Replace big filters with stacks of 3×3 filters, up to 19 layers.",
+	"result": "VGG-16 and VGG-19 reach top ImageNet results and transfer well.",
+	"prerequisites": [
+		{
+			"id": "conv",
+			"title": "Convolutions",
+			"revision": "A filter slides over the image computing a weighted sum at each position. Its receptive field is the area it can see."
+		},
+		{
+			"id": "relu",
+			"title": "Nonlinearity (ReLU)",
+			"revision": "ReLU sets negative values to zero. Without such a step, stacked linear layers collapse into one."
+		},
+		{
+			"id": "classify",
+			"title": "Image classification",
+			"revision": "The network outputs a score per class, and training pushes up the score of the correct label."
+		}
+	],
+	"glossary": {
+		"receptive": {
+			"term": "Receptive field",
+			"abbr": null,
+			"definition": "The patch of the input image that can influence one output value.",
+			"why": "Two stacked 3×3 layers see 5×5; three see 7×7."
+		},
+		"stride": {
+			"term": "Stride",
+			"abbr": null,
+			"definition": "How many pixels a filter moves between positions.",
+			"why": null
+		},
+		"padding": {
+			"term": "Padding",
+			"abbr": null,
+			"definition": "Extra border pixels that keep a convolution's output the same size as its input.",
+			"why": null
+		},
+		"relu": {
+			"term": "ReLU",
+			"abbr": "Rectified Linear Unit",
+			"definition": "Activation that outputs max(0, x).",
+			"why": null
+		},
+		"fc": {
+			"term": "Fully connected layer",
+			"abbr": null,
+			"definition": "A layer where every output sees every input. Holds most of VGG's parameters.",
+			"why": null
+		},
+		"macs": {
+			"term": "MACs",
+			"abbr": null,
+			"definition": "Multiply-accumulate operations",
+			"why": "Count of multiply-then-add steps, a standard measure of compute."
+		},
+		"ilsvrc": {
+			"term": "ILSVRC",
+			"abbr": "Large Scale Visual Recognition Challenge",
+			"definition": "The yearly ImageNet contest used to compare models.",
+			"why": null
+		},
+		"transfer": {
+			"term": "Transfer learning",
+			"abbr": null,
+			"definition": "Reusing features learned on one task as the start for another.",
+			"why": "VGG features became a common starting point."
+		}
+	},
+	"symbols": {
+		"k": {
+			"name": "Kernel size",
+			"tex": "k",
+			"meaning": "Side of the square filter.",
+			"shape": "scalar",
+			"analogy": "Stencil width."
+		},
+		"C": {
+			"name": "Channels",
+			"tex": "C",
+			"meaning": "Channels in and out of a layer, kept equal here.",
+			"shape": "scalar",
+			"analogy": "Number of detectors."
+		},
+		"L": {
+			"name": "Layers stacked",
+			"tex": "n",
+			"meaning": "Number of 3×3 layers in the stack.",
+			"shape": "scalar",
+			"analogy": "Floors of a building."
+		},
+		"R": {
+			"name": "Receptive field",
+			"tex": "R",
+			"meaning": "Side of the input patch seen after the stack.",
+			"shape": "scalar",
+			"analogy": "How wide the view is."
+		}
+	},
+	"equations": {
+		"rf": {
+			"number": 1,
+			"caption": "Stacked receptive field",
+			"tex": "\\htmlClass{s-R}{R}=1+\\htmlClass{s-L}{n}(\\htmlClass{s-k}{k}-1)",
+			"plain": "Each extra stride-1 layer widens the view by filter size minus one.",
+			"symbols": ["R", "L", "k"],
+			"inPaper": "With k = 3, two layers reach 5 and three reach 7. This is the paper's key argument: a stack of small filters sees as much as one big filter."
+		},
+		"par": {
+			"number": 2,
+			"caption": "Parameter comparison",
+			"tex": "\\htmlClass{s-L}{n}\\cdot\\htmlClass{s-k}{k}^2\\htmlClass{s-C}{C}^2\\ \\text{vs.}\\ (2\\htmlClass{s-L}{n}+1)^2\\htmlClass{s-C}{C}^2",
+			"plain": "Three small filters need fewer weights than one filter with the same view.",
+			"symbols": ["L", "k", "C"],
+			"inPaper": "Three 3×3 layers cost 27C² weights while one 7×7 costs 49C². The stack is cheaper and adds extra nonlinearities, making the decision function more expressive."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "What does depth buy?",
+			"paragraphs": [
+				"Earlier winners used large first-layer filters and moderate depth. The authors isolate one variable, depth, by fixing a simple design and just adding layers."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Small filters, stacked",
+			"paragraphs": [
+				"Every convolution is $3\\times3$ with {{stride}} 1 and {{padding}} that preserves size. Stacking them grows the {{receptive}} just as a big filter would.",
+				"Because each layer is followed by {{relu}}, a stack also gains extra nonlinearity."
+			],
+			"equation": "rf",
+			"callout": null
+		},
+		{
+			"id": "cost",
+			"title": "Why it is cheaper",
+			"paragraphs": [
+				"Compared with one large filter, the stack uses fewer weights for the same view. Most remaining weights sit in the final {{fc|fully connected layers}}, and the net still needs many {{macs}}."
+			],
+			"equation": "par",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Error falls steadily from 11 to 19 weight layers, and VGG took second place in {{ilsvrc}} 2014 classification and first in localisation.",
+				"Its plain, uniform design made its features popular for {{transfer}}."
+			],
+			"equation": null,
+			"callout": "VGG is simple but heavy: about 138 million parameters in VGG-16."
+		}
+	]
+}

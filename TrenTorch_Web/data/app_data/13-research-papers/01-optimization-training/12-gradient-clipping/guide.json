@@ -1,0 +1,189 @@
+{
+	"readMinutes": 18,
+	"level": "Intermediate",
+	"summary": "Recurrent networks multiply many Jacobians over time, so gradients can explode or vanish, and capping the gradient norm tames the exploding case.",
+	"problem": "Gradients in recurrent networks blow up or die out over long sequences.",
+	"idea": "Analyse why via the Jacobian product, then rescale gradients whose norm exceeds a threshold.",
+	"result": "Stable training of recurrent networks on long-range memory tasks.",
+	"prerequisites": [
+		{
+			"id": "rnn",
+			"title": "Recurrent networks",
+			"revision": "A recurrent network reuses the same weights at every time step and passes a hidden state forward. Unrolled in time it looks like a very deep network."
+		},
+		{
+			"id": "bptt",
+			"title": "Backpropagation through time",
+			"revision": "Gradients are passed back along the unrolled steps. Each step multiplies the gradient by a Jacobian matrix."
+		},
+		{
+			"id": "norm",
+			"title": "Vector norm",
+			"revision": "The length of a vector, the square root of the sum of squared entries."
+		},
+		{
+			"id": "sgd",
+			"title": "Gradient descent & SGD",
+			"revision": "Parameters move a small step against the gradient of the loss. SGD estimates that gradient from a small random batch of data."
+		}
+	],
+	"glossary": {
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The vector of slopes that says how the loss changes when each parameter is nudged.",
+			"why": null
+		},
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "Training by nudging parameters a little after each small batch of data, against the gradient.",
+			"why": null
+		},
+		"exploding": {
+			"term": "Exploding gradient",
+			"abbr": null,
+			"definition": "A gradient that grows exponentially as it travels back through time, producing huge, destructive updates.",
+			"why": null
+		},
+		"vanishing": {
+			"term": "Vanishing gradient",
+			"abbr": null,
+			"definition": "A gradient that shrinks exponentially as it travels back, so distant inputs have almost no influence on learning.",
+			"why": null
+		},
+		"jacobian": {
+			"term": "Jacobian",
+			"abbr": null,
+			"definition": "The matrix of partial derivatives showing how each output of a step changes with each input.",
+			"why": null
+		},
+		"norm": {
+			"term": "Norm",
+			"abbr": null,
+			"definition": "The overall size of a vector, the square root of the sum of its squared entries.",
+			"why": null
+		},
+		"clip": {
+			"term": "Gradient norm clipping",
+			"abbr": null,
+			"definition": "Rescaling the gradient so its norm never exceeds a chosen threshold, while keeping its direction.",
+			"why": null
+		},
+		"singular": {
+			"term": "Largest singular value",
+			"abbr": null,
+			"definition": "The largest factor by which a matrix can stretch a vector. It bounds how much a matrix can amplify a signal.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"g": {
+			"name": "Gradient",
+			"tex": "g",
+			"meaning": "Gradient of the loss with respect to all parameters.",
+			"shape": "vector",
+			"analogy": "The slope."
+		},
+		"th": {
+			"name": "Threshold",
+			"tex": "\\tau",
+			"meaning": "Maximum allowed norm of the gradient.",
+			"shape": "scalar",
+			"analogy": "The speed limit."
+		},
+		"gc": {
+			"name": "Clipped gradient",
+			"tex": "\\hat g",
+			"meaning": "Gradient after clipping.",
+			"shape": "vector",
+			"analogy": "The slope within the limit."
+		},
+		"gam": {
+			"name": "Activation slope bound",
+			"tex": "\\gamma",
+			"meaning": "Upper bound on the derivative of the nonlinearity.",
+			"shape": "scalar",
+			"analogy": "How much the activation can amplify."
+		},
+		"l1": {
+			"name": "Largest singular value",
+			"tex": "\\lambda_1",
+			"meaning": "Largest singular value of the recurrent weight matrix.",
+			"shape": "scalar",
+			"analogy": "The strongest stretch."
+		},
+		"dx": {
+			"name": "State sensitivity",
+			"tex": "\\partial x_t/\\partial x_k",
+			"meaning": "How strongly the state at step t depends on the state at step k.",
+			"shape": "matrix",
+			"analogy": "How far an echo carries."
+		},
+		"t": {
+			"name": "Time steps",
+			"tex": "t-k",
+			"meaning": "How many steps separate the two states.",
+			"shape": "integer",
+			"analogy": "The gap."
+		}
+	},
+	"equations": {
+		"clip": {
+			"number": 1,
+			"caption": "Norm clipping",
+			"tex": "\\htmlClass{s-gc}{\\hat g}=\\begin{cases}\\dfrac{\\htmlClass{s-th}{\\tau}}{\\lVert \\htmlClass{s-g}{g}\\rVert}\\,\\htmlClass{s-g}{g} & \\text{if } \\lVert \\htmlClass{s-g}{g}\\rVert\\ge \\htmlClass{s-th}{\\tau}\\\\[4pt] \\htmlClass{s-g}{g} & \\text{otherwise}\\end{cases}",
+			"plain": "If the gradient is longer than the threshold, shrink it to that length; otherwise leave it alone.",
+			"symbols": ["gc", "th", "g"],
+			"inPaper": "The direction is unchanged and only the length is capped. This stops a rare huge gradient from throwing the weights far away, and it costs almost nothing to compute."
+		},
+		"bound": {
+			"number": 2,
+			"caption": "Growth bound",
+			"tex": "\\left\\lVert \\htmlClass{s-dx}{\\frac{\\partial x_t}{\\partial x_k}}\\right\\rVert\\le\\left(\\htmlClass{s-gam}{\\gamma}\\,\\htmlClass{s-l1}{\\lambda_1}\\right)^{\\htmlClass{s-t}{t-k}}",
+			"plain": "The influence between two time steps is at most a power of a product of two constants.",
+			"symbols": ["dx", "gam", "l1", "t"],
+			"inPaper": "If the product of these constants is below one, influence decays exponentially, which is a sufficient condition for vanishing gradients. If the recurrent matrix is large enough, the opposite case, explosion, becomes possible."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Training recurrent networks with {{sgd}} is hard because the {{gradient}} flows back through many steps. It may become an {{exploding|exploding}} or a {{vanishing|vanishing}} gradient."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "analysis",
+			"title": "Why it happens",
+			"paragraphs": [
+				"The gradient to an earlier step is a product of {{jacobian|Jacobians}}, one per step. Its size is governed by the {{singular|largest singular value}} of the recurrent weights and the slope of the activation."
+			],
+			"equation": "bound",
+			"callout": null
+		},
+		{
+			"id": "clip",
+			"title": "Clipping the norm",
+			"paragraphs": [
+				"The remedy for explosion is {{clip|norm clipping}}: when the {{norm}} of the gradient crosses a threshold, scale it back to the threshold.",
+				"The paper also proposes a regulariser that keeps gradients from vanishing, and gives a geometric picture of why clipping works near steep cliffs in the loss."
+			],
+			"equation": "clip",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Experiments on synthetic memory tasks and on language and music modelling show that clipping, and the regulariser, let recurrent networks learn dependencies over hundreds of steps.",
+				"Gradient clipping became a default tool for training recurrent and Transformer models."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

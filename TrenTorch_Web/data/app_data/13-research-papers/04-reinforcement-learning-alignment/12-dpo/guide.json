@@ -1,0 +1,221 @@
+{
+	"readMinutes": 17,
+	"level": "Advanced",
+	"summary": "A single classification loss on log-probability ratios fine-tunes a language model to human preferences, with no reward model or RL loop.",
+	"problem": "RLHF is complex, unstable and needs several models.",
+	"idea": "Reparameterise the reward as a log-ratio so the optimal KL-regularised policy can be fitted directly.",
+	"result": "Matched or beat PPO-based RLHF on sentiment, summarisation and dialogue with simpler training.",
+	"prerequisites": [
+		{
+			"id": "rlhf",
+			"title": "RLHF objective",
+			"revision": "Maximise a learned reward while staying close, in KL divergence, to a reference model. The optimum has a closed form."
+		},
+		{
+			"id": "bt",
+			"title": "Bradley-Terry preferences",
+			"revision": "The chance that one answer beats another is a sigmoid of the difference between their rewards."
+		},
+		{
+			"id": "logratio",
+			"title": "Log-probability ratio",
+			"revision": "The log of the tuned model’s probability of a text divided by the reference model’s. It measures how much the model moved toward that text."
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Language model",
+			"abbr": null,
+			"definition": "A network that predicts the next token of text and can generate whole passages one token at a time.",
+			"why": null
+		},
+		"policy": {
+			"term": "Policy",
+			"abbr": null,
+			"definition": "The agent's rule for choosing actions, usually a network that outputs action probabilities.",
+			"why": null
+		},
+		"rewardmodel": {
+			"term": "Reward model",
+			"abbr": null,
+			"definition": "A network trained to score outputs the way humans would, used in place of a hand-written reward.",
+			"why": "Shown to be implicit in the language model itself."
+		},
+		"rlhf": {
+			"term": "RLHF",
+			"abbr": "Reinforcement Learning from Human Feedback",
+			"definition": "Training with a reward signal that was itself learned from human judgements.",
+			"why": "The pipeline this paper simplifies."
+		},
+		"kl": {
+			"term": "KL divergence",
+			"abbr": "Kullback-Leibler divergence",
+			"definition": "A non-negative number measuring how far one probability distribution is from another. Zero means they are identical.",
+			"why": null
+		},
+		"sigmoid": {
+			"term": "Sigmoid",
+			"abbr": null,
+			"definition": "The squashing function 1/(1+e^-x), which turns any number into a probability between 0 and 1.",
+			"why": null
+		},
+		"logprob": {
+			"term": "Log-probability",
+			"abbr": null,
+			"definition": "The logarithm of a probability. Sums replace products, which keeps numbers stable.",
+			"why": null
+		},
+		"sft": {
+			"term": "Supervised fine-tuning",
+			"abbr": "SFT",
+			"definition": "Further training of a pretrained language model on human-written examples of the desired output.",
+			"why": null
+		},
+		"ref": {
+			"term": "Reference model",
+			"abbr": null,
+			"definition": "The frozen supervised model the tuned model is kept close to.",
+			"why": "Provides the denominator of the log-ratio."
+		},
+		"implicit": {
+			"term": "Implicit reward",
+			"abbr": null,
+			"definition": "A reward that is never learned as a separate network but is read off from the language model’s own probabilities.",
+			"why": "The paper’s central insight."
+		}
+	},
+	"symbols": {
+		"th": {
+			"name": "Policy parameters",
+			"tex": "\\theta",
+			"meaning": "Weights of the model being tuned.",
+			"shape": "vector",
+			"analogy": "The student."
+		},
+		"pt": {
+			"name": "Policy",
+			"tex": "\\pi_\\theta",
+			"meaning": "The model being tuned.",
+			"shape": "model",
+			"analogy": "The student."
+		},
+		"pr": {
+			"name": "Reference policy",
+			"tex": "\\pi_{\\text{ref}}",
+			"meaning": "Frozen model that anchors the update.",
+			"shape": "model",
+			"analogy": "Starting version."
+		},
+		"b": {
+			"name": "Anchor strength",
+			"tex": "\\beta",
+			"meaning": "Scale of the log-ratio reward; larger values keep the model closer to the reference.",
+			"shape": "scalar",
+			"analogy": "Leash length."
+		},
+		"yw": {
+			"name": "Preferred answer",
+			"tex": "y_w",
+			"meaning": "The answer the human preferred.",
+			"shape": "token sequence",
+			"analogy": "Winner."
+		},
+		"yl": {
+			"name": "Rejected answer",
+			"tex": "y_l",
+			"meaning": "The answer the human rejected.",
+			"shape": "token sequence",
+			"analogy": "Loser."
+		},
+		"x": {
+			"name": "Prompt",
+			"tex": "x",
+			"meaning": "The input prompt.",
+			"shape": "token sequence",
+			"analogy": "The question."
+		},
+		"sg": {
+			"name": "Sigmoid",
+			"tex": "\\sigma",
+			"meaning": "Squashes a number to 0..1.",
+			"shape": "function",
+			"analogy": "Probability squasher."
+		},
+		"rh": {
+			"name": "Implicit reward",
+			"tex": "\\hat{r}_\\theta",
+			"meaning": "The reward implied by the model.",
+			"shape": "scalar",
+			"analogy": "Score read off the model."
+		}
+	},
+	"equations": {
+		"loss": {
+			"number": 1,
+			"caption": "DPO loss",
+			"tex": "\\mathcal{L}_{\\mathrm{DPO}}=-\\mathbb{E}\\Big[\\log \\htmlClass{s-sg}{\\sigma}\\Big(\\htmlClass{s-b}{\\beta}\\log\\frac{\\htmlClass{s-pt}{\\pi_\\theta}(\\htmlClass{s-yw}{y_w}\\mid \\htmlClass{s-x}{x})}{\\htmlClass{s-pr}{\\pi_{\\text{ref}}}(y_w\\mid x)}-\\beta\\log\\frac{\\pi_\\theta(\\htmlClass{s-yl}{y_l}\\mid x)}{\\pi_{\\text{ref}}(y_l\\mid x)}\\Big)\\Big]",
+			"plain": "Raise the preferred answer's probability relative to the reference, and lower the rejected answer's, using a logistic loss.",
+			"symbols": ["sg", "b", "pt", "yw", "pr", "x", "yl"],
+			"inPaper": "This is the entire training objective. It is plain supervised learning on preference pairs, with the reference model's log-probabilities computed once and no sampling from the model during training."
+		},
+		"rew": {
+			"number": 2,
+			"caption": "Implicit reward",
+			"tex": "\\htmlClass{s-rh}{\\hat{r}_\\theta}(x,y)=\\htmlClass{s-b}{\\beta}\\log\\frac{\\htmlClass{s-pt}{\\pi_\\theta}(y\\mid \\htmlClass{s-x}{x})}{\\htmlClass{s-pr}{\\pi_{\\text{ref}}}(y\\mid x)}",
+			"plain": "The reward of an answer is how much more likely the tuned model finds it than the reference model does, scaled by a constant.",
+			"symbols": ["rh", "b", "pt", "pr", "x"],
+			"inPaper": "The paper shows the optimal policy of the KL-regularised reward objective has this form. Substituting it into the preference model makes the reward cancel out except for the log-ratios, which is why the loss above needs no separate reward model."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"{{rlhf}} first fits a {{rewardmodel}}, then runs RL against it with a {{kl|KL}} penalty. This needs sampling during training, several models, and careful tuning.",
+				"The authors ask whether the same goal can be reached with a much simpler procedure."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "insight",
+			"title": "Your model is a reward model",
+			"paragraphs": [
+				"The KL-regularised objective has a known best {{policy}}, which ties the reward to the log-ratio between that policy and the {{ref|reference model}}. Solving for the reward gives an {{implicit|implicit reward}}.",
+				"So the language model can be trained directly, while its probabilities serve as the reward."
+			],
+			"equation": "rew",
+			"callout": null
+		},
+		{
+			"id": "loss",
+			"title": "The DPO loss",
+			"paragraphs": [
+				"Plug the implicit reward into a Bradley-Terry preference model with a {{sigmoid}}. The result is a binary classification loss on pairs of preferred and rejected answers using {{logprob|log-probabilities}}."
+			],
+			"equation": "loss",
+			"callout": null
+		},
+		{
+			"id": "train",
+			"title": "In practice",
+			"paragraphs": [
+				"Start from an {{sft|SFT}} model, which also serves as the frozen {{ref}}. Train on the preference pairs with ordinary gradient descent, with no sampling from the model during training.",
+				"The scale beta controls how far the model may drift; the gradient raises the preferred answer's likelihood and more strongly corrects pairs the implicit reward ranks wrongly."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Experiments and takeaways",
+			"paragraphs": [
+				"On controlled sentiment generation, {{llm|language-model}} summarisation and single-turn dialogue, DPO matched or exceeded PPO-based RLHF in quality-versus-KL trade-off, with less tuning and compute.",
+				"The takeaway is that alignment from preferences can be a simple supervised-style loss, which made preference tuning accessible and widely adopted."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

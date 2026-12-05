@@ -1,0 +1,198 @@
+{
+	"readMinutes": 18,
+	"level": "Intermediate",
+	"summary": "A deep LSTM reads a sentence into a vector and a second one writes the translation, trained purely end to end.",
+	"problem": "Deep nets needed fixed-size inputs and outputs, so sequence tasks were hard.",
+	"idea": "Encode with one LSTM, decode with another, and reverse the source order.",
+	"result": "Competitive translation, with reversal making optimisation easier.",
+	"prerequisites": [
+		{
+			"id": "lstm",
+			"title": "LSTM networks",
+			"revision": "An LSTM is a recurrent cell with gates that keep or forget information. It copes with longer sequences than a plain RNN."
+		},
+		{
+			"id": "condprob",
+			"title": "Conditional probability",
+			"revision": "A sequence probability is a product of next-token probabilities, each given what came before."
+		},
+		{
+			"id": "logl",
+			"title": "Log-likelihood",
+			"revision": "Training maximises the log probability of correct outputs. Taking logs turns products into sums."
+		},
+		{
+			"id": "beam",
+			"title": "Beam search",
+			"revision": "Instead of keeping the single best partial output, keep the top few and extend them. It approximates the best full sentence."
+		}
+	],
+	"glossary": {
+		"lstm": {
+			"term": "LSTM",
+			"abbr": "Long Short-Term Memory",
+			"definition": "A recurrent unit with gates controlling what is stored, forgotten and output.",
+			"why": null
+		},
+		"encoder": {
+			"term": "Encoder",
+			"abbr": null,
+			"definition": "The network that reads the source sequence into a vector.",
+			"why": null
+		},
+		"decoder": {
+			"term": "Decoder",
+			"abbr": null,
+			"definition": "The network that generates the target sequence from that vector.",
+			"why": null
+		},
+		"teacher": {
+			"term": "Teacher forcing",
+			"abbr": null,
+			"definition": "Feeding the true previous target word to the decoder during training, not its own guess.",
+			"why": "Used when computing the loss."
+		},
+		"nll": {
+			"term": "Negative log-likelihood",
+			"abbr": null,
+			"definition": "The loss that is small when the model gives high probability to the correct output.",
+			"why": null
+		},
+		"bleu": {
+			"term": "BLEU",
+			"abbr": "Bilingual Evaluation Understudy",
+			"definition": "A score comparing translation word sequences with human references.",
+			"why": "The metric reported."
+		},
+		"beam": {
+			"term": "Beam search",
+			"abbr": null,
+			"definition": "A decoding method that keeps several best partial outputs at once.",
+			"why": null
+		},
+		"eos": {
+			"term": "End-of-sentence token",
+			"abbr": "EOS",
+			"definition": "A special symbol the model emits to say the output is finished.",
+			"why": "Lets outputs have any length."
+		},
+		"lagdep": {
+			"term": "Short-term dependency",
+			"abbr": null,
+			"definition": "A link between a source word and the target word near it in time.",
+			"why": "Reversing the source creates many of these."
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "Source sequence",
+			"tex": "x_1,\\dots,x_T",
+			"meaning": "Words of the input sentence.",
+			"shape": "sequence, length T",
+			"analogy": "The French sentence."
+		},
+		"y": {
+			"name": "Target word",
+			"tex": "y_t",
+			"meaning": "The output word at step t.",
+			"shape": "token",
+			"analogy": "The word being written."
+		},
+		"v": {
+			"name": "Summary vector",
+			"tex": "v",
+			"meaning": "Final encoder state that stands for the whole source.",
+			"shape": "vector",
+			"analogy": "A one-page summary."
+		},
+		"T": {
+			"name": "Target length",
+			"tex": "T'",
+			"meaning": "Number of output words.",
+			"shape": "integer",
+			"analogy": "Output length."
+		},
+		"S": {
+			"name": "Training set",
+			"tex": "\\mathcal{S}",
+			"meaning": "All source-target sentence pairs.",
+			"shape": "set",
+			"analogy": "The textbook."
+		},
+		"th": {
+			"name": "Parameters",
+			"tex": "\\theta",
+			"meaning": "All learned weights.",
+			"shape": "tensors",
+			"analogy": "The knobs."
+		}
+	},
+	"equations": {
+		"chain": {
+			"number": 1,
+			"caption": "Sequence probability",
+			"tex": "p(y_1,\\dots,y_{\\htmlClass{s-T}{T'}}\\mid \\htmlClass{s-x}{x_1,\\dots,x_T})=\\prod_{t=1}^{\\htmlClass{s-T}{T'}}p(\\htmlClass{s-y}{y_t}\\mid \\htmlClass{s-v}{v},y_1,\\dots,y_{t-1})",
+			"plain": "The probability of a whole output is the product of each word given the summary and earlier words.",
+			"symbols": ["T", "x", "y", "v"],
+			"inPaper": "This factorisation lets one network of fixed size model outputs of any length. The summary vector is the only link between source and output."
+		},
+		"loss": {
+			"number": 2,
+			"caption": "Training objective",
+			"tex": "\\frac{1}{|\\htmlClass{s-S}{\\mathcal{S}}|}\\sum_{(x,y)\\in \\htmlClass{s-S}{\\mathcal{S}}}\\log p_{\\htmlClass{s-th}{\\theta}}(y\\mid x)",
+			"plain": "Training maximises the average log probability of the right translation.",
+			"symbols": ["S", "th"],
+			"inPaper": "The model is trained by gradient ascent on this average, with the correct previous words supplied at each step."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Deep networks wanted inputs and outputs of fixed size, but sentences vary in length.",
+				"The authors use an {{lstm}} pair to bridge this."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "model",
+			"title": "Encoder and decoder",
+			"paragraphs": [
+				"The {{encoder}} reads the source and ends in a vector $v$. The {{decoder}} starts from $v$ and emits words until it outputs an {{eos|end-of-sentence token}}."
+			],
+			"equation": "chain",
+			"callout": null
+		},
+		{
+			"id": "train",
+			"title": "Training",
+			"paragraphs": [
+				"The model maximises correct-translation likelihood, which is minimising {{nll}}. During training the decoder sees true earlier words, known as {{teacher|teacher forcing}}."
+			],
+			"equation": "loss",
+			"callout": null
+		},
+		{
+			"id": "reverse",
+			"title": "Reversing the source",
+			"paragraphs": [
+				"Feeding the source words in reverse brings the first source words close to the first target words, creating more {{lagdep|short-term dependencies}}.",
+				"This simple trick greatly eased optimisation and improved results."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Using {{beam}} to decode, an ensemble of deep LSTMs reached a {{bleu}} score competitive with a phrase-based system on English to French.",
+				"Long sentences were handled well, and the vectors cluster by meaning."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

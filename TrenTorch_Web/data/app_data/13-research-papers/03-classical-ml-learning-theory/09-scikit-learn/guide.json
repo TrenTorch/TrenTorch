@@ -1,0 +1,222 @@
+{
+	"readMinutes": 14,
+	"level": "Beginner",
+	"summary": "Describes a Python library whose uniform estimator interface, preprocessing and cross-validation tools became the backbone of applied machine learning.",
+	"problem": "Machine learning tools were scattered, inconsistent and hard to use outside research labs.",
+	"idea": "Give every model the same small interface and ship it with the tools around it.",
+	"result": "A widely adopted, well-documented and fast library for many algorithms.",
+	"prerequisites": [
+		{
+			"id": "supervised",
+			"title": "Supervised learning",
+			"revision": "A model learns a mapping from features to labels using labelled examples. It is judged on new examples."
+		},
+		{
+			"id": "numpy",
+			"title": "NumPy arrays",
+			"revision": "Numeric data is held as arrays whose rows are samples and columns are features. Libraries share them without copying."
+		},
+		{
+			"id": "mean",
+			"title": "Mean and standard deviation",
+			"revision": "The mean is the average and the standard deviation measures spread. Standardising uses both."
+		},
+		{
+			"id": "overfit",
+			"title": "Overfitting",
+			"revision": "A model scoring well on its training data but poorly on new data has memorised. Held-out scoring detects it."
+		}
+	],
+	"glossary": {
+		"estimator": {
+			"term": "Estimator",
+			"abbr": null,
+			"definition": "Any object that learns from data through a fit method, such as a classifier or a scaler.",
+			"why": "The library's core abstraction."
+		},
+		"fit": {
+			"term": "fit / predict / transform",
+			"abbr": null,
+			"definition": "The shared methods: fit learns from data, predict outputs labels, transform changes features.",
+			"why": null
+		},
+		"pipeline": {
+			"term": "Pipeline",
+			"abbr": null,
+			"definition": "A chain of preprocessing steps and a final model that behaves like one estimator.",
+			"why": null
+		},
+		"cv": {
+			"term": "Cross-validation",
+			"abbr": null,
+			"definition": "Repeatedly split data into train and validation parts to estimate how a model does on unseen data.",
+			"why": null
+		},
+		"fold": {
+			"term": "Fold",
+			"abbr": null,
+			"definition": "One of the k equal parts the data is divided into for cross-validation.",
+			"why": null
+		},
+		"scaler": {
+			"term": "Standardization",
+			"abbr": null,
+			"definition": "Rescaling each feature to mean 0 and standard deviation 1.",
+			"why": null
+		},
+		"gridsearch": {
+			"term": "Grid search",
+			"abbr": null,
+			"definition": "Try every combination of chosen hyperparameter values and keep the best by cross-validated score.",
+			"why": null
+		},
+		"hyper": {
+			"term": "Hyperparameter",
+			"abbr": null,
+			"definition": "A setting chosen before training, such as tree depth or regularization strength.",
+			"why": null
+		},
+		"cython": {
+			"term": "Cython",
+			"abbr": null,
+			"definition": "A way of writing Python-like code that compiles to fast C.",
+			"why": null
+		},
+		"api": {
+			"term": "API",
+			"abbr": "Application Programming Interface",
+			"definition": "The set of functions and methods a library exposes.",
+			"why": null
+		},
+		"leak": {
+			"term": "Data leakage",
+			"abbr": null,
+			"definition": "Information from the validation data influencing training, so the score looks better than it should.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"k": {
+			"name": "Fold count",
+			"tex": "k",
+			"meaning": "Number of folds.",
+			"shape": "integer",
+			"analogy": "How many slices of data."
+		},
+		"n": {
+			"name": "Sample count",
+			"tex": "n",
+			"meaning": "Number of examples.",
+			"shape": "integer",
+			"analogy": "Size of the dataset."
+		},
+		"s": {
+			"name": "Fold score",
+			"tex": "s_i",
+			"meaning": "Score on the held-out fold i.",
+			"shape": "scalar",
+			"analogy": "Grade on one exam."
+		},
+		"cv": {
+			"name": "CV score",
+			"tex": "\\bar{s}",
+			"meaning": "Average score across folds.",
+			"shape": "scalar",
+			"analogy": "Mean grade."
+		},
+		"x": {
+			"name": "Feature value",
+			"tex": "x",
+			"meaning": "Raw value of a feature.",
+			"shape": "scalar",
+			"analogy": "Original reading."
+		},
+		"mu": {
+			"name": "Feature mean",
+			"tex": "\\mu",
+			"meaning": "Mean of the feature on the training data.",
+			"shape": "scalar",
+			"analogy": "Typical value."
+		},
+		"sg": {
+			"name": "Feature spread",
+			"tex": "\\sigma",
+			"meaning": "Standard deviation of the feature on the training data.",
+			"shape": "scalar, positive",
+			"analogy": "Typical distance from typical."
+		},
+		"z": {
+			"name": "Scaled value",
+			"tex": "z",
+			"meaning": "Standardised feature value.",
+			"shape": "scalar",
+			"analogy": "Reading in units of spread."
+		}
+	},
+	"equations": {
+		"cvm": {
+			"number": 1,
+			"caption": "Cross-validated score",
+			"tex": "\\htmlClass{s-cv}{\\bar{s}}=\\frac{1}{\\htmlClass{s-k}{k}}\\sum_{i=1}^{\\htmlClass{s-k}{k}}\\htmlClass{s-s}{s_i}",
+			"plain": "Average the held-out score over the folds.",
+			"symbols": ["cv", "k", "s"],
+			"inPaper": "Each fold is held out once, and the library reports the mean to give a steadier estimate than one split. This is what the cross-validation helpers compute."
+		},
+		"std": {
+			"number": 2,
+			"caption": "Standardization",
+			"tex": "\\htmlClass{s-z}{z}=\\frac{\\htmlClass{s-x}{x}-\\htmlClass{s-mu}{\\mu}}{\\htmlClass{s-sg}{\\sigma}}",
+			"plain": "Subtract the feature mean and divide by its spread.",
+			"symbols": ["z", "x", "mu", "sg"],
+			"inPaper": "Many models work better when features are on one scale. The mean and spread are learned on training data in fit and reused in transform, which is how the library avoids leakage."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Why a library",
+			"paragraphs": [
+				"Before it, algorithms came in separate packages with different conventions. The paper presents one consistent toolkit for non-experts working in Python."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "api",
+			"title": "One interface",
+			"paragraphs": [
+				"Every {{estimator}} exposes the same {{fit|fit, predict and transform}} methods, so models can be swapped with one line. A {{pipeline}} chains steps into one estimator.",
+				"The design stays in plain {{api|API}} terms, reusing NumPy arrays and compiled code from {{cython}} for speed."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "evaluation",
+			"title": "Evaluating honestly",
+			"paragraphs": [
+				"{{cv|Cross-validation}} splits data into {{fold|folds}} and averages held-out scores. {{gridsearch|Grid search}} uses it to choose {{hyper|hyperparameters}}."
+			],
+			"equation": "cvm",
+			"callout": null
+		},
+		{
+			"id": "prep",
+			"title": "Preprocessing",
+			"paragraphs": [
+				"{{scaler|Standardization}} is fitted on the training data only and then applied to validation data, which prevents {{leak}}."
+			],
+			"equation": "std",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"The authors compare running time against other libraries on common algorithms and show scikit-learn is competitive, while keeping a simple API with extensive documentation."
+			],
+			"equation": null,
+			"callout": "The consistent interface is the lasting contribution."
+		}
+	]
+}

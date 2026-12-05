@@ -1,0 +1,130 @@
+{
+	"readMinutes": 12,
+	"level": "Beginner",
+	"summary": "A language model works best as a router that hands tasks to specialised modules instead of doing everything itself.",
+	"problem": "Language models are weak at exact maths and fresh knowledge, and cannot be updated cheaply.",
+	"idea": "A router sends each query to the right expert module.",
+	"result": "A modular design combining neural and symbolic parts, shown on arithmetic and knowledge tasks.",
+	"prerequisites": [
+		{
+			"id": "llm",
+			"title": "Language models",
+			"revision": "They predict text. They are fluent but not reliable calculators or databases."
+		},
+		{
+			"id": "symbolic",
+			"title": "Symbolic systems",
+			"revision": "Programs with exact rules, such as a calculator or database query. They are correct but narrow."
+		},
+		{
+			"id": "routing",
+			"title": "Routing",
+			"revision": "A decision that sends an input to one of several handlers. A default catches anything unmatched."
+		},
+		{
+			"id": "apis",
+			"title": "APIs",
+			"revision": "Named functions with arguments. They give the model access to outside data and computation."
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Language model",
+			"abbr": null,
+			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
+			"why": null
+		},
+		"tool": {
+			"term": "Tool",
+			"abbr": null,
+			"definition": "An outside program the model can call, such as a calculator, search engine or API.",
+			"why": null
+		},
+		"mrkl": {
+			"term": "MRKL",
+			"abbr": "Modular Reasoning, Knowledge and Language",
+			"definition": "A system design pairing a language model with expert modules, pronounced miracle.",
+			"why": null
+		},
+		"expert": {
+			"term": "Expert module",
+			"abbr": null,
+			"definition": "A specialised component, such as a calculator or knowledge base, that handles one kind of request.",
+			"why": null
+		},
+		"router": {
+			"term": "Router",
+			"abbr": null,
+			"definition": "The part that decides which expert should receive a given query.",
+			"why": null
+		},
+		"neurosymbolic": {
+			"term": "Neuro-symbolic",
+			"abbr": null,
+			"definition": "Mixing neural networks, which learn from data, with symbolic programs that follow exact rules.",
+			"why": null
+		},
+		"fallback": {
+			"term": "Fallback",
+			"abbr": null,
+			"definition": "The default handler used when no expert fits, here the language model itself.",
+			"why": null
+		},
+		"dispatch": {
+			"term": "Dispatch",
+			"abbr": null,
+			"definition": "Sending the query to the chosen module and returning what it outputs.",
+			"why": null
+		}
+	},
+	"symbols": {},
+	"equations": {},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"A single {{llm|language model}} is frozen at training time, makes errors on exact arithmetic and cannot see current data. Retraining it for every gap is impractical."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "The idea: a modular system",
+			"paragraphs": [
+				"{{mrkl|MRKL}} is a {{neurosymbolic}} architecture. The language model is one module among several {{expert|expert modules}}, such as a calculator or database."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "routing",
+			"title": "Routing queries",
+			"paragraphs": [
+				"A {{router}} reads the query and picks the expert. The paper has the language model decide, and it must also extract the arguments the expert needs.",
+				"If no expert applies, a {{fallback}} sends the query to the language model."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "arith",
+			"title": "The arithmetic expert",
+			"paragraphs": [
+				"Models are shaky even on simple sums, so an arithmetic request is {{dispatch|dispatched}} to a deterministic evaluator. The exact result is then reported in natural language."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"The authors argue that the language model can learn to use modules robustly, and they demonstrate it on arithmetic where plain models fail on large numbers. The design is a flexible template for adding {{tool|tools}} without retraining the whole model."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

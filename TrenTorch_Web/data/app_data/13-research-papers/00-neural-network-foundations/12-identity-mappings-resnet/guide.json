@@ -1,0 +1,197 @@
+{
+	"readMinutes": 20,
+	"level": "Advanced",
+	"summary": "Keeping the shortcut path a pure identity, and putting normalization and activation before each weight layer, lets signals and gradients flow cleanly through hundreds of layers.",
+	"problem": "Activations on the shortcut path hinder very deep nets.",
+	"idea": "Keep the skip path clean and reorder to pre-activation.",
+	"result": "Trained a 1001-layer ResNet and lowered CIFAR error.",
+	"prerequisites": [
+		{
+			"id": "resnet",
+			"title": "Residual networks",
+			"revision": "A block outputs its input plus a learned correction. Shortcuts make deep networks easier to optimise."
+		},
+		{
+			"id": "chain",
+			"title": "Chain rule",
+			"revision": "The gradient of a composition multiplies the local derivatives. Products of many small factors shrink."
+		},
+		{
+			"id": "bn",
+			"title": "Batch normalization",
+			"revision": "Standardises activations in each layer to keep scales steady."
+		},
+		{
+			"id": "relu",
+			"title": "ReLU",
+			"revision": "Outputs max(0, x)."
+		}
+	],
+	"glossary": {
+		"residual": {
+			"term": "Residual unit",
+			"abbr": null,
+			"definition": "A block that computes a correction F(x) and adds it to its input x.",
+			"why": null
+		},
+		"identity": {
+			"term": "Identity mapping",
+			"abbr": null,
+			"definition": "A path that passes its input along unchanged.",
+			"why": "The ideal shortcut."
+		},
+		"shortcut": {
+			"term": "Shortcut connection",
+			"abbr": null,
+			"definition": "A path that skips over the weight layers of a block.",
+			"why": null
+		},
+		"preact": {
+			"term": "Pre-activation",
+			"abbr": null,
+			"definition": "Applying normalization and ReLU before each weight layer instead of after.",
+			"why": "The paper's new block design."
+		},
+		"bn": {
+			"term": "Batch normalization",
+			"abbr": null,
+			"definition": "Standardising activations with batch statistics.",
+			"why": null
+		},
+		"relu": {
+			"term": "ReLU",
+			"abbr": "Rectified Linear Unit",
+			"definition": "Activation that returns max(0, x).",
+			"why": null
+		},
+		"forwardsig": {
+			"term": "Forward signal",
+			"abbr": null,
+			"definition": "The values flowing from input to output.",
+			"why": null
+		},
+		"gradflow": {
+			"term": "Gradient flow",
+			"abbr": null,
+			"definition": "The error signal flowing backwards through the layers.",
+			"why": null
+		},
+		"cifar": {
+			"term": "CIFAR",
+			"abbr": "Canadian Institute For Advanced Research",
+			"definition": "Small colour image sets of 10 or 100 classes.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"xl": {
+			"name": "Unit input",
+			"tex": "x_l",
+			"meaning": "Input to residual unit l.",
+			"shape": "tensor",
+			"analogy": "Where you are."
+		},
+		"F": {
+			"name": "Residual function",
+			"tex": "\\mathcal{F}",
+			"meaning": "The learned correction, a few weight layers.",
+			"shape": "function",
+			"analogy": "The detour."
+		},
+		"xL": {
+			"name": "Deeper activation",
+			"tex": "x_L",
+			"meaning": "Activation at any deeper unit L.",
+			"shape": "tensor",
+			"analogy": "Further along."
+		},
+		"E": {
+			"name": "Loss",
+			"tex": "\\mathcal{E}",
+			"meaning": "The training loss.",
+			"shape": "scalar",
+			"analogy": "The score to improve."
+		},
+		"W": {
+			"name": "Weights",
+			"tex": "W_i",
+			"meaning": "Parameters of unit i.",
+			"shape": "tensors",
+			"analogy": "The knobs."
+		}
+	},
+	"equations": {
+		"res": {
+			"number": 1,
+			"caption": "Residual unit",
+			"tex": "x_{l+1}=\\htmlClass{s-xl}{x_l}+\\htmlClass{s-F}{\\mathcal{F}}(\\htmlClass{s-xl}{x_l},\\htmlClass{s-W}{W_l})",
+			"plain": "The next activation is the current one plus a learned correction.",
+			"symbols": ["xl", "F", "W"],
+			"inPaper": "When the shortcut is exactly the identity and nothing follows the addition, any unit is a simple sum of the earlier one and corrections. That is the premise of the whole analysis."
+		},
+		"fwd": {
+			"number": 2,
+			"caption": "Forward through depth",
+			"tex": "\\htmlClass{s-xL}{x_L}=\\htmlClass{s-xl}{x_l}+\\sum_{i=l}^{L-1}\\htmlClass{s-F}{\\mathcal{F}}(x_i,\\htmlClass{s-W}{W_i})",
+			"plain": "Any deep activation equals a shallow one plus the sum of all the corrections between them.",
+			"symbols": ["xL", "xl", "F", "W"],
+			"inPaper": "The forward signal is directly available at every depth, which is unlike a plain network where it is a product of many matrices."
+		},
+		"bwd": {
+			"number": 3,
+			"caption": "Backward through depth",
+			"tex": "\\frac{\\partial \\htmlClass{s-E}{\\mathcal{E}}}{\\partial \\htmlClass{s-xl}{x_l}}=\\frac{\\partial \\htmlClass{s-E}{\\mathcal{E}}}{\\partial \\htmlClass{s-xL}{x_L}}\\left(1+\\frac{\\partial}{\\partial \\htmlClass{s-xl}{x_l}}\\sum_{i=l}^{L-1}\\htmlClass{s-F}{\\mathcal{F}}(x_i,\\htmlClass{s-W}{W_i})\\right)",
+			"plain": "The gradient at a shallow unit contains the deep gradient directly, plus a correction term.",
+			"symbols": ["E", "xl", "xL", "F", "W"],
+			"inPaper": "The constant 1 means the gradient from the top reaches every layer undiminished, so it does not vanish even if the weights are tiny."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Why the shortcut should be clean",
+			"paragraphs": [
+				"{{residual|Residual units}} help train deep nets, but the original design puts a {{relu}} after the addition, so every {{shortcut}} is modified. The authors analyse what happens when the path is a pure {{identity}}."
+			],
+			"equation": "res",
+			"callout": null
+		},
+		{
+			"id": "analysis",
+			"title": "Signals through hundreds of layers",
+			"paragraphs": [
+				"With identity shortcuts, the {{forwardsig|forward signal}} is a plain sum of corrections.",
+				"The same holds backwards: the {{gradflow|gradient}} contains a term that passes through unchanged."
+			],
+			"equation": "fwd",
+			"callout": null
+		},
+		{
+			"id": "backward",
+			"title": "The backward view",
+			"paragraphs": [
+				"Differentiating the sum shows an additive 1, so the gradient cannot vanish through the shortcut."
+			],
+			"equation": "bwd",
+			"callout": null
+		},
+		{
+			"id": "preact",
+			"title": "A better block",
+			"paragraphs": [
+				"Experiments with other shortcuts such as scaling or gating hurt, confirming identity is best. The paper reorders the block into {{preact}}: {{bn}}, ReLU, then weights, so the addition is the last step."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"The redesign trained a 1001-layer network on {{cifar}} with lower error than the original block (4.62% on CIFAR-10) and improved ImageNet accuracy for 200-layer nets."
+			],
+			"equation": null,
+			"callout": "This pre-activation block is the template for many later architectures."
+		}
+	]
+}

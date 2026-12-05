@@ -1,0 +1,177 @@
+{
+	"readMinutes": 15,
+	"level": "Intermediate",
+	"summary": "Compares ways to score source words in attention for translation and adds a local variant that attends to a small window.",
+	"problem": "Global attention is costly and its best form was unclear.",
+	"idea": "Try dot, general and concat scores and a windowed local attention.",
+	"result": "Local attention with input feeding gives state-of-the-art English-German translation.",
+	"prerequisites": [
+		{
+			"id": "nmt",
+			"title": "Neural machine translation",
+			"revision": "An encoder-decoder network that translates a sentence by reading the source and writing the target word by word."
+		},
+		{
+			"id": "attn",
+			"title": "Attention",
+			"revision": "The decoder scores each source position and takes a weighted average of their vectors."
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Maps scores to probabilities that sum to one."
+		}
+	],
+	"glossary": {
+		"attn": {
+			"term": "Attention",
+			"abbr": null,
+			"definition": "Weighting source positions by relevance to the current target word.",
+			"why": null
+		},
+		"align": {
+			"term": "Alignment score",
+			"abbr": null,
+			"definition": "A number saying how well a source position matches the current decoder state.",
+			"why": "The function compared in the paper."
+		},
+		"glob": {
+			"term": "Global attention",
+			"abbr": null,
+			"definition": "Attending to every source position at every step.",
+			"why": null
+		},
+		"loc": {
+			"term": "Local attention",
+			"abbr": null,
+			"definition": "Attending only to a window of source positions around a predicted centre.",
+			"why": "Cheaper than global attention."
+		},
+		"ctx": {
+			"term": "Context vector",
+			"abbr": null,
+			"definition": "The weighted average of source vectors fed to the decoder.",
+			"why": null
+		},
+		"feed": {
+			"term": "Input feeding",
+			"abbr": null,
+			"definition": "Passing the previous attentional vector back in as an input at the next step.",
+			"why": null
+		},
+		"bleu": {
+			"term": "BLEU",
+			"abbr": "Bilingual Evaluation Understudy",
+			"definition": "A score of how closely a translation overlaps with reference translations.",
+			"why": null
+		},
+		"nmt": {
+			"term": "Neural machine translation",
+			"abbr": null,
+			"definition": "Translating with a single neural network.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"a": {
+			"name": "Alignment weights",
+			"tex": "a_t(s)",
+			"meaning": "Attention weight on source position s at target step t.",
+			"shape": "vector over source",
+			"analogy": "How much to read each source word."
+		},
+		"ht": {
+			"name": "Target state",
+			"tex": "h_t",
+			"meaning": "Decoder hidden state at step t.",
+			"shape": "vector",
+			"analogy": "The question being asked."
+		},
+		"hs": {
+			"name": "Source state",
+			"tex": "\\bar{h}_s",
+			"meaning": "Encoder hidden state at source position s.",
+			"shape": "vector",
+			"analogy": "The candidate answer."
+		},
+		"Wa": {
+			"name": "General matrix",
+			"tex": "W_a",
+			"meaning": "Learned matrix for the general score.",
+			"shape": "matrix",
+			"analogy": "A learned lens between the two spaces."
+		},
+		"p": {
+			"name": "Window centre",
+			"tex": "p_t",
+			"meaning": "Predicted source position the local window centres on.",
+			"shape": "scalar",
+			"analogy": "Where to look first."
+		},
+		"D": {
+			"name": "Half-width",
+			"tex": "D",
+			"meaning": "Number of positions each side of the centre.",
+			"shape": "scalar",
+			"analogy": "Window size."
+		}
+	},
+	"equations": {
+		"score": {
+			"number": 1,
+			"caption": "Three score functions",
+			"tex": "\\mathrm{score}(\\htmlClass{s-ht}{h_t},\\htmlClass{s-hs}{\\bar h_s})=\\begin{cases}\\htmlClass{s-ht}{h_t}^{\\top}\\htmlClass{s-hs}{\\bar h_s}&\\text{dot}\\\\\\htmlClass{s-ht}{h_t}^{\\top}\\htmlClass{s-Wa}{W_a}\\htmlClass{s-hs}{\\bar h_s}&\\text{general}\\\\v^{\\top}\\tanh(W[\\htmlClass{s-ht}{h_t};\\htmlClass{s-hs}{\\bar h_s}])&\\text{concat}\\end{cases}",
+			"plain": "Three ways of asking how well a source state fits the current target state.",
+			"symbols": ["ht", "hs", "Wa"],
+			"inPaper": "The paper tests each in turn. The simple dot product works well for global attention, while the general form is best in their local model, so extra machinery is not always needed."
+		},
+		"align": {
+			"number": 2,
+			"caption": "Attention weights",
+			"tex": "\\htmlClass{s-a}{a_t(s)}=\\frac{\\exp(\\mathrm{score}(\\htmlClass{s-ht}{h_t},\\htmlClass{s-hs}{\\bar h_s}))}{\\sum_{s'}\\exp(\\mathrm{score}(\\htmlClass{s-ht}{h_t},\\bar h_{s'}))}",
+			"plain": "Scores are normalised over source positions so they sum to one.",
+			"symbols": ["a", "ht", "hs"],
+			"inPaper": "These weights average the source states into the context vector. In local attention they are further multiplied by a Gaussian around the centre, so only nearby words matter."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Which attention is best?",
+			"paragraphs": [
+				"Earlier work had shown that {{attn|attention}} helps {{nmt|translation}}, but each paper used a different design and it was unclear which parts mattered."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "global",
+			"title": "Global attention and scores",
+			"paragraphs": [
+				"In {{glob|global attention}} every source word is scored with an {{align|alignment score}}, and a softmax makes the weights. The paper compares three score forms."
+			],
+			"equation": "score",
+			"callout": null
+		},
+		{
+			"id": "local",
+			"title": "Local attention",
+			"paragraphs": [
+				"{{loc|Local attention}} first predicts a source position and then attends only to a window around it. This cuts cost for long sentences and is easier to train than hard attention.",
+				"Weights are computed as in global attention and then damped by a Gaussian centred on the predicted position."
+			],
+			"equation": "align",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Findings",
+			"paragraphs": [
+				"Both variants beat non-attentional baselines. With {{feed|input feeding}} the best systems gained several {{bleu}} points and set a record for English to German.",
+				"The dot score suits global attention and the general score suits local attention."
+			],
+			"equation": null,
+			"callout": "Input feeding lets the decoder know which words it has already attended to."
+		}
+	]
+}

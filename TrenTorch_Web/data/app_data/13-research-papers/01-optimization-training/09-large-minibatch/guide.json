@@ -1,0 +1,181 @@
+{
+	"readMinutes": 16,
+	"level": "Beginner",
+	"summary": "Scale the learning rate in proportion to the batch size and warm it up at the start, and ImageNet trains in an hour with batch 8192.",
+	"problem": "Larger minibatches usually hurt accuracy or fail to train.",
+	"idea": "Use a linear learning rate scaling rule plus a gradual warm-up.",
+	"result": "ResNet-50 on ImageNet with batch 8192 on 256 GPUs in one hour, with no accuracy loss.",
+	"prerequisites": [
+		{
+			"id": "sgd",
+			"title": "Gradient descent & SGD",
+			"revision": "Parameters move a small step against the gradient of the loss. SGD estimates that gradient from a small random batch of data."
+		},
+		{
+			"id": "lr",
+			"title": "Learning rate",
+			"revision": "A number that scales how far each update moves the parameters. Too big diverges, too small crawls."
+		},
+		{
+			"id": "batch",
+			"title": "Minibatch size",
+			"revision": "The number of examples averaged into one gradient. Larger batches give less noisy gradients and allow more parallelism."
+		},
+		{
+			"id": "imagenet",
+			"title": "ImageNet training",
+			"revision": "A standard image benchmark with over a million labelled images. Training a ResNet on it usually takes days."
+		}
+	],
+	"glossary": {
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "Training by nudging parameters a little after each small batch of data, against the gradient.",
+			"why": null
+		},
+		"lrg": {
+			"term": "Learning rate",
+			"abbr": null,
+			"definition": "A number that scales how far each update moves the parameters.",
+			"why": null
+		},
+		"epoch": {
+			"term": "Epoch",
+			"abbr": null,
+			"definition": "One full pass through the training data.",
+			"why": null
+		},
+		"batchg": {
+			"term": "Minibatch",
+			"abbr": null,
+			"definition": "The small group of examples used to estimate one gradient.",
+			"why": null
+		},
+		"linear": {
+			"term": "Linear scaling rule",
+			"abbr": null,
+			"definition": "When the minibatch is multiplied by k, multiply the learning rate by k too.",
+			"why": "The paper's main recipe."
+		},
+		"warmup": {
+			"term": "Warm-up",
+			"abbr": null,
+			"definition": "Starting with a small learning rate and raising it gradually over the first few epochs.",
+			"why": null
+		},
+		"dataparallel": {
+			"term": "Data parallelism",
+			"abbr": null,
+			"definition": "Splitting a minibatch across many workers that each compute gradients on their share and then average them.",
+			"why": null
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": null,
+			"definition": "A dataset of over a million labelled images used as a standard benchmark for vision models.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"eta": {
+			"name": "Learning rate",
+			"tex": "\\eta",
+			"meaning": "Base learning rate for the reference batch.",
+			"shape": "scalar",
+			"analogy": "Reference stride."
+		},
+		"k": {
+			"name": "Scale factor",
+			"tex": "k",
+			"meaning": "How many times larger the new minibatch is than the reference.",
+			"shape": "scalar",
+			"analogy": "The multiplier."
+		},
+		"n": {
+			"name": "Reference batch",
+			"tex": "n",
+			"meaning": "The reference minibatch size, 256 in the paper.",
+			"shape": "integer",
+			"analogy": "The starting crowd size."
+		},
+		"t": {
+			"name": "Warm-up progress",
+			"tex": "t",
+			"meaning": "Current iteration during warm-up.",
+			"shape": "integer",
+			"analogy": "The clock."
+		},
+		"T": {
+			"name": "Warm-up length",
+			"tex": "T",
+			"meaning": "Number of iterations over which warm-up lasts, five epochs.",
+			"shape": "integer",
+			"analogy": "How long to ramp up."
+		},
+		"etat": {
+			"name": "Warm-up rate",
+			"tex": "\\eta_t",
+			"meaning": "Learning rate used at iteration t of warm-up.",
+			"shape": "scalar",
+			"analogy": "The ramping stride."
+		}
+	},
+	"equations": {
+		"scale": {
+			"number": 1,
+			"caption": "Linear scaling",
+			"tex": "\\htmlClass{s-eta}{\\eta_{\\text{new}}}=\\htmlClass{s-k}{k}\\,\\htmlClass{s-eta}{\\eta},\\qquad \\text{batch}=\\htmlClass{s-k}{k}\\,\\htmlClass{s-n}{n}",
+			"plain": "Multiply the batch by k and the learning rate by the same number.",
+			"symbols": ["eta", "k", "n"],
+			"inPaper": "With batch 256 and rate 0.1 as the reference, batch 8192 gets rate 3.2. The idea is that k small steps of a small batch are about one big step of a k-times larger batch."
+		},
+		"warm": {
+			"number": 2,
+			"caption": "Gradual warm-up",
+			"tex": "\\htmlClass{s-etat}{\\eta_t}=\\eta+\\frac{\\htmlClass{s-t}{t}}{\\htmlClass{s-T}{T}}\\left(\\htmlClass{s-k}{k}\\eta-\\eta\\right),\\quad t\\le \\htmlClass{s-T}{T}",
+			"plain": "Ramp the rate in a straight line from the reference value to the scaled value.",
+			"symbols": ["etat", "t", "T", "k"],
+			"inPaper": "A big rate is unstable while the network is changing fast right after initialisation. Ramping over about five epochs avoids that, and after it the usual step schedule resumes."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Using bigger {{batchg|minibatches}} with {{dataparallel|data parallelism}} should speed training, but accuracy tends to drop once the batch passes a few thousand."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "linear",
+			"title": "Scaling the learning rate",
+			"paragraphs": [
+				"The authors argue that the {{linear|linear scaling rule}} keeps {{sgd}} behaviour similar when the batch grows. It holds as long as the weights change slowly between steps."
+			],
+			"equation": "scale",
+			"callout": null
+		},
+		{
+			"id": "warmup",
+			"title": "Warming up",
+			"paragraphs": [
+				"Early in training the weights move fast, so the rule breaks. A gradual {{warmup|warm-up}} over the first {{epoch|epochs}} fixes it."
+			],
+			"equation": "warm",
+			"callout": "Constant warm-up is worse than the gradual ramp."
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"With batch 8192 on 256 GPUs, ResNet-50 trains on {{imagenet}} in one hour with the same accuracy as batch 256.",
+				"Accuracy degrades only once the batch exceeds about 8K, which marks the limit of the recipe."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

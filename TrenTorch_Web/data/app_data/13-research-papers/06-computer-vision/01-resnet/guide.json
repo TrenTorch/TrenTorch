@@ -1,0 +1,164 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "Letting layers learn a correction to their input, via identity shortcuts, makes networks over 100 layers trainable.",
+	"problem": "Deeper plain networks got worse, even on training data.",
+	"idea": "Each block learns F(x) and outputs F(x) + x.",
+	"result": "152-layer nets won ImageNet 2015 with a lower error than VGG.",
+	"prerequisites": [
+		{
+			"id": "cnn",
+			"title": "Convolutional networks",
+			"revision": "A convolution slides small learned filters over an image to detect patterns. Stacking layers builds from edges to objects."
+		},
+		{
+			"id": "backprop",
+			"title": "Backpropagation & gradients",
+			"revision": "Gradients flow backwards through every layer to update weights. In very deep stacks they can shrink or blow up."
+		},
+		{
+			"id": "imagenet",
+			"title": "Image classification",
+			"revision": "A classifier maps an image to one of many labels. ImageNet is the standard benchmark, scored by top-5 error."
+		}
+	],
+	"glossary": {
+		"degradation": {
+			"term": "Degradation problem",
+			"abbr": null,
+			"definition": "Adding layers to a plain network makes training error rise, even though extra layers could in principle copy a shallower net.",
+			"why": "The motivating puzzle of the paper."
+		},
+		"residual": {
+			"term": "Residual function",
+			"abbr": null,
+			"definition": "What a block must add to its input, F(x) = H(x) − x, instead of the full desired output H(x).",
+			"why": null
+		},
+		"shortcut": {
+			"term": "Shortcut connection",
+			"abbr": null,
+			"definition": "A path that skips one or more layers and carries the input straight forward to be added to their output.",
+			"why": null
+		},
+		"identity": {
+			"term": "Identity mapping",
+			"abbr": null,
+			"definition": "A function that returns its input unchanged.",
+			"why": "If the best layer is \"do nothing\", the block only has to push F toward zero."
+		},
+		"bottleneck": {
+			"term": "Bottleneck block",
+			"abbr": null,
+			"definition": "A three-layer block that shrinks channels with a 1×1 convolution, does a 3×3 convolution, then expands again with a 1×1, saving computation.",
+			"why": null
+		},
+		"batchnorm": {
+			"term": "Batch normalization",
+			"abbr": null,
+			"definition": "Rescales each layer's activations to a steady mean and spread across a batch, which keeps deep training stable.",
+			"why": null
+		},
+		"vanish": {
+			"term": "Vanishing gradient",
+			"abbr": null,
+			"definition": "Gradients become tiny as they travel back through many layers, so early layers barely learn.",
+			"why": "Batch normalization already tames this; degradation is a different, optimization problem."
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": null,
+			"definition": "About 1.28 million training photos in 1,000 classes, the benchmark behind the ILSVRC challenge.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "Block input",
+			"tex": "x",
+			"meaning": "Features entering the block, carried unchanged along the shortcut.",
+			"shape": "tensor, C × H × W",
+			"analogy": "The original draft."
+		},
+		"F": {
+			"name": "Residual branch",
+			"tex": "F(x, \\{W_i\\})",
+			"meaning": "What the stacked layers compute from x, a learned correction.",
+			"shape": "tensor, same as x",
+			"analogy": "The editor's red pen marks."
+		},
+		"y": {
+			"name": "Block output",
+			"tex": "y",
+			"meaning": "The input plus the learned correction.",
+			"shape": "tensor, same as x",
+			"analogy": "The revised draft."
+		},
+		"Ws": {
+			"name": "Projection matrix",
+			"tex": "W_s",
+			"meaning": "A 1×1 convolution that matches the shortcut's channels when shapes differ.",
+			"shape": "matrix, C_out × C_in",
+			"analogy": "An adapter plug."
+		}
+	},
+	"equations": {
+		"res": {
+			"number": 1,
+			"caption": "Residual block",
+			"tex": "\\htmlClass{s-y}{y}=\\htmlClass{s-F}{\\mathcal{F}}(\\htmlClass{s-x}{x},\\{W_i\\})+\\htmlClass{s-x}{x}",
+			"plain": "The block outputs its input plus whatever correction the layers learn.",
+			"symbols": ["y", "F", "x"],
+			"inPaper": "If the ideal block is close to identity, the layers only need to drive F toward zero, which is far easier than fitting an identity from scratch. The shortcut costs no parameters, and gradients flow straight through it."
+		},
+		"proj": {
+			"number": 2,
+			"caption": "Projection shortcut",
+			"tex": "\\htmlClass{s-y}{y}=\\htmlClass{s-F}{\\mathcal{F}}(\\htmlClass{s-x}{x},\\{W_i\\})+\\htmlClass{s-Ws}{W_s}\\htmlClass{s-x}{x}",
+			"plain": "When input and output sizes differ, the shortcut first passes through a matrix that matches them.",
+			"symbols": ["y", "F", "x", "Ws"],
+			"inPaper": "At the points where the network doubles its channels and halves the map size, the shortcut cannot be a pure identity. A 1×1 projection (or zero padding) aligns shapes so the addition still works."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Deeper got worse",
+			"paragraphs": [
+				"Depth helps recognition, yet beyond a point plain stacks suffer the {{degradation}}: even training error climbs. This is not {{vanish|vanishing gradients}} nor overfitting.",
+				"A deeper net could copy a shallow one and set the extra layers to an {{identity}}, so a solver evidently struggles to find that solution."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Learn the residual",
+			"paragraphs": [
+				"Instead of asking layers to fit the desired mapping directly, the authors have them fit a {{residual}} and add the input back through a {{shortcut}}. Pushing a correction to zero is easier than building an identity from nonlinear layers."
+			],
+			"equation": "res",
+			"callout": "The shortcut adds no parameters and almost no computation."
+		},
+		{
+			"id": "arch",
+			"title": "Building the networks",
+			"paragraphs": [
+				"Networks of 18 to 152 layers stack these blocks, with {{batchnorm}} after each convolution. The deepest use the {{bottleneck}} design to keep cost down.",
+				"When a block changes channel count, a $1\\times1$ projection adapts the shortcut; otherwise plain identity is used."
+			],
+			"equation": "proj",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"On {{imagenet}}, deeper residual nets steadily beat shallower ones, reversing the degradation seen in plain nets. An ensemble won ILSVRC 2015, and the idea also carried to CIFAR-10 and to detection and segmentation.",
+				"Even a 1202-layer net trains on CIFAR-10, though it overfits slightly."
+			],
+			"equation": null,
+			"callout": "Almost every modern deep network keeps some form of skip connection."
+		}
+	]
+}

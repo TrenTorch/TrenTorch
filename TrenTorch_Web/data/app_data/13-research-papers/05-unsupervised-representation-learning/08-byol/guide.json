@@ -1,0 +1,204 @@
+{
+	"readMinutes": 17,
+	"level": "Advanced",
+	"summary": "A network learns by predicting the output of a slowly updated copy of itself on another view, with no negative pairs.",
+	"problem": "Contrastive methods need many negatives and large batches.",
+	"idea": "Predict a moving target network output, and let the predictor asymmetry avoid collapse.",
+	"result": "State-of-the-art linear accuracy without any negative examples.",
+	"prerequisites": [
+		{
+			"id": "contrastp",
+			"title": "Contrastive learning",
+			"revision": "Matching views are pulled together and different images are pushed apart. It normally needs many negatives."
+		},
+		{
+			"id": "collapsep",
+			"title": "Representation collapse",
+			"revision": "A network that outputs the same vector for every input has trivially matching views. Methods must prevent this."
+		},
+		{
+			"id": "emap",
+			"title": "Exponential moving average",
+			"revision": "A weight copy that moves slowly towards another network. Each step blends in a small share of the new weights."
+		},
+		{
+			"id": "cosp",
+			"title": "Cosine similarity",
+			"revision": "The cosine of the angle between two vectors. Equals the dot product after normalising."
+		}
+	],
+	"glossary": {
+		"online": {
+			"term": "Online network",
+			"abbr": null,
+			"definition": "The network trained by gradient descent. It includes an encoder, a projector and a predictor.",
+			"why": null
+		},
+		"target": {
+			"term": "Target network",
+			"abbr": null,
+			"definition": "A copy of the online network updated as a moving average, whose outputs are the regression targets.",
+			"why": null
+		},
+		"predictor": {
+			"term": "Predictor",
+			"abbr": null,
+			"definition": "A small head on the online side only, that tries to guess the target projection.",
+			"why": "Its asymmetry helps stop collapse."
+		},
+		"collapse": {
+			"term": "Collapse",
+			"abbr": null,
+			"definition": "A degenerate solution where every input gets the same output.",
+			"why": null
+		},
+		"ema": {
+			"term": "Exponential moving average",
+			"abbr": null,
+			"definition": "A running blend where the old value keeps most of its weight and the new value is added in small amounts.",
+			"why": null
+		},
+		"stopgrad": {
+			"term": "Stop-gradient",
+			"abbr": null,
+			"definition": "Treating a value as a constant, so no gradient flows through it.",
+			"why": null
+		},
+		"views": {
+			"term": "Augmented views",
+			"abbr": null,
+			"definition": "Two randomly altered versions of one image, such as crops with colour changes.",
+			"why": null
+		},
+		"bootstrap": {
+			"term": "Bootstrapping",
+			"abbr": null,
+			"definition": "Using the model own earlier outputs as the learning target.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"q": {
+			"name": "Prediction",
+			"tex": "q_\\theta(z_\\theta)",
+			"meaning": "Online prediction of the target projection.",
+			"shape": "vector, length d",
+			"analogy": "The guess."
+		},
+		"zt": {
+			"name": "Target projection",
+			"tex": "z'_\\xi",
+			"meaning": "Projection from the target network for the other view.",
+			"shape": "vector, length d",
+			"analogy": "The answer key."
+		},
+		"xi": {
+			"name": "Target weights",
+			"tex": "\\xi",
+			"meaning": "Parameters of the target network.",
+			"shape": "set of tensors",
+			"analogy": "The slow copy."
+		},
+		"th": {
+			"name": "Online weights",
+			"tex": "\\theta",
+			"meaning": "Parameters of the online network.",
+			"shape": "set of tensors",
+			"analogy": "The learner."
+		},
+		"tau": {
+			"name": "Decay",
+			"tex": "\\tau",
+			"meaning": "How much of the old target is kept. Starts near 0.996.",
+			"shape": "scalar near 1",
+			"analogy": "Inertia."
+		},
+		"v": {
+			"name": "View one",
+			"tex": "v",
+			"meaning": "First augmented view.",
+			"shape": "image",
+			"analogy": "Cropped photo A."
+		},
+		"vp": {
+			"name": "View two",
+			"tex": "v'",
+			"meaning": "Second augmented view.",
+			"shape": "image",
+			"analogy": "Cropped photo B."
+		}
+	},
+	"equations": {
+		"loss": {
+			"number": 1,
+			"caption": "BYOL loss",
+			"tex": "\\mathcal{L}_{\\theta,\\xi}=2-2\\,\\frac{\\langle \\htmlClass{s-q}{q_\\theta(z_\\theta)},\\,\\htmlClass{s-zt}{z'_\\xi}\\rangle}{\\lVert \\htmlClass{s-q}{q_\\theta(z_\\theta)}\\rVert\\,\\lVert \\htmlClass{s-zt}{z'_\\xi}\\rVert}",
+			"plain": "The error is small when the prediction and the target point the same way.",
+			"symbols": ["q", "zt"],
+			"inPaper": "This is the squared distance between normalised vectors. Gradients only flow through the prediction, so the target acts as a fixed answer for each step."
+		},
+		"ema": {
+			"number": 2,
+			"caption": "Target update",
+			"tex": "\\htmlClass{s-xi}{\\xi}\\leftarrow \\htmlClass{s-tau}{\\tau}\\,\\htmlClass{s-xi}{\\xi}+(1-\\htmlClass{s-tau}{\\tau})\\,\\htmlClass{s-th}{\\theta}",
+			"plain": "The target weights follow the online weights slowly.",
+			"symbols": ["xi", "tau", "th"],
+			"inPaper": "The moving target is what makes this bootstrapping stable. The decay is raised towards one over training to slow the target further."
+		},
+		"sym": {
+			"number": 3,
+			"caption": "Symmetric loss",
+			"tex": "\\mathcal{L}^{\\text{BYOL}}=\\mathcal{L}_{\\theta,\\xi}(\\htmlClass{s-v}{v},\\htmlClass{s-vp}{v'})+\\mathcal{L}_{\\theta,\\xi}(\\htmlClass{s-vp}{v'},\\htmlClass{s-v}{v})",
+			"plain": "Run the prediction in both directions and add the two losses.",
+			"symbols": ["v", "vp"],
+			"inPaper": "Each view acts once as the online input and once as the target input. That doubles the training signal from every pair."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Contrastive methods on {{views|augmented views}} need negatives to prevent {{collapse}}, which means large batches or memory. The authors ask whether negatives are needed at all."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "arch",
+			"title": "Two networks",
+			"paragraphs": [
+				"An {{online}} network is trained to predict the output of a {{target}} network on another view. The {{predictor}} sits only on the online side."
+			],
+			"equation": "loss",
+			"callout": null
+		},
+		{
+			"id": "ema",
+			"title": "A moving target",
+			"paragraphs": [
+				"The target is an {{ema}} of the online weights. A {{stopgrad}} keeps gradients out of it, and this {{bootstrap|bootstrapping}} avoids a constant solution."
+			],
+			"equation": "ema",
+			"callout": null
+		},
+		{
+			"id": "sym",
+			"title": "Symmetrising",
+			"paragraphs": [
+				"Each step swaps the two views and adds the losses, so every pair is used twice."
+			],
+			"equation": "sym",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"BYOL reached higher linear accuracy than contrastive baselines and is less sensitive to augmentation choices and batch size. Why it avoids collapse is argued empirically rather than proved."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

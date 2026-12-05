@@ -1,0 +1,183 @@
+{
+	"readMinutes": 18,
+	"level": "Intermediate",
+	"summary": "Normalizing across the features of a single example, rather than across a batch, stabilises recurrent and other networks without depending on batch size.",
+	"problem": "Batch statistics are awkward for recurrent nets and tiny batches.",
+	"idea": "Normalize over each example's own features.",
+	"result": "Faster training of recurrent models; identical train and test behaviour.",
+	"prerequisites": [
+		{
+			"id": "bn",
+			"title": "Batch normalization",
+			"revision": "Standardises each feature using the mean and variance of a mini-batch. It depends on the batch composition."
+		},
+		{
+			"id": "rnn",
+			"title": "Recurrent networks",
+			"revision": "A network that reads a sequence one step at a time, reusing the same weights and passing a hidden state forward."
+		},
+		{
+			"id": "stats",
+			"title": "Mean & variance",
+			"revision": "Mean is the average, variance the average squared deviation. Standardising removes both effects."
+		}
+	],
+	"glossary": {
+		"layernorm": {
+			"term": "Layer normalization",
+			"abbr": null,
+			"definition": "Standardising all the inputs to one layer using statistics computed from a single example.",
+			"why": null
+		},
+		"bn": {
+			"term": "Batch normalization",
+			"abbr": null,
+			"definition": "Standardising each feature across the examples of a mini-batch.",
+			"why": "The method layer normalization replaces."
+		},
+		"rnn": {
+			"term": "Recurrent neural network",
+			"abbr": null,
+			"definition": "A model for sequences that carries a hidden state from one step to the next.",
+			"why": "Where batch statistics are hardest to apply."
+		},
+		"hidden": {
+			"term": "Hidden units",
+			"abbr": null,
+			"definition": "The neurons of a middle layer.",
+			"why": null
+		},
+		"gain": {
+			"term": "Gain and bias",
+			"abbr": null,
+			"definition": "Learned per-unit scale and offset applied after normalization.",
+			"why": null
+		},
+		"lstm": {
+			"term": "LSTM",
+			"abbr": "Long Short-Term Memory",
+			"definition": "A recurrent unit with gates that control what to remember and forget.",
+			"why": "Used in several of the paper's experiments."
+		},
+		"minibatch": {
+			"term": "Mini-batch",
+			"abbr": null,
+			"definition": "A small group of training examples processed together.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"a": {
+			"name": "Summed inputs",
+			"tex": "a",
+			"meaning": "Weighted inputs of all hidden units in a layer for one example.",
+			"shape": "vector, length H",
+			"analogy": "Everyone's raw scores."
+		},
+		"H": {
+			"name": "Layer width",
+			"tex": "H",
+			"meaning": "Number of hidden units.",
+			"shape": "scalar",
+			"analogy": "Head count."
+		},
+		"mu": {
+			"name": "Mean",
+			"tex": "\\mu",
+			"meaning": "Average of the summed inputs of this layer.",
+			"shape": "scalar",
+			"analogy": "Class average."
+		},
+		"sg": {
+			"name": "Standard deviation",
+			"tex": "\\sigma",
+			"meaning": "Spread of the summed inputs of this layer.",
+			"shape": "scalar",
+			"analogy": "Class spread."
+		},
+		"g": {
+			"name": "Gain",
+			"tex": "g",
+			"meaning": "Learned scale per unit.",
+			"shape": "vector, length H",
+			"analogy": "Volume knobs."
+		},
+		"b": {
+			"name": "Bias",
+			"tex": "b",
+			"meaning": "Learned shift per unit.",
+			"shape": "vector, length H",
+			"analogy": "Baseline offsets."
+		},
+		"h": {
+			"name": "Output",
+			"tex": "h",
+			"meaning": "Normalized output of the layer.",
+			"shape": "vector, length H",
+			"analogy": "Re-scaled scores."
+		}
+	},
+	"equations": {
+		"stats": {
+			"number": 1,
+			"caption": "Per-example statistics",
+			"tex": "\\htmlClass{s-mu}{\\mu}=\\frac{1}{\\htmlClass{s-H}{H}}\\sum_{i=1}^{\\htmlClass{s-H}{H}}\\htmlClass{s-a}{a_i},\\qquad \\htmlClass{s-sg}{\\sigma}=\\sqrt{\\frac{1}{\\htmlClass{s-H}{H}}\\sum_{i=1}^{\\htmlClass{s-H}{H}}(\\htmlClass{s-a}{a_i}-\\htmlClass{s-mu}{\\mu})^2}",
+			"plain": "Average and spread are taken over the units of one layer for one example.",
+			"symbols": ["mu", "H", "a", "sg"],
+			"inPaper": "The statistics use only the example in front of the model, never the other batch members. That makes the same computation valid at training and test time, and for any batch size, even one."
+		},
+		"norm": {
+			"number": 2,
+			"caption": "Normalize and rescale",
+			"tex": "\\htmlClass{s-h}{h}=\\htmlClass{s-g}{g}\\odot\\frac{\\htmlClass{s-a}{a}-\\htmlClass{s-mu}{\\mu}}{\\htmlClass{s-sg}{\\sigma}}+\\htmlClass{s-b}{b}",
+			"plain": "Standardise the layer using its own statistics, then apply a learned scale and shift.",
+			"symbols": ["h", "g", "a", "mu", "sg", "b"],
+			"inPaper": "As in batch normalization, the learned gain and bias keep the layer expressive. In recurrent models it is applied at every time step, which stabilises the hidden-state dynamics."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Where batch normalization struggles",
+			"paragraphs": [
+				"{{bn}} needs reasonably large {{minibatch|mini-batches}} and different statistics per time step in a {{rnn}}, which is awkward and noisy."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Normalize across units",
+			"paragraphs": [
+				"Instead of averaging over examples, {{layernorm}} averages over the {{hidden|hidden units}} of one layer. Each example is handled independently."
+			],
+			"equation": "stats",
+			"callout": null
+		},
+		{
+			"id": "method",
+			"title": "The transform",
+			"paragraphs": ["After standardising, a learned {{gain}} restores flexibility."],
+			"equation": "norm",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Experiments",
+			"paragraphs": [
+				"The authors test on image-sentence ranking, question answering, language modelling and handwriting generation, mostly with {{lstm|LSTMs}}. Models converge faster than the baselines, and often generalise as well or better."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "takeaways",
+			"title": "Takeaways",
+			"paragraphs": [
+				"Because it ignores the batch entirely, layer normalization became the default in Transformers and other sequence models."
+			],
+			"equation": null,
+			"callout": "Choose it when batches are small or variable."
+		}
+	]
+}

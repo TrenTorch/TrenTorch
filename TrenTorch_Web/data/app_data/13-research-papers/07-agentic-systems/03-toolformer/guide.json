@@ -1,0 +1,163 @@
+{
+	"readMinutes": 18,
+	"level": "Intermediate",
+	"summary": "A language model labels its own training text with tool calls and keeps only the ones that make later words easier to predict.",
+	"problem": "Models are poor at exact facts, maths and dates, and tool use usually needs human labels.",
+	"idea": "Sample calls, run them, keep those that cut the loss.",
+	"result": "Zero-shot gains on many tasks with the language skills intact.",
+	"prerequisites": [
+		{
+			"id": "lmloss",
+			"title": "Language model loss",
+			"revision": "The average surprise of the model at the true next words. Lower means better prediction."
+		},
+		{
+			"id": "apis",
+			"title": "APIs",
+			"revision": "A function exposed by name with arguments, returning a result. Calculators and search are examples."
+		},
+		{
+			"id": "finetune",
+			"title": "Fine-tuning",
+			"revision": "Continuing training on a new dataset so the model adopts a behaviour."
+		},
+		{
+			"id": "selfsup",
+			"title": "Self-supervision",
+			"revision": "Creating training signal from the data itself instead of human labels."
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Language model",
+			"abbr": null,
+			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
+			"why": null
+		},
+		"tool": {
+			"term": "Tool",
+			"abbr": null,
+			"definition": "An outside program the model can call, such as a calculator, search engine or API.",
+			"why": null
+		},
+		"apicall": {
+			"term": "API call",
+			"abbr": null,
+			"definition": "A request naming a tool and its arguments, such as Calculator(400/1400).",
+			"why": null
+		},
+		"annotation": {
+			"term": "Annotation",
+			"abbr": null,
+			"definition": "A call plus its result inserted into the text as a label.",
+			"why": null
+		},
+		"loss": {
+			"term": "Loss",
+			"abbr": null,
+			"definition": "A number measuring how badly the model predicts the true text. Training tries to lower it.",
+			"why": "The test that decides whether a call is kept."
+		},
+		"finetune": {
+			"term": "Fine-tuning",
+			"abbr": null,
+			"definition": "Continuing training on a chosen dataset so the model picks up a new behaviour.",
+			"why": "Applied to text that now contains the kept calls."
+		},
+		"threshold": {
+			"term": "Threshold",
+			"abbr": null,
+			"definition": "A cutoff value. Something passes only if it clears the cutoff.",
+			"why": null
+		},
+		"zeroshot": {
+			"term": "Zero-shot",
+			"abbr": null,
+			"definition": "Doing a task with no examples of it in the prompt.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"lm": {
+			"name": "Loss without call",
+			"tex": "L^{-}",
+			"meaning": "Loss on the following words with no call, or with the call but no result.",
+			"shape": "scalar",
+			"analogy": "How hard the next words were on their own."
+		},
+		"lp": {
+			"name": "Loss with call",
+			"tex": "L^{+}",
+			"meaning": "Loss on the following words when the call and its result appear first.",
+			"shape": "scalar",
+			"analogy": "How hard they are with the tool's answer in hand."
+		},
+		"tau": {
+			"name": "Margin",
+			"tex": "\\tau",
+			"meaning": "Minimum improvement a call must give to be kept.",
+			"shape": "scalar",
+			"analogy": "The bar the tool must clear to earn its place."
+		}
+	},
+	"equations": {
+		"keep": {
+			"number": 1,
+			"caption": "Keep useful calls",
+			"tex": "\\htmlClass{s-lm}{L^{-}}-\\htmlClass{s-lp}{L^{+}}\\ \\ge\\ \\htmlClass{s-tau}{\\tau}",
+			"plain": "A call stays only if having its result lowers the loss by at least the margin.",
+			"symbols": ["lm", "lp", "tau"],
+			"inPaper": "The model proposes many calls at many positions and executes them. This test turns the raw proposals into a clean dataset, because a call that does not help predict the next words is dropped. No human decides which calls are useful."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"{{llm|Language models}} write fluently but fumble exact arithmetic, recent facts and dates. A {{tool}} could help, but earlier methods needed many human-labelled examples or fixed tasks."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "The idea: self-taught tools",
+			"paragraphs": [
+				"Toolformer asks the model itself to sample candidate {{apicall|API calls}} inside ordinary text, using a few demonstrations per tool. Each call is formatted with its arguments and result as an {{annotation}}.",
+				"Inserting a call means splicing that annotation into the text at the chosen position."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "filter",
+			"title": "Keeping only helpful calls",
+			"paragraphs": [
+				"Every call is executed. The model's {{loss}} on the words after the call is compared with and without the result in front of it.",
+				"The call survives only when the gain clears a {{threshold}}."
+			],
+			"equation": "keep",
+			"callout": null
+		},
+		{
+			"id": "train",
+			"title": "Training and use",
+			"paragraphs": [
+				"The kept calls form a new dataset, and the model is {{finetune|fine-tuned}} on it with the usual objective, so its architecture is unchanged.",
+				"At inference, when the model writes a call it pauses, the real tool runs, and the result is pasted in before it continues."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"With tools such as a calculator, search, a calendar, a translator and question answering, a 6.7B model improved a lot {{zeroshot|zero-shot}} and often matched much larger models, without losing its language modelling ability."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

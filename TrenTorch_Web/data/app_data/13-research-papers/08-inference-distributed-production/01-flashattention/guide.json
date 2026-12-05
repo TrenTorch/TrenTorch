@@ -1,0 +1,229 @@
+{
+	"readMinutes": 22,
+	"level": "Advanced",
+	"summary": "Exact attention can run several times faster if the computation is tiled so the huge score matrix never travels to slow GPU memory.",
+	"problem": "Standard attention is limited by memory traffic, not arithmetic.",
+	"idea": "Process attention in tiles inside fast memory, merging softmax pieces on the fly.",
+	"result": "Faster training, far less memory, and workable long sequences.",
+	"prerequisites": [
+		{
+			"id": "attn",
+			"title": "Scaled dot-product attention",
+			"revision": "Queries are compared with keys, the scores go through a softmax, and the result weights the values. The score matrix has one entry per pair of tokens."
+		},
+		{
+			"id": "gpumem",
+			"title": "GPU memory hierarchy",
+			"revision": "A GPU has big slow main memory and tiny fast on-chip memory. Moving data between them often costs more time than the arithmetic itself."
+		},
+		{
+			"id": "softmax",
+			"title": "Numerically stable softmax",
+			"revision": "Subtracting the row maximum before exponentiating prevents overflow without changing the answer."
+		},
+		{
+			"id": "matmul",
+			"title": "Matrix multiplication",
+			"revision": "Multiplying blocks of two matrices and adding the partial products gives the full product."
+		}
+	],
+	"glossary": {
+		"attention": {
+			"term": "Attention",
+			"abbr": null,
+			"definition": "Each position compares its query with every key, turns the scores into weights, and takes a weighted average of the values.",
+			"why": null
+		},
+		"hbm": {
+			"term": "HBM",
+			"abbr": "High Bandwidth Memory",
+			"definition": "The large but comparatively slow main memory on a GPU, where tensors normally live.",
+			"why": "Where the full score matrix used to be written and re-read."
+		},
+		"membound": {
+			"term": "Memory-bound",
+			"abbr": null,
+			"definition": "Limited by how fast data can be moved, not by how fast the chip can calculate.",
+			"why": null
+		},
+		"sram": {
+			"term": "SRAM",
+			"abbr": "Static Random-Access Memory",
+			"definition": "Tiny, very fast memory on the GPU chip itself. Reading it is far cheaper than reading main memory.",
+			"why": "Where each tile of attention is now computed."
+		},
+		"tiling": {
+			"term": "Tiling",
+			"abbr": null,
+			"definition": "Cutting a big computation into small blocks that fit in fast memory, then processing one block at a time.",
+			"why": null
+		},
+		"kernel": {
+			"term": "Kernel",
+			"abbr": null,
+			"definition": "One program launched on the GPU. Fusing several steps into one kernel avoids writing results back to memory in between.",
+			"why": null
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "Turns a list of scores into positive weights that sum to 1, by exponentiating each and dividing by the total.",
+			"why": null
+		},
+		"flop": {
+			"term": "FLOP",
+			"abbr": "Floating-point operation",
+			"definition": "One addition or multiplication of decimal numbers. Used to count how much arithmetic a method needs.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"Q": {
+			"name": "Queries",
+			"tex": "Q",
+			"meaning": "What each token is looking for.",
+			"shape": "matrix, N × d",
+			"analogy": "Questions on index cards."
+		},
+		"K": {
+			"name": "Keys",
+			"tex": "K",
+			"meaning": "What each token offers for matching.",
+			"shape": "matrix, N × d",
+			"analogy": "Labels on the filing cabinet."
+		},
+		"V": {
+			"name": "Values",
+			"tex": "V",
+			"meaning": "The content that gets averaged.",
+			"shape": "matrix, N × d",
+			"analogy": "The files inside."
+		},
+		"d": {
+			"name": "Head size",
+			"tex": "d",
+			"meaning": "Width of each query and key vector.",
+			"shape": "scalar",
+			"analogy": "How long each card is."
+		},
+		"O": {
+			"name": "Output",
+			"tex": "O",
+			"meaning": "The attention result for every token.",
+			"shape": "matrix, N × d",
+			"analogy": "The blended answer."
+		},
+		"m": {
+			"name": "Running max",
+			"tex": "m",
+			"meaning": "Largest score seen so far in a row.",
+			"shape": "scalar per row",
+			"analogy": "Tallest bar so far."
+		},
+		"mt": {
+			"name": "Tile max",
+			"tex": "\\tilde m",
+			"meaning": "Largest score in the new tile.",
+			"shape": "scalar per row",
+			"analogy": "Tallest bar in this batch."
+		},
+		"mn": {
+			"name": "Merged max",
+			"tex": "m^{\\text{new}}",
+			"meaning": "Larger of the two maxima.",
+			"shape": "scalar per row",
+			"analogy": "Tallest bar overall."
+		},
+		"l": {
+			"name": "Running sum",
+			"tex": "\\ell",
+			"meaning": "Sum of exponentials so far, relative to its max.",
+			"shape": "scalar per row",
+			"analogy": "Running total of weights."
+		},
+		"lt": {
+			"name": "Tile sum",
+			"tex": "\\tilde \\ell",
+			"meaning": "Sum of exponentials in the new tile, relative to its own max.",
+			"shape": "scalar per row",
+			"analogy": "Total of this batch."
+		},
+		"ln": {
+			"name": "Merged sum",
+			"tex": "\\ell^{\\text{new}}",
+			"meaning": "Sum over both parts, relative to the merged max.",
+			"shape": "scalar per row",
+			"analogy": "Combined total."
+		}
+	},
+	"equations": {
+		"att": {
+			"number": 1,
+			"caption": "Attention output",
+			"tex": "\\htmlClass{s-O}{O}=\\mathrm{softmax}\\!\\left(\\frac{\\htmlClass{s-Q}{Q}\\htmlClass{s-K}{K}^{\\top}}{\\sqrt{\\htmlClass{s-d}{d}}}\\right)\\htmlClass{s-V}{V}",
+			"plain": "Score every query against every key, normalise each row, and use the result to average the values.",
+			"symbols": ["O", "Q", "K", "d", "V"],
+			"inPaper": "This is the exact quantity FlashAttention computes, with no approximation. The cost it attacks is writing and re-reading the full score matrix, whose size grows with the square of the sequence length."
+		},
+		"merge": {
+			"number": 2,
+			"caption": "Merge softmax parts",
+			"tex": "\\htmlClass{s-mn}{m^{\\text{new}}}=\\max(\\htmlClass{s-m}{m},\\htmlClass{s-mt}{\\tilde m}),\\quad \\htmlClass{s-ln}{\\ell^{\\text{new}}}=e^{\\htmlClass{s-m}{m}-\\htmlClass{s-mn}{m^{\\text{new}}}}\\htmlClass{s-l}{\\ell}+e^{\\htmlClass{s-mt}{\\tilde m}-\\htmlClass{s-mn}{m^{\\text{new}}}}\\htmlClass{s-lt}{\\tilde \\ell}",
+			"plain": "Two partial softmax totals combine exactly once each is rescaled to the larger maximum.",
+			"symbols": ["mn", "m", "mt", "ln", "l", "lt"],
+			"inPaper": "This is what lets a softmax be computed one tile at a time. The kernel keeps only two numbers per row and rescales earlier work when a bigger score appears, so the final answer matches ordinary attention."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem: memory traffic",
+			"paragraphs": [
+				"{{attention}} is slow on long inputs partly because of arithmetic, but mostly because the full score matrix is written to {{hbm}} and read back several times. That makes it {{membound}}.",
+				"Earlier fast-attention methods cut arithmetic but often did not make real runs faster, because they ignored this data movement."
+			],
+			"equation": "att",
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "The idea: tile and fuse",
+			"paragraphs": [
+				"The authors compute attention block by block in {{sram}}. They use {{tiling}} and a single fused {{kernel}}, so scores for a block are produced, used and discarded without ever being stored in full.",
+				"The catch is that a {{softmax}} needs a whole row before it can normalise. The trick below solves that."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "merge",
+			"title": "Online softmax merging",
+			"paragraphs": [
+				"For each row, keep a running maximum and running total. When a new tile arrives, rescale the old total to the new maximum and add the tile in.",
+				"The output block is rescaled the same way, so after the last tile it equals the exact result."
+			],
+			"equation": "merge",
+			"callout": "Exact does not mean approximate: outputs match standard attention to rounding error."
+		},
+		{
+			"id": "backward",
+			"title": "Backward pass by recomputation",
+			"paragraphs": [
+				"Training needs the score matrix for gradients, but storing it would defeat the purpose. The paper saves only the per-row statistics and recomputes the scores tile by tile during the backward pass.",
+				"Recomputing costs extra {{flop}}s yet is still faster, since arithmetic is cheap compared with memory traffic."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results and takeaways",
+			"paragraphs": [
+				"The paper reports faster training of BERT-large and GPT-2 style models, and attention memory that grows linearly with length instead of quadratically. This enables much longer contexts and gains on long-sequence tasks.",
+				"The lesson is to count memory reads and writes, not just arithmetic, when designing GPU algorithms."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

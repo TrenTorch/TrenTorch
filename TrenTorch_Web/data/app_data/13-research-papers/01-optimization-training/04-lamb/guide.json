@@ -1,0 +1,191 @@
+{
+	"readMinutes": 20,
+	"level": "Advanced",
+	"summary": "LAMB scales an Adam-style update layer by layer with a trust ratio, so BERT trains with batches of tens of thousands.",
+	"problem": "Adam and LARS both struggle on large-batch attention models like BERT.",
+	"idea": "Take the Adam direction, then rescale each layer by weight norm over update norm.",
+	"result": "BERT pretraining in 76 minutes using batch size 64K.",
+	"prerequisites": [
+		{
+			"id": "adam",
+			"title": "Adam optimizer",
+			"revision": "Adam divides a smoothed gradient by the root of a smoothed squared gradient, per parameter."
+		},
+		{
+			"id": "lars",
+			"title": "LARS trust ratio",
+			"revision": "LARS scales each layer's step by the ratio of its weight norm to its gradient norm, keeping relative changes bounded."
+		},
+		{
+			"id": "batch",
+			"title": "Batch size",
+			"revision": "The number of examples per gradient estimate. Large batches allow parallel hardware but need careful step sizes."
+		},
+		{
+			"id": "bert",
+			"title": "BERT pretraining",
+			"revision": "A large Transformer language model trained to fill in masked words. Pretraining it is expensive, so speed matters."
+		}
+	],
+	"glossary": {
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The vector of slopes that says how the loss changes when each parameter is nudged.",
+			"why": null
+		},
+		"norm": {
+			"term": "Norm",
+			"abbr": null,
+			"definition": "The overall size of a vector, the square root of the sum of its squared entries.",
+			"why": null
+		},
+		"trust": {
+			"term": "Trust ratio",
+			"abbr": null,
+			"definition": "The ratio of a layer's weight norm to the norm of its proposed update. It caps how far the layer moves relative to its size.",
+			"why": "The core of LAMB."
+		},
+		"layer": {
+			"term": "Layer-wise adaptation",
+			"abbr": null,
+			"definition": "Choosing the step size separately for each layer.",
+			"why": null
+		},
+		"bert": {
+			"term": "BERT",
+			"abbr": "Bidirectional Encoder Representations from Transformers",
+			"definition": "A Transformer language model pretrained on large text corpora and then fine-tuned for tasks.",
+			"why": "The paper's main test case."
+		},
+		"warmup": {
+			"term": "Warm-up",
+			"abbr": null,
+			"definition": "Starting with a small learning rate and raising it over the first steps.",
+			"why": null
+		},
+		"decay": {
+			"term": "Weight decay",
+			"abbr": null,
+			"definition": "Shrinking weights a little each step to curb overfitting.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"r": {
+			"name": "Adam direction",
+			"tex": "r_t",
+			"meaning": "The Adam step: corrected momentum divided by root of corrected squared-gradient average.",
+			"shape": "vector, per layer",
+			"analogy": "Where Adam would go."
+		},
+		"mh": {
+			"name": "Corrected first moment",
+			"tex": "\\hat m_t",
+			"meaning": "Smoothed gradient after bias correction.",
+			"shape": "vector",
+			"analogy": "The compass."
+		},
+		"vh": {
+			"name": "Corrected second moment",
+			"tex": "\\hat v_t",
+			"meaning": "Smoothed squared gradient after bias correction.",
+			"shape": "vector",
+			"analogy": "The bumpiness gauge."
+		},
+		"eps": {
+			"name": "Epsilon",
+			"tex": "\\epsilon",
+			"meaning": "Small safety constant.",
+			"shape": "scalar",
+			"analogy": "Cushion."
+		},
+		"w": {
+			"name": "Layer weights",
+			"tex": "x_t^{(i)}",
+			"meaning": "Weights of layer i at step t.",
+			"shape": "tensor",
+			"analogy": "The layer's position."
+		},
+		"lam": {
+			"name": "Decay strength",
+			"tex": "\\lambda",
+			"meaning": "Weight decay coefficient.",
+			"shape": "scalar",
+			"analogy": "A leash."
+		},
+		"eta": {
+			"name": "Learning rate",
+			"tex": "\\eta_t",
+			"meaning": "Global rate from the schedule.",
+			"shape": "scalar",
+			"analogy": "Overall speed."
+		},
+		"phi": {
+			"name": "Scaling function",
+			"tex": "\\phi",
+			"meaning": "Clips or passes the weight norm; the paper uses a clipped identity.",
+			"shape": "function of scalar",
+			"analogy": "A guardrail on the ratio."
+		}
+	},
+	"equations": {
+		"dir": {
+			"number": 1,
+			"caption": "Adam direction",
+			"tex": "\\htmlClass{s-r}{r_t}=\\frac{\\htmlClass{s-mh}{\\hat m_t}}{\\sqrt{\\htmlClass{s-vh}{\\hat v_t}}+\\htmlClass{s-eps}{\\epsilon}}",
+			"plain": "Divide the smoothed gradient by its typical size, as Adam does.",
+			"symbols": ["r", "mh", "vh", "eps"],
+			"inPaper": "LAMB starts from this direction rather than the raw gradient. That keeps Adam's per-parameter adaptivity, which suits Transformers, before the layer-wise rescaling."
+		},
+		"upd": {
+			"number": 2,
+			"caption": "LAMB update",
+			"tex": "\\htmlClass{s-w}{x_{t+1}^{(i)}}=\\htmlClass{s-w}{x_t^{(i)}}-\\htmlClass{s-eta}{\\eta_t}\\,\\frac{\\htmlClass{s-phi}{\\phi}(\\lVert x_t^{(i)}\\rVert)}{\\lVert \\htmlClass{s-r}{r_t^{(i)}}+\\htmlClass{s-lam}{\\lambda}x_t^{(i)}\\rVert}\\left(\\htmlClass{s-r}{r_t^{(i)}}+\\htmlClass{s-lam}{\\lambda}x_t^{(i)}\\right)",
+			"plain": "Each layer moves in its Adam-plus-decay direction, rescaled so the step is proportional to the layer's weight size.",
+			"symbols": ["w", "eta", "phi", "r", "lam"],
+			"inPaper": "The fraction is the trust ratio. It makes every layer's update a fixed relative size, so the learning rate can be raised hugely with the batch. The paper proves convergence for this scheme and uses it to cut BERT pretraining from days to 76 minutes."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Pretraining {{bert|BERT}} takes days. A bigger batch would let thousands of accelerators help, but the usual optimizers lose accuracy or diverge when the batch grows.",
+				"LARS helps convolutional networks, yet the authors find it does not carry over well to attention models."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Adam direction, layer-wise size",
+			"paragraphs": [
+				"LAMB first forms the Adam direction, then adds {{decay|weight decay}}. Next it applies {{layer|layer-wise adaptation}}, choosing the step length for each layer from the {{norm|norms}} of its weights and update."
+			],
+			"equation": "dir",
+			"callout": null
+		},
+		{
+			"id": "update",
+			"title": "The full update",
+			"paragraphs": [
+				"The {{trust|trust ratio}} means no layer can move more than a fixed fraction of its own size in one step, which stabilises very large learning rates.",
+				"A {{warmup|warm-up}} period at the start of training is still used."
+			],
+			"equation": "upd",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Using batch 64K, the authors train BERT to the same accuracy in 76 minutes, and they also show ResNet-50 on ImageNet scaling well.",
+				"They back this with a convergence analysis for the nonconvex case and compare against tuned Adam and LARS baselines."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

@@ -1,0 +1,197 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "A simple recurrent unit with two gates lets an encoder-decoder learn phrase representations for translation scoring.",
+	"problem": "Phrase-based translation needed better learned phrase features.",
+	"idea": "Use an RNN encoder-decoder with a new gated hidden unit.",
+	"result": "Adding its phrase scores improved a translation system.",
+	"prerequisites": [
+		{
+			"id": "rnn",
+			"title": "Recurrent networks",
+			"revision": "An RNN updates a hidden state as it reads each item of a sequence. The state carries memory forward."
+		},
+		{
+			"id": "sigmoid",
+			"title": "Sigmoid gates",
+			"revision": "The sigmoid squeezes numbers into 0 to 1. Multiplying by it acts like a dimmer switch."
+		},
+		{
+			"id": "smt",
+			"title": "Phrase-based translation",
+			"revision": "Classic systems translate chunks of words using tables of phrase pairs with scores."
+		},
+		{
+			"id": "hadamard",
+			"title": "Elementwise product",
+			"revision": "Multiplying vectors entry by entry lets a gate scale each coordinate separately."
+		}
+	],
+	"glossary": {
+		"gru": {
+			"term": "Gated recurrent unit",
+			"abbr": "GRU",
+			"definition": "A recurrent cell with an update gate and a reset gate that decide how much memory to keep.",
+			"why": null
+		},
+		"gate": {
+			"term": "Gate",
+			"abbr": null,
+			"definition": "A vector of numbers between 0 and 1 that scales another vector, deciding how much passes.",
+			"why": null
+		},
+		"update": {
+			"term": "Update gate",
+			"abbr": null,
+			"definition": "The gate that chooses how much of the old state is kept versus replaced.",
+			"why": "Lets the unit remember across many steps."
+		},
+		"reset": {
+			"term": "Reset gate",
+			"abbr": null,
+			"definition": "The gate that decides how much of the old state is used when proposing a new one.",
+			"why": null
+		},
+		"candidate": {
+			"term": "Candidate state",
+			"abbr": null,
+			"definition": "A proposed new memory, computed before it is mixed with the old one.",
+			"why": null
+		},
+		"hadamard": {
+			"term": "Elementwise product (⊙)",
+			"abbr": null,
+			"definition": "Multiply two vectors entry by entry.",
+			"why": null
+		},
+		"sigmoid": {
+			"term": "Sigmoid",
+			"abbr": null,
+			"definition": "A smooth function mapping any number into the range 0 to 1.",
+			"why": null
+		},
+		"phrase": {
+			"term": "Phrase table",
+			"abbr": null,
+			"definition": "A list of source and target phrase pairs with scores used by classic translation systems.",
+			"why": "The model rescores its entries."
+		},
+		"encdec": {
+			"term": "RNN encoder-decoder",
+			"abbr": null,
+			"definition": "Two recurrent nets, one reading the source into a vector, one writing the target from it.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"z": {
+			"name": "Update gate",
+			"tex": "z_t",
+			"meaning": "How much of the new candidate replaces memory at step t.",
+			"shape": "vector, entries 0 to 1",
+			"analogy": "A mixing dial."
+		},
+		"r": {
+			"name": "Reset gate",
+			"tex": "r_t",
+			"meaning": "How much old state feeds the candidate.",
+			"shape": "vector, entries 0 to 1",
+			"analogy": "A forget-the-past dial."
+		},
+		"h": {
+			"name": "Hidden state",
+			"tex": "h_t",
+			"meaning": "Memory after reading step t.",
+			"shape": "vector",
+			"analogy": "The running summary."
+		},
+		"ht": {
+			"name": "Candidate",
+			"tex": "\\tilde{h}_t",
+			"meaning": "Proposed new memory.",
+			"shape": "vector",
+			"analogy": "A draft update."
+		},
+		"x": {
+			"name": "Input",
+			"tex": "x_t",
+			"meaning": "The current input word vector.",
+			"shape": "vector",
+			"analogy": "The next word."
+		},
+		"W": {
+			"name": "Weights",
+			"tex": "W, U",
+			"meaning": "Learned matrices of the unit.",
+			"shape": "matrices",
+			"analogy": "The wiring."
+		}
+	},
+	"equations": {
+		"gates": {
+			"number": 1,
+			"caption": "Gates and candidate",
+			"tex": "\\htmlClass{s-z}{z_t}=\\sigma(W_z\\htmlClass{s-x}{x_t}+U_z\\htmlClass{s-h}{h_{t-1}}),\\quad \\htmlClass{s-r}{r_t}=\\sigma(W_r\\htmlClass{s-x}{x_t}+U_r\\htmlClass{s-h}{h_{t-1}}),\\quad \\htmlClass{s-ht}{\\tilde{h}_t}=\\tanh(\\htmlClass{s-W}{W}\\htmlClass{s-x}{x_t}+\\htmlClass{s-W}{U}(\\htmlClass{s-r}{r_t}\\odot \\htmlClass{s-h}{h_{t-1}}))",
+			"plain": "Two gates are computed from the input and old state, and the reset gate trims the old state before a new draft is made.",
+			"symbols": ["z", "r", "ht", "x", "h", "W"],
+			"inPaper": "The reset gate lets the unit ignore irrelevant past when proposing new memory. The update gate prepares the blend in the next equation."
+		},
+		"state": {
+			"number": 2,
+			"caption": "State update",
+			"tex": "\\htmlClass{s-h}{h_t}=\\htmlClass{s-z}{z_t}\\odot \\htmlClass{s-h}{h_{t-1}}+(1-\\htmlClass{s-z}{z_t})\\odot \\htmlClass{s-ht}{\\tilde{h}_t}",
+			"plain": "The new state mixes the old state and the draft, in proportions set by the update gate.",
+			"symbols": ["h", "z", "ht"],
+			"inPaper": "When the gate is near one, memory is copied unchanged, so information survives long spans. The paper shows this unit works well in the encoder-decoder."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The goal",
+			"paragraphs": [
+				"Translation systems built on {{phrase}} tables needed better ways to score phrase pairs.",
+				"The paper proposes an {{encdec}} that learns phrase representations."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "unit",
+			"title": "The new hidden unit",
+			"paragraphs": [
+				"The proposed unit, now called a {{gru}}, uses two {{gate|gates}}: a {{reset}} gate and an {{update}} gate.",
+				"The reset gate shapes the {{candidate}} state, and {{sigmoid}} keeps gates in 0 to 1."
+			],
+			"equation": "gates",
+			"callout": null
+		},
+		{
+			"id": "mix",
+			"title": "Updating memory",
+			"paragraphs": [
+				"The final state interpolates between old memory and the candidate, with {{hadamard|elementwise products}}."
+			],
+			"equation": "state",
+			"callout": null
+		},
+		{
+			"id": "use",
+			"title": "Scoring phrases",
+			"paragraphs": [
+				"The trained model scores source-phrase and target-phrase pairs, and these scores are added as a feature to an existing translation system."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Adding the scores improved translation quality, and learned embeddings grouped phrases with similar meaning and grammar."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

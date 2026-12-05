@@ -1,0 +1,193 @@
+{
+	"readMinutes": 20,
+	"level": "Advanced",
+	"summary": "For a fixed compute budget, model size and training tokens should grow in equal proportion, so most large models were undertrained.",
+	"problem": "Big models were trained on too little data for their compute.",
+	"idea": "Fit how best to split a budget between parameters and tokens.",
+	"result": "A 70B model on 4x more data beat much larger models.",
+	"prerequisites": [
+		{
+			"id": "flops",
+			"title": "FLOPs",
+			"revision": "A count of arithmetic operations. Training cost is measured by it."
+		},
+		{
+			"id": "scaling",
+			"title": "Scaling laws",
+			"revision": "Loss falls as a power law in model size and data size."
+		},
+		{
+			"id": "opt",
+			"title": "Constrained optimisation",
+			"revision": "Minimise a quantity while keeping something, such as budget, fixed."
+		},
+		{
+			"id": "tokens",
+			"title": "Tokens and parameters",
+			"revision": "Parameters are the learned weights, tokens are the training text read."
+		}
+	],
+	"glossary": {
+		"flops": {
+			"term": "FLOPs",
+			"abbr": "Floating point operations",
+			"definition": "Floating-point operations; the cost unit of training.",
+			"why": null
+		},
+		"compute": {
+			"term": "Compute budget",
+			"abbr": null,
+			"definition": "The total training operations one can afford.",
+			"why": null
+		},
+		"optimal": {
+			"term": "Compute-optimal",
+			"abbr": null,
+			"definition": "The model-size and data choice that gives the lowest loss for a given budget.",
+			"why": null
+		},
+		"undertrained": {
+			"term": "Undertrained",
+			"abbr": null,
+			"definition": "Trained on too few tokens for its size.",
+			"why": "The paper's verdict on earlier large models."
+		},
+		"params": {
+			"term": "Parameters",
+			"abbr": null,
+			"definition": "The learned numbers of a model.",
+			"why": null
+		},
+		"tokens": {
+			"term": "Training tokens",
+			"abbr": null,
+			"definition": "The amount of text a model reads during training.",
+			"why": null
+		},
+		"isoflop": {
+			"term": "IsoFLOP curve",
+			"abbr": null,
+			"definition": "Loss plotted against model size for runs that all use the same compute.",
+			"why": "One of three methods used."
+		},
+		"gopher": {
+			"term": "Gopher",
+			"abbr": null,
+			"definition": "A 280-billion-parameter model that Chinchilla was compared against.",
+			"why": null
+		},
+		"mmlu": {
+			"term": "MMLU",
+			"abbr": "Massive Multitask Language Understanding",
+			"definition": "A broad multiple-choice test of knowledge across many subjects.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"C": {
+			"name": "Compute",
+			"tex": "C",
+			"meaning": "Training compute in FLOPs.",
+			"shape": "scalar",
+			"analogy": "The budget."
+		},
+		"N": {
+			"name": "Parameters",
+			"tex": "N",
+			"meaning": "Number of model parameters.",
+			"shape": "scalar",
+			"analogy": "Model size."
+		},
+		"D": {
+			"name": "Tokens",
+			"tex": "D",
+			"meaning": "Number of training tokens.",
+			"shape": "scalar",
+			"analogy": "Data read."
+		},
+		"a": {
+			"name": "Size exponent",
+			"tex": "a",
+			"meaning": "How the best size grows with compute, about 0.5.",
+			"shape": "scalar",
+			"analogy": "Slope for size."
+		},
+		"b": {
+			"name": "Token exponent",
+			"tex": "b",
+			"meaning": "How the best token count grows with compute, about 0.5.",
+			"shape": "scalar",
+			"analogy": "Slope for data."
+		},
+		"A": {
+			"name": "Constants",
+			"tex": "A, B, E",
+			"meaning": "Fitted constants of the loss formula.",
+			"shape": "scalars",
+			"analogy": "Calibration."
+		}
+	},
+	"equations": {
+		"cost": {
+			"number": 1,
+			"caption": "Training cost",
+			"tex": "\\htmlClass{s-C}{C}\\approx 6\\,\\htmlClass{s-N}{N}\\,\\htmlClass{s-D}{D}",
+			"plain": "Training compute is about six operations per parameter per token.",
+			"symbols": ["C", "N", "D"],
+			"inPaper": "This rule links the three quantities, so fixing the budget makes size and data trade off against each other."
+		},
+		"opt": {
+			"number": 2,
+			"caption": "Optimal split",
+			"tex": "\\htmlClass{s-N}{N_{\\text{opt}}}\\propto \\htmlClass{s-C}{C}^{\\htmlClass{s-a}{a}},\\quad \\htmlClass{s-D}{D_{\\text{opt}}}\\propto \\htmlClass{s-C}{C}^{\\htmlClass{s-b}{b}},\\quad \\htmlClass{s-a}{a}\\approx \\htmlClass{s-b}{b}\\approx 0.5",
+			"plain": "Both the best size and the best token count grow as roughly the square root of compute.",
+			"symbols": ["N", "D", "C", "a", "b"],
+			"inPaper": "Unlike earlier work, which favoured size, doubling the model means doubling data too. This gives roughly twenty tokens per parameter."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The question",
+			"paragraphs": [
+				"Given a {{compute}} budget, how big should a model be and how many {{tokens}} should it read? Recent models grew in size but kept data about the same."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "methods",
+			"title": "Three ways to find out",
+			"paragraphs": [
+				"The authors trained over 400 models and fit the answer three ways, including {{isoflop|IsoFLOP curves}}.",
+				"All three agree on the {{optimal}} split."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "cost",
+			"title": "Cost and the split",
+			"paragraphs": ["Training cost is tied to size and data by a simple product."],
+			"equation": "cost",
+			"callout": null
+		},
+		{
+			"id": "opt",
+			"title": "The result",
+			"paragraphs": ["The fitted exponents say size and data should scale equally with compute."],
+			"equation": "opt",
+			"callout": null
+		},
+		{
+			"id": "chin",
+			"title": "Chinchilla",
+			"paragraphs": [
+				"A 70B model, trained on 1.4 trillion tokens with the same compute as {{gopher}}, beat it and larger models on {{mmlu}} and others.",
+				"This shows earlier big models were {{undertrained}}."
+			],
+			"equation": null,
+			"callout": "A smaller, better-trained model is also cheaper to use after training."
+		}
+	]
+}

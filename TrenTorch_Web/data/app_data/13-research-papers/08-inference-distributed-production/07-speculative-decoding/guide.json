@@ -1,0 +1,201 @@
+{
+	"readMinutes": 20,
+	"level": "Advanced",
+	"summary": "A cheap model guesses several tokens ahead and the big model checks them all at once, giving the same output distribution in less time.",
+	"problem": "Generating text token by token with a huge model is slow.",
+	"idea": "Let a small model draft tokens and verify them in one parallel pass with a rejection rule.",
+	"result": "Two to three times faster decoding with identical outputs.",
+	"prerequisites": [
+		{
+			"id": "autoreg",
+			"title": "Autoregressive sampling",
+			"revision": "Each token is drawn from a probability distribution conditioned on all earlier tokens, so tokens are produced one after another."
+		},
+		{
+			"id": "dist",
+			"title": "Probability distributions",
+			"revision": "A distribution assigns each possible token a probability, and the probabilities sum to 1."
+		},
+		{
+			"id": "reject",
+			"title": "Rejection sampling",
+			"revision": "Propose from one distribution and accept with a probability that corrects the mismatch, so accepted samples follow the target."
+		},
+		{
+			"id": "membound",
+			"title": "Memory-bound inference",
+			"revision": "Single-token decoding is limited by loading weights, so checking several tokens at once costs little extra time."
+		}
+	],
+	"glossary": {
+		"membound": {
+			"term": "Memory-bound",
+			"abbr": null,
+			"definition": "Limited by how fast data can be moved, not by how fast the chip can calculate.",
+			"why": null
+		},
+		"autoreg": {
+			"term": "Autoregressive decoding",
+			"abbr": null,
+			"definition": "Generating text one token at a time, each new token depending on all the previous ones.",
+			"why": null
+		},
+		"latency": {
+			"term": "Latency",
+			"abbr": null,
+			"definition": "How long one request takes from start to finish.",
+			"why": null
+		},
+		"draft": {
+			"term": "Draft model",
+			"abbr": null,
+			"definition": "A small, fast model that guesses several upcoming tokens for the big model to check.",
+			"why": "Supplies the guesses."
+		},
+		"target": {
+			"term": "Target model",
+			"abbr": null,
+			"definition": "The large model whose output distribution we want to sample from exactly.",
+			"why": "Checks guesses without changing its own distribution."
+		},
+		"reject": {
+			"term": "Rejection sampling",
+			"abbr": null,
+			"definition": "Propose a sample from an easy distribution, accept it with some probability, and otherwise redraw so the result follows the target distribution.",
+			"why": null
+		},
+		"throughput": {
+			"term": "Throughput",
+			"abbr": null,
+			"definition": "How much work, such as requests or tokens, the system completes per second.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"p": {
+			"name": "Target probability",
+			"tex": "p(x)",
+			"meaning": "Probability the large model gives to token x.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "The judge's true opinion."
+		},
+		"q": {
+			"name": "Draft probability",
+			"tex": "q(x)",
+			"meaning": "Probability the small model gives to token x.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "The apprentice's guess."
+		},
+		"x": {
+			"name": "Token",
+			"tex": "x",
+			"meaning": "A candidate token sampled by the draft model.",
+			"shape": "discrete",
+			"analogy": "The proposed word."
+		},
+		"a": {
+			"name": "Acceptance rate",
+			"tex": "\\alpha",
+			"meaning": "Average chance that a drafted token is accepted.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "How often the guess passes."
+		},
+		"g": {
+			"name": "Draft length",
+			"tex": "\\gamma",
+			"meaning": "Tokens guessed per round.",
+			"shape": "scalar",
+			"analogy": "Words guessed at a time."
+		},
+		"E": {
+			"name": "Expected tokens",
+			"tex": "E",
+			"meaning": "Average tokens produced per large-model call.",
+			"shape": "scalar",
+			"analogy": "Words gained per check."
+		},
+		"pr": {
+			"name": "Residual distribution",
+			"tex": "p^{\\prime}(x)",
+			"meaning": "Distribution to sample from after a rejection.",
+			"shape": "vector over tokens",
+			"analogy": "The repair draw."
+		}
+	},
+	"equations": {
+		"acc": {
+			"number": 1,
+			"caption": "Acceptance rule",
+			"tex": "\\Pr[\\text{accept }\\htmlClass{s-x}{x}]=\\min\\!\\left(1,\\frac{\\htmlClass{s-p}{p(x)}}{\\htmlClass{s-q}{q(x)}}\\right)",
+			"plain": "A guessed token is always kept when the big model likes it at least as much, and otherwise kept with a probability equal to the ratio.",
+			"symbols": ["x", "p", "q"],
+			"inPaper": "If the draft over-proposes a token the target does not favour, some of those proposals are rejected. This correction is what makes the accepted tokens match the target model exactly."
+		},
+		"res": {
+			"number": 2,
+			"caption": "Residual resampling",
+			"tex": "\\htmlClass{s-pr}{p^{\\prime}(x)}=\\frac{\\max\\!\\big(0,\\,\\htmlClass{s-p}{p(x)}-\\htmlClass{s-q}{q(x)}\\big)}{\\sum_{y}\\max\\!\\big(0,\\,p(y)-q(y)\\big)}",
+			"plain": "After a rejection, draw from what is left of the big model's distribution once the draft's share is taken out.",
+			"symbols": ["pr", "p", "q"],
+			"inPaper": "The tokens the draft under-proposes still need to appear at the right rate. Sampling from this leftover distribution after a rejection supplies exactly the missing probability, so the overall output distribution is unchanged."
+		},
+		"exp": {
+			"number": 3,
+			"caption": "Expected tokens per call",
+			"tex": "\\htmlClass{s-E}{E}=\\frac{1-\\htmlClass{s-a}{\\alpha}^{\\htmlClass{s-g}{\\gamma}+1}}{1-\\htmlClass{s-a}{\\alpha}}",
+			"plain": "The more often guesses are accepted, and the longer the guess run, the more tokens each big-model call yields.",
+			"symbols": ["E", "a", "g"],
+			"inPaper": "The authors use it to choose the draft length and to predict speed-up from the acceptance rate and the draft model's relative cost. It always yields at least one token, so decoding never goes backwards."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Each token from a large model needs a full pass over its weights, and that pass is {{membound|limited by memory}} rather than arithmetic. {{autoreg|Autoregressive}} generation therefore has high {{latency}}.",
+				"Checking several positions in one pass takes barely longer than checking one."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Draft, then verify",
+			"paragraphs": [
+				"A fast {{draft|draft model}} proposes a few tokens. The {{target|target model}} scores all of them in a single parallel pass and keeps those that pass a test.",
+				"Even if all guesses are rejected, the target's pass still produces one correct token, so no progress is lost."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "accept",
+			"title": "The acceptance rule",
+			"paragraphs": [
+				"Each guessed token is accepted with a probability given by the ratio of the two models' probabilities, capped at one. This is a form of {{reject|rejection sampling}}."
+			],
+			"equation": "acc",
+			"callout": null
+		},
+		{
+			"id": "resid",
+			"title": "Staying exact",
+			"paragraphs": [
+				"On the first rejection, the token is redrawn from an adjusted distribution and the remaining guesses are discarded. The output has exactly the distribution the target model alone would produce."
+			],
+			"equation": "res",
+			"callout": "No retraining and no change to the model: only the sampling procedure changes."
+		},
+		{
+			"id": "results",
+			"title": "Expected speed-up",
+			"paragraphs": [
+				"The expected number of tokens per call depends on the acceptance rate and draft length. On T5 models the authors observe two to three times faster decoding, with outputs identical in distribution.",
+				"Better draft models raise the acceptance rate, but a draft that is too slow cancels the gain."
+			],
+			"equation": "exp",
+			"callout": null
+		}
+	]
+}

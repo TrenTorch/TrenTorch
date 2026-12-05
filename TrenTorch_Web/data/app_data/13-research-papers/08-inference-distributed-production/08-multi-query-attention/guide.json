@@ -1,0 +1,176 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "Letting all attention heads share a single set of keys and values shrinks the decoder cache and speeds up token-by-token generation.",
+	"problem": "Incremental decoding is slow because it reloads a large key-value cache at each step.",
+	"idea": "Keep many query heads but only one shared key head and one shared value head.",
+	"result": "Much faster decoding with only a small drop in quality.",
+	"prerequisites": [
+		{
+			"id": "mha",
+			"title": "Multi-head attention",
+			"revision": "Several attention heads run in parallel, each with its own query, key and value projections, and their outputs are concatenated."
+		},
+		{
+			"id": "kv",
+			"title": "KV caching",
+			"revision": "At generation time, previous keys and values are stored and reused, so each step only adds one new entry per head."
+		},
+		{
+			"id": "membound",
+			"title": "Memory bandwidth",
+			"revision": "On a modern accelerator, reading large tensors from memory is slower than doing the arithmetic on them."
+		},
+		{
+			"id": "transformer",
+			"title": "Transformer decoder",
+			"revision": "A stack of layers with masked self-attention that generates tokens one at a time."
+		}
+	],
+	"glossary": {
+		"transformer": {
+			"term": "Transformer",
+			"abbr": null,
+			"definition": "A network built from stacked attention and feed-forward layers.",
+			"why": null
+		},
+		"autoreg": {
+			"term": "Autoregressive decoding",
+			"abbr": null,
+			"definition": "Generating text one token at a time, each new token depending on all the previous ones.",
+			"why": null
+		},
+		"kvcache": {
+			"term": "KV cache",
+			"abbr": null,
+			"definition": "The stored keys and values of earlier tokens, kept so a language model does not recompute them for each new token.",
+			"why": "The object whose size is cut by a factor of the head count."
+		},
+		"membound": {
+			"term": "Memory-bound",
+			"abbr": null,
+			"definition": "Limited by how fast data can be moved, not by how fast the chip can calculate.",
+			"why": null
+		},
+		"mha": {
+			"term": "Multi-head attention",
+			"abbr": null,
+			"definition": "Running several attention operations in parallel, each with its own queries, keys and values.",
+			"why": null
+		},
+		"head": {
+			"term": "Attention head",
+			"abbr": null,
+			"definition": "One of the parallel attention operations inside a layer.",
+			"why": null
+		},
+		"latency": {
+			"term": "Latency",
+			"abbr": null,
+			"definition": "How long one request takes from start to finish.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"h": {
+			"name": "Heads",
+			"tex": "h",
+			"meaning": "Number of attention heads.",
+			"shape": "scalar",
+			"analogy": "Number of readers."
+		},
+		"dk": {
+			"name": "Key width",
+			"tex": "d_k",
+			"meaning": "Width of each key and value vector.",
+			"shape": "scalar",
+			"analogy": "Card length."
+		},
+		"qi": {
+			"name": "Query of head i",
+			"tex": "q_i",
+			"meaning": "The query vector of head i.",
+			"shape": "vector, length d_k",
+			"analogy": "Reader i's question."
+		},
+		"K": {
+			"name": "Shared keys",
+			"tex": "K",
+			"meaning": "Keys of all past tokens, one set shared by every head.",
+			"shape": "matrix, tokens × d_k",
+			"analogy": "One shared index."
+		},
+		"V": {
+			"name": "Shared values",
+			"tex": "V",
+			"meaning": "Values of all past tokens, one set shared by every head.",
+			"shape": "matrix, tokens × d_k",
+			"analogy": "One shared archive."
+		},
+		"oi": {
+			"name": "Head output",
+			"tex": "o_i",
+			"meaning": "Attention output of head i.",
+			"shape": "vector, length d_k",
+			"analogy": "Reader i's answer."
+		}
+	},
+	"equations": {
+		"mqa": {
+			"number": 1,
+			"caption": "Shared-key attention",
+			"tex": "\\htmlClass{s-oi}{o_i}=\\mathrm{softmax}\\!\\left(\\frac{\\htmlClass{s-qi}{q_i}\\htmlClass{s-K}{K}^{\\top}}{\\sqrt{\\htmlClass{s-dk}{d_k}}}\\right)\\htmlClass{s-V}{V}",
+			"plain": "Every head asks its own question, but all heads look up the same keys and values.",
+			"symbols": ["oi", "qi", "K", "dk", "V"],
+			"inPaper": "Only the queries keep a separate copy per head. Since keys and values are the quantities that get cached and reloaded at every step, sharing them removes most of the memory traffic."
+		},
+		"ratio": {
+			"number": 2,
+			"caption": "Cache saving",
+			"tex": "\\frac{2\\,\\htmlClass{s-h}{h}\\,\\htmlClass{s-dk}{d_k}}{2\\,\\htmlClass{s-dk}{d_k}}=\\htmlClass{s-h}{h}",
+			"plain": "Sharing one key and value head makes the per-token cache as many times smaller as there were heads.",
+			"symbols": ["h", "dk"],
+			"inPaper": "With multi-head attention each token stores a key and a value per head, while multi-query attention stores just one of each. The ratio equals the head count, which is why the incremental decoding gets so much faster."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"{{transformer|Transformers}} train fast because all positions are processed in parallel, but {{autoreg|generation}} must run one step at a time. Each step re-reads the whole {{kvcache|key-value cache}} and does little arithmetic with it, so it is {{membound}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "One write-head",
+			"paragraphs": [
+				"In {{mha}}, every {{head}} has its own keys and values. The author removes that separate copy: all heads keep their own queries but project to a single shared key and value.",
+				"The model has fewer parameters in those projections, and the saved parameters can be put back elsewhere."
+			],
+			"equation": "mqa",
+			"callout": null
+		},
+		{
+			"id": "cost",
+			"title": "Why it is cheaper",
+			"paragraphs": [
+				"The size of what is loaded at every step drops by the number of heads. Arithmetic is unchanged, but the memory traffic that dominated shrinks."
+			],
+			"equation": "ratio",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"On a translation model, decoding becomes many times faster per token. Quality on translation and language-modelling benchmarks degrades only slightly.",
+				"This sharing later became standard in large production models."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

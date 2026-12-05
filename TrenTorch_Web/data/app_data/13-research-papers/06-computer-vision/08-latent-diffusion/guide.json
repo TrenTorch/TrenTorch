@@ -1,0 +1,198 @@
+{
+	"readMinutes": 24,
+	"level": "Advanced",
+	"summary": "Running diffusion in a compressed latent space makes high-resolution, text-guided image generation affordable.",
+	"problem": "Pixel-space diffusion is very expensive.",
+	"idea": "Diffuse in an autoencoder's latent space, with cross-attention for text.",
+	"result": "Competitive quality at far lower cost; basis of Stable Diffusion.",
+	"prerequisites": [
+		{
+			"id": "diff",
+			"title": "Diffusion models",
+			"revision": "A network learns to predict noise added to data, then generates by reversing the noising process."
+		},
+		{
+			"id": "ae",
+			"title": "Autoencoders",
+			"revision": "An encoder compresses data to a short code and a decoder reconstructs it."
+		},
+		{
+			"id": "xattn",
+			"title": "Cross-attention",
+			"revision": "Queries from one sequence attend to keys and values from another, letting text steer image features."
+		}
+	],
+	"glossary": {
+		"latent": {
+			"term": "Latent space",
+			"abbr": null,
+			"definition": "A compressed representation of an image from an autoencoder, much smaller than the pixels but keeping visible detail.",
+			"why": null
+		},
+		"perceptual": {
+			"term": "Perceptual compression",
+			"abbr": null,
+			"definition": "Removing fine detail the eye cannot see, which an autoencoder does cheaply, before learning meaningful content.",
+			"why": null
+		},
+		"ds": {
+			"term": "Downsampling factor",
+			"abbr": null,
+			"definition": "How many times smaller the latent is than the image along each side. The paper finds 4 to 16 works best.",
+			"why": null
+		},
+		"cond": {
+			"term": "Conditioning",
+			"abbr": null,
+			"definition": "Giving the model extra input, like text, to steer what it generates.",
+			"why": null
+		},
+		"cfg": {
+			"term": "Classifier-free guidance",
+			"abbr": null,
+			"definition": "A sampling trick that mixes a conditional and an unconditional noise prediction to strengthen adherence to the prompt.",
+			"why": null
+		},
+		"tau": {
+			"term": "Text encoder",
+			"abbr": null,
+			"definition": "A transformer that turns the prompt into a sequence of vectors for cross-attention.",
+			"why": null
+		},
+		"vae": {
+			"term": "Autoencoder",
+			"abbr": null,
+			"definition": "A network pair that compresses images to latents and reconstructs them.",
+			"why": null
+		},
+		"unet": {
+			"term": "U-Net",
+			"abbr": null,
+			"definition": "An encoder-decoder with skip connections, used as the denoising network.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"L": {
+			"name": "Loss",
+			"tex": "L",
+			"meaning": "The training loss being minimised.",
+			"shape": "scalar",
+			"analogy": "The penalty."
+		},
+		"z": {
+			"name": "Latent code",
+			"tex": "z",
+			"meaning": "Encoded image, E(x).",
+			"shape": "tensor, h × w × c",
+			"analogy": "The compressed photo."
+		},
+		"zt": {
+			"name": "Noisy latent",
+			"tex": "z_t",
+			"meaning": "Latent after t noising steps.",
+			"shape": "tensor, h × w × c",
+			"analogy": "Smudged compressed photo."
+		},
+		"e": {
+			"name": "Noise",
+			"tex": "\\epsilon",
+			"meaning": "Gaussian noise added to the latent.",
+			"shape": "tensor, h × w × c",
+			"analogy": "The smudge."
+		},
+		"et": {
+			"name": "Denoiser",
+			"tex": "\\epsilon_\\theta",
+			"meaning": "U-Net predicting noise from latent, step and conditioning.",
+			"shape": "function",
+			"analogy": "The restorer."
+		},
+		"y": {
+			"name": "Condition",
+			"tex": "y",
+			"meaning": "The prompt, encoded by the text encoder.",
+			"shape": "tokens × d",
+			"analogy": "The instruction."
+		},
+		"w": {
+			"name": "Guidance scale",
+			"tex": "s",
+			"meaning": "How strongly to follow the condition.",
+			"shape": "scalar, 1 or more",
+			"analogy": "Boldness of the push."
+		},
+		"ec": {
+			"name": "Conditional prediction",
+			"tex": "\\epsilon_c",
+			"meaning": "Noise prediction given the prompt.",
+			"shape": "tensor",
+			"analogy": "Guess with instructions."
+		},
+		"eu": {
+			"name": "Unconditional prediction",
+			"tex": "\\epsilon_u",
+			"meaning": "Noise prediction with the prompt removed.",
+			"shape": "tensor",
+			"analogy": "Guess without instructions."
+		}
+	},
+	"equations": {
+		"ldm": {
+			"number": 1,
+			"caption": "Latent diffusion loss",
+			"tex": "\\htmlClass{s-L}{L}=\\mathbb{E}\\left\\|\\htmlClass{s-e}{\\epsilon}-\\htmlClass{s-et}{\\epsilon_\\theta}(\\htmlClass{s-zt}{z_t},\\,t,\\,\\tau(\\htmlClass{s-y}{y}))\\right\\|^2",
+			"plain": "Predict the noise in a latent, given the time step and an encoded prompt.",
+			"symbols": ["L", "e", "et", "zt", "y"],
+			"inPaper": "This is the usual diffusion loss but on latents instead of pixels, with the text encoded and injected through cross-attention. Since the latent is much smaller, each training and sampling step is far cheaper."
+		},
+		"cfg": {
+			"number": 2,
+			"caption": "Guidance mix",
+			"tex": "\\htmlClass{s-et}{\\hat{\\epsilon}}=\\htmlClass{s-eu}{\\epsilon_u}+\\htmlClass{s-w}{s}\\left(\\htmlClass{s-ec}{\\epsilon_c}-\\htmlClass{s-eu}{\\epsilon_u}\\right)",
+			"plain": "Start from the unconditional guess and push further in the direction the prompt suggests.",
+			"symbols": ["et", "eu", "w", "ec"],
+			"inPaper": "A scale above 1 exaggerates the effect of the prompt, trading variety for faithfulness. It is applied only at sampling time."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Pixels are wasteful",
+			"paragraphs": [
+				"Pixel-space diffusion spends most of its capacity on imperceptible detail, making training and sampling slow and costly."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "two",
+			"title": "Two stages",
+			"paragraphs": [
+				"First, an {{vae|autoencoder}} handles {{perceptual}} and shrinks the image by a {{ds}}. Then diffusion is run in that {{latent}} space, where it can focus on structure.",
+				"The denoiser is a {{unet}} working on small latents, so cost drops dramatically."
+			],
+			"equation": "ldm",
+			"callout": null
+		},
+		{
+			"id": "cond",
+			"title": "Controlling the output",
+			"paragraphs": [
+				"For {{cond|conditioning}}, a {{tau}} encodes the prompt and cross-attention layers feed it into the denoiser. Layout, class labels and other inputs work the same way.",
+				"At sampling time {{cfg}} mixes two predictions to follow the prompt more closely."
+			],
+			"equation": "cfg",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Latent diffusion achieves strong results for text-to-image, inpainting, super-resolution and unconditional generation while needing much less compute than pixel diffusion. It became the foundation of Stable Diffusion."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

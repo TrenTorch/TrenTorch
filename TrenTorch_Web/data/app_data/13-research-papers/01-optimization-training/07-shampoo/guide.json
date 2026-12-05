@@ -1,0 +1,169 @@
+{
+	"readMinutes": 22,
+	"level": "Advanced",
+	"summary": "Shampoo preconditions a matrix gradient on its left and right with running gram matrices, approximating full-matrix adaptive methods cheaply.",
+	"problem": "Full-matrix adaptive methods are far too costly, and diagonal ones ignore correlations.",
+	"idea": "Keep one small matrix per tensor axis and multiply the gradient by their inverse roots.",
+	"result": "Faster convergence than diagonal adaptive methods on deep networks.",
+	"prerequisites": [
+		{
+			"id": "sgd",
+			"title": "Gradient descent & SGD",
+			"revision": "Parameters move a small step against the gradient of the loss. SGD estimates that gradient from a small random batch of data."
+		},
+		{
+			"id": "adagrad",
+			"title": "AdaGrad",
+			"revision": "AdaGrad divides each step by the root of the sum of past squared gradients, per parameter. Rarely updated parameters get larger steps."
+		},
+		{
+			"id": "psd",
+			"title": "Matrix roots & inverses",
+			"revision": "A symmetric positive semidefinite matrix has a unique square root and a fractional power, found through its eigenvalues. Inverse roots rescale directions by their curvature."
+		},
+		{
+			"id": "precond",
+			"title": "Preconditioning",
+			"revision": "Multiplying the gradient by a matrix that reshapes the landscape, so steps are better scaled in each direction."
+		}
+	],
+	"glossary": {
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The vector of slopes that says how the loss changes when each parameter is nudged.",
+			"why": null
+		},
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "Training by nudging parameters a little after each small batch of data, against the gradient.",
+			"why": null
+		},
+		"precond": {
+			"term": "Preconditioner",
+			"abbr": null,
+			"definition": "A matrix applied to the gradient to rescale its directions before the step.",
+			"why": "Shampoo uses two."
+		},
+		"gram": {
+			"term": "Gram matrix",
+			"abbr": null,
+			"definition": "A matrix of products of a matrix with its transpose. It records how strongly the rows (or columns) of the gradient align.",
+			"why": null
+		},
+		"fullmatrix": {
+			"term": "Full-matrix adaptive method",
+			"abbr": null,
+			"definition": "An optimizer that tracks correlations between all pairs of parameters. Powerful, but memory and time grow with the square of the parameter count.",
+			"why": null
+		},
+		"invroot": {
+			"term": "Inverse root",
+			"abbr": null,
+			"definition": "Raising a symmetric matrix to a negative fractional power, such as minus one quarter, via its eigenvalues.",
+			"why": "The step uses minus one quarter."
+		},
+		"tensor": {
+			"term": "Tensor",
+			"abbr": null,
+			"definition": "An array with any number of axes. A vector has one, a matrix two.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"G": {
+			"name": "Gradient matrix",
+			"tex": "G_t",
+			"meaning": "Gradient for a weight matrix.",
+			"shape": "matrix, m × n",
+			"analogy": "The slope for the layer."
+		},
+		"L": {
+			"name": "Left statistic",
+			"tex": "L_t",
+			"meaning": "Running sum of G times its transpose.",
+			"shape": "matrix, m × m",
+			"analogy": "How rows have co-moved."
+		},
+		"Rm": {
+			"name": "Right statistic",
+			"tex": "R_t",
+			"meaning": "Running sum of the transpose of G times G.",
+			"shape": "matrix, n × n",
+			"analogy": "How columns have co-moved."
+		},
+		"W": {
+			"name": "Weights",
+			"tex": "W_t",
+			"meaning": "The weight matrix being trained.",
+			"shape": "matrix, m × n",
+			"analogy": "Your position."
+		},
+		"eta": {
+			"name": "Learning rate",
+			"tex": "\\eta",
+			"meaning": "Step size.",
+			"shape": "scalar",
+			"analogy": "Stride length."
+		}
+	},
+	"equations": {
+		"acc": {
+			"number": 1,
+			"caption": "Accumulate statistics",
+			"tex": "\\htmlClass{s-L}{L_t}=\\htmlClass{s-L}{L_{t-1}}+\\htmlClass{s-G}{G_t}\\htmlClass{s-G}{G_t}^{\\top},\\qquad \\htmlClass{s-Rm}{R_t}=\\htmlClass{s-Rm}{R_{t-1}}+\\htmlClass{s-G}{G_t}^{\\top}\\htmlClass{s-G}{G_t}",
+			"plain": "Add up how the gradient's rows and columns line up with themselves over time.",
+			"symbols": ["L", "Rm", "G"],
+			"inPaper": "Two small matrices replace one enormous matrix over all parameters. Their sizes depend on each axis of the weight matrix rather than on the product of the axes."
+		},
+		"upd": {
+			"number": 2,
+			"caption": "Preconditioned step",
+			"tex": "\\htmlClass{s-W}{W_{t+1}}=\\htmlClass{s-W}{W_t}-\\htmlClass{s-eta}{\\eta}\\,\\htmlClass{s-L}{L_t}^{-1/4}\\,\\htmlClass{s-G}{G_t}\\,\\htmlClass{s-Rm}{R_t}^{-1/4}",
+			"plain": "Multiply the gradient on the left and right by inverse fourth roots of the two statistics.",
+			"symbols": ["W", "eta", "L", "G", "Rm"],
+			"inPaper": "Each side contributes a fourth root so the two together act like a full square root. The paper proves a regret bound and shows it approximates the full-matrix method at a manageable cost."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"{{fullmatrix|Full-matrix adaptive methods}} use correlations between parameters and converge well, but need memory and time quadratic in the parameter count. Diagonal methods like AdaGrad are cheap but ignore the structure."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Per-axis statistics",
+			"paragraphs": [
+				"Shampoo treats a weight matrix as a {{tensor}} and keeps a {{gram|Gram-style}} statistic for each axis. For a matrix there are two, one for rows and one for columns."
+			],
+			"equation": "acc",
+			"callout": null
+		},
+		{
+			"id": "step",
+			"title": "The preconditioned step",
+			"paragraphs": [
+				"The {{gradient}} is multiplied on both sides by {{invroot|inverse roots}} of these statistics, acting as a {{precond|preconditioner}}.",
+				"For tensors with more axes the same idea applies along every axis."
+			],
+			"equation": "upd",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Experiments and takeaways",
+			"paragraphs": [
+				"The paper gives regret bounds in the convex setting and tests on convolutional and recurrent networks, where it trains faster than diagonal methods and {{sgd}}.",
+				"The main costs are the matrix roots, which can be computed infrequently."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

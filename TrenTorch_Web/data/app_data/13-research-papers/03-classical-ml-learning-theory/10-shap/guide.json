@@ -1,0 +1,251 @@
+{
+	"readMinutes": 20,
+	"level": "Advanced",
+	"summary": "Shows that several explanation methods are special cases of Shapley values and proposes SHAP values as the unique fair additive attribution.",
+	"problem": "Many ways to explain a prediction exist, with no principle for choosing among them.",
+	"idea": "Treat features as players in a game and split the prediction using Shapley values.",
+	"result": "A unified framework with fast estimators such as Kernel SHAP and Deep SHAP.",
+	"prerequisites": [
+		{
+			"id": "coalition",
+			"title": "Cooperative game theory",
+			"revision": "A team of players earns a payoff, and a fair rule splits it by each player's contribution. Shapley values are that rule."
+		},
+		{
+			"id": "linear",
+			"title": "Linear models",
+			"revision": "A prediction is a weighted sum of features, so each feature's effect is its weight times its value."
+		},
+		{
+			"id": "expect",
+			"title": "Expected value",
+			"revision": "The average of a quantity over its distribution. Here, the average prediction over the data."
+		},
+		{
+			"id": "local",
+			"title": "Local explanations",
+			"revision": "They explain one prediction rather than the model as a whole. Methods like LIME fit a simple model near the example."
+		}
+	],
+	"glossary": {
+		"shapley": {
+			"term": "Shapley value",
+			"abbr": null,
+			"definition": "A feature's average marginal contribution over all orders in which features could be added.",
+			"why": "The attribution SHAP computes."
+		},
+		"additive": {
+			"term": "Additive feature attribution",
+			"abbr": null,
+			"definition": "An explanation that writes a prediction as a base value plus one number per feature.",
+			"why": null
+		},
+		"base": {
+			"term": "Base value",
+			"abbr": null,
+			"definition": "The average model output when no feature is known.",
+			"why": null
+		},
+		"marginal": {
+			"term": "Marginal contribution",
+			"abbr": null,
+			"definition": "The change in prediction when one feature is added to a set of known features.",
+			"why": null
+		},
+		"coalition": {
+			"term": "Coalition",
+			"abbr": null,
+			"definition": "A subset of features treated as known, while the rest are unknown.",
+			"why": null
+		},
+		"local": {
+			"term": "Local accuracy",
+			"abbr": null,
+			"definition": "The attributions add up exactly to the model's output for the explained input.",
+			"why": null
+		},
+		"consist": {
+			"term": "Consistency",
+			"abbr": null,
+			"definition": "If a model changes so a feature matters more, its attribution must not decrease.",
+			"why": null
+		},
+		"lime": {
+			"term": "LIME",
+			"abbr": "Local Interpretable Model-agnostic Explanations",
+			"definition": "A method that explains one prediction by fitting a simple model around it.",
+			"why": null
+		},
+		"deeplift": {
+			"term": "DeepLIFT",
+			"abbr": null,
+			"definition": "A method that explains neural nets by comparing activations to a reference input.",
+			"why": null
+		},
+		"kernelshap": {
+			"term": "Kernel SHAP",
+			"abbr": null,
+			"definition": "A way to estimate Shapley values by weighted linear regression over sampled coalitions.",
+			"why": null
+		},
+		"missing": {
+			"term": "Missingness",
+			"abbr": null,
+			"definition": "The requirement that a feature absent from the explanation gets no attribution.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"phi": {
+			"name": "SHAP value",
+			"tex": "\\phi_i",
+			"meaning": "Contribution of feature i to this prediction.",
+			"shape": "scalar",
+			"analogy": "Feature i's share of the payout."
+		},
+		"F": {
+			"name": "Feature set",
+			"tex": "F",
+			"meaning": "All input features.",
+			"shape": "set of size M",
+			"analogy": "The whole team."
+		},
+		"S": {
+			"name": "Subset",
+			"tex": "S",
+			"meaning": "A coalition of features that are known.",
+			"shape": "subset of F",
+			"analogy": "A sub-team."
+		},
+		"M": {
+			"name": "Feature count",
+			"tex": "M",
+			"meaning": "Number of features.",
+			"shape": "integer",
+			"analogy": "Team size."
+		},
+		"f": {
+			"name": "Model on subset",
+			"tex": "f_S",
+			"meaning": "Expected prediction when only features in S are known.",
+			"shape": "scalar",
+			"analogy": "The payoff of a sub-team."
+		},
+		"z": {
+			"name": "Presence bit",
+			"tex": "z^{\\prime}_i",
+			"meaning": "1 if feature i is present, 0 if absent.",
+			"shape": "0 or 1",
+			"analogy": "Is the player in the room."
+		},
+		"p0": {
+			"name": "Base value",
+			"tex": "\\phi_0",
+			"meaning": "Average prediction with no features.",
+			"shape": "scalar",
+			"analogy": "The starting payout."
+		},
+		"b": {
+			"name": "Linear weight",
+			"tex": "\\beta_i",
+			"meaning": "Coefficient of feature i in a linear model.",
+			"shape": "scalar",
+			"analogy": "Price per unit."
+		},
+		"x": {
+			"name": "Feature value",
+			"tex": "x_i",
+			"meaning": "Value of feature i for this example.",
+			"shape": "scalar",
+			"analogy": "Today's reading."
+		},
+		"mu": {
+			"name": "Feature average",
+			"tex": "\\mathbb{E}[x_i]",
+			"meaning": "Average value of feature i over the data.",
+			"shape": "scalar",
+			"analogy": "Typical reading."
+		},
+		"g": {
+			"name": "Explanation model",
+			"tex": "g",
+			"meaning": "Additive model that mimics the prediction.",
+			"shape": "function",
+			"analogy": "A simple receipt."
+		}
+	},
+	"equations": {
+		"sv": {
+			"number": 1,
+			"caption": "Shapley value",
+			"tex": "\\htmlClass{s-phi}{\\phi_i}=\\sum_{\\htmlClass{s-S}{S}\\subseteq\\htmlClass{s-F}{F}\\setminus\\{i\\}}\\frac{|\\htmlClass{s-S}{S}|!\\,(\\htmlClass{s-M}{M}-|\\htmlClass{s-S}{S}|-1)!}{\\htmlClass{s-M}{M}!}\\Big[\\htmlClass{s-f}{f_{S\\cup\\{i\\}}}-\\htmlClass{s-f}{f_S}\\Big]",
+			"plain": "Average the gain from adding feature i over every subset it could join, weighted by how often that order occurs.",
+			"symbols": ["phi", "S", "F", "M", "f"],
+			"inPaper": "This is the unique attribution that meets the paper's fairness properties. Computing it exactly takes a model evaluation for every subset, which is why approximations are needed."
+		},
+		"ad": {
+			"number": 2,
+			"caption": "Additive explanation",
+			"tex": "\\htmlClass{s-g}{g}(\\htmlClass{s-z}{z^{\\prime}})=\\htmlClass{s-p0}{\\phi_0}+\\sum_{i=1}^{\\htmlClass{s-M}{M}}\\htmlClass{s-phi}{\\phi_i}\\,\\htmlClass{s-z}{z^{\\prime}_i}",
+			"plain": "The explanation is a base value plus the attributions of the features that are present.",
+			"symbols": ["g", "z", "p0", "M", "phi"],
+			"inPaper": "All additive methods, including LIME and DeepLIFT, share this form. The paper proves that only one choice of the numbers satisfies local accuracy, missingness and consistency: the Shapley values."
+		},
+		"lin": {
+			"number": 3,
+			"caption": "Linear SHAP",
+			"tex": "\\htmlClass{s-phi}{\\phi_i}=\\htmlClass{s-b}{\\beta_i}\\big(\\htmlClass{s-x}{x_i}-\\htmlClass{s-mu}{\\mathbb{E}[x_i]}\\big)",
+			"plain": "For a linear model, each feature gets its weight times its distance from average.",
+			"symbols": ["phi", "b", "x", "mu"],
+			"inPaper": "Linear models have a closed form, so no sampling is needed. It is a useful check that the general formula agrees with intuition."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Explaining predictions",
+			"paragraphs": [
+				"Complex models are accurate but opaque, and methods like {{lime}} and {{deeplift}} each explain in their own way. The authors ask which explanation is the right one."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "class",
+			"title": "A shared form",
+			"paragraphs": [
+				"They show these methods are {{additive|additive feature attributions}}: a {{base|base value}} plus one number per feature."
+			],
+			"equation": "ad",
+			"callout": null
+		},
+		{
+			"id": "shap",
+			"title": "Why Shapley values",
+			"paragraphs": [
+				"Three properties, {{local|local accuracy}}, {{missing|missingness}} and {{consist|consistency}}, leave exactly one solution: the {{shapley|Shapley value}}."
+			],
+			"equation": "sv",
+			"callout": "A feature's value is its {{marginal|marginal contribution}} averaged across all {{coalition|coalitions}}."
+		},
+		{
+			"id": "estimate",
+			"title": "Computing SHAP",
+			"paragraphs": [
+				"Exact values need exponentially many model calls. {{kernelshap|Kernel SHAP}} estimates them by a weighted regression, and Deep SHAP uses network structure.",
+				"For linear models there is a direct formula."
+			],
+			"equation": "lin",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"A user study found SHAP explanations agree better with human intuition than LIME or DeepLIFT, and the estimators were faster or more accurate than the earlier methods."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

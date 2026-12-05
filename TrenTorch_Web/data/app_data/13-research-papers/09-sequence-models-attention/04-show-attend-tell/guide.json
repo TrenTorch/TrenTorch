@@ -1,0 +1,161 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "A caption generator looks at different image regions for each word, using soft or hard attention over convolutional features.",
+	"problem": "One whole-image vector loses the detail needed per word.",
+	"idea": "Let the LSTM choose which region to look at for each word.",
+	"result": "State of the art captions on Flickr8k, Flickr30k and COCO, with sensible visualised glances.",
+	"prerequisites": [
+		{
+			"id": "cnn",
+			"title": "Convolutional features",
+			"revision": "A CNN turns an image into a grid of vectors, one per region."
+		},
+		{
+			"id": "lstm",
+			"title": "LSTM decoder",
+			"revision": "A recurrent net that emits one word at a time while keeping a memory."
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Turns scores into probabilities that sum to one."
+		},
+		{
+			"id": "reinforce",
+			"title": "Sampling gradients",
+			"revision": "When a step is a random choice, gradients can be estimated by weighting by the reward."
+		}
+	],
+	"glossary": {
+		"annot": {
+			"term": "Annotation vector",
+			"abbr": null,
+			"definition": "The feature vector for one image region.",
+			"why": null
+		},
+		"soft": {
+			"term": "Soft attention",
+			"abbr": null,
+			"definition": "A weighted average over all regions. Smooth, so ordinary backprop works.",
+			"why": null
+		},
+		"hard": {
+			"term": "Hard attention",
+			"abbr": null,
+			"definition": "Sample a single region to look at. Needs sampling-based gradient estimates.",
+			"why": null
+		},
+		"ctx": {
+			"term": "Context vector",
+			"abbr": null,
+			"definition": "The attended image summary given to the LSTM for the current word.",
+			"why": null
+		},
+		"lstm": {
+			"term": "LSTM",
+			"abbr": "Long Short-Term Memory",
+			"definition": "A gated recurrent unit that keeps a memory cell across steps.",
+			"why": null
+		},
+		"doubly": {
+			"term": "Doubly stochastic attention",
+			"abbr": null,
+			"definition": "Attention weights that sum to one over regions and also roughly to one over time for each region.",
+			"why": "Encourages covering the whole image."
+		},
+		"bleu": {
+			"term": "BLEU",
+			"abbr": "Bilingual Evaluation Understudy",
+			"definition": "A measure of n-gram overlap between generated and reference text.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"a": {
+			"name": "Region features",
+			"tex": "a_i",
+			"meaning": "CNN feature vector of region i.",
+			"shape": "vector, L regions",
+			"analogy": "One tile of the picture."
+		},
+		"al": {
+			"name": "Attention weight",
+			"tex": "\\alpha_{ti}",
+			"meaning": "How much word step t looks at region i.",
+			"shape": "scalar, sums to 1 over i",
+			"analogy": "Brightness of a spotlight."
+		},
+		"z": {
+			"name": "Context",
+			"tex": "\\hat z_t",
+			"meaning": "Attended summary for step t.",
+			"shape": "vector",
+			"analogy": "What the eye sees now."
+		},
+		"lam": {
+			"name": "Penalty weight",
+			"tex": "\\lambda",
+			"meaning": "Strength of the doubly stochastic regularizer.",
+			"shape": "scalar",
+			"analogy": "How hard to push coverage."
+		}
+	},
+	"equations": {
+		"ctx": {
+			"number": 1,
+			"caption": "Soft context vector",
+			"tex": "\\htmlClass{s-z}{\\hat z_t}=\\sum_{i=1}^{L}\\htmlClass{s-al}{\\alpha_{ti}}\\,\\htmlClass{s-a}{a_i}",
+			"plain": "The context is the average of the region features, weighted by attention.",
+			"symbols": ["z", "al", "a"],
+			"inPaper": "This is the soft version: because it is a plain weighted sum, the whole model trains with ordinary gradients. The hard version instead samples one region from the same weights."
+		},
+		"reg": {
+			"number": 2,
+			"caption": "Coverage penalty",
+			"tex": "\\mathcal{L}=-\\log p(y\\mid x)+\\htmlClass{s-lam}{\\lambda}\\sum_{i}\\Bigl(1-\\sum_{t}\\htmlClass{s-al}{\\alpha_{ti}}\\Bigr)^{2}",
+			"plain": "Add a cost whenever a region is looked at much more or less than once overall.",
+			"symbols": ["al", "lam"],
+			"inPaper": "This penalty is what the paper calls doubly stochastic attention. It nudges the model to describe every part of the picture, which improved caption quality."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Captions need focus",
+			"paragraphs": [
+				"Earlier captioners squeezed an image into one vector, so every word saw the same summary. Humans look at what they are describing, and the authors wanted the model to do likewise."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "model",
+			"title": "Encoder and attention",
+			"paragraphs": [
+				"A CNN produces one {{annot|annotation vector}} per region. At each word an {{lstm}} decoder scores the regions and forms a {{ctx|context vector}}."
+			],
+			"equation": "ctx",
+			"callout": null
+		},
+		{
+			"id": "variants",
+			"title": "Soft versus hard",
+			"paragraphs": [
+				"{{soft|Soft attention}} averages all regions and is trained end to end by backprop. {{hard|Hard attention}} samples one region and is trained with a sampling-based estimate of the gradient.",
+				"The {{doubly|doubly stochastic}} penalty is added to the loss so that no region is ignored."
+			],
+			"equation": "reg",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Both variants beat prior systems on {{bleu}} on Flickr8k, Flickr30k and MS COCO. Visualising the weights shows the model glancing at the object it is naming."
+			],
+			"equation": null,
+			"callout": "Attention maps are a free, rough form of explanation for each word."
+		}
+	]
+}

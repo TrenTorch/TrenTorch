@@ -1,0 +1,264 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "A fast, regularized implementation of gradient boosted trees that uses second-order gradient information and scales to huge datasets.",
+	"problem": "Boosted trees were accurate but slow, prone to overfit and hard to scale.",
+	"idea": "Fit each tree to a second-order approximation of a regularized loss.",
+	"result": "Won many competitions and scaled to billions of rows.",
+	"prerequisites": [
+		{
+			"id": "trees",
+			"title": "Decision trees",
+			"revision": "A tree splits the data by simple questions until each leaf holds a prediction. Deeper trees fit more detail but overfit more."
+		},
+		{
+			"id": "boosting",
+			"title": "Gradient boosting",
+			"revision": "Models are added one at a time, each correcting the errors left by the sum of the earlier ones. The final prediction is the sum of all their outputs."
+		},
+		{
+			"id": "taylor",
+			"title": "Taylor expansion",
+			"revision": "A smooth function near a point looks like a line plus a bend. Keeping the first two terms gives a simple quadratic stand-in."
+		},
+		{
+			"id": "regularization",
+			"title": "Regularization",
+			"revision": "Add a penalty on model size or weights to the training loss. This pushes toward simpler models that generalise better."
+		}
+	],
+	"glossary": {
+		"boost": {
+			"term": "Gradient boosting",
+			"abbr": null,
+			"definition": "Build a strong model by adding many weak ones in sequence, each fitted to reduce the remaining loss.",
+			"why": null
+		},
+		"tree": {
+			"term": "Regression tree",
+			"abbr": null,
+			"definition": "A decision tree whose leaves each hold a number, so it outputs a prediction by routing an example to one leaf.",
+			"why": null
+		},
+		"leaf": {
+			"term": "Leaf weight",
+			"abbr": null,
+			"definition": "The score a tree assigns to every example that lands in one leaf.",
+			"why": "The quantity the closed-form solution computes."
+		},
+		"grad": {
+			"term": "Gradient statistics",
+			"abbr": null,
+			"definition": "For each example, the first and second derivative of the loss with respect to its current prediction.",
+			"why": "Summed per leaf to score splits."
+		},
+		"reg": {
+			"term": "Regularization",
+			"abbr": null,
+			"definition": "A penalty that discourages complicated models so they overfit less.",
+			"why": null
+		},
+		"overfit": {
+			"term": "Overfitting",
+			"abbr": null,
+			"definition": "Fitting the training data so closely, noise included, that new data is predicted badly.",
+			"why": null
+		},
+		"split": {
+			"term": "Split",
+			"abbr": null,
+			"definition": "A rule that sends examples left or right of a node, such as feature below a threshold.",
+			"why": null
+		},
+		"sparse": {
+			"term": "Sparsity-aware split finding",
+			"abbr": null,
+			"definition": "A way to handle missing or zero entries by learning a default direction for them at every node.",
+			"why": null
+		},
+		"hess": {
+			"term": "Second-order gradient",
+			"abbr": null,
+			"definition": "The curvature of the loss: how quickly the slope changes. It tells you how far to trust a step.",
+			"why": null
+		},
+		"shrink": {
+			"term": "Shrinkage",
+			"abbr": null,
+			"definition": "Scaling each new tree by a small factor so no single tree dominates.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"G": {
+			"name": "Gradient sum",
+			"tex": "G",
+			"meaning": "Sum of first derivatives of the loss over the examples in a leaf.",
+			"shape": "scalar",
+			"analogy": "The total push all examples in the leaf want."
+		},
+		"H": {
+			"name": "Curvature sum",
+			"tex": "H",
+			"meaning": "Sum of second derivatives of the loss over the examples in a leaf.",
+			"shape": "scalar",
+			"analogy": "How firmly the loss resists a big step."
+		},
+		"lam": {
+			"name": "Weight penalty",
+			"tex": "\\lambda",
+			"meaning": "Strength of the penalty on squared leaf weights.",
+			"shape": "scalar, at least 0",
+			"analogy": "A brake on large scores."
+		},
+		"gam": {
+			"name": "Leaf penalty",
+			"tex": "\\gamma",
+			"meaning": "Fixed cost paid for every extra leaf.",
+			"shape": "scalar, at least 0",
+			"analogy": "A fee for adding a leaf."
+		},
+		"w": {
+			"name": "Leaf weight",
+			"tex": "w^{*}",
+			"meaning": "Best score for a leaf given its gradient sums.",
+			"shape": "scalar",
+			"analogy": "The verdict the leaf announces."
+		},
+		"GL": {
+			"name": "Left gradient sum",
+			"tex": "G_L",
+			"meaning": "Gradient sum of examples sent left by a split.",
+			"shape": "scalar",
+			"analogy": "The left group's push."
+		},
+		"GR": {
+			"name": "Right gradient sum",
+			"tex": "G_R",
+			"meaning": "Gradient sum of examples sent right by a split.",
+			"shape": "scalar",
+			"analogy": "The right group's push."
+		},
+		"HL": {
+			"name": "Left curvature sum",
+			"tex": "H_L",
+			"meaning": "Curvature sum of the left group.",
+			"shape": "scalar",
+			"analogy": "The left group's resistance."
+		},
+		"HR": {
+			"name": "Right curvature sum",
+			"tex": "H_R",
+			"meaning": "Curvature sum of the right group.",
+			"shape": "scalar",
+			"analogy": "The right group's resistance."
+		},
+		"L": {
+			"name": "Objective",
+			"tex": "\\mathcal{L}",
+			"meaning": "Training loss plus the penalty on the trees.",
+			"shape": "scalar",
+			"analogy": "The total bill to minimise."
+		},
+		"T": {
+			"name": "Leaf count",
+			"tex": "T",
+			"meaning": "Number of leaves in a tree.",
+			"shape": "integer",
+			"analogy": "Size of the tree."
+		},
+		"W2": {
+			"name": "Weight vector",
+			"tex": "\\mathbf{w}",
+			"meaning": "All leaf weights of one tree.",
+			"shape": "vector, length T",
+			"analogy": "The scorecard of the tree."
+		}
+	},
+	"equations": {
+		"obj": {
+			"number": 1,
+			"caption": "Regularized objective",
+			"tex": "\\htmlClass{s-L}{\\mathcal{L}}=\\sum_i l(y_i,\\hat y_i)+\\sum_k\\Big(\\htmlClass{s-gam}{\\gamma}\\,\\htmlClass{s-T}{T}+\\tfrac12\\htmlClass{s-lam}{\\lambda}\\,\\lVert\\htmlClass{s-W2}{\\mathbf{w}}\\rVert^2\\Big)",
+			"plain": "Fit the data well, but pay for having many leaves and large leaf scores.",
+			"symbols": ["L", "gam", "T", "lam", "W2"],
+			"inPaper": "Ordinary boosting only minimises the loss. XGBoost adds a price per leaf and a price on big leaf scores, which keeps each tree small and its outputs modest, so the ensemble overfits less."
+		},
+		"wstar": {
+			"number": 2,
+			"caption": "Optimal leaf weight",
+			"tex": "\\htmlClass{s-w}{w^{*}}=-\\frac{\\htmlClass{s-G}{G}}{\\htmlClass{s-H}{H}+\\htmlClass{s-lam}{\\lambda}}",
+			"plain": "After a quadratic approximation, the best leaf score is minus the gradient sum divided by curvature plus the penalty.",
+			"symbols": ["w", "G", "H", "lam"],
+			"inPaper": "Using both gradient and curvature, the best score of a leaf has a closed form, so no line search is needed. The penalty in the denominator shrinks scores of leaves backed by little curvature."
+		},
+		"gain": {
+			"number": 3,
+			"caption": "Split gain",
+			"tex": "\\text{Gain}=\\tfrac12\\Big[\\frac{\\htmlClass{s-GL}{G_L}^2}{\\htmlClass{s-HL}{H_L}+\\htmlClass{s-lam}{\\lambda}}+\\frac{\\htmlClass{s-GR}{G_R}^2}{\\htmlClass{s-HR}{H_R}+\\htmlClass{s-lam}{\\lambda}}-\\frac{(\\htmlClass{s-GL}{G_L}+\\htmlClass{s-GR}{G_R})^2}{\\htmlClass{s-HL}{H_L}+\\htmlClass{s-HR}{H_R}+\\htmlClass{s-lam}{\\lambda}}\\Big]-\\htmlClass{s-gam}{\\gamma}",
+			"plain": "A split is worth the score of the two children minus the score of the parent, minus the cost of one more leaf.",
+			"symbols": ["GL", "GR", "HL", "HR", "lam", "gam"],
+			"inPaper": "This formula ranks every candidate split from the gradient sums alone. A split with negative gain is not made, which acts as built-in pruning."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Why another boosting library",
+			"paragraphs": [
+				"{{boost|Gradient boosting}} of trees was already the strongest method for tables of features, but implementations were slow and easy to {{overfit}}.",
+				"The paper presents a whole system: a better learning objective and the engineering needed to run on very large data."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "objective",
+			"title": "A regularized objective",
+			"paragraphs": [
+				"Each new {{tree}} is chosen to lower a loss plus a {{reg|regularization}} term that punishes many leaves and large {{leaf|leaf weights}}.",
+				"Writing the loss to second order lets the method use {{grad|gradient statistics}} and the {{hess|curvature}} of the loss for every example."
+			],
+			"equation": "obj",
+			"callout": null
+		},
+		{
+			"id": "math",
+			"title": "Closed-form leaves and split scores",
+			"paragraphs": [
+				"With the quadratic approximation, the best score for a leaf follows directly from two sums over its examples.",
+				"The same sums score any candidate {{split}}, so the tree grows greedily by picking the highest gain."
+			],
+			"equation": "wstar",
+			"callout": null
+		},
+		{
+			"id": "gainsec",
+			"title": "Scoring splits",
+			"paragraphs": [
+				"Gain compares children against the parent and subtracts the per-leaf fee. When it is negative the split is skipped."
+			],
+			"equation": "gain",
+			"callout": null
+		},
+		{
+			"id": "system",
+			"title": "Making it scale",
+			"paragraphs": [
+				"The system sorts columns once and stores them in blocks, supports parallel and out-of-core computation, and uses approximate split proposals on quantiles.",
+				"It also learns a default direction for missing values through {{sparse}}, and uses {{shrink}} and column subsampling to cut overfitting further."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"XGBoost won a large share of Kaggle competitions in its time and ran an order of magnitude faster than earlier tree boosters, handling datasets with billions of examples on a cluster."
+			],
+			"equation": null,
+			"callout": "Remember the order: add trees, score splits with G and H, then prune with gamma."
+		}
+	]
+}

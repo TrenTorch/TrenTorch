@@ -1,0 +1,189 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "Anneal the learning rate along a cosine curve, then restart it at the maximum, with each cycle longer than the last.",
+	"problem": "A single decaying schedule can trap training in one basin and wastes early epochs on poor settings.",
+	"idea": "Cosine-anneal within a cycle, then warm restart with growing cycle lengths.",
+	"result": "Better CIFAR error in fewer epochs and a simple way to form snapshot ensembles.",
+	"prerequisites": [
+		{
+			"id": "sgd",
+			"title": "Gradient descent & SGD",
+			"revision": "Parameters move a small step against the gradient of the loss. SGD estimates that gradient from a small random batch of data."
+		},
+		{
+			"id": "lr",
+			"title": "Learning rate",
+			"revision": "A number that scales how far each update moves the parameters. Too big diverges, too small crawls."
+		},
+		{
+			"id": "cos",
+			"title": "Cosine function",
+			"revision": "Cosine runs smoothly from 1 down to -1 as its angle goes from 0 to pi. Half a cosine wave makes a gentle S-shaped fall."
+		},
+		{
+			"id": "restart",
+			"title": "Restarts in optimisation",
+			"revision": "Starting a search again from the current point with fresh settings. It can escape a poor region."
+		}
+	],
+	"glossary": {
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "Training by nudging parameters a little after each small batch of data, against the gradient.",
+			"why": null
+		},
+		"lrg": {
+			"term": "Learning rate",
+			"abbr": null,
+			"definition": "A number that scales how far each update moves the parameters.",
+			"why": null
+		},
+		"cosine": {
+			"term": "Cosine annealing",
+			"abbr": null,
+			"definition": "Lowering the learning rate along half a cosine wave: slowly at first, fastest in the middle, slowly again at the end.",
+			"why": null
+		},
+		"restart": {
+			"term": "Warm restart",
+			"abbr": null,
+			"definition": "Resetting the learning rate to its maximum but keeping the current weights.",
+			"why": "Weights are not reset."
+		},
+		"epoch": {
+			"term": "Epoch",
+			"abbr": null,
+			"definition": "One full pass through the training data.",
+			"why": null
+		},
+		"cyclelen": {
+			"term": "Cycle length",
+			"abbr": null,
+			"definition": "The number of epochs between two restarts.",
+			"why": "It grows by a factor each cycle."
+		},
+		"anneal": {
+			"term": "Annealing",
+			"abbr": null,
+			"definition": "Gradually lowering a step size so training settles into a minimum.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"eta": {
+			"name": "Learning rate",
+			"tex": "\\eta_t",
+			"meaning": "Rate at this point in training.",
+			"shape": "scalar",
+			"analogy": "The stride now."
+		},
+		"lo": {
+			"name": "Min rate",
+			"tex": "\\eta_{\\min}^i",
+			"meaning": "Lowest rate in cycle i.",
+			"shape": "scalar",
+			"analogy": "Valley."
+		},
+		"hi": {
+			"name": "Max rate",
+			"tex": "\\eta_{\\max}^i",
+			"meaning": "Highest rate in cycle i.",
+			"shape": "scalar",
+			"analogy": "Peak."
+		},
+		"Tc": {
+			"name": "Epochs since restart",
+			"tex": "T_{\\text{cur}}",
+			"meaning": "Epochs done in the current cycle.",
+			"shape": "scalar",
+			"analogy": "Progress through the lap."
+		},
+		"Ti": {
+			"name": "Cycle length",
+			"tex": "T_i",
+			"meaning": "Epochs in cycle i.",
+			"shape": "integer",
+			"analogy": "Length of the lap."
+		},
+		"T0": {
+			"name": "First cycle length",
+			"tex": "T_0",
+			"meaning": "Epochs in the first cycle.",
+			"shape": "integer",
+			"analogy": "The opening lap."
+		},
+		"Tm": {
+			"name": "Growth factor",
+			"tex": "T_{\\text{mult}}",
+			"meaning": "Multiplier applied to the cycle length at every restart.",
+			"shape": "integer",
+			"analogy": "How much longer each lap gets."
+		},
+		"i": {
+			"name": "Cycle number",
+			"tex": "i",
+			"meaning": "Index of the current cycle, starting at 0.",
+			"shape": "integer",
+			"analogy": "The lap count."
+		}
+	},
+	"equations": {
+		"cos": {
+			"number": 1,
+			"caption": "Cosine within a cycle",
+			"tex": "\\htmlClass{s-eta}{\\eta_t}=\\htmlClass{s-lo}{\\eta_{\\min}^i}+\\tfrac12\\left(\\htmlClass{s-hi}{\\eta_{\\max}^i}-\\htmlClass{s-lo}{\\eta_{\\min}^i}\\right)\\left(1+\\cos\\!\\left(\\frac{\\htmlClass{s-Tc}{T_{\\text{cur}}}}{\\htmlClass{s-Ti}{T_i}}\\pi\\right)\\right)",
+			"plain": "The rate falls from the maximum to the minimum along half a cosine wave over the cycle.",
+			"symbols": ["eta", "lo", "hi", "Tc", "Ti"],
+			"inPaper": "At the start of a cycle T_cur is 0, so the rate is at its maximum, and at the end it equals the minimum. The rate is then reset, which is the warm restart."
+		},
+		"len": {
+			"number": 2,
+			"caption": "Growing cycles",
+			"tex": "\\htmlClass{s-Ti}{T_i}=\\htmlClass{s-T0}{T_0}\\,\\htmlClass{s-Tm}{T_{\\text{mult}}}^{\\htmlClass{s-i}{i}}",
+			"plain": "Each cycle is a fixed multiple longer than the one before.",
+			"symbols": ["Ti", "T0", "Tm", "i"],
+			"inPaper": "Short early cycles let the model make quick progress, and longer later cycles refine it. With a growth factor of 2, the end of training lands at the end of a cycle after T_0 times (2^n - 1) epochs."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Standard {{sgd}} schedules lower the {{lrg|learning rate}} once and never go back. Tuning them is slow and a single run may settle in a poor spot."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "cos",
+			"title": "Cosine within a cycle",
+			"paragraphs": [
+				"SGDR uses {{cosine}} {{anneal|annealing}} inside each cycle, so the rate decays smoothly rather than in stairs."
+			],
+			"equation": "cos",
+			"callout": null
+		},
+		{
+			"id": "restart",
+			"title": "Restarting with longer cycles",
+			"paragraphs": [
+				"At the end of a cycle there is a {{restart|warm restart}}: the rate jumps back to the maximum while the weights are kept. The {{cyclelen|cycle length}} then grows."
+			],
+			"equation": "len",
+			"callout": "Restarts are a controlled jolt, not a reset of training."
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"On CIFAR-10 and CIFAR-100 with wide residual networks, SGDR reaches the same error in about two to four times fewer {{epoch|epochs}}.",
+				"It also works on EEG data, and the end points of each cycle give a cheap ensemble of models."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

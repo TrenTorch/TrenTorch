@@ -1,0 +1,203 @@
+{
+	"readMinutes": 17,
+	"level": "Intermediate",
+	"summary": "A queue of keys from a slowly moving encoder gives contrastive learning many negatives without needing a giant batch.",
+	"problem": "Contrastive learning wants many negatives, but big batches need huge memory.",
+	"idea": "Treat the negatives as a queue and keep the key encoder consistent with a momentum average.",
+	"result": "Unsupervised features that beat supervised pre-training on several detection tasks.",
+	"prerequisites": [
+		{
+			"id": "contrastp",
+			"title": "Contrastive learning",
+			"revision": "A query is pulled towards its matching key and pushed from other keys. It needs many wrong keys to be informative."
+		},
+		{
+			"id": "emap",
+			"title": "Moving averages",
+			"revision": "A running value that moves a small step towards each new value. It changes smoothly and slowly."
+		},
+		{
+			"id": "queuep",
+			"title": "Queues",
+			"revision": "First in, first out storage. New items enter at one end and the oldest leave at the other."
+		},
+		{
+			"id": "softmaxp",
+			"title": "Softmax cross-entropy",
+			"revision": "Scores are turned into probabilities and the true one is rewarded. Here the true class is the matching key."
+		}
+	],
+	"glossary": {
+		"query": {
+			"term": "Query",
+			"abbr": null,
+			"definition": "The encoding of one view of an image, which should match its key.",
+			"why": null
+		},
+		"key": {
+			"term": "Key",
+			"abbr": null,
+			"definition": "The encoding of another view of the same image, produced by the key encoder.",
+			"why": null
+		},
+		"queue": {
+			"term": "Queue",
+			"abbr": null,
+			"definition": "A first-in first-out buffer holding recent keys, used as negatives.",
+			"why": "Decouples the number of negatives from batch size."
+		},
+		"momentum": {
+			"term": "Momentum update",
+			"abbr": null,
+			"definition": "The key encoder is a slow moving average of the query encoder, rather than trained directly.",
+			"why": null
+		},
+		"infonce": {
+			"term": "InfoNCE",
+			"abbr": "Information Noise-Contrastive Estimation",
+			"definition": "A contrastive loss that picks one positive among many candidates with a softmax.",
+			"why": "The loss used here."
+		},
+		"dict": {
+			"term": "Dictionary look-up",
+			"abbr": null,
+			"definition": "The view of contrastive learning where a query must find its matching key in a dictionary of keys.",
+			"why": null
+		},
+		"temp": {
+			"term": "Temperature",
+			"abbr": null,
+			"definition": "A constant that sharpens or softens the softmax.",
+			"why": null
+		},
+		"negatives": {
+			"term": "Negative keys",
+			"abbr": null,
+			"definition": "Keys from other images, which the query should not match.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"tk": {
+			"name": "Key encoder weights",
+			"tex": "\\theta_k",
+			"meaning": "Parameters of the slowly moving key encoder.",
+			"shape": "set of tensors",
+			"analogy": "The slow follower."
+		},
+		"tq": {
+			"name": "Query encoder weights",
+			"tex": "\\theta_q",
+			"meaning": "Parameters of the encoder trained by backprop.",
+			"shape": "set of tensors",
+			"analogy": "The leader."
+		},
+		"m": {
+			"name": "Momentum",
+			"tex": "m",
+			"meaning": "How much of the old key weights are kept. Around 0.999.",
+			"shape": "scalar, near 1",
+			"analogy": "Inertia."
+		},
+		"q": {
+			"name": "Query",
+			"tex": "q",
+			"meaning": "Encoded query vector.",
+			"shape": "vector, length d",
+			"analogy": "The question."
+		},
+		"kp": {
+			"name": "Positive key",
+			"tex": "k_+",
+			"meaning": "Key matching the query.",
+			"shape": "vector, length d",
+			"analogy": "The right answer."
+		},
+		"ki": {
+			"name": "Queue key",
+			"tex": "k_i",
+			"meaning": "A key from the queue.",
+			"shape": "vector, length d",
+			"analogy": "A wrong answer."
+		},
+		"tau": {
+			"name": "Temperature",
+			"tex": "\\tau",
+			"meaning": "Scales the similarities.",
+			"shape": "scalar",
+			"analogy": "A sharpness dial."
+		},
+		"K": {
+			"name": "Queue size",
+			"tex": "K",
+			"meaning": "Number of negatives held.",
+			"shape": "scalar, e.g. 65536",
+			"analogy": "Length of the line."
+		}
+	},
+	"equations": {
+		"mom": {
+			"number": 1,
+			"caption": "Momentum update",
+			"tex": "\\htmlClass{s-tk}{\\theta_k}\\leftarrow \\htmlClass{s-m}{m}\\,\\htmlClass{s-tk}{\\theta_k}+(1-\\htmlClass{s-m}{m})\\,\\htmlClass{s-tq}{\\theta_q}",
+			"plain": "The key encoder moves only a tiny step towards the query encoder each time.",
+			"symbols": ["tk", "m", "tq"],
+			"inPaper": "Keys sit in the queue for many steps. If the key encoder changed fast, old and new keys would disagree, so the slow average keeps them consistent."
+		},
+		"nce": {
+			"number": 2,
+			"caption": "InfoNCE loss",
+			"tex": "\\mathcal{L}=-\\log\\frac{\\exp\\left(\\htmlClass{s-q}{q}\\cdot \\htmlClass{s-kp}{k_+}/\\htmlClass{s-tau}{\\tau}\\right)}{\\sum_{i=0}^{\\htmlClass{s-K}{K}}\\exp\\left(\\htmlClass{s-q}{q}\\cdot \\htmlClass{s-ki}{k_i}/\\htmlClass{s-tau}{\\tau}\\right)}",
+			"plain": "Choose the matching key out of the positive plus K queue keys.",
+			"symbols": ["q", "kp", "ki", "tau", "K"],
+			"inPaper": "This is a classification of one right key among K+1 candidates. Because K can be tens of thousands, the loss gets a rich set of negatives."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"{{dict|Dictionary-style}} contrastive learning works better with a large and consistent set of keys. End-to-end training ties the number of keys to batch size, and a memory bank gets stale."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "queue",
+			"title": "A queue of negatives",
+			"paragraphs": [
+				"Keys from recent batches are stored in a {{queue}}. New keys are added and the oldest are removed, so thousands of {{negatives|negative keys}} are available at small cost."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "mom",
+			"title": "A slow key encoder",
+			"paragraphs": [
+				"Gradients do not flow into the {{key}} encoder. It follows the query encoder by a {{momentum}} average, so old and new keys remain comparable."
+			],
+			"equation": "mom",
+			"callout": null
+		},
+		{
+			"id": "loss",
+			"title": "The loss",
+			"paragraphs": [
+				"A {{query}} is scored against its positive key and all queue keys with {{infonce}}, using a {{temp}}."
+			],
+			"equation": "nce",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"On ImageNet linear tests it was competitive, and fine-tuning for detection and segmentation beat supervised pre-training in several settings."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

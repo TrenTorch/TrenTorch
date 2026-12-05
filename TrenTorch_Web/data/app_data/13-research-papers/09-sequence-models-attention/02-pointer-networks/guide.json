@@ -1,0 +1,176 @@
+{
+	"readMinutes": 14,
+	"level": "Intermediate",
+	"summary": "An attention mechanism is reused as the output itself, so the model picks positions in its input instead of words from a fixed list.",
+	"problem": "Output size varies with the input, so fixed vocabularies fail.",
+	"idea": "Use attention weights as a distribution over input positions.",
+	"result": "Solves convex hulls, Delaunay triangulations and travelling salesman approximately.",
+	"prerequisites": [
+		{
+			"id": "seq2seq",
+			"title": "Encoder-decoder models",
+			"revision": "An encoder reads the input into vectors and a decoder writes the output one token at a time."
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Turns a list of scores into probabilities that are positive and sum to one."
+		},
+		{
+			"id": "attn",
+			"title": "Additive attention",
+			"revision": "A small network scores each encoder state against the decoder state, and the softmax of the scores weights the encoder states."
+		}
+	],
+	"glossary": {
+		"seq2seq": {
+			"term": "Sequence-to-sequence",
+			"abbr": null,
+			"definition": "An encoder reads an input sequence and a decoder writes an output sequence.",
+			"why": null
+		},
+		"ptr": {
+			"term": "Pointer",
+			"abbr": null,
+			"definition": "An output that is an index into the input rather than a symbol from a dictionary.",
+			"why": "What the model emits at each step."
+		},
+		"attn": {
+			"term": "Attention",
+			"abbr": null,
+			"definition": "Scoring every input position against the current decoder state to decide where to look.",
+			"why": null
+		},
+		"hull": {
+			"term": "Convex hull",
+			"abbr": null,
+			"definition": "The smallest convex polygon that encloses a set of points.",
+			"why": null
+		},
+		"tsp": {
+			"term": "Travelling salesman problem",
+			"abbr": null,
+			"definition": "Find the shortest tour that visits every city once and returns to the start.",
+			"why": "A hard problem used as a test."
+		},
+		"vocab": {
+			"term": "Output vocabulary",
+			"abbr": null,
+			"definition": "The fixed set of symbols a decoder can emit.",
+			"why": "Pointer nets avoid needing one."
+		},
+		"enc": {
+			"term": "Encoder",
+			"abbr": null,
+			"definition": "The network that reads the input and produces a vector per position.",
+			"why": null
+		},
+		"dec": {
+			"term": "Decoder",
+			"abbr": null,
+			"definition": "The network that generates the output one step at a time.",
+			"why": null
+		},
+		"logit": {
+			"term": "Score",
+			"abbr": null,
+			"definition": "An unnormalised number per candidate. Softmax turns scores into probabilities.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"u": {
+			"name": "Pointer score",
+			"tex": "u_j^i",
+			"meaning": "How strongly decoder step i wants to point at input position j.",
+			"shape": "scalar per j",
+			"analogy": "A vote for each input item."
+		},
+		"e": {
+			"name": "Encoder state",
+			"tex": "e_j",
+			"meaning": "The encoder vector for input position j.",
+			"shape": "vector",
+			"analogy": "A label card for item j."
+		},
+		"d": {
+			"name": "Decoder state",
+			"tex": "d_i",
+			"meaning": "The decoder vector at output step i.",
+			"shape": "vector",
+			"analogy": "What the decoder is looking for now."
+		},
+		"v": {
+			"name": "Score weights",
+			"tex": "v, W_1, W_2",
+			"meaning": "Learned parameters of the scoring function.",
+			"shape": "vector and matrices",
+			"analogy": "The scoring rubric."
+		},
+		"p": {
+			"name": "Pointer distribution",
+			"tex": "p(C_i|\\ldots)",
+			"meaning": "Probability over input positions for step i.",
+			"shape": "vector, length n",
+			"analogy": "Where the finger will land."
+		}
+	},
+	"equations": {
+		"score": {
+			"number": 1,
+			"caption": "Pointer scores",
+			"tex": "\\htmlClass{s-u}{u_j^i}=\\htmlClass{s-v}{v^{\\top}}\\tanh(\\htmlClass{s-v}{W_1}\\htmlClass{s-e}{e_j}+\\htmlClass{s-v}{W_2}\\htmlClass{s-d}{d_i})",
+			"plain": "Each input position is scored by combining its encoder vector with the current decoder vector.",
+			"symbols": ["u", "v", "e", "d"],
+			"inPaper": "This is ordinary additive attention, but the paper stops here instead of using it to build a context vector. The scores are the model output, so the answer can only ever be a position in the current input."
+		},
+		"point": {
+			"number": 2,
+			"caption": "Pointer distribution",
+			"tex": "\\htmlClass{s-p}{p(C_i\\mid C_1,\\ldots,C_{i-1},P)}=\\mathrm{softmax}(\\htmlClass{s-u}{u^i})",
+			"plain": "Normalising the scores gives a probability for each input position.",
+			"symbols": ["p", "u"],
+			"inPaper": "Because the softmax runs over however many inputs there are, the output dictionary grows and shrinks with the problem. One trained model handles sets of different sizes."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Outputs that depend on the input",
+			"paragraphs": [
+				"Standard {{seq2seq|sequence-to-sequence}} models emit symbols from a fixed {{vocab|vocabulary}}. For tasks like sorting or finding a {{hull|convex hull}}, the output is a subset or ordering of the input, and the number of choices changes per example."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Attention as the answer",
+			"paragraphs": [
+				"Ordinary {{attn|attention}} blends the {{enc|encoder}} states into a context vector. A pointer network skips the blending and treats the attention weights as the output distribution.",
+				"Each {{dec|decoder}} step therefore selects one input position, called a {{ptr|pointer}}."
+			],
+			"equation": "score",
+			"callout": null
+		},
+		{
+			"id": "dist",
+			"title": "Probability over positions",
+			"paragraphs": [
+				"The scores are passed through a softmax to give a distribution over the input. Training maximises the probability of the correct position at each step."
+			],
+			"equation": "point",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Geometry and tours",
+			"paragraphs": [
+				"The model learns to output convex hulls and Delaunay triangulations from point coordinates alone, and it handles inputs of a size not seen in training with some loss of accuracy.",
+				"On the {{tsp}} it finds near-optimal tours for small instances."
+			],
+			"equation": null,
+			"callout": "Pointer output is a classification over positions, so masking already-chosen positions is a common trick."
+		}
+	]
+}

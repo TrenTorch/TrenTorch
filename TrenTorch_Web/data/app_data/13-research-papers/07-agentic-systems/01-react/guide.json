@@ -1,0 +1,181 @@
+{
+	"readMinutes": 14,
+	"level": "Beginner",
+	"summary": "Letting a language model alternate between written reasoning and tool actions beats doing either one alone.",
+	"problem": "Reasoning-only models invent facts; act-only models lack a plan.",
+	"idea": "Interleave thought, action and observation in one loop.",
+	"result": "Fewer made-up facts and better scores on question answering and interactive tasks.",
+	"prerequisites": [
+		{
+			"id": "prompting",
+			"title": "Few-shot prompting",
+			"revision": "Showing a model a few worked examples inside the prompt makes it imitate the pattern. No weights change."
+		},
+		{
+			"id": "cot",
+			"title": "Chain-of-thought",
+			"revision": "Writing out intermediate steps before an answer helps models on multi-step problems."
+		},
+		{
+			"id": "toolcalls",
+			"title": "Tool calling",
+			"revision": "A model emits text such as Search[query] that a program runs. The result is pasted back into the prompt."
+		},
+		{
+			"id": "loops",
+			"title": "Agent loops",
+			"revision": "Repeat: decide, act, observe, until some stop condition. Each pass sees the whole history."
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Language model",
+			"abbr": null,
+			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
+			"why": null
+		},
+		"prompt": {
+			"term": "Prompt",
+			"abbr": null,
+			"definition": "The text given to a language model to steer what it writes next.",
+			"why": null
+		},
+		"agent": {
+			"term": "Agent",
+			"abbr": null,
+			"definition": "A language model wrapped in a loop that lets it choose actions and see their results.",
+			"why": null
+		},
+		"tool": {
+			"term": "Tool",
+			"abbr": null,
+			"definition": "An outside program the model can call, such as a calculator, search engine or API.",
+			"why": null
+		},
+		"thought": {
+			"term": "Thought",
+			"abbr": null,
+			"definition": "A free-text reasoning step the model writes to plan or track progress. It does not touch the outside world.",
+			"why": "The new ingredient ReAct adds next to actions."
+		},
+		"action": {
+			"term": "Action",
+			"abbr": null,
+			"definition": "A structured command such as Search[query] or Finish[answer] that the environment can execute.",
+			"why": null
+		},
+		"observation": {
+			"term": "Observation",
+			"abbr": null,
+			"definition": "What the environment returns after an action, such as search results.",
+			"why": null
+		},
+		"hallucination": {
+			"term": "Hallucination",
+			"abbr": null,
+			"definition": "A fluent statement that is not true or is not grounded in any source.",
+			"why": "ReAct reduces it by checking facts with tools."
+		},
+		"trajectory": {
+			"term": "Trajectory",
+			"abbr": null,
+			"definition": "The full sequence of thoughts, actions and observations in one episode.",
+			"why": null
+		},
+		"policy": {
+			"term": "Policy",
+			"abbr": null,
+			"definition": "The rule that picks the next action given what has happened so far.",
+			"why": null
+		},
+		"cot": {
+			"term": "Chain-of-thought",
+			"abbr": null,
+			"definition": "Writing out intermediate reasoning steps before giving an answer.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"pi": {
+			"name": "Policy",
+			"tex": "\\pi",
+			"meaning": "The model, viewed as a rule choosing the next step from the history.",
+			"shape": "a distribution over text",
+			"analogy": "The agent's habit of deciding."
+		},
+		"a": {
+			"name": "Next step",
+			"tex": "a_t",
+			"meaning": "The thought or action written at step t.",
+			"shape": "a piece of text",
+			"analogy": "The next line the agent writes."
+		},
+		"c": {
+			"name": "Context",
+			"tex": "c_t",
+			"meaning": "Everything so far: earlier thoughts, actions and observations.",
+			"shape": "text",
+			"analogy": "The notebook the agent reads before each move."
+		}
+	},
+	"equations": {
+		"policy": {
+			"number": 1,
+			"caption": "Step from context",
+			"tex": "a_t\\sim\\htmlClass{s-pi}{\\pi}\\big(\\htmlClass{s-a}{a_t}\\mid\\htmlClass{s-c}{c_t}\\big)",
+			"plain": "The next step is sampled from the model given the whole history.",
+			"symbols": ["pi", "a", "c"],
+			"inPaper": "The paper widens the usual action set to include language, so a thought is just another step that updates the context without changing the world. That single change lets the same loop both reason and act."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"{{cot|Chain-of-thought}} prompting lets a {{llm|language model}} reason, but it never checks facts, so it can drift into {{hallucination|hallucination}}. Models that only act on tools have the opposite flaw: no visible plan."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "The idea: reason and act",
+			"paragraphs": [
+				"ReAct prompts the model to write a {{thought}}, then an {{action}}, then reads the {{observation}}, and repeats. Thoughts plan and interpret; actions fetch evidence.",
+				"The whole history is kept in the {{prompt}}, so every new thought sees everything before it."
+			],
+			"equation": "policy",
+			"callout": null
+		},
+		{
+			"id": "loop",
+			"title": "Running the loop",
+			"paragraphs": [
+				"A small runner parses the action text, calls the {{tool}}, appends the observation, and asks the model for the next step. The episode ends when the model emits a Finish action carrying its answer.",
+				"Parsing, prompt building and spotting Finish are the three pieces the exercises implement."
+			],
+			"equation": null,
+			"callout": "The loop is plain text in, plain text out; no weights are trained."
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"On question answering and on interactive text environments, the combined {{agent}} beat reasoning-only and acting-only baselines, and its {{trajectory|trajectories}} are easy for people to read.",
+				"Facts retrieved by tools correct mistakes that pure reasoning would repeat."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "takeaways",
+			"title": "Takeaways",
+			"paragraphs": [
+				"Reasoning helps choose actions, and actions give reasoning something true to stand on. The recipe is just a prompt format and a loop, which is why it became the template for many later agents."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

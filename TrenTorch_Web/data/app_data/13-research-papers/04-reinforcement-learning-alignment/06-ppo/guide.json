@@ -1,0 +1,219 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "A clipped probability-ratio objective keeps policy updates small with plain first-order optimisation, matching TRPO's stability at far lower complexity.",
+	"problem": "TRPO is reliable but complicated, and plain policy gradients are unstable with repeated updates.",
+	"idea": "Clip the probability ratio so that moving the policy too far earns no extra reward.",
+	"result": "Strong results on continuous control and Atari with simple code.",
+	"prerequisites": [
+		{
+			"id": "pgrad",
+			"title": "Policy gradient",
+			"revision": "Raise the probability of actions with positive advantage and lower it for negative advantage."
+		},
+		{
+			"id": "ratio",
+			"title": "Probability ratio",
+			"revision": "The new policy’s probability of an action divided by the old policy’s. It equals 1 when nothing has changed."
+		},
+		{
+			"id": "adv",
+			"title": "Advantage estimation",
+			"revision": "An advantage estimate says how much better an action was than average. GAE is a common way to compute it."
+		}
+	],
+	"glossary": {
+		"policy": {
+			"term": "Policy",
+			"abbr": null,
+			"definition": "The agent's rule for choosing actions, usually a network that outputs action probabilities.",
+			"why": null
+		},
+		"pg": {
+			"term": "Policy gradient",
+			"abbr": null,
+			"definition": "Improve a policy by nudging its parameters so that actions with high advantage become more likely.",
+			"why": null
+		},
+		"advantage": {
+			"term": "Advantage",
+			"abbr": null,
+			"definition": "How much better an action is than the average action in that state.",
+			"why": "Multiplies the ratio in the objective."
+		},
+		"valuefn": {
+			"term": "Value function",
+			"abbr": null,
+			"definition": "The expected return from a state if the agent keeps following its policy.",
+			"why": null
+		},
+		"entropy": {
+			"term": "Entropy",
+			"abbr": null,
+			"definition": "A measure of how spread out a probability distribution is. High entropy means the policy stays random and keeps exploring.",
+			"why": "Added as a bonus so the policy keeps exploring."
+		},
+		"offpolicy": {
+			"term": "Off-policy learning",
+			"abbr": null,
+			"definition": "Learning from data that was collected by a different (older or exploratory) policy than the one being improved.",
+			"why": null
+		},
+		"sgd": {
+			"term": "Gradient descent",
+			"abbr": null,
+			"definition": "Adjust parameters a little in the direction that lowers a loss.",
+			"why": null
+		},
+		"actorcritic": {
+			"term": "Actor-critic",
+			"abbr": null,
+			"definition": "Two parts trained together: an actor that picks actions and a critic that estimates values to guide it.",
+			"why": null
+		},
+		"clip": {
+			"term": "Clipping",
+			"abbr": null,
+			"definition": "Forcing a number to stay inside a fixed range, so anything beyond the limits is cut back to the limit.",
+			"why": "The core trick of this paper."
+		},
+		"epochs": {
+			"term": "Epoch",
+			"abbr": null,
+			"definition": "One pass over the collected batch. PPO reuses the same batch for several of them.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"rt": {
+			"name": "Probability ratio",
+			"tex": "r_t(\\theta)",
+			"meaning": "New policy probability of the action divided by old policy probability.",
+			"shape": "scalar, positive",
+			"analogy": "How much the strategy changed on this move."
+		},
+		"A": {
+			"name": "Advantage",
+			"tex": "\\hat{A}_t",
+			"meaning": "Estimated advantage of the action taken.",
+			"shape": "scalar",
+			"analogy": "Move quality."
+		},
+		"ep": {
+			"name": "Clip range",
+			"tex": "\\epsilon",
+			"meaning": "Half-width of the allowed ratio band, typically 0.2.",
+			"shape": "scalar",
+			"analogy": "The size of the safe zone."
+		},
+		"th": {
+			"name": "Policy parameters",
+			"tex": "\\theta",
+			"meaning": "Weights of the policy being trained.",
+			"shape": "vector",
+			"analogy": "The current strategy."
+		},
+		"c1": {
+			"name": "Value coefficient",
+			"tex": "c_1",
+			"meaning": "Weight on the value-function loss.",
+			"shape": "scalar",
+			"analogy": "How much to care about the critic."
+		},
+		"c2": {
+			"name": "Entropy coefficient",
+			"tex": "c_2",
+			"meaning": "Weight on the entropy bonus.",
+			"shape": "scalar",
+			"analogy": "How much to reward curiosity."
+		},
+		"lc": {
+			"name": "Clipped objective",
+			"tex": "L^{\\text{CLIP}}",
+			"meaning": "The clipped policy objective.",
+			"shape": "scalar",
+			"analogy": "Policy score with a safety rail."
+		},
+		"lv": {
+			"name": "Value loss",
+			"tex": "L^{\\text{VF}}",
+			"meaning": "Squared error of the value function.",
+			"shape": "scalar",
+			"analogy": "Critic mistakes."
+		},
+		"sb": {
+			"name": "Entropy bonus",
+			"tex": "S[\\pi_\\theta]",
+			"meaning": "Entropy of the policy.",
+			"shape": "scalar",
+			"analogy": "Spread of choices."
+		}
+	},
+	"equations": {
+		"clip": {
+			"number": 1,
+			"caption": "Clipped objective",
+			"tex": "\\htmlClass{s-lc}{L^{\\text{CLIP}}}(\\htmlClass{s-th}{\\theta})=\\mathbb{E}\\Big[\\min\\big(\\htmlClass{s-rt}{r_t(\\theta)}\\htmlClass{s-A}{\\hat{A}_t},\\;\\mathrm{clip}(\\htmlClass{s-rt}{r_t(\\theta)},1-\\htmlClass{s-ep}{\\epsilon},1+\\htmlClass{s-ep}{\\epsilon})\\htmlClass{s-A}{\\hat{A}_t}\\big)\\Big]",
+			"plain": "Take the smaller of the plain and the range-limited ratio-weighted advantage, so large policy moves earn no extra credit.",
+			"symbols": ["lc", "th", "rt", "A", "ep"],
+			"inPaper": "Once the ratio leaves the band in the direction that the advantage favours, the gradient vanishes, so the policy has no reason to move further. This gives a built-in trust region from an ordinary loss, allowing several epochs of minibatch updates on each batch."
+		},
+		"total": {
+			"number": 2,
+			"caption": "Combined loss",
+			"tex": "L=\\mathbb{E}\\big[\\htmlClass{s-lc}{L^{\\text{CLIP}}}-\\htmlClass{s-c1}{c_1}\\htmlClass{s-lv}{L^{\\text{VF}}}+\\htmlClass{s-c2}{c_2}\\htmlClass{s-sb}{S[\\pi_\\theta}]\\big]",
+			"plain": "Maximise the clipped policy score, minus a critic error term, plus a bonus for keeping the policy random.",
+			"symbols": ["lc", "c1", "lv", "c2", "sb"],
+			"inPaper": "When the policy and the value function share a network, one loss trains both. The entropy term guards against the policy becoming too deterministic too soon."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"{{pg|Policy gradient}} methods are unstable if you reuse data for many updates, and TRPO's constraint is hard to implement and incompatible with some network designs.",
+				"PPO aims for TRPO-like reliability using only ordinary {{sgd|gradient descent}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "ratio",
+			"title": "The probability ratio",
+			"paragraphs": [
+				"Compare the current {{policy}} to the one that collected the data through the ratio of their probabilities for the action taken. This ratio is 1 at the start and drifts as training continues."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "clipobj",
+			"title": "The clipped objective",
+			"paragraphs": [
+				"Multiply the ratio by the {{advantage}}, but {{clip|clip}} the ratio to a narrow band and take the more pessimistic of the two values."
+			],
+			"equation": "clip",
+			"callout": null
+		},
+		{
+			"id": "total",
+			"title": "The full loss",
+			"paragraphs": [
+				"In an {{actorcritic}} setup the policy and {{valuefn|value function}} share layers, so the clipped objective is combined with a value loss and an {{entropy}} bonus."
+			],
+			"equation": "total",
+			"callout": "Each batch is used for several {{epochs|epochs}} of minibatch updates."
+		},
+		{
+			"id": "results",
+			"title": "Experiments and takeaways",
+			"paragraphs": [
+				"PPO matched or beat other methods on simulated robot control and many Atari games, while being far simpler than TRPO.",
+				"Its simplicity and robustness made it the standard algorithm for reinforcement learning, including the policy-optimisation stage of language-model alignment."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}
