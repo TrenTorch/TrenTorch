@@ -12,6 +12,8 @@ export interface GuidePrerequisite {
 	id: string;
 	title: string;
 	revision: string;
+	context: string | null;
+	sectionId: string | null;
 }
 
 export interface GuideTerm {

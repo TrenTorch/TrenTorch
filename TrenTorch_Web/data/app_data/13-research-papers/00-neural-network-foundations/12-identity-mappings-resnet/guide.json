@@ -1,279 +1,242 @@
 {
-	"readMinutes": 12,
+	"readMinutes": 13,
 	"level": "Intermediate",
-	"summary": "Proving that keeping both the skip connection and the post-addition activation as pure identity mappings creates an unobstructed forward and backward signal path, enabling pre-activation ResNets to scale cleanly to 1001 layers.",
-	"problem": "Original ResNets place a ReLU after every residual addition (and sometimes non-identity 1×1 convolutions or gating on shortcuts), which blocks direct signal flow across 1000+ layers and causes ResNet-200 to overfit compared to ResNet-152 on ImageNet.",
-	"idea": "Keep both h(x_l) = x_l and the after-addition map f(y_l) = y_l as pure identity mappings by moving BatchNorm and ReLU before the weight layers inside each residual branch (pre-activation).",
-	"result": "Pre-activation cuts CIFAR-10 ResNet-1001 test error from 7.61% to 4.92% (4.62% with batch size 64) and CIFAR-100 error from 27.82% to 22.71%, while ResNet-200 on ImageNet drops single-crop top-1/top-5 error from 21.8%/6.0% to 20.7%/5.3% (20.1%/4.8% with scale+aspect augmentation).",
+	"summary": "Analyzes forward and backward signal propagation in deep residual networks, proving why both skip connections and post-addition functions must be clean identities and introducing full pre-activation blocks (BN -> ReLU -> Weight) that train cleanly past 1,000 layers.",
+	"problem": "Original ResNets apply a post-addition ReLU after x_l + F(x_l) and leave open whether multiplicative scaling, gating, or 1x1 shortcuts could help—yet scaling above 200 to 1,000 layers degrades optimization (ResNet-1001 fails to beat ResNet-164 on CIFAR) and overfits heavily on ImageNet (ResNet-200 trails ResNet-152).",
+	"idea": "Keep both the shortcut branch h(x_l) = x_l and the post-addition activation f(y_l) = y_l as unperturbed identity mappings so any layer L writes directly as x_L = x_l + sum F_i, and move Batch Normalization plus ReLU inside the residual branch as pre-activation (BN -> ReLU -> Weight).",
+	"result": "Eliminates multiplicative factors from gradient backpropagation even for tiny weights, trains a 1,001-layer ResNet down to 4.62% CIFAR-10 error (vs 7.61% original) and 22.71% CIFAR-100 error (vs 27.82%), and lifts ImageNet ResNet-200 single-crop error from 21.8% to 20.1% top-1 / 4.8% top-5.",
 	"prerequisites": [
 		{
-			"id": "resnet",
-			"title": "Residual blocks (y = x + F(x))",
-			"revision": "Instead of forcing stacked layers to learn a direct mapping H(x), a residual unit learns the difference F(x) = H(x) - x and adds back the shortcut input x. If F learns zero, the block reduces smoothly to the identity."
+			"id": "residual-skip-connection",
+			"title": "Residual learning and skip connections",
+			"revision": "A residual block computes y = x + F(x) by adding an unparameterized identity skip path directly to a learned residual transformation F(x). Instead of learning the entire mapping from scratch, stacked weight layers only have to learn the corrective perturbation F(x).",
+			"context": "He et al. (ResNet v2) dissect why keeping that addition completely free of scaling, gating, and trailing ReLUs makes 1,000-layer training far easier than original post-ReLU ResNets.",
+			"sectionId": "original-vs-identity"
 		},
 		{
-			"id": "chainrule",
-			"title": "Multivariate chain rule & Jacobians",
-			"revision": "For y = x + F(x), differentiating gives dy/dx = I + ∂F/∂x. In row-vector backpropagation, multiplying an upstream gradient g_out by (I + J_F) yields g_out + g_out @ J_F, preserving a direct copy of g_out."
+			"id": "chain-rule-jacobian",
+			"title": "Backpropagation chain rule and Jacobians",
+			"revision": "When y = g(x), the vector chain rule propagates upstream loss gradients via dL/dx = (dL/dy) (dy/dx), multiplying by the Jacobian matrix at every stage. Repeated products of Jacobians with singular values consistently below or above 1 cause vanishing or exploding gradients in deep chains.",
+			"context": "Under clean identity skip paths, dy/dx = I + dF/dx across every stacked block, guaranteeing an additive direct highway for dL/dx_L to reach every earlier layer x_l.",
+			"sectionId": "gradient-highway"
 		},
 		{
-			"id": "vanishing",
-			"title": "Vanishing gradients in deep stacks",
-			"revision": "In a plain L-layer network, gradients multiply through L weight Jacobians; if eigenvalues sit below 1, the product decays exponentially with L. An additive identity term stops that product from collapsing the entire gradient."
-		},
-		{
-			"id": "batchnorm",
-			"title": "Batch Normalization & ReLU",
-			"revision": "BatchNorm standardizes feature maps across mini-batches with learned γ, β before ReLU. Where BN and ReLU sit relative to the residual addition changes whether the shortcut path stays unobstructed."
+			"id": "batchnorm-and-prelu",
+			"title": "Batch Normalization and ReLU placement",
+			"revision": "Batch Normalization normalizes channel activations per mini-batch using zero-mean unit-variance statistics plus learnable scale gamma and shift beta, while ReLU clamps negative activations to zero. Moving normalization and nonlinearity relative to weight layers dramatically changes signal variance across depth.",
+			"context": "Moving BN and ReLU strictly before the convolutional weights inside the residual branch F makes the pre-activation input normalized and non-negatively gated while keeping the main highway untouched.",
+			"sectionId": "preactivation-block"
 		}
 	],
 	"glossary": {
-		"resunit": {
+		"identitymapping": {
+			"term": "Identity Mapping",
+			"abbr": null,
+			"definition": "The trivial function f(x) = x whose output equals its input without scaling, convolution, gating, or activation.",
+			"why": "Using identities for both h(x_l) and post-addition f(y_l) yields purely additive forward states and direct gradient propagation."
+		},
+		"residualunit": {
 			"term": "Residual Unit",
 			"abbr": null,
-			"definition": "A modular block computing y_l = h(x_l) + F(x_l, W_l) followed by x_{l+1} = f(y_l).",
-			"why": "He et al. analyze which choices of h and f keep signals flowing directly from any block l to any block L."
+			"definition": "A building block updating state x_l to x_{l+1} = f(h(x_l) + F(x_l, W_l)).",
+			"why": "Every architectural variant in ResNet v2 boils down to choosing h, F, and the placement of f."
 		},
-		"identity": {
-			"term": "Identity mapping",
+		"preactivation": {
+			"term": "Full Pre-Activation",
 			"abbr": null,
-			"definition": "The pass-through function g(x) = x whose Jacobian is the identity matrix I.",
-			"why": "Setting both h(x) = x and after-addition f(y) = y creates a clean information highway across all depth."
+			"definition": "Ordering operations inside the residual branch as BN -> ReLU -> Weight -> BN -> ReLU -> Weight instead of applying BN/ReLU after addition.",
+			"why": "Makes the post-addition path a clean identity while normalizing inputs entering every weight layer and reducing overfitting."
 		},
-		"preact": {
-			"term": "Full pre-activation",
+		"gradienthighway": {
+			"term": "Additive Gradient Term",
 			"abbr": null,
-			"definition": "Ordering each residual branch as BN → ReLU → Conv → BN → ReLU → Conv so addition feeds straight into the next unit untouched.",
-			"why": "Keeps f(y_l) = y_l an identity while normalizing inputs to every weight layer, improving both optimization and regularization."
-		},
-		"postact": {
-			"term": "Post-activation (original ResNet)",
-			"abbr": null,
-			"definition": "The original ResNet unit placing BN after conv and ReLU after the residual addition (f = ReLU).",
-			"why": "Truncation by post-addition ReLU accumulates across 1,000 layers and slows convergence."
+			"definition": "The additive factor 1 in dE/dx_l = (dE/dx_L) (1 + d/dx_l sum F_i) produced directly by pure identity skip connections.",
+			"why": "Prevents gradients from vanishing even when weight matrices W_i become arbitrarily small."
 		},
 		"bottleneck": {
-			"term": "Bottleneck block",
+			"term": "Bottleneck Residual Block",
 			"abbr": null,
-			"definition": "A 3-layer residual branch using 1×1 conv (reduce channels) → 3×3 conv → 1×1 conv (restore channels) for deep ResNets like ResNet-164, 200, and 1001.",
-			"why": "Matches the compute of two 3×3 layers while enabling 152–1001 layer depth."
+			"definition": "A 3-layer residual unit using 1x1 compression -> 3x3 spatial conv -> 1x1 expansion so depth scales with modest compute.",
+			"why": "Used for deep 164-layer and 1,001-layer CIFAR models as well as 101/152/200-layer ImageNet architectures."
 		},
-		"exclusive": {
-			"term": "Exclusive / shortcut gating",
+		"exclusivegating": {
+			"term": "Exclusive Highway Gating",
 			"abbr": null,
-			"definition": "Scaling the shortcut by 1 - g(x) (and optionally F by g(x)), as in Highway Networks.",
-			"why": "Tested in Section 3.1 to show multiplicative gating on shortcuts impedes deep ResNet optimization compared to pure identity."
-		},
-		"cifar": {
-			"term": "CIFAR-10 / CIFAR-100",
-			"abbr": "Canadian Institute for Advanced Research 10 / 100-class datasets",
-			"definition": "32×32 color image classification benchmarks tested with flip and translation augmentation up to 1001 layers.",
-			"why": null
-		},
-		"imagenet": {
-			"term": "ImageNet (ILSVRC 2012)",
-			"abbr": "ImageNet Large Scale Visual Recognition Challenge",
-			"definition": "1000-class object classification benchmark used to test ResNet-152 and ResNet-200 on 320×320 single crops.",
-			"why": null
+			"definition": "Highway-style multiplicative gating weighting shortcut by (1 - g(x)) and residual by g(x).",
+			"why": "Tested in Table 1 and shown to degrade optimization compared to un-gated identity skips."
 		}
 	},
 	"symbols": {
-		"x": {
-			"name": "Unit input",
+		"xl": {
+			"name": "Block l input feature",
 			"tex": "x_l",
-			"meaning": "Activation vector/tensor entering residual unit l.",
-			"shape": "vector length D (or N × D / feature map)",
-			"analogy": "Signal riding along the main expressway at mile marker l."
+			"meaning": "Feature tensor entering residual unit l (also emitted cleanly from unit l - 1 when f is identity)",
+			"shape": "(N, C, H, W)",
+			"analogy": "State traveling down the main unobstructed residual highway"
 		},
-		"y": {
-			"name": "Block output",
-			"tex": "x_{l+1}",
-			"meaning": "Output of residual unit l (equal to x_l + F(x_l) when h and f are identity).",
-			"shape": "same shape as x_l",
-			"analogy": "Signal after merging the local residual ramp back onto the highway."
-		},
-		"F": {
-			"name": "Residual function",
-			"tex": "\\mathcal{F}(x_l, W_l)",
-			"meaning": "Nonlinear multi-layer branch added to the shortcut.",
-			"shape": "same shape as x_l",
-			"analogy": "Correction computed by the stacked conv layers."
-		},
-		"xL": {
-			"name": "Deep layer representation",
+		"xcapl": {
+			"name": "Deep block L state",
 			"tex": "x_L",
-			"meaning": "Representation at any deeper unit L > l.",
-			"shape": "same shape as x_l",
-			"analogy": "Highway signal downstream at mile marker L."
+			"meaning": "Feature tensor at any deeper unit L > l along the network",
+			"shape": "(N, C, H, W)",
+			"analogy": "Downstream feature tensor near the classifier head"
 		},
-		"E": {
-			"name": "Loss function",
-			"tex": "\\mathcal{E}",
-			"meaning": "Scalar training objective differentiated during backpropagation.",
-			"shape": "scalar",
-			"analogy": "Total error measured at the exit."
-		},
-		"I": {
-			"name": "Identity matrix",
-			"tex": "I",
-			"meaning": "Square D × D matrix with 1s on the diagonal and 0s elsewhere.",
-			"shape": "matrix, D × D",
-			"analogy": "Unaltered copy path for gradients."
-		},
-		"JF": {
-			"name": "Residual Jacobian",
-			"tex": "\\frac{\\partial \\mathcal{F}}{\\partial x}",
-			"meaning": "D × D Jacobian matrix of the residual branch F with respect to its input x.",
-			"shape": "matrix, D × D",
-			"analogy": "How sensitive the residual correction is to input nudges."
+		"fres": {
+			"name": "Residual function",
+			"tex": "\\mathcal{F}(x_i, \\mathcal{W}_i)",
+			"meaning": "Learned multi-layer convolutional residual mapping parameterized by weights W_i at unit i",
+			"shape": "(N, C, H, W)",
+			"analogy": "Incremental correction computed by the side branch at unit i"
 		},
 		"fhat": {
-			"name": "Pre-activation map",
-			"tex": "\\hat{f}",
-			"meaning": "Asymmetric BN + ReLU activation placed before weights inside the residual branch.",
-			"shape": "elementwise map",
-			"analogy": "Conditioning traffic only after it exits onto the side-road."
+			"name": "Pre-activated residual",
+			"tex": "\\hat{f}(x_l)",
+			"meaning": "Asymmetric BN + ReLU transformation applied purely inside the residual side branch before weights",
+			"shape": "(N, C, H, W)",
+			"analogy": "Normalized non-negative signal entering the side branch without touching x_l"
 		},
-		"lam": {
-			"name": "Shortcut scalar",
-			"tex": "\\lambda_i",
-			"meaning": "Hypothetical scalar multiplier placed on skip connection i (1 for pure identity).",
+		"loss": {
+			"name": "Loss objective",
+			"tex": "\\mathcal{E}",
+			"meaning": "Scalar training loss evaluated at the final network output",
 			"shape": "scalar",
-			"analogy": "Tollgate dimming or amplifying the highway at each block."
+			"analogy": "Final error signal sent backward through the stack"
+		},
+		"jacf": {
+			"name": "Residual Jacobian",
+			"tex": "\\frac{\\partial \\mathcal{F}}{\\partial x_l}",
+			"meaning": "Derivative matrix of residual branch output F(x_l) with respect to input feature x_l",
+			"shape": "(D, D) per sample",
+			"analogy": "How perturbations to x_l ripple through the weight layers of F"
+		},
+		"lamscale": {
+			"name": "Shortcut scaling factor",
+			"tex": "\\lambda_i",
+			"meaning": "Modulating scalar applied to shortcut x_i when testing h(x_i) = lambda_i x_i",
+			"shape": "scalar or channel mask",
+			"analogy": "Dimmer switch on the main highway that multiplies across depth"
+		},
+		"wset": {
+			"name": "Residual weights",
+			"tex": "\\mathcal{W}_l",
+			"meaning": "Trainable convolution and normalization parameters inside residual block l",
+			"shape": "layer weights",
+			"analogy": "Filter weights of the side branch at block l"
 		}
 	},
 	"equations": {
-		"block": {
+		"unrolled-forward": {
 			"number": 1,
-			"caption": "Identity residual block",
-			"tex": "\\htmlClass{s-y}{x_{l+1}} = \\htmlClass{s-x}{x_l} + \\htmlClass{s-F}{\\mathcal{F}(\\htmlClass{s-x}{x_l}, W_l)}",
-			"plain": "Add the residual branch output directly to the untouched input.",
-			"symbols": ["y", "x", "F"],
-			"inPaper": "Starting from y_l = h(x_l) + F(x_l) and x_{l+1} = f(y_l), setting both h and f to the identity mapping gives this clean additive update. There are no extra shortcut parameters."
+			"caption": "Forward accumulation across arbitrary depth from l to L under identity h and f",
+			"tex": "\\htmlClass{s-xcapl}{x_L} = \\htmlClass{s-xl}{x_l} + \\sum_{i=l}^{L-1} \\htmlClass{s-fres}{\\mathcal{F}(x_i, \\mathcal{W}_i)}",
+			"plain": "x_L = x_l + sum_{i=l..L-1} F(x_i, W_i)",
+			"symbols": ["xcapl", "xl", "fres"],
+			"inPaper": "Equation (4), Section 2 (Analysis of Deep Residual Networks)."
 		},
-		"unrolled": {
+		"identity-backward": {
 			"number": 2,
-			"caption": "Unrolling across L blocks",
-			"tex": "\\htmlClass{s-xL}{x_L} = \\htmlClass{s-x}{x_l} + \\sum_{i=l}^{L-1} \\htmlClass{s-F}{\\mathcal{F}(x_i, W_i)}",
-			"plain": "Any deeper layer's output equals any earlier layer's input plus the sum of all intermediate residual branches.",
-			"symbols": ["xL", "x", "F"],
-			"inPaper": "Applying Equation (1) recursively from block l to block L reveals that a ResNet is additive across arbitrary depths—unlike a plain network whose output is a long product of weight matrices. In particular, x_L = x_0 + ∑ F(x_i, W_i)."
+			"caption": "Direct additive gradient flow without exponential chain attenuation",
+			"tex": "\\frac{\\partial \\htmlClass{s-loss}{\\mathcal{E}}}{\\partial \\htmlClass{s-xl}{x_l}} = \\frac{\\partial \\htmlClass{s-loss}{\\mathcal{E}}}{\\partial \\htmlClass{s-xcapl}{x_L}} \\left( 1 + \\frac{\\partial}{\\partial \\htmlClass{s-xl}{x_l}} \\sum_{i=l}^{L-1} \\htmlClass{s-fres}{\\mathcal{F}(x_i, \\mathcal{W}_i)} \\right)",
+			"plain": "dE/dx_l = (dE/dx_L) · (1 + d/dx_l sum_{i=l..L-1} F(x_i, W_i))",
+			"symbols": ["loss", "xl", "xcapl", "fres"],
+			"inPaper": "Equation (5), Section 2 (Backpropagation decomposition via clean identity paths)."
 		},
-		"backward": {
+		"scaled-shortcut": {
 			"number": 3,
-			"caption": "Identity-path gradient flow",
-			"tex": "\\frac{\\partial \\htmlClass{s-E}{\\mathcal{E}}}{\\partial \\htmlClass{s-x}{x}} = \\frac{\\partial \\htmlClass{s-E}{\\mathcal{E}}}{\\partial \\htmlClass{s-y}{y}}\\left(\\htmlClass{s-I}{I} + \\htmlClass{s-JF}{\\frac{\\partial \\mathcal{F}}{\\partial x}}\\right)",
-			"plain": "Backpropagating through a residual block passes a direct copy of the upstream gradient via the identity matrix plus the residual branch's gradient.",
-			"symbols": ["E", "x", "y", "I", "JF"],
-			"inPaper": "Across L - l blocks, ∂E/∂x_l = (∂E/∂x_L)(I + ∂/∂x_l ∑ F). Because the ∑ F Jacobian is never identically -I across a mini-batch, the identity term ensures gradients never vanish even if all weights inside F are arbitrarily small."
+			"caption": "Product attenuation when shortcuts carry non-unit scaling lambda_i",
+			"tex": "\\frac{\\partial \\htmlClass{s-loss}{\\mathcal{E}}}{\\partial \\htmlClass{s-xl}{x_l}} = \\frac{\\partial \\htmlClass{s-loss}{\\mathcal{E}}}{\\partial \\htmlClass{s-xcapl}{x_L}} \\left( \\prod_{i=l}^{L-1} \\htmlClass{s-lamscale}{\\lambda_i} + \\frac{\\partial}{\\partial \\htmlClass{s-xl}{x_l}} \\sum_{i=l}^{L-1} \\tilde{\\mathcal{F}}(x_i, \\mathcal{W}_i) \\right)",
+			"plain": "dE/dx_l = (dE/dx_L) · (prod_{i=l..L-1} lambda_i + d/dx_l sum F_tilde)",
+			"symbols": ["loss", "xl", "xcapl", "lamscale"],
+			"inPaper": "Equation (8), Section 3 (On the Importance of Identity Skip Connections)."
 		},
-		"scaled": {
+		"preact-forward": {
 			"number": 4,
-			"caption": "Why non-identity shortcuts break",
-			"tex": "\\frac{\\partial \\htmlClass{s-E}{\\mathcal{E}}}{\\partial \\htmlClass{s-x}{x_l}} = \\frac{\\partial \\htmlClass{s-E}{\\mathcal{E}}}{\\partial \\htmlClass{s-xL}{x_L}}\\left(\\prod_{i=l}^{L-1}\\htmlClass{s-lam}{\\lambda_i} + \\frac{\\partial}{\\partial \\htmlClass{s-x}{x_l}}\\sum_{i=l}^{L-1}\\hat{\\mathcal{F}}(x_i, W_i)\\right)",
-			"plain": "Multiplying shortcuts by scalars λ_i replaces the guaranteed identity term with an exponential product across depth.",
-			"symbols": ["E", "x", "xL", "lam"],
-			"inPaper": "If λ_i < 1 (such as 0.5 or sigmoid gates), ∏ λ_i vanishes exponentially as L grows, choking the direct shortcut gradient; if λ_i > 1, it explodes. This mathematically explains why identity shortcuts beat constant scaling, gating, 1×1 conv shortcuts, and shortcut dropout."
-		},
-		"preact": {
-			"number": 5,
-			"caption": "Pre-activation residual unit",
-			"tex": "\\htmlClass{s-y}{x_{l+1}} = \\htmlClass{s-x}{x_l} + \\htmlClass{s-F}{\\mathcal{F}}(\\htmlClass{s-fhat}{\\hat{f}}(\\htmlClass{s-x}{x_l}), W_l)",
-			"plain": "Apply normalization and ReLU inside the residual branch before its convolutions while leaving the addition path untouched.",
-			"symbols": ["y", "x", "F", "fhat"],
-			"inPaper": "Moving BN and ReLU onto the residual branch alone makes the post-addition mapping a pure identity while feeding normalized activations into every weight layer, improving both 1001-layer optimization and ResNet-200 generalization."
+			"caption": "Asymmetric full pre-activation unit moving BN + ReLU inside the residual branch",
+			"tex": "x_{l+1} = \\htmlClass{s-xl}{x_l} + \\mathcal{F}\\left(\\htmlClass{s-fhat}{\\hat{f}(x_l)},\\, \\htmlClass{s-wset}{\\mathcal{W}_l}\\right)",
+			"plain": "x_{l+1} = x_l + F(f_hat(x_l), W_l)",
+			"symbols": ["xl", "fhat", "wset"],
+			"inPaper": "Equation (9), Section 4 (On the Usage of Activation Functions)."
 		}
 	},
 	"sections": [
 		{
-			"id": "the-problem",
-			"title": "The problem: what breaks at 200 to 1000 layers",
+			"id": "original-vs-identity",
+			"title": "From Post-ReLU ResNets to Clean Additive Chains",
 			"paragraphs": [
-				"Original ResNets compute $y_l = h(x_l) + \\mathcal{F}(x_l, W_l)$ followed by $x_{l+1} = f(y_l)$, with $h(x_l) = x_l$ and $f = \\mathrm{ReLU}$. While this trained 100+ layer networks, pushing depth to 1001 layers on CIFAR-10 or 200 layers on ImageNet degraded accuracy (ResNet-1001 scored 7.61% vs ResNet-110's 6.61%; ResNet-200 overfitted compared to ResNet-152).",
-				"He et al. traced the bottleneck to two places where the skip path was not truly an {{identity}}: post-addition ReLU $f$ truncating negative values at every block, and non-identity shortcuts ($1\\times 1$ convs or gates) in ablation designs."
+				"In the original 2015 ResNet paper, every {{residualunit}} executes y_l = h(x_l) + F(x_l, W_l) followed by a post-addition activation x_{l+1} = f(y_l), where h is an {{identitymapping}} and f is ReLU. That trailing ReLU alters every tensor flowing along the trunk after every single addition.",
+				"He, Zhang, Ren, and Sun analyze what happens if both h(x_l) = x_l AND f(y_l) = y_l become pure identity mappings—removing ReLU from the addition line. Recursively expanding x_{l+1} = x_l + F(x_l, W_l) from any layer l to any deeper unit L turns the forward pass into a pure sum: x_L = x_l + sum_{i=l}^{L-1} F(x_i, W_i).",
+				"Notice how fundamentally this contrasts with plain un-skipped networks, where x_L equals a deeply nested matrix product prod W_i x_l. In an identity-mapped ResNet, every intermediate representation x_L is simply an earlier state x_l plus cumulative residual corrections, cleanly generalizing across stacked blocks."
 			],
-			"equation": null,
-			"callout": null
+			"equation": "unrolled-forward",
+			"callout": "Removing ReLU from the post-addition path makes x_L equal x_l plus the direct sum of all intervening residual branches."
 		},
 		{
-			"id": "identity-block",
-			"title": "Clean identity residual blocks",
+			"id": "gradient-highway",
+			"title": "Why Gradients Never Vanish Through Identity Paths",
 			"paragraphs": [
-				"When both the skip connection $h(x_l) = x_l$ and the after-addition map $f(y_l) = y_l$ are pure identities, each {{resunit}} simplifies to $x_{l+1} = x_l + \\mathcal{F}(x_l, W_l)$.",
-				"Because the addition uses no extra parameters or scaling factors, a block can represent zero residual trivially and pass features forward intact."
+				"Differentiating x_L = x_l + sum F_i with respect to x_l reveals the paper's central mathematical insight. By the chain rule, dE / dx_l splits into two additive terms: a direct unweighted copy of dE / dx_L multiplied by 1, plus the backpropagated residual sum (dE / dx_L) * d/dx_l sum F(x_i, W_i).",
+				"Even for a single step y = x + F(x), its Jacobian identity dL/dx = (dL/dy) * (I + dF/dx) contains an unattenuated identity matrix I regardless of the weight scale inside F. Even if every weight matrix W_i were shrunk arbitrarily close to zero, the additive 1 term guarantees information flows unimpeded straight from the loss to the earliest layers.",
+				"Because the weight term d/dx_l sum F cannot systematically cancel the unit term 1 across every mini-batch sample, gradients along the identity path neither vanish nor get trapped inside small singular-value chains even at 1,000 layers deep."
 			],
-			"equation": "block",
-			"callout": null
+			"equation": "identity-backward",
+			"callout": "Unlike plain deep matrix chains whose gradients shrink as products of small weights, the additive 1 term ensures dE / dx_L reaches x_l directly."
 		},
 		{
-			"id": "stacking-residuals",
-			"title": "Unrolling across stacked blocks",
+			"id": "shortcut-ablations",
+			"title": "Why Scaled, Gated, and 1x1 Shortcuts Fail (Table 1)",
 			"paragraphs": [
-				"Unrolling $x_{l+1} = x_l + \\mathcal{F}(x_l, W_l)$ recursively across $L - l$ blocks turns deep composition into an additive sum: $x_L = x_l + \\sum_{i=l}^{L-1} \\mathcal{F}(x_i, W_i)$.",
-				"In particular, $x_L = x_0 + \\sum_{i=0}^{L-1} \\mathcal{F}(x_i, W_i)$ for any depth $L$—meaning every deeper feature representation directly sums all earlier residual corrections onto the input, rather than multiplying through $L$ weight matrices."
+				"Could multiplying the skip path by a scalar or learned gate improve optimization? Replacing h(x_l) = x_l with h(x_l) = lambda_l x_l turns the 1 in the gradient formula into a cumulative product prod_{i=l}^{L-1} lambda_i across L - l blocks—and if lambda_i < 1, that product decays exponentially to zero; if lambda_i > 1, it explodes exponentially.",
+				"Table 1 tests seven alternative shortcut designs on ResNet-110 on CIFAR-10 (median of 5 runs), compared against the baseline 6.61% test error with lambda = 1:",
+				"Constant shortcut scaling with (lambda = 0, residual scale = 1) or (0.5, 1) fails to converge completely, while (0.5, 0.5) settles at 12.35%—nearly double the baseline error. Highway-style {{exclusivegating}} (1 - g(x) on skip, g(x) on F) either fails to converge when frozen or initialized at bias 0 through -5, or reaches 8.70% (bias -6) and 9.81% (bias -7)—succeeding only insofar as heavy negative bias forces 1 - g(x) close to identity 1.",
+				"Shortcut-only gating g(x) similarly needs extreme initialization -6 (6.91% vs 12.86% at init 0) to approximate identity. Putting parameterized 1x1 convolutions on every skip path yields 12.22% because 54 cascaded 1x1 matrices impede signal flow, and applying 50% dropout on the skip branch is mathematically equivalent to scaling by lambda = 0.5 and fails to converge."
 			],
-			"equation": "unrolled",
-			"callout": null
+			"equation": "scaled-shortcut",
+			"callout": "Any multiplicative factor on the shortcut multiplies across depth—even learned highway gates only work well when pushed close to pure identity 1."
 		},
 		{
-			"id": "backward-gradient",
-			"title": "Why gradients never vanish along the identity path",
+			"id": "preactivation-block",
+			"title": "Activation Placement and Full Pre-Activation (Table 2)",
 			"paragraphs": [
-				"Differentiating $y = x + \\mathcal{F}(x)$ with row-vector upstream gradient $\\partial \\mathcal{E}/\\partial y$ yields input gradient $(\\partial \\mathcal{E}/\\partial y)(I + \\partial \\mathcal{F}/\\partial x)$.",
-				"Across $L - l$ blocks, the upstream gradient $\\partial \\mathcal{E}/\\partial x_L$ arrives at $x_l$ unattenuated via the additive $I$ term—completely bypassing all weight layers in between. Since the residual Jacobian sum will not equal $-I$ across a mini-batch, gradients do not vanish even if weights are tiny."
+				"Once h(x_l) is locked to pure identity, the authors examine how to make post-addition f(y_l) an identity without sacrificing ReLU nonlinearity and Batch Normalization. Notice that if an identical activation transform f_hat is pushed right after weights vs right before weights inside F, moving BN + ReLU out of the trunk into the residual branch creates an asymmetric {{preactivation}} block: x_{l+1} = x_l + F(f_hat(x_l), W_l).",
+				"Table 2 evaluates five block orderings on ResNet-110 and 164-layer {{bottleneck}} ResNet-164 on CIFAR-10 (original baseline: 6.61% / 5.93%). Moving BN after addition worsens error to 8.17% / 6.50%, and forcing ReLU before addition (making F always non-negative so trunk sums grow monotonically) hurts to 7.84% / 6.14% because residuals can no longer pull features down.",
+				"Moving ReLU alone into pre-activation gives 6.71% / 5.91% (losing BN before ReLU). Placing BOTH BN and ReLU strictly before weights—ordering the residual branch as BN -> ReLU -> Weight -> BN -> ReLU -> Weight—yields the best errors of all: 6.37% on ResNet-110 and 5.46% on ResNet-164.",
+				"Appendix details specify two essential boundary adjustments for clean network endpoints: apply an extra BN + ReLU immediately after the stem conv1 before splitting into the first residual branch (otherwise conv1 feeds unactivated features straight into the identity trunk), and apply a final BN + ReLU right after the last addition before Global Average Pooling. Projection shortcuts for dimension changes also apply the block's initial pre-activation."
 			],
-			"equation": "backward",
-			"callout": "With row-vector gradients of shape (N, D) and Jacobian J_F of shape (D, D), multiply on the right: grad_out + grad_out @ jac_f."
-		},
-		{
-			"id": "non-identity-shortcuts",
-			"title": "Why scaled, gated and 1x1 shortcuts underperform",
-			"paragraphs": [
-				"In Section 3, He et al. ask what happens if we replace $h(x_l) = x_l$ with a scalar $\\lambda_l x_l$, {{exclusive}}, a $1\\times 1$ conv, or dropout on the shortcut. As Equation (4) shows, the direct identity term turns into the product $\\prod_{i=l}^{L-1} \\lambda_i$ (or $\\prod h'_i$).",
-				"Experiments on CIFAR-10 ResNet-110 confirm the theory cleanly: pure identity scores 6.61% test error, whereas constant scaling ($0.5, 0.5$) jumps to 12.35%, $0.5$ shortcut with unscaled $\\mathcal{F}$ fails (>20%), exclusive Highway gating scores 8.70% (even after sweeping gate bias $b_g$), $1\\times 1$ conv shortcuts degrade to 12.22%, and 50% shortcut dropout fails completely."
-			],
-			"equation": "scaled",
-			"callout": null
-		},
-		{
-			"id": "pre-activation-design",
-			"title": "Pre-activation: making f an identity without hurting F",
-			"paragraphs": [
-				"To make $f$ an identity mapping too, moving ReLU naively before addition ($\\mathcal{F}$ ending in ReLU) forces residuals to be non-negative and degrades CIFAR-10 ResNet-110 to 7.84%. Instead, applying activation $\\hat{f}$ asymmetrically only on the $\\mathcal{F}$ input path is equivalent to moving BN and ReLU before the weight layers of the next block.",
-				"Testing this {{preact}} unit (BN → ReLU → Conv → BN → ReLU → Conv, leaving the addition untouched) delivers two wins: unobstructed identity signal propagation across 1,000 layers, plus normalized inputs to every weight layer for stronger BN regularization. (Special boundary note: add one activation right after conv1 before the first split, and one extra activation after the final block before global average pooling.)"
-			],
-			"equation": "preact",
-			"callout": "Do not place BatchNorm or ReLU after the residual addition in a pre-activation ResNet—that breaks the clean identity path."
+			"equation": "preact-forward",
+			"callout": "Full pre-activation (BN -> ReLU -> Weight) normalizes inputs entering every conv layer, preserves the unobstructed identity trunk, and regularizes deep models better."
 		},
 		{
 			"id": "worked-example",
-			"title": "Worked example: stacking 2 blocks and backpropagating",
+			"title": "Worked Numeric Trace: Forward Stacking & Identity Jacobian",
 			"paragraphs": [
-				"Consider 2D activations $x_0 = [1.0, 2.0]$ passing through two blocks with $\\mathcal{F}_0(x) = [0.2x_1, -0.1x_2]$ and $\\mathcal{F}_1(x) = [0.5, 0.3]$ (constant shift). Block 0 outputs $x_1 = [1.0, 2.0] + [0.2, -0.2] = [1.2, 1.8]$. Block 1 outputs $x_2 = [1.2, 1.8] + [0.5, 0.3] = [1.7, 2.1]$—matching $x_0 + \\mathcal{F}_0(x_0) + \\mathcal{F}_1(x_1) = [1.0 + 0.2 + 0.5, \\; 2.0 - 0.2 + 0.3]$.",
-				"Now backpropagate row gradient $g_1 = [4.0, -2.0]$ backwards through Block 0, whose Jacobian is $J_{\\mathcal{F}_0} = [[0.2, 0], [0, -0.1]]$ (diagonal). Computing $g_1 (I + J_{\\mathcal{F}_0}) = [4.0, -2.0] + [0.8, 0.2] = [4.8, -1.8]$. Even if $\\mathcal{F}_0$ weights were zero ($J_{\\mathcal{F}_0} = 0$), the gradient reaching $x_0$ would still be $[4.0, -2.0]$ unchanged."
+				"Let x_0 = [2.0, -1.0] pass through two simple residual blocks where F_0(x_0) = [0.3, 0.4] and F_1(x_1) = [-0.1, 0.2]. Under clean identity additions without post-ReLU, x_1 = [2.0 + 0.3, -1.0 + 0.4] = [2.3, -0.6] and x_2 = [2.3 - 0.1, -0.6 + 0.2] = [2.2, -0.4], matching direct stacking x_0 + F_0 + F_1 = [2.2, -0.4]—notice F_1 freely decreased coordinate 0 cleanly because ReLU did not clamp negatives.",
+				"Now trace backward across a single block y = x + F(x) with upstream gradient grad_out = [1.0, -2.0] and residual Jacobian dF/dx = [[0.2, 0.0], [0.5, -0.1]]. Adding the identity matrix yields (I + dF/dx) = [[1.2, 0.0], [0.5, 0.9]].",
+				"Multiplying row vector grad_out on the left gives dL/dx = [1.0 * 1.2 + (-2.0) * 0.5, 1.0 * 0.0 + (-2.0) * 0.9] = [0.2, -1.8]. Even if weights inside F vanished to 0 so dF/dx = 0, dL/dx = [1.0, -2.0] would pass backward completely intact."
 			],
 			"equation": null,
-			"callout": null
+			"callout": "Allowing negative residuals F(x) on an unclamped trunk lets later blocks refine both up and down while preserving unit skip Jacobians."
 		},
 		{
-			"id": "results",
-			"title": "Results at 1001 layers on CIFAR and 200 on ImageNet",
+			"id": "depth-1001-and-imagenet",
+			"title": "Training 1,001 Layers on CIFAR and ResNet-200 on ImageNet",
 			"paragraphs": [
-				"On {{cifar}} (median of 5 runs), switching from {{postact}} to {{preact}} improves ResNet-110 (6.61% → 6.37%), ResNet-164 {{bottleneck}} (5.93% → 5.46%), and ResNet-1001 (7.61% → 4.92% with batch size 128, and 4.62% with batch size 64). On CIFAR-100, ResNet-164 drops from 25.16% to 24.33% and ResNet-1001 plunges from 27.82% to 22.71%.",
-				"On {{imagenet}} (single 320×320 crop), original ResNet-200 overfitted (21.8% top-1 vs ResNet-152's 21.3%), whereas pre-activation ResNet-200 improves to 20.7% top-1 / 5.3% top-5 (and 20.1% / 4.8% with scale+aspect augmentation, beating Inception v3's 21.2% / 5.6%). By contrast, putting BN after addition hurts ImageNet ResNet-101 (24.6%/7.5% vs 23.6%/7.1%)."
+				"Pre-activation transforms extreme-depth scaling from unstable to effortless. First, on 110-layer networks using simple 1-layer skips (where each branch has only one 3x3 conv, ResNet-110 1-layer), pre-activation reduces CIFAR-10 error from 9.90% to 8.91%. Pushing bottleneck depth to ResNet-1001 on CIFAR-10, the original post-ReLU block struggles during early training and finishes at 7.61% error, whereas full pre-activation converges smoothly right from epoch 1 to 4.92% test error (mean 4.89 +/- 0.14 over 5 runs; lowering mini-batch from 128 to 64 reaches 4.62%, mean 4.69 +/- 0.20).",
+				"On CIFAR-100, pre-activation improves ResNet-164 from 25.16% to 24.33%, and rescues ResNet-1001 from 27.82% down to 22.71% (mean 22.68 +/- 0.22)—showing lower training loss AND better test generalization as depth scales from 164 to 1,001.",
+				"On ImageNet (Table 5, single-crop test evaluation on 224x224 or 320x320 crops), BN-after-addition degrades ResNet-101 (24.6% / 7.5% vs 23.6% / 7.1% at 224x224), while full pre-activation matches or beats ResNet-152 (21.3% / 5.5% -> 21.1% / 5.5% at 320x320). Crucially, on ResNet-200, original ResNet v1 had higher test error than ResNet-152 (21.8% / 6.0% vs 21.3%) despite lower training error—an overfitting failure caused by unregularized post-ReLU dynamics. Full pre-activation fixes ResNet-200 completely, hitting 20.7% / 5.3% at 320x320 and 20.1% Top-1 / 4.8% Top-5 with scale and aspect-ratio augmentation (beating Inception v3's 21.2% / 5.6%)."
 			],
 			"equation": null,
-			"callout": null
+			"callout": "Pre-activation simultaneously cures 1,001-layer optimization difficulty on small datasets and 200-layer overfitting on ImageNet."
 		},
 		{
-			"id": "limitations",
-			"title": "Limitations and what came next",
+			"id": "compute-and-legacy",
+			"title": "Compute Complexity and Modern ResNet v2 Impact",
 			"paragraphs": [
-				"When feature map spatial size halves and channel width doubles at stage transitions, an exact identity shortcut cannot match shapes, so projection shortcuts ($1\\times 1$ strided convs) are still needed at those few transition boundaries. Also, 1001-layer networks remain linear in compute ($\\sim 10\\times$ a 100-layer model, taking ~27 hours on 2 GPUs for CIFAR and ~3 weeks on 8 GPUs for ImageNet ResNet-200).",
-				"Pre-activation residual blocks (ResNet v2) became the standard blueprint not only in vision (WideResNet, ResNeXt, ConvNeXt) but also in Pre-LN Transformers—where placing LayerNorm before self-attention and MLP sub-layers preserves an identical clean residual gradient highway."
+				"Because pre-activation merely reorders existing BN, ReLU, and convolution operations without adding parameters or FLOPs per block, ResNet v2 costs the same compute as ResNet v1 and scales linearly in depth: ResNet-1001 trains in roughly 27 hours on 2 GPUs for CIFAR, while ImageNet ResNet-200 trains in about 3 weeks on 8 GPUs.",
+				"Two subtle trade-offs explain why both ResNet v1 and ResNet v2 survive in modern backbones. Pre-activation shines when blocks are very deep or narrow (such as WideResNet, PyramidNet, and Vision Transformer residual trunks, which adopt pre-LayerNorm directly analogous to pre-activation).",
+				"On shallower ImageNet models like ResNet-50, pre-activation gives comparable accuracy to original v1 while requiring extra care when exporting quantized integer weights across split additions—making ResNet v2 the canonical blueprint for stable ultra-deep residual highways across both CNNs and Transformers."
 			],
 			"equation": null,
-			"callout": null
+			"callout": "Transformer pre-LayerNorm (x + Attn(LN(x))) is the direct descendant of ResNet v2's clean identity highway and pre-activation principle."
 		}
 	]
 }

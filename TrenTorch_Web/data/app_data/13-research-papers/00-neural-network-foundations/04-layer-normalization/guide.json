@@ -1,255 +1,282 @@
 {
-	"readMinutes": 10,
+	"readMinutes": 11,
 	"level": "Intermediate",
-	"summary": "Computing normalization statistics across all hidden units in a layer for each individual training example eliminates batch-size dependence, handles variable-length recurrent sequences, and uses identical code in training and inference.",
-	"problem": "Batch Normalization breaks down when mini-batches are very small (down to size 1 in online learning) and is awkward in recurrent neural networks because different sentences have different lengths, requiring separate running statistics for every time step.",
-	"idea": "Transpose the normalization axis: instead of normalizing one feature across a batch of examples, compute the mean and standard deviation across all H hidden units of a layer for a single example, then apply per-feature learned gain and bias.",
-	"result": "Layer Normalization cuts training time in order-embeddings by 40% (60% of baseline iterations) while boosting MSCOCO caption R@1 from 46.6 to 48.5, converges nearly twice as fast on DRAW (82.09 vs 82.36 nats), and outperforms recurrent BatchNorm on the CNN attentive reader.",
+	"summary": "Computing normalization mean and standard deviation across all hidden units in a layer for each single example removes batch-size constraints, stabilizes recurrent dynamics across arbitrary sequence lengths, and runs identically at train and test time.",
+	"problem": "Batch Normalization depends on mini-batch size—failing at batch size 1 or in tiny distributed batches—and struggles on recurrent neural networks whose sequence lengths vary per example and exceed training lengths at test time.",
+	"idea": "Transpose the normalization axis: average across all H hidden units within a layer on a single training case instead of across examples in a batch, then apply learned per-neuron gain g and bias b before the nonlinearity.",
+	"result": "LayerNorm converges in 60% of baseline iterations on MSCOCO order-embeddings (raising caption R@1 from 46.6 to 48.5), nearly doubles DRAW convergence speed on binarized MNIST (82.09 vs 82.36 nats), beats recurrent BatchNorm on the CNN attentive reader, and stays robust down to batch size 4.",
 	"prerequisites": [
 		{
 			"id": "batchnorm",
 			"title": "Batch Normalization",
-			"revision": "BatchNorm standardizes each feature using the mean and variance across a mini-batch of examples, followed by learned scale and shift. That couples examples together and relies on running statistics at test time."
+			"revision": "BatchNorm standardizes each neuron across a mini-batch of training examples and relies on running population averages at test time. That cross-example dependency fails when batches are tiny or sequence lengths vary.",
+			"context": "Section 2 and Table 1 compare LayerNorm directly against BatchNorm and WeightNorm, showing how transposing the reduction from batch axis to feature axis removes running averages and mini-batch limits.",
+			"sectionId": "the-problem"
 		},
 		{
 			"id": "rnn",
 			"title": "Recurrent neural networks",
-			"revision": "An RNN updates a hidden state vector h_t at each time step using shared recurrent weights W_hh and input weights W_xh. Repeated multiplication by W_hh can cause hidden-state magnitudes to grow or shrink exponentially across time."
+			"revision": "An RNN computes hidden state h_t from the previous state h_{t-1} and input x_t using shared weights W_hh and W_xh across time steps. Repeatedly multiplying by W_hh often makes state norms explode or vanish.",
+			"context": "Section 3.1 applies LayerNorm inside RNN/LSTM/GRU steps using one shared (g, b) pair across all time steps, stabilizing hidden dynamics even on 700-step handwriting sequences.",
+			"sectionId": "recurrent-nets"
 		},
 		{
 			"id": "stats",
 			"title": "Mean & variance across axes",
-			"revision": "For an (N, D) matrix of N examples with D features, reducing along axis 0 summarizes each feature across the batch, whereas reducing along axis -1 summarizes each example across its D features. Keeping dimensions with keepdims=True lets statistics broadcast cleanly."
+			"revision": "Given an (N, D) batch of N examples and D features, reducing along axis 0 summarizes each feature across examples, whereas reducing along axis -1 summarizes each example across its D features. Using keepdims=True lets per-example stats broadcast across D.",
+			"context": "All three coding exercises implement this exact last-axis reduction: computing per-example μ and σ across D with biased (1/D) variance and applying learned per-feature γ and β.",
+			"sectionId": "layer-stats"
 		},
 		{
 			"id": "invariance",
 			"title": "Transformation invariance",
-			"revision": "A layer is invariant to a transformation of its inputs or weights if applying that transformation leaves the layer's output vector unchanged. Different normalization axes preserve different symmetries."
+			"revision": "A layer is invariant to a rescaling or shift if transforming weights or inputs leaves its output vector unchanged. Different normalization rules preserve different subsets of weight and data transformations.",
+			"context": "Section 5.1 proves LayerNorm is invariant to whole-matrix weight scaling/shifting and single-example rescaling (unlike BatchNorm), while Section 5.2 analyzes optimization curvature via the Fisher information matrix.",
+			"sectionId": "invariance-table"
 		}
 	],
 	"glossary": {
 		"batchnorm": {
 			"term": "Batch Normalization",
 			"abbr": null,
-			"definition": "A normalization method that standardizes each hidden unit across the examples in a mini-batch and tracks running statistics for inference.",
-			"why": "LayerNorm was designed specifically to remove BatchNorm's dependence on mini-batch size and fixed sequence length."
+			"definition": "Standardizing each neuron's summed input across a mini-batch of training examples and using frozen running statistics at test time.",
+			"why": "LayerNorm transposes BatchNorm from the batch axis to the feature axis."
 		},
 		"rnn": {
 			"term": "RNN",
 			"abbr": "Recurrent Neural Network",
-			"definition": "A sequence model that maintains a hidden state vector updated step-by-step with shared weights over arbitrary-length inputs.",
-			"why": "RNNs benefit most from LayerNorm because sequence lengths vary and recurrent dynamics suffer from exploding or vanishing state norms."
+			"definition": "A sequence network updating a hidden state h_t at each time step with shared weights across variable-length inputs.",
+			"why": "The primary target domain where LayerNorm excels over BatchNorm."
 		},
 		"lstm": {
 			"term": "LSTM",
 			"abbr": "Long Short-Term Memory",
-			"definition": "A gated recurrent cell with input, forget, and output gates plus a memory cell designed to carry information over long sequences.",
-			"why": "Evaluated in the paper's attentive reader and handwriting generation benchmarks."
+			"definition": "A gated recurrent cell with memory cell and input/forget/output gates designed to preserve long-range dependencies.",
+			"why": "Evaluated with LayerNorm in the CNN attentive reader, DRAW, and IAM-OnDB handwriting experiments."
 		},
 		"gru": {
 			"term": "GRU",
 			"abbr": "Gated Recurrent Unit",
-			"definition": "A streamlined gated recurrent unit using update and reset gates without a separate cell state.",
-			"why": "Used in the paper's MSCOCO order-embedding image-sentence ranking experiments."
+			"definition": "A two-gate recurrent cell (update and reset gates) without a separate cell memory vector.",
+			"why": "Used in the paper's MSCOCO order-embedding image-sentence ranking model."
 		},
 		"summed": {
 			"term": "Summed inputs (pre-activations)",
 			"abbr": null,
-			"definition": "The vector of linear weighted sums a = W h entering a layer's elementwise nonlinearity before bias addition and activation.",
-			"why": "LayerNorm normalizes the summed inputs inside each layer rather than the post-activation outputs."
+			"definition": "The linear weighted sums a^l = W^l h^l entering a layer's nonlinearity.",
+			"why": "LayerNorm normalizes summed inputs across all H neurons in the same layer."
 		},
 		"gainbias": {
 			"term": "Gain and bias (g, b)",
 			"abbr": null,
-			"definition": "Per-neuron learnable scale (initialized to 1) and shift (initialized to 0) applied after normalization and before the nonlinearity.",
-			"why": "Allows identity recovery and restores per-feature expressivity."
-		},
-		"runstat": {
-			"term": "Running statistics",
-			"abbr": null,
-			"definition": "Exponentially averaged batch means and variances tracked during training and frozen for test-time inference in BatchNorm.",
-			"why": "LayerNorm needs no running statistics because each input computes its own normalization values."
-		},
-		"fisher": {
-			"term": "Fisher information matrix",
-			"abbr": null,
-			"definition": "The expected outer product of log-likelihood score gradients, acting as the local Riemannian curvature metric under KL divergence.",
-			"why": "Used in Section 5.2 to prove that normalization makes weight-orientation updates inversely proportional to weight norm."
+			"definition": "Learnable per-neuron scale (initialized to 1) and shift (initialized to 0) applied after normalization before the nonlinearity.",
+			"why": "Preserves per-feature representational capacity; called γ and β in PyTorch and the coding exercises."
 		},
 		"weightnorm": {
 			"term": "Weight Normalization",
 			"abbr": null,
-			"definition": "A reparameterization that divides each neuron's incoming weight vector by its L2 norm and scales by a scalar gain.",
-			"why": "Compared against BatchNorm and LayerNorm in the paper's invariance table."
+			"definition": "Reparameterizing each weight vector w by its L2 norm ||w||₂ and a learned gain, corresponding to μ = 0 and σ = ||w||₂.",
+			"why": "Included alongside BatchNorm in the paper's invariance comparison and DRAW ablation."
+		},
+		"fisher": {
+			"term": "Fisher information matrix",
+			"abbr": null,
+			"definition": "Expected outer product of score gradients defining the Riemannian curvature metric ds² ≈ 1/2 δᵀ F(θ) δ under KL divergence.",
+			"why": "Used in Section 5.2 to prove that growth in weight norm ||w_i|| implicitly reduces the effective learning rate along w_i."
 		},
 		"draw": {
 			"term": "DRAW",
 			"abbr": "Deep Recurrent Attention Writer",
-			"definition": "A sequential variational generative model that iteratively paints pieces of an image using differentiable attention and LSTMs.",
-			"why": "Tested on binarized MNIST in the paper, where LayerNorm nearly doubled convergence speed."
+			"definition": "A sequential generative VAE using differentiable attention and 256-unit LSTMs over 64 glimpses to draw MNIST digits.",
+			"why": "LayerNorm nearly halves training epochs needed on DRAW."
 		},
 		"mscoco": {
 			"term": "MSCOCO",
 			"abbr": "Microsoft Common Objects in Context",
-			"definition": "A large image-captioning and retrieval benchmark; evaluated here on 5 test splits of 1,000 images and 5,000 captions each.",
+			"definition": "Image-caption retrieval dataset evaluated across 5 test splits of 1,000 images and 5,000 captions using Recall@K and Mean rank.",
 			"why": null
 		}
 	},
 	"symbols": {
 		"x": {
-			"name": "Pre-activation vector",
+			"name": "Summed layer inputs",
 			"tex": "a^l",
-			"meaning": "Vector of H summed inputs to layer l for a single example (denoted x in the exercises).",
+			"meaning": "Vector of H pre-activations entering layer l on one training case (called x in exercises).",
 			"shape": "vector, length H (or (N, D))",
-			"analogy": "All H raw neuron signals for one training case."
+			"analogy": "All neuron scores in one layer for a single example."
 		},
 		"H": {
-			"name": "Layer width",
+			"name": "Hidden units count",
 			"tex": "H",
-			"meaning": "Number of hidden units (features D) in the layer.",
+			"meaning": "Number of features / hidden units in layer l (denoted D in exercises).",
 			"shape": "positive integer",
-			"analogy": "How many neurons share one normalization pool."
+			"analogy": "Number of subjects graded on one student's report card."
 		},
 		"mu": {
-			"name": "Per-example mean",
+			"name": "Layer mean",
 			"tex": "\\mu^l",
-			"meaning": "Average across all H hidden units of layer l for one example.",
+			"meaning": "Average across all H units of layer l for one example.",
 			"shape": "scalar per example (N,)",
-			"analogy": "One person's average score across all subjects."
+			"analogy": "One student's overall GPA across all subjects."
 		},
 		"sig": {
-			"name": "Per-example std",
+			"name": "Layer std",
 			"tex": "\\sigma^l",
-			"meaning": "Standard deviation across all H hidden units of layer l for one example.",
+			"meaning": "Standard deviation across all H units of layer l for one example.",
 			"shape": "scalar per example (N,)",
-			"analogy": "How spread out that person's scores are across subjects."
+			"analogy": "How spread out that student's grades are."
 		},
 		"eps": {
 			"name": "Epsilon",
 			"tex": "\\epsilon",
-			"meaning": "Tiny numerical constant added inside the square root for stability.",
+			"meaning": "Tiny constant added inside the square root for stability.",
 			"shape": "positive scalar",
-			"analogy": "Safety cushion against zero variance."
+			"analogy": "Safety floor preventing zero division."
 		},
 		"xhat": {
-			"name": "Normalized features",
+			"name": "Normalized inputs",
 			"tex": "\\hat{a}^l",
-			"meaning": "Layer inputs centered by μ^l and scaled by σ^l.",
+			"meaning": "Centered and scaled features (a^l - μ^l) / √((σ^l)² + ε).",
 			"shape": "vector, length H",
-			"analogy": "That person's z-scored subject grades."
+			"analogy": "Each subject converted to a z-score within one student."
 		},
 		"g": {
-			"name": "Gain vector",
+			"name": "Gain parameter",
 			"tex": "g",
-			"meaning": "Learnable per-feature scale parameter (γ in exercises), initialized to 1.",
+			"meaning": "Learnable per-feature scale vector (γ in exercises), initialized to 1.",
 			"shape": "vector, length H",
-			"analogy": "Importance weight for each subject."
+			"analogy": "Per-feature importance multiplier."
 		},
 		"b": {
-			"name": "Bias vector",
+			"name": "Bias parameter",
 			"tex": "b",
-			"meaning": "Learnable per-feature shift parameter (β in exercises), initialized to 0.",
+			"meaning": "Learnable per-feature offset vector (β in exercises), initialized to 0.",
 			"shape": "vector, length H",
-			"analogy": "Baseline offset for each subject."
+			"analogy": "Per-feature baseline offset."
 		},
 		"h": {
-			"name": "Layer output",
+			"name": "Activated output",
 			"tex": "h^l",
-			"meaning": "Post-nonlinearity hidden state produced after scaling and shifting.",
+			"meaning": "Post-nonlinearity hidden state produced by the layer.",
 			"shape": "vector, length H",
-			"analogy": "Final activated layer representation."
+			"analogy": "Final layer representation."
 		},
 		"at": {
-			"name": "RNN pre-activation",
+			"name": "RNN step pre-activation",
 			"tex": "a^t",
-			"meaning": "Summed recurrent and input projections W_hh h_{t-1} + W_xh x_t at step t.",
+			"meaning": "Recurrent plus input projection W_hh h^{t-1} + W_xh x^t at time t.",
 			"shape": "vector, length H",
-			"analogy": "Raw state update at time t."
+			"analogy": "Raw recurrent state at step t."
+		},
+		"Fbar": {
+			"name": "Normalized Fisher matrix",
+			"tex": "\\bar{F}_{ij}",
+			"meaning": "Block (i, j) of the Fisher information matrix under normalized GLM parameters [W, b, g].",
+			"shape": "block matrix",
+			"analogy": "Curvature tensor governing optimization step size."
 		}
 	},
 	"equations": {
 		"stats": {
 			"number": 1,
-			"caption": "Per-example layer statistics",
+			"caption": "Per-example layer mean and std",
 			"tex": "\\htmlClass{s-mu}{\\mu^l} = \\frac{1}{\\htmlClass{s-H}{H}}\\sum_{i=1}^{\\htmlClass{s-H}{H}} \\htmlClass{s-x}{a_i^l}, \\qquad \\htmlClass{s-sig}{\\sigma^l} = \\sqrt{\\frac{1}{\\htmlClass{s-H}{H}}\\sum_{i=1}^{\\htmlClass{s-H}{H}} (\\htmlClass{s-x}{a_i^l} - \\htmlClass{s-mu}{\\mu^l})^2}",
-			"plain": "Average and compute the standard deviation across all hidden units in a layer for a single input.",
+			"plain": "Compute the mean and standard deviation across all H hidden units of a layer for a single training example.",
 			"symbols": ["mu", "H", "x", "sig"],
-			"inPaper": "Unlike BatchNorm, which averages across examples for one neuron, LayerNorm averages across all H neurons in a layer for one example. Every hidden unit in that layer shares the same μ^l and σ^l, while every example gets its own statistics."
+			"inPaper": "Equation (3) of Ba et al.: all H hidden units in layer l share the same μ^l and σ^l, while each training case computes its own μ^l and σ^l independently—removing all mini-batch constraints down to batch size 1."
 		},
 		"affine": {
 			"number": 2,
-			"caption": "Layer normalization transform",
+			"caption": "Normalize, scale and shift",
 			"tex": "\\htmlClass{s-xhat}{\\hat{a}_i^l} = \\frac{\\htmlClass{s-x}{a_i^l} - \\htmlClass{s-mu}{\\mu^l}}{\\sqrt{(\\htmlClass{s-sig}{\\sigma^l})^2 + \\htmlClass{s-eps}{\\epsilon}}}, \\qquad \\htmlClass{s-h}{h_i^l} = f\\!\\left(\\htmlClass{s-g}{g_i}\\,\\htmlClass{s-xhat}{\\hat{a}_i^l} + \\htmlClass{s-b}{b_i}\\right)",
-			"plain": "Normalize each unit by the layer mean and standard deviation, then apply a learned per-unit gain and bias before the activation.",
+			"plain": "Standardize each unit by the example's layer statistics and apply per-feature learned gain and bias before activation.",
 			"symbols": ["xhat", "x", "mu", "sig", "eps", "h", "g", "b"],
-			"inPaper": "Because μ and σ depend only on the current example's features, LayerNorm performs the exact same computation at training and test time—no running statistics needed. In the exercises, H is D, a^l is x, and (g, b) are called (γ, β)."
+			"inPaper": "Training and test time execute this exact same deterministic equation without running buffers. In modern frameworks and the exercises, a^l is denoted x, H is D, and (g, b) are called (γ, β)."
 		},
 		"rnn": {
 			"number": 3,
 			"caption": "Layer-normalized RNN step",
 			"tex": "\\htmlClass{s-at}{a^t} = W_{hh}h^{t-1} + W_{xh}x^t, \\qquad h^t = f\\!\\left(\\frac{\\htmlClass{s-g}{g}}{\\htmlClass{s-sig}{\\sigma^t}} \\odot (\\htmlClass{s-at}{a^t} - \\htmlClass{s-mu}{\\mu^t}) + \\htmlClass{s-b}{b}\\right)",
-			"plain": "Normalize the recurrent pre-activation vector at each time step using its own step-level mean and standard deviation.",
+			"plain": "Re-center and re-scale the recurrent summed inputs at each time step using shared gain and bias parameters.",
 			"symbols": ["at", "g", "sig", "mu", "b"],
-			"inPaper": "In vanilla RNNs, repeated matrix multiplies tend to make the hidden-state norm grow or decay exponentially over long sequences. Re-centering and re-scaling a^t at every time step with one shared (g, b) stabilizes recurrent dynamics regardless of sequence length."
+			"inPaper": "Equation (4) stabilizes recurrent hidden-state dynamics by preventing repeated multiplication by W_hh from blowing up or shrinking activations, using a single (g, b) shared across all sequence lengths."
+		},
+		"invar": {
+			"number": 4,
+			"caption": "Matrix and single-case invariances",
+			"tex": "W' = \\delta W + \\mathbf{1}\\gamma^\\top \\implies h' = h, \\qquad x' = \\delta x \\implies h' = f\\!\\left(\\frac{\\htmlClass{s-g}{g}}{\\delta\\,\\htmlClass{s-sig}{\\sigma}} \\odot (\\delta W x - \\delta\\,\\htmlClass{s-mu}{\\mu}) + \\htmlClass{s-b}{b}\\right) = h",
+			"plain": "LayerNorm outputs stay unchanged when the entire weight matrix is scaled and shifted or when any single input example is rescaled.",
+			"symbols": ["g", "sig", "mu", "b"],
+			"inPaper": "Equations (6) and (7) prove two invariances unique to LayerNorm: scaling and shifting all incoming rows of W cancels in (a - μ)/σ, and scaling any single input x by δ scales both Wx, μ, and σ by δ."
 		}
 	},
 	"sections": [
 		{
 			"id": "the-problem",
-			"title": "The problem: batches and sequence lengths",
+			"title": "The problem: BatchNorm breaks on small batches and RNNs",
 			"paragraphs": [
-				"{{batchnorm}} speeds up feedforward networks dramatically, but it relies on a sizable mini-batch of examples to estimate each feature's mean and variance. In distributed training of huge models or online learning with batch size 1, batch statistics become noisy or undefined.",
-				"Recurrent networks ({{rnn|RNNs}}) add a second obstacle: sentences have varying lengths, so applying BatchNorm naively requires storing separate running statistics for every time step $t$ and breaks when a test sequence is longer than any training sequence."
+				"{{batchnorm}} normalizes each neuron using statistics across a mini-batch of examples. While effective in large-batch feedforward CNNs, it struggles in distributed giant models or online learning where mini-batches must be tiny (even size 1).",
+				"Recurrent networks ({{rnn|RNNs}}) face an even sharper issue: sentences vary in length, so storing separate running means and variances per time step $t$ breaks whenever a test sequence is longer than any training sequence. Cooijmans et al.'s recurrent BatchNorm also proved sensitive to initialization, needing gains carefully set to 0.1 instead of 1.0."
 			],
 			"equation": null,
 			"callout": null
 		},
 		{
-			"id": "the-idea",
-			"title": "The core idea: transpose the normalization axis",
+			"id": "layer-stats",
+			"title": "The core idea: normalize across hidden units per example",
 			"paragraphs": [
-				"Ba, Kiros, and Hinton observe that changes in one layer tend to shift the {{summed}} of all neurons in the next layer in a correlated way. Instead of averaging a single neuron across the mini-batch, they propose averaging across all $H$ hidden units inside the same layer on each individual example.",
-				"Because every example normalizes itself independently, there is zero cross-example dependency: LayerNorm works identically at batch size 1, needs no {{runstat|running averages}}, and executes the exact same forward pass at training and test time."
+				"Ba, Kiros, and Hinton note that updating one layer causes highly correlated shifts in the {{summed}} entering the next layer, especially with ReLU. Fixing the mean and variance across all $H$ hidden units inside that layer for each individual example eliminates covariate drift without coupling examples together.",
+				"In per_example_stats(x) for an $(N, D)$ batch, you reduce over axis=-1 (mean and biased 1/D var), yielding length-$N$ vectors—one $\\mu$ and $\\sigma$ per example—whereas BatchNorm reduces over axis=0 to yield length-$D$ feature stats. Using keepdims=True broadcasts $(N, 1)$ cleanly across $(N, D)$ (or any (..., D) tensor)."
 			],
 			"equation": "stats",
-			"callout": "Always reduce over the feature axis (axis=-1 with keepdims=True) rather than axis=0; reducing over axis=0 computes BatchNorm instead of LayerNorm."
+			"callout": "Always reduce over the feature axis (axis=-1) with biased variance (ddof=0); reducing over axis=0 computes BatchNorm instead."
 		},
 		{
 			"id": "affine-and-exercises",
-			"title": "Learned gain and bias, and how it matches code",
+			"title": "Learned gain and bias, identical at train and test time",
 			"paragraphs": [
-				"Just like BatchNorm, LayerNorm pairs standardization with a learned per-neuron {{gainbias}} $(g, b)$, initialized to $1$ and $0$ by default. Because $g$ and $b$ have length $H$ (the feature dimension $D$), they broadcast across batch items and sequence positions.",
-				"Notice the distinction between per-example statistics ($\\mu, \\sigma$ of shape $(N,)$ for an $(N, D)$ batch) and per-feature parameters ($\\gamma, \\beta$ of shape $(D,)$). In standard transformers and the coding exercises, LayerNorm is applied to the last axis $(D,)$ with biased population variance (dividing by $D$)."
+				"Just like BatchNorm, LayerNorm follows standardization with a learnable per-neuron {{gainbias}} $(g, b)$ of length $H$ (called $\\gamma, \\beta$ of shape (D,) in PyTorch and the exercises), initialized to $g = 1, b = 0$ by default.",
+				"Because $\\mu^l$ and $\\sigma^l$ are computed solely from the current example's vector $a^l$, LayerNorm stores zero running statistics and runs the exact same computation at training and test time. Note also Section 6.6's practical rule: normalize hidden layers, not the final softmax logits, because classification confidence relies on logit scale."
 			],
 			"equation": "affine",
-			"callout": "Apply LayerNorm to hidden layers, not the final softmax logits—normalizing logits would strip away the confidence scale needed by cross-entropy."
+			"callout": "Exclude the final softmax logit layer from LayerNorm; normalizing logits flattens prediction confidence."
 		},
 		{
 			"id": "recurrent-nets",
-			"title": "Stabilizing recurrent neural networks",
+			"title": "Stabilizing recurrent neural networks across time",
 			"paragraphs": [
-				"In a standard RNN computing $a^t = W_{hh} h^{t-1} + W_{xh} x^t$, repeated multiplication by $W_{hh}$ causes the average magnitude of summed inputs to drift upward or downward over time, triggering exploding or vanishing gradients.",
-				"Applying LayerNorm inside each time step uses only the current vector $a^t$ and shares a single $(g, b)$ pair across all time steps. Earlier recurrent BatchNorm work needed careful gain initialization at 0.1 to converge; LayerNorm works cleanly with standard gain initialization at 1.0."
+				"In a standard RNN, $a^t = W_{hh} h^{t-1} + W_{xh} x^t$ repeatedly multiplies hidden states by $W_{hh}$, causing average activation magnitudes to grow or shrink exponentially over long sequences and trigger exploding or vanishing gradients.",
+				"LayerNorm normalizes $a^t$ independently at every time step $t$ using a single shared $(g, b)$ pair across all steps—no per-timestep running buffers, no maximum sequence-length limit, and no need for tiny gain initialization (in Section 6.2, default gain $1.0$ substantially outperformed $0.1$)."
 			],
 			"equation": "rnn",
 			"callout": null
 		},
 		{
-			"id": "worked-example",
-			"title": "Worked example: normalizing a 2-example batch",
+			"id": "invariance-table",
+			"title": "Invariance comparison: BatchNorm vs. WeightNorm vs. LayerNorm",
 			"paragraphs": [
-				"Suppose an $(N=2, D=4)$ layer pre-activation matrix is row 1: $[2, 4, 6, 8]$ and row 2: $[10, 10, 10, 14]$, with $\\epsilon = 0$, $\\gamma = [1, 1, 1, 1]$, and $\\beta = [0, 0, 0, 0]$. We normalize each row independently.",
-				"For row 1, the mean is $\\mu_1 = (2+4+6+8)/4 = 5$, deviations are $[-3, -1, 1, 3]$, biased variance is $(9+1+1+9)/4 = 5$, and $\\sigma_1 = \\sqrt{5} \\approx 2.236$, giving $[-1.342, -0.447, 0.447, 1.342]$. For row 2, $\\mu_2 = 11$, deviations are $[-1, -1, -1, 3]$, variance is $(1+1+1+9)/4 = 3$, and $\\sigma_2 = \\sqrt{3} \\approx 1.732$, giving $[-0.577, -0.577, -0.577, 1.732]$—completely independent of row 1."
+				"Section 5.1 unifies all three normalizers under $h_i = f(\\frac{g_i}{\\sigma_i}(a_i - \\mu_i) + b_i)$, where {{weightnorm}} corresponds to $\\mu_i = 0$ and $\\sigma_i = \\|w_i\\|_2$. Table 1 shows their sharply different symmetries across six transformations.",
+				"BatchNorm and WeightNorm are invariant to rescaling an individual neuron's weight vector $w_i$, whereas LayerNorm is not (because $\\mu$ and $\\sigma$ couple all units in the layer). Conversely, LayerNorm is invariant to re-centering the entire weight matrix ($W' = \\delta W + \\mathbf{1}\\gamma^\\top$) and rescaling any single training example ($x' = \\delta x$), neither of which BatchNorm or WeightNorm preserves."
+			],
+			"equation": "invar",
+			"callout": null
+		},
+		{
+			"id": "riemannian-geometry",
+			"title": "Riemannian geometry and implicit learning-rate decay",
+			"paragraphs": [
+				"Even when two parameterizations express the same function, optimization follows different paths. Using Amari's KL-divergence Riemannian metric $ds^2 \\approx \\frac{1}{2} \\delta^\\top F(\\theta) \\delta$, Section 5.2 computes the normalized {{fisher}} $\\bar{F}(\\theta)$ for exponential-family generalized linear models.",
+				"The block along weight vector $w_i$ scales by $g_i^2 / \\sigma_i^2$: if $\\|w_i\\|$ doubles, $\\sigma_i$ doubles too, halving curvature and making it harder to rotate large-norm weights—acting as implicit early stopping that stabilizes convergence. Meanwhile, curvature along gain $g_i$ depends only on prediction error, making scale learning robust to input magnitudes."
 			],
 			"equation": null,
 			"callout": null
 		},
 		{
-			"id": "invariance-and-geometry",
-			"title": "Invariance and Riemannian geometry",
+			"id": "worked-example",
+			"title": "Worked example: per-example normalization and scaling",
 			"paragraphs": [
-				"Section 5 compares invariances across BatchNorm, {{weightnorm}}, and LayerNorm. BatchNorm and WeightNorm are invariant to rescaling an individual neuron's incoming weight vector $w_i$, whereas LayerNorm is not—instead, LayerNorm is invariant to rescaling and shifting the entire weight matrix ($W' = \\delta W + \\mathbf{1}\\gamma^\\top$) and to rescaling any single training case $x' = \\delta x$.",
-				"Using the {{fisher}} on generalized linear models, the authors also prove an implicit learning-rate effect: doubling a weight vector's norm doubles $\\sigma_i$ and halves the Fisher curvature along $w_i$, automatically damping weight-orientation changes late in training while gain updates stay robust to input scale."
+				"Take an $(N=2, D=4)$ hidden batch where row 1 is $x_1 = [2.0, 4.0, 6.0, 8.0]$ and row 2 is $x_2 = [10.0, 10.0, 10.0, 14.0]$, with $\\epsilon = 0$, $\\gamma = [2.0, 1.0, 1.0, 0.5]$, and $\\beta = [0.0, 1.0, 0.0, -0.5]$.",
+				"Row 1 has $\\mu_1 = 5.0$, deviations $[-3, -1, 1, 3]$, biased variance $(9+1+1+9)/4 = 5.0$, and $\\sigma_1 = \\sqrt{5} \\approx 2.236$, normalizing to $\\hat{x}_1 \\approx [-1.342, -0.447, 0.447, 1.342]$ and affine output $y_1 \\approx [-2.683, 0.553, 0.447, 0.171]$. Row 2 independently has $\\mu_2 = 11.0$, deviations $[-1, -1, -1, 3]$, variance $(1+1+1+9)/4 = 3.0$, $\\sigma_2 = \\sqrt{3} \\approx 1.732$, $\\hat{x}_2 \\approx [-0.577, -0.577, -0.577, 1.732]$, and $y_2 \\approx [-1.155, 0.423, -0.577, 0.366]$."
 			],
 			"equation": null,
 			"callout": null
@@ -258,18 +285,19 @@
 			"id": "results",
 			"title": "Experimental results across six benchmarks",
 			"paragraphs": [
-				"On {{mscoco}} image-sentence ranking (5 splits of 1,000 images / 5,000 captions) with a {{gru}}, LayerNorm reaches its best validation model in 60% of the baseline iterations and improves caption R@1 from 46.6 to 48.5 and image R@1 from 37.8 to 38.9. On the CNN attentive reader QA task, LN-{{lstm}} converges faster and to lower validation error than both plain LSTM and recurrent BatchNorm.",
-				"On Skip-Thought vectors, LayerNorm improves all downstream tasks (SICK Pearson $r$: 0.842 to 0.858; MR accuracy: 77.3% to 79.4%). On binarized MNIST with {{draw}}, LayerNorm converges nearly twice as fast and reaches 82.09 vs 82.36 test nats; on IAM-OnDB handwriting (length ~700, batch size 8), it converges much faster; and on permutation-invariant MNIST (784-1000-1000-10), LayerNorm outperforms BatchNorm at both batch size 128 and batch size 4."
+				"On {{mscoco}} image-sentence ranking (5 splits of 1,000 images / 5,000 captions) with a {{gru}}, LayerNorm hits its best validation score in 60% of baseline iterations and improves caption Recall@1 from 46.6 to 48.5 (Mean rank 5.2 → 5.1) and image Recall@1 from 37.8 to 38.9 (Mean rank 7.9 → 7.6). On the CNN attentive reader QA task (4-sentence passages), LN-{{lstm}} trains faster and reaches lower validation error than baseline LSTM, BN-LSTM, and BN-everywhere.",
+				"On Skip-Thought vectors (2400-d BookCorpus encoder, Table 3), 1M iterations with LN lift SICK Pearson $r$ from 0.842 to 0.854 (0.858 at 1.7M), MSE from 0.298 to 0.277 (0.270), MR from 77.3% to 79.5%, CR from 81.8% to 82.6%, SUBJ from 92.6% to 93.4%, and MPQA from 87.9% to 89.0%. On binarized MNIST {{draw}} (64 glimpses, 256 LSTM units), LN converges ~2× faster and reaches 82.09 vs 82.36 test nats at 200 epochs.",
+				"On IAM-OnDB handwriting generation (3×400 LSTMs, ~3.7M weights, sequence length ~700, tiny mini-batch size 8), LN converges much faster to comparable negative log likelihood. On permutation-invariant MNIST (784-1000-1000-10, 55k train, Adam), LN beats BatchNorm on both convergence speed and test error at both batch size 128 and tiny batch size 4."
 			],
 			"equation": null,
 			"callout": null
 		},
 		{
 			"id": "limitations",
-			"title": "Limitations and what came next",
+			"title": "Limitations on ConvNets and what came next",
 			"paragraphs": [
-				"In Section 6.7, the authors honestly report that on convolutional networks for image classification, BatchNorm still beats LayerNorm. Their diagnosis is that unlike fully connected layers where units make comparable contributions, spatial ConvNet units near image borders rarely activate and have very different statistics from center units.",
-				"Later architectures resolved both regimes: Group Normalization and Instance Normalization adapted per-example normalization to ConvNets, RMSNorm simplified LayerNorm by dropping mean-centering, and LayerNorm itself became the universal backbone normalization inside every Transformer block."
+				"In Section 6.7, the authors test LayerNorm on convolutional networks and find that while it speeds up over an unnormalized baseline, BatchNorm clearly wins. Their diagnosis: in fully connected layers every hidden unit makes comparable contributions, whereas ConvNet units near image boundaries rarely turn on and have very different activation statistics from interior units.",
+				"Subsequent work bridged every remaining gap: Group Normalization (Wu & He, 2018) and Instance Normalization brought batch-independent normalization to ConvNets, RMSNorm (Zhang & Sennrich, 2019) dropped mean subtraction from LayerNorm for extra Transformer speed, and LayerNorm itself became the universal normalization inside Transformer encoders, decoders, and modern LLMs."
 			],
 			"equation": null,
 			"callout": null

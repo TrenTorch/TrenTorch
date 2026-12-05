@@ -49,13 +49,22 @@
 		if (tab === 'pdf') pdfMounted = true;
 	});
 
-	function setTab(next: Tab) {
+	function setTab(next: Tab, scroll = true) {
 		if (next === tab) return;
 		tab = next;
 		closeDrawer(false);
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- only the query string changes
 		replaceState(`?tab=${next}`, {});
-		window.scrollTo({ top: 0 });
+		if (scroll) window.scrollTo({ top: 0 });
+	}
+
+	async function learnInContext(sectionId: string | null) {
+		setTab('read', !sectionId);
+		if (!sectionId) return;
+		await tick();
+		document
+			.getElementById(`s-${sectionId}`)
+			?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 	}
 
 	// The tab lives in the URL; /papers/[slug] is prerendered, so it is read after mount.
@@ -211,7 +220,9 @@
 		<Prerequisites
 			slug={paper.slug}
 			prerequisites={guide.prerequisites}
+			sections={guide.sections}
 			onstart={() => setTab('read')}
+			onlearn={learnInContext}
 		/>
 	{:else if tab === 'code'}
 		<section class="mx-auto max-w-2xl">
