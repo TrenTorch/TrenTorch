@@ -1,222 +1,1433 @@
 {
-	"readMinutes": 25,
+	"readMinutes": 35,
 	"level": "Intermediate",
-	"summary": "The Transformer replaces recurrence with attention alone, making sequence models faster to train and stronger.",
-	"problem": "Recurrent models process words in order, so they train slowly and struggle with long links.",
-	"idea": "Stack layers of self-attention and feed-forward blocks, with position signals added.",
-	"result": "Better translation scores at a fraction of the training cost.",
+	"summary": "The Transformer drops recurrence and convolution and builds a translation model from attention alone, which trains far faster and translates better.",
+	"problem": "Recurrent networks process words one after another, so training can't be parallelised within a sentence, and distant words are many steps apart.",
+	"idea": "Let every word attend directly to every other word with scaled dot-product attention, split into several heads, and inject word order with sinusoidal positional encodings.",
+	"result": "28.4 BLEU on WMT 2014 English-German (over 2 BLEU above the previous best, ensembles included) and 41.8 on English-French, for a fraction of the earlier training cost.",
 	"prerequisites": [
 		{
-			"id": "dot",
-			"title": "Dot products",
-			"revision": "The dot product of two vectors is large when they point the same way. It is a cheap similarity score."
+			"id": "matmul",
+			"title": "Matrix multiplication and shapes",
+			"revision": "An (a × b) matrix times a (b × c) matrix gives an (a × c) matrix, where each entry is a dot product of a row and a column. Most of this paper is reading off what each shape means.",
+			"context": null,
+			"sectionId": "scaled-dot"
 		},
 		{
 			"id": "softmax",
 			"title": "Softmax",
-			"revision": "Softmax converts scores into weights that sum to 1."
+			"revision": "Softmax exponentiates a list of scores and divides by their sum, giving positive weights that add to 1. Large gaps between scores make it close to one-hot.",
+			"context": null,
+			"sectionId": "scaled-dot"
 		},
 		{
-			"id": "matmul",
-			"title": "Matrix multiplication",
-			"revision": "Multiplying matrices applies many linear maps at once. It runs very fast on GPUs."
+			"id": "seq2seq",
+			"title": "Encoder-decoder (seq2seq) models",
+			"revision": "An encoder reads the input sentence into vectors and a decoder generates the output one token at a time from them. Earlier versions used RNNs for both halves.",
+			"context": null,
+			"sectionId": "architecture"
 		},
 		{
-			"id": "encdec",
-			"title": "Encoder-decoder models",
-			"revision": "One stack reads the source and another generates the target, with the decoder looking at the encoder output."
+			"id": "rnnattn",
+			"title": "Attention in RNN translation (Bahdanau)",
+			"revision": "Before the Transformer, attention let an RNN decoder take a weighted average over all encoder states at each step. This paper keeps the attention and removes the RNN.",
+			"context": null,
+			"sectionId": "attention-def"
 		},
 		{
-			"id": "trig",
-			"title": "Sine and cosine",
-			"revision": "Sines and cosines of different frequencies give smooth waves. Combining many frequencies gives each position a unique pattern."
+			"id": "resnorm",
+			"title": "Residual connections and layer normalization",
+			"revision": "A residual connection adds a layer's input to its output, giving gradients a short path. Layer normalization rescales each vector to mean 0 and variance 1.",
+			"context": null,
+			"sectionId": "stacks"
 		}
 	],
 	"glossary": {
-		"selfatt": {
+		"transduction": {
+			"term": "Sequence transduction",
+			"abbr": null,
+			"definition": "Turning one sequence into another sequence, for example an English sentence into a German one.",
+			"why": "Translation is the paper's main test task."
+		},
+		"rnn": {
+			"term": "RNN",
+			"abbr": "Recurrent Neural Network",
+			"definition": "A network that reads a sequence one step at a time, carrying a hidden state from each step to the next.",
+			"why": "The design the Transformer replaces."
+		},
+		"lstm": {
+			"term": "LSTM",
+			"abbr": "Long Short-Term Memory",
+			"definition": "An RNN with gates that decide what to remember and forget, so information can survive over more steps.",
+			"why": null
+		},
+		"gru": {
+			"term": "GRU",
+			"abbr": "Gated Recurrent Unit",
+			"definition": "A simpler gated RNN with two gates instead of the LSTM's three.",
+			"why": null
+		},
+		"encdec": {
+			"term": "Encoder-decoder",
+			"abbr": null,
+			"definition": "A two-part model: the encoder reads the whole input into vectors, the decoder writes the output from those vectors.",
+			"why": "The Transformer keeps this overall shape."
+		},
+		"autoreg": {
+			"term": "Auto-regressive",
+			"abbr": null,
+			"definition": "Generating one token at a time, where each new token is predicted from the tokens already generated.",
+			"why": "Why the decoder needs a mask."
+		},
+		"attention": {
+			"term": "Attention",
+			"abbr": null,
+			"definition": "A way for one position to look at many others and take a weighted average of them, with the weights computed from how well they match.",
+			"why": null
+		},
+		"selfattn": {
 			"term": "Self-attention",
 			"abbr": null,
-			"definition": "Every position in a sequence looks at every other position and mixes their information.",
+			"definition": "Attention where the queries, keys and values all come from the same sequence, so every word looks at every other word of its own sentence.",
+			"why": "The Transformer's core building block."
+		},
+		"crossattn": {
+			"term": "Encoder-decoder attention",
+			"abbr": null,
+			"definition": "Attention where the decoder asks the questions (queries) and the encoder's output provides the answers (keys and values).",
+			"why": "How the decoder reads the source sentence."
+		},
+		"residual": {
+			"term": "Residual connection",
+			"abbr": null,
+			"definition": "Adding a layer's input back to its output, so the layer only has to learn a change, and gradients have a direct path backwards.",
 			"why": null
 		},
-		"query": {
-			"term": "Query",
+		"layernorm": {
+			"term": "Layer normalization",
 			"abbr": null,
-			"definition": "A vector asking what this position is looking for.",
+			"definition": "Rescaling each token's vector to mean 0 and variance 1 across its features, then applying a learned scale and shift.",
 			"why": null
-		},
-		"key": {
-			"term": "Key",
-			"abbr": null,
-			"definition": "A vector advertising what each position contains, matched against queries.",
-			"why": null
-		},
-		"value": {
-			"term": "Value",
-			"abbr": null,
-			"definition": "The content that is actually passed on once a key matches.",
-			"why": null
-		},
-		"head": {
-			"term": "Attention head",
-			"abbr": null,
-			"definition": "One independent attention computation. Several run in parallel.",
-			"why": null
-		},
-		"multihead": {
-			"term": "Multi-head attention",
-			"abbr": null,
-			"definition": "Running several smaller attentions side by side and joining the results.",
-			"why": "Lets the model focus on different relations at once."
-		},
-		"posenc": {
-			"term": "Positional encoding",
-			"abbr": null,
-			"definition": "A vector added to each word so the model knows its place in the sequence.",
-			"why": "Needed because attention ignores order."
 		},
 		"softmax": {
 			"term": "Softmax",
 			"abbr": null,
-			"definition": "Turns scores into weights that sum to one.",
+			"definition": "Turns a list of scores into positive weights that sum to 1. Bigger scores get exponentially bigger weights.",
+			"why": null
+		},
+		"embedding": {
+			"term": "Embedding",
+			"abbr": null,
+			"definition": "A learned vector for each token in the vocabulary; looking up a token gives its vector.",
+			"why": null
+		},
+		"token": {
+			"term": "Token",
+			"abbr": null,
+			"definition": "One unit of text the model reads: a word or a piece of a word.",
+			"why": null
+		},
+		"bpe": {
+			"term": "Byte-pair encoding",
+			"abbr": null,
+			"definition": "A way to split text into sub-word tokens by repeatedly merging the most frequent pair of symbols.",
+			"why": "Gives the 37,000-token shared vocabulary used for English-German."
+		},
+		"wordpiece": {
+			"term": "Word-piece",
+			"abbr": null,
+			"definition": "A sub-word tokenizer similar to byte-pair encoding, used by Google's translation system.",
 			"why": null
 		},
 		"bleu": {
 			"term": "BLEU",
 			"abbr": "Bilingual Evaluation Understudy",
-			"definition": "A score comparing translations with human references.",
-			"why": "Used for headline results."
-		},
-		"recurrence": {
-			"term": "Recurrence",
-			"abbr": null,
-			"definition": "Processing a sequence one step at a time, each step waiting for the last.",
+			"definition": "A translation score from 0 to 100 that counts how many word sequences in the output also appear in human reference translations. Higher is better; 1 to 2 points is a big gain.",
 			"why": null
 		},
-		"parallel": {
-			"term": "Parallelisation",
+		"wmt": {
+			"term": "WMT 2014",
+			"abbr": "Workshop on Machine Translation",
+			"definition": "A standard public translation benchmark. Results are reported on its newstest2014 test set.",
+			"why": null
+		},
+		"ensemble": {
+			"term": "Ensemble",
 			"abbr": null,
-			"definition": "Computing many things at the same moment on hardware instead of one after another.",
+			"definition": "Several models whose predictions are combined. Usually more accurate than one model, but costlier.",
+			"why": "The big Transformer beats even ensembles on English-German."
+		},
+		"parallel": {
+			"term": "Parallelization",
+			"abbr": null,
+			"definition": "Doing many computations at the same time instead of one after another. GPUs are built for it.",
+			"why": null
+		},
+		"pathlen": {
+			"term": "Path length",
+			"abbr": null,
+			"definition": "How many computation steps a signal has to pass through to get from one position to another. Shorter paths make long-range patterns easier to learn.",
+			"why": null
+		},
+		"relu": {
+			"term": "ReLU",
+			"abbr": "Rectified Linear Unit",
+			"definition": "The activation max(0, x): negative values become 0, positive values pass through.",
+			"why": null
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "During training, randomly set some activations to zero so the network cannot rely on any single unit.",
+			"why": null
+		},
+		"labelsmooth": {
+			"term": "Label smoothing",
+			"abbr": null,
+			"definition": "Training against slightly softened targets: the correct token gets a little less than 100% and the rest is spread over other tokens.",
+			"why": null
+		},
+		"adam": {
+			"term": "Adam",
+			"abbr": "Adaptive Moment Estimation",
+			"definition": "An optimizer that gives each weight its own step size, based on running averages of its gradients and squared gradients.",
+			"why": null
+		},
+		"warmup": {
+			"term": "Warm-up",
+			"abbr": null,
+			"definition": "Starting training with a small learning rate and raising it over the first steps, to avoid unstable early updates.",
+			"why": null
+		},
+		"beam": {
+			"term": "Beam search",
+			"abbr": null,
+			"definition": "A decoding method that keeps the best few partial translations at each step instead of only the single best.",
+			"why": null
+		},
+		"ckptavg": {
+			"term": "Checkpoint averaging",
+			"abbr": null,
+			"definition": "Averaging the weights saved at the last few points in training to get one smoother final model.",
+			"why": null
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": null,
+			"definition": "How surprised a language model is by the correct next token, on average. Lower is better.",
+			"why": null
+		},
+		"flops": {
+			"term": "FLOPs",
+			"abbr": "Floating-point operations",
+			"definition": "A count of arithmetic operations, used here to compare how much compute it took to train each model.",
+			"why": null
+		},
+		"parsing": {
+			"term": "Constituency parsing",
+			"abbr": null,
+			"definition": "Breaking a sentence into a tree of nested phrases (noun phrase, verb phrase and so on).",
+			"why": "The paper's second task, to show the model is not translation-only."
+		},
+		"wsj": {
+			"term": "WSJ Penn Treebank",
+			"abbr": "Wall Street Journal",
+			"definition": "A standard set of newspaper sentences hand-labelled with parse trees.",
+			"why": null
+		},
+		"anaphora": {
+			"term": "Anaphora resolution",
+			"abbr": null,
+			"definition": "Working out what a word like 'its' or 'they' refers to.",
+			"why": null
+		},
+		"conv": {
+			"term": "Convolutional sequence model",
+			"abbr": null,
+			"definition": "A model that reads a sequence with sliding filters over small windows of neighbouring tokens, all positions at once (examples: ByteNet, ConvS2S).",
+			"why": null
+		},
+		"weighttie": {
+			"term": "Weight tying",
+			"abbr": null,
+			"definition": "Using the same matrix in more than one place, here for the input embeddings and the output layer, so the model has fewer parameters.",
 			"why": null
 		}
 	},
 	"symbols": {
 		"Q": {
-			"name": "Queries",
+			"name": "Q: queries",
 			"tex": "Q",
-			"meaning": "One query vector per position.",
+			"meaning": "One row per position: what that position is looking for.",
 			"shape": "matrix, n × d_k",
-			"analogy": "Questions asked."
+			"analogy": "The questions each word asks."
 		},
 		"K": {
-			"name": "Keys",
+			"name": "K: keys",
 			"tex": "K",
-			"meaning": "One key vector per position.",
+			"meaning": "One row per position: what that position offers to be matched against.",
 			"shape": "matrix, n × d_k",
-			"analogy": "Labels on drawers."
+			"analogy": "The labels on the library shelves."
 		},
 		"V": {
-			"name": "Values",
+			"name": "V: values",
 			"tex": "V",
-			"meaning": "One value vector per position.",
+			"meaning": "One row per position: the information that position passes on if it is attended to.",
 			"shape": "matrix, n × d_v",
-			"analogy": "The drawers' contents."
+			"analogy": "The books on the shelves."
 		},
 		"dk": {
-			"name": "Key dimension",
+			"name": "d_k: key size",
 			"tex": "d_k",
-			"meaning": "Length of query and key vectors.",
-			"shape": "integer",
-			"analogy": "Size of the question."
+			"meaning": "Length of each query and key vector. 64 in the base model.",
+			"shape": "scalar",
+			"analogy": "How many features a question can mention."
+		},
+		"dv": {
+			"name": "d_v: value size",
+			"tex": "d_v",
+			"meaning": "Length of each value vector. 64 in the base model.",
+			"shape": "scalar",
+			"analogy": "How much information each book holds."
+		},
+		"dmodel": {
+			"name": "d_model: model width",
+			"tex": "d_{\\text{model}}",
+			"meaning": "Length of every token vector between layers. 512 in the base model, 1024 in the big one.",
+			"shape": "scalar",
+			"analogy": "The width of the conveyor belt carrying each word."
+		},
+		"h": {
+			"name": "h: number of heads",
+			"tex": "h",
+			"meaning": "How many attention functions run in parallel. 8 in the base model.",
+			"shape": "scalar (integer)",
+			"analogy": "Several readers, each looking for something different."
+		},
+		"WQ": {
+			"name": "W_i^Q: query projection of head i",
+			"tex": "W_i^Q",
+			"meaning": "Learned matrix that turns a token vector into head i's query.",
+			"shape": "matrix, d_model × d_k",
+			"analogy": "How head i phrases its question."
+		},
+		"WK": {
+			"name": "W_i^K: key projection of head i",
+			"tex": "W_i^K",
+			"meaning": "Learned matrix that turns a token vector into head i's key.",
+			"shape": "matrix, d_model × d_k",
+			"analogy": "How head i labels each word."
+		},
+		"WV": {
+			"name": "W_i^V: value projection of head i",
+			"tex": "W_i^V",
+			"meaning": "Learned matrix that turns a token vector into head i's value.",
+			"shape": "matrix, d_model × d_v",
+			"analogy": "What head i copies out of each word."
+		},
+		"WO": {
+			"name": "W^O: output projection",
+			"tex": "W^O",
+			"meaning": "Learned matrix that mixes the concatenated heads back into one d_model vector.",
+			"shape": "matrix, h·d_v × d_model",
+			"analogy": "An editor merging the readers' notes."
+		},
+		"M": {
+			"name": "M: causal mask",
+			"tex": "M",
+			"meaning": "0 where a position may look, −∞ where it would see the future.",
+			"shape": "matrix, n × n",
+			"analogy": "A sheet of paper covering the rest of the answer."
+		},
+		"x": {
+			"name": "x: token vectors",
+			"tex": "x",
+			"meaning": "The input to a sub-layer: one d_model vector per position.",
+			"shape": "matrix, n × d_model",
+			"analogy": "The current state of every word."
+		},
+		"W1": {
+			"name": "W_1: first FFN layer",
+			"tex": "W_1",
+			"meaning": "Expands each token vector from 512 to 2048 features.",
+			"shape": "matrix, d_model × d_ff",
+			"analogy": "Unpacking a suitcase onto a big table."
+		},
+		"b1": {
+			"name": "b_1: first FFN bias",
+			"tex": "b_1",
+			"meaning": "Bias added after the first layer.",
+			"shape": "vector, d_ff",
+			"analogy": "A baseline nudge per feature."
+		},
+		"W2": {
+			"name": "W_2: second FFN layer",
+			"tex": "W_2",
+			"meaning": "Compresses back from 2048 to 512 features.",
+			"shape": "matrix, d_ff × d_model",
+			"analogy": "Packing the suitcase again, rearranged."
+		},
+		"b2": {
+			"name": "b_2: second FFN bias",
+			"tex": "b_2",
+			"meaning": "Bias added after the second layer.",
+			"shape": "vector, d_model",
+			"analogy": "A baseline nudge per output feature."
+		},
+		"PE": {
+			"name": "PE: positional encoding",
+			"tex": "PE",
+			"meaning": "A fixed vector for each position, added to the token embedding.",
+			"shape": "matrix, max_len × d_model",
+			"analogy": "A seat number stamped on each word."
 		},
 		"pos": {
-			"name": "Position",
+			"name": "pos: position",
 			"tex": "pos",
-			"meaning": "Index of a word in the sequence.",
-			"shape": "integer",
-			"analogy": "Seat number."
+			"meaning": "Index of the token in the sequence: 0, 1, 2 and so on.",
+			"shape": "scalar (integer)",
+			"analogy": "Which seat the word sits in."
 		},
-		"i": {
-			"name": "Dimension pair",
+		"idx": {
+			"name": "i: dimension pair index",
 			"tex": "i",
-			"meaning": "Index of a sine-cosine pair inside the encoding.",
-			"shape": "integer",
-			"analogy": "Which frequency."
+			"meaning": "Which sine/cosine pair: dimensions 2i and 2i+1 share one frequency.",
+			"shape": "scalar, 0 to d_model/2 − 1",
+			"analogy": "Which hand of a clock you are reading."
 		},
-		"d": {
-			"name": "Model width",
-			"tex": "d_{\\text{model}}",
-			"meaning": "Size of the vectors flowing through the model.",
-			"shape": "integer",
-			"analogy": "Width of the pipe."
+		"lr": {
+			"name": "lrate: learning rate",
+			"tex": "lrate",
+			"meaning": "Step size used by Adam at the current training step.",
+			"shape": "scalar",
+			"analogy": "How big a stride the optimizer takes."
+		},
+		"step": {
+			"name": "step_num: training step",
+			"tex": "step\\_num",
+			"meaning": "How many updates have been made so far.",
+			"shape": "scalar (integer)",
+			"analogy": "Kilometres walked so far."
+		},
+		"warm": {
+			"name": "warmup_steps",
+			"tex": "warmup\\_steps",
+			"meaning": "Length of the warm-up phase. 4000 in the paper.",
+			"shape": "scalar (integer)",
+			"analogy": "The warm-up lap before the race."
 		}
 	},
 	"equations": {
-		"att": {
+		"addnorm": {
 			"number": 1,
+			"caption": "Wrap every sub-layer",
+			"tex": "\\mathrm{output} = \\mathrm{LayerNorm}\\big(\\htmlClass{s-x}{x} + \\mathrm{Sublayer}(\\htmlClass{s-x}{x})\\big)",
+			"plain": "Run the sub-layer, add its input back, then normalise.",
+			"symbols": ["x"],
+			"inPaper": "Every attention and feed-forward sub-layer in both stacks is wrapped this way. The added input keeps a direct path for gradients through all 6 layers, and the normalisation keeps each token's vector at a stable scale, which is why every sub-layer must output the same width, 512."
+		},
+		"attn": {
+			"number": 2,
 			"caption": "Scaled dot-product attention",
-			"tex": "\\mathrm{Attention}(\\htmlClass{s-Q}{Q},\\htmlClass{s-K}{K},\\htmlClass{s-V}{V})=\\mathrm{softmax}\\!\\left(\\frac{\\htmlClass{s-Q}{Q}\\htmlClass{s-K}{K^{\\top}}}{\\sqrt{\\htmlClass{s-dk}{d_k}}}\\right)\\htmlClass{s-V}{V}",
-			"plain": "Compare queries to keys, scale, turn into weights, then average the values.",
+			"tex": "\\mathrm{Attention}(\\htmlClass{s-Q}{Q},\\htmlClass{s-K}{K},\\htmlClass{s-V}{V}) = \\mathrm{softmax}\\!\\left(\\frac{\\htmlClass{s-Q}{Q}\\htmlClass{s-K}{K}^{\\top}}{\\sqrt{\\htmlClass{s-dk}{d_k}}}\\right)\\htmlClass{s-V}{V}",
+			"plain": "Score every query against every key, turn the scores into weights, and average the values with those weights.",
 			"symbols": ["Q", "K", "V", "dk"],
-			"inPaper": "This is the core operation of the whole model. Dividing by the square root of the key size stops large dot products from making the softmax too sharp."
+			"inPaper": "This one line is the paper's whole mechanism: every attention layer in the Transformer, in the encoder and the decoder, computes exactly this. It replaces the step-by-step hidden state of an RNN: each position gathers what it needs from all positions in a single matrix product."
+		},
+		"var": {
+			"number": 3,
+			"caption": "Why scores grow with d_k",
+			"tex": "q \\cdot k = \\sum_{j=1}^{\\htmlClass{s-dk}{d_k}} q_j k_j, \\qquad \\mathrm{Var}(q \\cdot k) = \\htmlClass{s-dk}{d_k}",
+			"plain": "A dot product adds up d_k random terms, so its spread grows with d_k.",
+			"symbols": ["dk"],
+			"inPaper": "This is the paper's footnote argument, assuming each component of q and k has mean 0 and variance 1. With d_k = 64 the scores have a standard deviation of 8, large enough to make the softmax almost one-hot; dividing by √d_k brings the spread back to 1."
+		},
+		"multihead": {
+			"number": 4,
+			"caption": "Multi-head attention",
+			"tex": "\\begin{aligned}\\mathrm{MultiHead}(\\htmlClass{s-Q}{Q},\\htmlClass{s-K}{K},\\htmlClass{s-V}{V}) &= \\mathrm{Concat}(\\mathrm{head}_1,\\dots,\\mathrm{head}_{\\htmlClass{s-h}{h}})\\,\\htmlClass{s-WO}{W^O}\\\\ \\mathrm{head}_i &= \\mathrm{Attention}(\\htmlClass{s-Q}{Q}\\htmlClass{s-WQ}{W_i^Q},\\htmlClass{s-K}{K}\\htmlClass{s-WK}{W_i^K},\\htmlClass{s-V}{V}\\htmlClass{s-WV}{W_i^V})\\end{aligned}",
+			"plain": "Run several small attentions on different learned projections, glue their outputs together, and mix them back to full width.",
+			"symbols": ["Q", "K", "V", "h", "WQ", "WK", "WV", "WO"],
+			"inPaper": "The paper uses h = 8 heads of size 64, so the total cost matches one 512-wide attention. Table 3 shows one head is 0.9 BLEU worse than the best setting: splitting lets different heads track different relationships instead of averaging them into one blur."
+		},
+		"mask": {
+			"number": 5,
+			"caption": "Causal mask in the decoder",
+			"tex": "\\mathrm{softmax}\\!\\left(\\frac{\\htmlClass{s-Q}{Q}\\htmlClass{s-K}{K}^{\\top}}{\\sqrt{\\htmlClass{s-dk}{d_k}}} + \\htmlClass{s-M}{M}\\right)\\htmlClass{s-V}{V}, \\qquad \\htmlClass{s-M}{M}_{ij} = \\begin{cases} 0 & j \\le i \\\\ -\\infty & j > i \\end{cases}",
+			"plain": "Before the softmax, give every future position a score of minus infinity so it receives zero weight.",
+			"symbols": ["Q", "K", "V", "dk", "M"],
+			"inPaper": "The paper says it masks out illegal connections by setting them to −∞ inside scaled dot-product attention; this matrix form is the standard way to write that. It lets the decoder be trained on whole sentences at once while each position still only sees the words before it."
+		},
+		"ffn": {
+			"number": 6,
+			"caption": "Position-wise feed-forward network",
+			"tex": "\\mathrm{FFN}(\\htmlClass{s-x}{x}) = \\max(0,\\ \\htmlClass{s-x}{x}\\htmlClass{s-W1}{W_1} + \\htmlClass{s-b1}{b_1})\\,\\htmlClass{s-W2}{W_2} + \\htmlClass{s-b2}{b_2}",
+			"plain": "Expand each token vector, apply ReLU, and compress it back, the same way at every position.",
+			"symbols": ["x", "W1", "b1", "W2", "b2"],
+			"inPaper": "Attention only mixes information between positions; this sub-layer is where each position processes what it gathered. It holds about two thirds of each layer's parameters (512 → 2048 → 512)."
 		},
 		"pe": {
-			"number": 2,
-			"caption": "Sinusoidal positions",
-			"tex": "PE_{(\\htmlClass{s-pos}{pos},2\\htmlClass{s-i}{i})}=\\sin\\!\\Big(\\frac{\\htmlClass{s-pos}{pos}}{10000^{2\\htmlClass{s-i}{i}/\\htmlClass{s-d}{d_{\\text{model}}}}}\\Big),\\quad PE_{(\\htmlClass{s-pos}{pos},2\\htmlClass{s-i}{i}+1)}=\\cos\\!\\Big(\\frac{\\htmlClass{s-pos}{pos}}{10000^{2\\htmlClass{s-i}{i}/\\htmlClass{s-d}{d_{\\text{model}}}}}\\Big)",
-			"plain": "Each position gets a pattern of waves of many wavelengths, one sine and one cosine per pair.",
-			"symbols": ["pos", "i", "d"],
-			"inPaper": "Since attention has no sense of order, these patterns are added to the word vectors. Any shift between positions is a simple transformation of the waves."
+			"number": 7,
+			"caption": "Sinusoidal positional encoding",
+			"tex": "\\begin{aligned}\\htmlClass{s-PE}{PE}_{(\\htmlClass{s-pos}{pos},\\,2\\htmlClass{s-idx}{i})} &= \\sin\\!\\left(\\htmlClass{s-pos}{pos} / 10000^{2\\htmlClass{s-idx}{i}/\\htmlClass{s-dmodel}{d_{\text{model}}}}\\right)\\\\ \\htmlClass{s-PE}{PE}_{(\\htmlClass{s-pos}{pos},\\,2\\htmlClass{s-idx}{i}+1)} &= \\cos\\!\\left(\\htmlClass{s-pos}{pos} / 10000^{2\\htmlClass{s-idx}{i}/\\htmlClass{s-dmodel}{d_{\text{model}}}}\\right)\\end{aligned}",
+			"plain": "Each pair of dimensions is a sine and cosine wave of position, with the waves getting slower from the first pair to the last.",
+			"symbols": ["PE", "pos", "idx", "dmodel"],
+			"inPaper": "Attention by itself ignores order, so this is the Transformer's only source of word order. The paper picks sinusoids so that shifting by a fixed offset is a simple linear change, and because they may extend to sentences longer than any seen in training."
+		},
+		"rot": {
+			"number": 8,
+			"caption": "Shifting position is a rotation",
+			"tex": "\\begin{pmatrix} \\sin(\\omega(\\htmlClass{s-pos}{pos}+k)) \\\\ \\cos(\\omega(\\htmlClass{s-pos}{pos}+k)) \\end{pmatrix} = \\begin{pmatrix} \\cos \\omega k & \\sin \\omega k \\\\ -\\sin \\omega k & \\cos \\omega k \\end{pmatrix} \\begin{pmatrix} \\sin(\\omega\\, \\htmlClass{s-pos}{pos}) \\\\ \\cos(\\omega\\, \\htmlClass{s-pos}{pos}) \\end{pmatrix}",
+			"plain": "Moving k positions forward multiplies each sine/cosine pair by a fixed rotation that depends only on k.",
+			"symbols": ["pos"],
+			"inPaper": "The paper states, without proof, that PE at pos + k is a linear function of PE at pos. This is that proof, from the angle-addition formulas: the matrix does not depend on pos, so a layer can learn to attend k words back with the same weights anywhere in the sentence."
+		},
+		"lrate": {
+			"number": 9,
+			"caption": "Warm-up learning-rate schedule",
+			"tex": "\\htmlClass{s-lr}{lrate} = \\htmlClass{s-dmodel}{d_{\text{model}}}^{-0.5} \\cdot \\min\\!\\left(\\htmlClass{s-step}{step\\_num}^{-0.5},\\ \\htmlClass{s-step}{step\\_num} \\cdot \\htmlClass{s-warm}{warmup\\_steps}^{-1.5}\\right)",
+			"plain": "Raise the learning rate in a straight line for the first 4000 steps, then lower it slowly in proportion to one over the square root of the step.",
+			"symbols": ["lr", "dmodel", "step", "warm"],
+			"inPaper": "This schedule is part of why the Transformer trains reliably. A full-size learning rate on step 1 makes the early updates unstable; the warm-up avoids that, and the slow decay lets training settle over 100,000 steps."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Why drop recurrence",
-			"paragraphs": [
-				"{{recurrence}} forces words to be processed in order, limiting {{parallel|parallelisation}} and making distant links hard to learn.",
-				"The Transformer uses only attention to connect positions."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Translation models used to read sentences word by word. This paper drops that completely and builds the whole model from attention, which is faster to train and translates better.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In 2017 the best {{transduction|translation systems}} were {{rnn|recurrent}} or {{conv|convolutional}} networks with an {{encdec|encoder and a decoder}}. The strongest ones also had an {{attention}} mechanism connecting the two halves."
+				},
+				{
+					"type": "p",
+					"text": "The authors propose the Transformer, which keeps the encoder-decoder layout but uses only attention. There are no recurrent layers and no convolutions anywhere in it."
+				},
+				{
+					"type": "p",
+					"text": "They make three claims, each tested later in the paper:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Better quality: 28.4 {{bleu|BLEU}} on {{wmt|WMT 2014}} English-to-German, more than 2 BLEU above the previous best, including {{ensemble|ensembles}}.",
+						"Far cheaper training: 41.8 BLEU on English-to-French, a new single-model record, after 3.5 days on 8 GPUs, a small fraction of earlier models' cost.",
+						"It generalises: the same model does well on English constituency parsing, a task with very different output."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Everything in the paper serves one goal: remove the step-by-step bottleneck of RNNs so all positions of a sentence can be processed at the same time, without losing the ability to connect distant words."
+				}
+			]
 		},
 		{
-			"id": "att",
+			"id": "introduction",
+			"title": "Introduction: why recurrence was the bottleneck",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "RNNs must process word 1 before word 2 before word 3. That sequential chain wastes GPUs and makes long sentences slow, and attention can connect any two words without it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{rnn|Recurrent networks}}, especially {{lstm|LSTMs}} and {{gru|GRUs}}, were the standard for language modelling and translation. They read a sequence one {{token}} at a time."
+				},
+				{
+					"type": "p",
+					"text": "At each position $t$ an RNN computes a hidden state $h_t$ from the previous state $h_{t-1}$ and the current input. So $h_{t}$ cannot start until $h_{t-1}$ is finished."
+				},
+				{
+					"type": "p",
+					"text": "This is the core problem. Inside one training sentence nothing can be computed in {{parallel|parallel}}, and with long sentences memory limits how many sentences you can batch together instead."
+				},
+				{
+					"type": "example",
+					"title": "Counting the sequential steps",
+					"steps": [
+						"Take a 50-token sentence. An RNN needs 50 steps one after another to read it, because each step waits for the previous one.",
+						"A GPU can multiply big matrices very fast, but here it gets 50 small jobs in a row and sits mostly idle.",
+						"The Transformer computes all 50 positions of a layer in one batch of matrix products, so the number of sequential steps per layer is constant, no matter how long the sentence is."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Tricks such as factorised LSTMs and conditional computation had made RNNs faster, but the paper points out that the fundamental constraint, sequential computation, remained."
+				},
+				{
+					"type": "p",
+					"text": "{{attention|Attention}} was already popular: it lets a model link words regardless of how far apart they are. But almost everyone used it together with an RNN, so the sequential chain stayed."
+				},
+				{
+					"type": "p",
+					"text": "The paper's proposal is to rely on attention alone. The result reaches a new state of the art in translation after as little as twelve hours of training on eight P100 GPUs."
+				}
+			]
+		},
+		{
+			"id": "background",
+			"title": "Background: the models it competes with",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Convolutional models had already removed recurrence, but they need many layers to connect far-apart words. Self-attention connects any two words in one step.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Other teams had also tried to reduce sequential computation, using {{conv|convolutions}} (Extended Neural GPU, ByteNet, ConvS2S). These compute all positions in parallel."
+				},
+				{
+					"type": "p",
+					"text": "Their weakness is distance. A convolution only sees a small window, so connecting two distant words takes several stacked layers: the number of steps grows linearly with distance for ConvS2S and logarithmically for ByteNet."
+				},
+				{
+					"type": "p",
+					"text": "More steps between two words means a longer {{pathlen|path}} for signals and gradients, which makes long-range patterns harder to learn."
+				},
+				{
+					"type": "p",
+					"text": "In the Transformer that path is a constant number of operations. The cost is that attention averages many positions together, which can blur detail; the paper counters this with multi-head attention (§3.2.2)."
+				},
+				{
+					"type": "p",
+					"text": "{{selfattn|Self-attention}}, also called intra-attention, relates different positions of one sequence to each other. It had been used for reading comprehension, summarisation and sentence representations, but never as the whole model."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's claim to novelty: the first transduction model that relies entirely on self-attention, with no recurrence and no convolution."
+				}
+			]
+		},
+		{
+			"id": "architecture",
+			"title": "Model architecture: the big picture",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The Transformer is still an encoder that reads the input and a decoder that writes the output one word at a time; both are stacks of attention and small feed-forward layers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Like earlier translation models it has an {{encdec|encoder-decoder}} structure. The encoder turns the input tokens $(x_1, \\dots, x_n)$ into a sequence of vectors $(z_1, \\dots, z_n)$, one per input token."
+				},
+				{
+					"type": "p",
+					"text": "The decoder then produces the output $(y_1, \\dots, y_m)$ one token at a time. It is {{autoreg|auto-regressive}}: each new token is predicted from the encoder's vectors plus all the output tokens it has already produced."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: The Transformer, model architecture",
+					"text": "Two towers side by side. Left, the encoder: input embedding plus positional encoding at the bottom, then a block repeated N = 6 times containing multi-head attention and a feed-forward layer, each followed by Add & Norm. Right, the decoder: output embedding (shifted right) plus positional encoding, then a block repeated 6 times containing masked multi-head attention, multi-head attention over the encoder's output, and a feed-forward layer, each followed by Add & Norm. On top of the decoder: a linear layer and a softmax giving next-token probabilities."
+				},
+				{
+					"type": "example",
+					"title": "One translation, end to end",
+					"steps": [
+						"Input: 'The cat sat'. The encoder reads all three tokens at once and outputs three 512-number vectors.",
+						"The decoder starts with a start-of-sentence token and predicts 'Die'.",
+						"It is fed 'start, Die' and predicts 'Katze'; then 'start, Die, Katze' and predicts 'saß'; then it predicts the end token.",
+						"Every decoder step reads all three encoder vectors through attention; the encoder ran only once."
+					]
+				}
+			]
+		},
+		{
+			"id": "stacks",
+			"title": "Encoder and decoder stacks",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "Six identical encoder layers, each with self-attention then a feed-forward network; six decoder layers that add a third sub-layer to read the encoder. Every sub-layer is wrapped in a residual connection and layer normalisation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Encoder: a stack of $N = 6$ identical layers. Each layer has two sub-layers: multi-head {{selfattn|self-attention}}, then a simple position-wise feed-forward network."
+				},
+				{
+					"type": "p",
+					"text": "Each sub-layer is wrapped by a {{residual|residual connection}} followed by {{layernorm|layer normalization}}:"
+				},
+				{
+					"type": "eq",
+					"id": "addnorm"
+				},
+				{
+					"type": "p",
+					"text": "For the input to be added to the output, the widths must match, so every sub-layer and the embedding layers produce vectors of size $d_{\\text{model}} = 512$."
+				},
+				{
+					"type": "p",
+					"text": "Decoder: also 6 identical layers, with a third sub-layer in the middle. That sub-layer is {{crossattn|encoder-decoder attention}}: the decoder looks at the encoder's final output."
+				},
+				{
+					"type": "p",
+					"text": "The decoder's self-attention is masked so a position cannot attend to positions after it. The output tokens are also shifted right by one position, so when predicting token $i$ the decoder has seen only tokens before $i$."
+				},
+				{
+					"type": "table",
+					"head": ["Sub-layer", "Encoder layer", "Decoder layer"],
+					"rows": [
+						[
+							"Self-attention",
+							"yes, sees the whole input",
+							"yes, masked: sees only earlier outputs"
+						],
+						["Encoder-decoder attention", "no", "yes, sees the whole encoder output"],
+						["Feed-forward network", "yes", "yes"],
+						["Residual + layer norm around each", "yes", "yes"]
+					],
+					"caption": "What is inside one layer"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Modern code usually puts layer norm before the sub-layer (pre-norm). This paper uses post-norm: add first, then normalise, exactly as in equation (1)."
+				}
+			]
+		},
+		{
+			"id": "attention-def",
+			"title": "Attention: queries, keys and values",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Attention is a soft lookup: a query is compared with every key, and the answer is a weighted average of the values, weighted by how well each key matches.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper defines an attention function as mapping a query and a set of key-value pairs to an output. All of them are vectors."
+				},
+				{
+					"type": "p",
+					"text": "The output is a weighted sum of the values. The weight on each value comes from a compatibility score between the query and that value's key."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of a library. Your query is what you are looking for, each key is the label on a shelf, and each value is the book on that shelf. Instead of taking one book, you take a blend of all books, mostly from the shelves whose labels match your query best."
+				},
+				{
+					"type": "p",
+					"text": "In self-attention, each word produces its own query, key and value from its current vector. So every word asks a question, offers a label and carries content, all at once."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: Scaled dot-product attention and multi-head attention",
+					"text": "Left: Q and K go into a matrix multiply, then Scale, then an optional Mask, then SoftMax; the result is multiplied with V. Right: V, K and Q each pass through h separate Linear layers, feed h scaled dot-product attentions in parallel, whose outputs are concatenated and passed through a final Linear layer."
+				}
+			]
+		},
+		{
+			"id": "scaled-dot",
 			"title": "Scaled dot-product attention",
-			"paragraphs": [
-				"Each position makes a {{query}}, a {{key}} and a {{value}}. Query-key matches, passed through {{softmax}}, weight the values."
-			],
-			"equation": "att",
-			"callout": null
+			"ref": "§3.2.1",
+			"depth": 2,
+			"simple": "Score each query against each key with a dot product, divide by the square root of the key size, softmax the scores into weights, and use them to average the values.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Queries and keys have length $d_k$, values have length $d_v$. For one query, take its dot product with every key, divide each by $\\sqrt{d_k}$, and apply a {{softmax}} to get weights on the values."
+				},
+				{
+					"type": "p",
+					"text": "In practice all queries are handled at once by stacking them as rows of a matrix $Q$, and the keys and values as matrices $K$ and $V$:"
+				},
+				{
+					"type": "eq",
+					"id": "attn"
+				},
+				{
+					"type": "p",
+					"text": "Read it from the inside out. $QK^{\\top}$ is an $n \\times n$ table of scores: row $i$ holds how well query $i$ matches every key. The softmax runs along each row, so each query's weights sum to 1. Multiplying by $V$ blends the value rows with those weights."
+				},
+				{
+					"type": "example",
+					"title": "Attention by hand, 3 tokens, d_k = 2",
+					"steps": [
+						"Query of the current word: q = (1, 0). Keys: k1 = (1, 0), k2 = (0, 1), k3 = (1, 1). Values: v1 = (1, 0), v2 = (0, 1), v3 = (0, 2).",
+						"Dot products q·k: 1, 0, 1. Divide by √2 ≈ 1.414: 0.707, 0, 0.707.",
+						"Softmax: e^0.707 ≈ 2.028, e^0 = 1, e^0.707 ≈ 2.028; the sum is 5.056, so the weights are 0.401, 0.198, 0.401.",
+						"Output = 0.401·(1, 0) + 0.198·(0, 1) + 0.401·(0, 2) = (0.40, 1.00).",
+						"Tokens 1 and 3, whose keys matched the query, contribute twice as much as token 2."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Why the $\\sqrt{d_k}$? The two common attention types were additive attention (a small feed-forward network scores each pair) and dot-product attention. Dot-product is much faster because it is just matrix multiplication, but without scaling it did worse than additive attention for large $d_k$."
+				},
+				{
+					"type": "p",
+					"text": "The paper's explanation: if the components of $q$ and $k$ are independent with mean 0 and variance 1, their dot product has variance $d_k$:"
+				},
+				{
+					"type": "eq",
+					"id": "var"
+				},
+				{
+					"type": "p",
+					"text": "Large scores push the softmax into a region where one weight is nearly 1 and the rest nearly 0. There its gradients are tiny, so the model barely learns. Dividing by $\\sqrt{d_k}$ brings the spread back to about 1."
+				},
+				{
+					"type": "example",
+					"title": "What scaling does to the gradient",
+					"steps": [
+						"With d_k = 64, scores have a standard deviation of about 8. Take scores (8, 0, −8).",
+						"Softmax gives (0.9997, 0.0003, 0.0000). The gradient of the top weight, p(1 − p), is about 0.0003: almost nothing flows back.",
+						"Scaled by 1/√64 = 1/8 the scores become (1, 0, −1), softmax gives (0.665, 0.245, 0.090), and p(1 − p) ≈ 0.22, about 700 times larger."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When coding softmax, subtract each row's maximum before exponentiating. The result is identical and it avoids overflow, which matters even more once masked entries are −∞."
+				}
+			]
 		},
 		{
-			"id": "heads",
-			"title": "Multiple heads",
-			"paragraphs": [
-				"{{multihead}} projects into smaller spaces, runs several {{head|heads}} at once and joins them, so different heads can track different relations.",
-				"{{selfatt}} is used in both encoder and decoder, and the decoder also attends to the encoder."
-			],
-			"equation": null,
-			"callout": null
+			"id": "multi-head",
+			"title": "Multi-head attention",
+			"ref": "§3.2.2",
+			"depth": 2,
+			"simple": "Instead of one attention over 512-wide vectors, run 8 attentions over 64-wide learned projections in parallel, then concatenate and mix them. Same cost, more kinds of relationship.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A single attention produces one weighted average per position. If a word needs to track several relationships at once, say its subject and its object, one average blurs them together."
+				},
+				{
+					"type": "p",
+					"text": "So the paper projects the queries, keys and values $h$ times with different learned matrices, down to $d_k$, $d_k$ and $d_v$ dimensions. Each projection gets its own attention, all in parallel."
+				},
+				{
+					"type": "eq",
+					"id": "multihead"
+				},
+				{
+					"type": "p",
+					"text": "The $h$ outputs, each $d_v$ wide, are concatenated back to $h \\cdot d_v$ and passed through one more learned matrix $W^O$."
+				},
+				{
+					"type": "table",
+					"head": ["Quantity", "Base model value", "Why"],
+					"rows": [
+						["Heads h", "8", "chosen in the paper"],
+						["d_k = d_v", "64", "d_model / h = 512 / 8"],
+						["Each W_i^Q, W_i^K, W_i^V", "512 × 64", "project a token into one head"],
+						["Concatenated heads", "8 × 64 = 512", "back to model width"],
+						["W^O", "512 × 512", "mix the heads together"]
+					],
+					"caption": "Shapes in the base model"
+				},
+				{
+					"type": "p",
+					"text": "Because each head is 8 times narrower, the total compute is about the same as one full-width attention. You get 8 different views for roughly the price of one."
+				},
+				{
+					"type": "example",
+					"title": "Splitting into heads in code (exercise 2)",
+					"steps": [
+						"A sequence of T = 10 tokens has shape (10, 512).",
+						"Reshape to (10, 8, 64): token, head, feature.",
+						"Transpose to (8, 10, 64) so each head is its own (10, 64) block; run attention on all 8 blocks at once.",
+						"Afterwards undo it: transpose back to (10, 8, 64) and reshape to (10, 512) before W^O."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Table 3 tests this: with computation held constant, 1 head scores 24.9 BLEU on the development set, 8 heads 25.8, 16 heads 25.8 and 32 heads 25.4. One head is clearly worse, and too many heads also hurts."
+				}
+			]
 		},
 		{
-			"id": "pos",
-			"title": "Adding position",
-			"paragraphs": [
-				"Attention alone treats the input as a bag of words, so a {{posenc}} is added."
-			],
-			"equation": "pe",
-			"callout": null
+			"id": "attention-uses",
+			"title": "Three uses of attention in the model",
+			"ref": "§3.2.3",
+			"depth": 2,
+			"simple": "The same attention function is used three ways: the encoder looks at itself, the decoder looks at its own past, and the decoder looks at the encoder.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"{{crossattn|Encoder-decoder attention}}: queries come from the previous decoder layer, keys and values from the encoder's output. Every decoder position can look at every input word, like classic attention in translation models.",
+						"Encoder {{selfattn|self-attention}}: queries, keys and values all come from the previous encoder layer. Every input position can look at every input position.",
+						"Decoder self-attention: each decoder position may look at positions up to and including itself, but never at later ones."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The third case keeps the decoder {{autoreg|auto-regressive}}: when it is used for real it cannot see words it has not written yet, so in training it must not see them either. The paper implements this inside scaled dot-product attention by setting the scores for illegal connections to $-\\infty$ before the softmax:"
+				},
+				{
+					"type": "eq",
+					"id": "mask"
+				},
+				{
+					"type": "example",
+					"title": "Masking a 3-token decoder",
+					"steps": [
+						"Scores for positions 1 to 3 form a 3 × 3 table. Positions above the diagonal (row 1, cols 2 and 3; row 2, col 3) are set to −∞.",
+						"Row 1 softmax: only itself is allowed, so its weights are (1, 0, 0).",
+						"Row 2 spreads its weight over positions 1 and 2 only; row 3 over all three.",
+						"Because e^(−∞) = 0, masked positions get exactly zero weight, and the whole sentence still trains in one pass."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A classic bug: forgetting the mask in decoder self-attention. Training loss then drops suspiciously fast, because the model copies the next word, and generation produces nonsense."
+				}
+			]
+		},
+		{
+			"id": "ffn",
+			"title": "Position-wise feed-forward networks",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "After attention mixes information between words, a small two-layer network processes each word's vector on its own, the same way at every position.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Every encoder and decoder layer also has a fully connected network applied to each position separately and identically: two linear layers with a {{relu|ReLU}} between them."
+				},
+				{
+					"type": "eq",
+					"id": "ffn"
+				},
+				{
+					"type": "p",
+					"text": "The weights are shared across positions within a layer, but each of the 6 layers has its own. Another way to see it: two convolutions with kernel size 1."
+				},
+				{
+					"type": "p",
+					"text": "Sizes: input and output $d_{\\text{model}} = 512$, inner layer $d_{ff} = 2048$, four times wider."
+				},
+				{
+					"type": "example",
+					"title": "Counting its parameters",
+					"steps": [
+						"W_1 is 512 × 2048 and W_2 is 2048 × 512: 2 × 1,048,576 = 2,097,152 weights.",
+						"Biases: 2048 + 512 = 2,560.",
+						"Total per layer: 2,099,712, about 2.1 million, roughly twice the attention sub-layer's four 512 × 512 matrices (about 1.05 million)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Attention decides where to look; the feed-forward network decides what to do with what was found."
+				}
+			]
+		},
+		{
+			"id": "embeddings",
+			"title": "Embeddings and softmax",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "Tokens become 512-number vectors through a learned table, and the decoder's output becomes next-token probabilities through a linear layer and softmax; the paper shares one matrix between all of these.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "As usual, learned {{embedding|embeddings}} turn input and output tokens into vectors of size $d_{\\text{model}}$. At the top of the decoder a linear layer and a {{softmax}} turn each vector into probabilities over the vocabulary."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses {{weighttie|weight tying}}: the same matrix serves as the input embedding, the output embedding and the pre-softmax linear layer."
+				},
+				{
+					"type": "p",
+					"text": "Inside the embedding layers those weights are multiplied by $\\sqrt{d_{\\text{model}}} = \\sqrt{512} \\approx 22.6$."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper doesn't say why it multiplies by √d_model. A common reading is that it keeps the embeddings large relative to the positional encodings, whose values lie between −1 and 1, so word identity is not drowned out when the two are added."
+				}
+			]
+		},
+		{
+			"id": "positional",
+			"title": "Positional encoding",
+			"ref": "§3.5",
+			"depth": 2,
+			"simple": "Attention treats a sentence as an unordered set, so the model adds a fixed pattern of sine and cosine waves to each word's vector to tell it where the word sits.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Nothing in attention or the feed-forward layers knows about order: shuffle the input words and each word's output is the same, just shuffled. Yet 'dog bites man' and 'man bites dog' mean different things."
+				},
+				{
+					"type": "p",
+					"text": "So the paper adds a positional encoding to the input embeddings at the bottom of both stacks. It has the same size $d_{\\text{model}}$, so the two can simply be summed. The paper uses sines and cosines of different frequencies:"
+				},
+				{
+					"type": "eq",
+					"id": "pe"
+				},
+				{
+					"type": "p",
+					"text": "Each pair of dimensions is one wave. The wavelengths form a geometric progression from $2\\pi$ to $10000 \\cdot 2\\pi$: the first pairs change quickly with position, the last pairs very slowly."
+				},
+				{
+					"type": "example",
+					"title": "A tiny encoding, d_model = 4",
+					"steps": [
+						"Pair i = 0 uses frequency 1; pair i = 1 uses 1 / 10000^(2/4) = 1/100.",
+						"Position 1: (sin 1, cos 1, sin 0.01, cos 0.01) = (0.841, 0.540, 0.010, 1.000).",
+						"Position 2: (sin 2, cos 2, sin 0.02, cos 0.02) = (0.909, −0.416, 0.020, 1.000).",
+						"The first pair changes a lot between neighbours, the second barely moves. Like the hands of a clock, the fast pairs tell neighbours apart and the slow ones tell far positions apart."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Why sinusoids? The authors hypothesised that the model could then easily learn to attend by relative position, because for any fixed offset $k$, $PE_{pos+k}$ is a linear function of $PE_{pos}$. The paper doesn't show why; here is the reason for one pair with frequency $\\omega$:"
+				},
+				{
+					"type": "eq",
+					"id": "rot"
+				},
+				{
+					"type": "p",
+					"text": "The rotation matrix depends only on the offset $k$, not on $pos$. So 'look 3 words back' is the same linear operation everywhere in the sentence."
+				},
+				{
+					"type": "p",
+					"text": "They also tried learned position embeddings and got nearly identical results (Table 3, row E: 25.7 against 25.8 BLEU). They kept sinusoids because these may let the model extrapolate to sequences longer than those seen in training."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Exercise 3 builds this table: compute the angles pos / 10000^(2i/d) with broadcasting, put sin in the even columns and cos in the odd ones."
+				}
+			]
+		},
+		{
+			"id": "why-self-attention",
+			"title": "Why self-attention",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Compared on cost per layer, how much can run in parallel, and how far signals must travel, self-attention wins on the last two and is cheaper whenever sentences are shorter than the vector width.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors compare self-attention with recurrent and convolutional layers that map a sequence of $n$ vectors of width $d$ to another such sequence. They use three criteria:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Total computation per layer.",
+						"How much can run in {{parallel|parallel}}, measured as the minimum number of sequential operations.",
+						"The maximum {{pathlen|path length}} between any two positions: the shorter, the easier it is to learn long-range dependencies."
+					]
+				},
+				{
+					"type": "table",
+					"head": [
+						"Layer type",
+						"Complexity per layer",
+						"Sequential operations",
+						"Maximum path length"
+					],
+					"rows": [
+						["Self-attention", "O(n²·d)", "O(1)", "O(1)"],
+						["Recurrent", "O(n·d²)", "O(n)", "O(n)"],
+						["Convolutional", "O(k·n·d²)", "O(1)", "O(log_k(n))"],
+						["Self-attention (restricted)", "O(r·n·d)", "O(1)", "O(n/r)"]
+					],
+					"caption": "Table 1: n = sequence length, d = representation size, k = kernel size, r = neighbourhood size"
+				},
+				{
+					"type": "p",
+					"text": "Self-attention connects every pair of positions with a constant number of sequential operations, while a recurrent layer needs $O(n)$ of them."
+				},
+				{
+					"type": "p",
+					"text": "On raw cost, self-attention is faster than recurrence when $n < d$. That is usually true for translation: sentences in {{bpe|byte-pair}} or {{wordpiece|word-piece}} tokens are typically shorter than 512."
+				},
+				{
+					"type": "example",
+					"title": "When is attention cheaper?",
+					"steps": [
+						"n = 50 tokens, d = 512: self-attention costs n²·d = 1.28 million; recurrence costs n·d² = 13.1 million. Attention is about 10 times cheaper.",
+						"n = 4000 tokens, d = 512: self-attention costs 8.19 billion; recurrence 1.05 billion. Now attention is about 8 times more expensive.",
+						"This n² growth is the Transformer's best-known weakness and the reason so much later work targets long sequences."
+					]
+				},
+				{
+					"type": "p",
+					"text": "For very long sequences the paper suggests restricting attention to a window of $r$ neighbours, which raises the maximum path length to $O(n/r)$, and leaves this for future work."
+				},
+				{
+					"type": "p",
+					"text": "A single convolution with kernel width $k < n$ doesn't connect all positions: that needs $O(n/k)$ layers, or $O(\\log_k n)$ with dilated convolutions. Convolutions also cost about $k$ times more than recurrent layers; separable convolutions bring that down to $O(k \\cdot n \\cdot d + n \\cdot d^2)$, which, even with $k = n$, equals self-attention plus a feed-forward layer, exactly the Transformer's combination."
+				},
+				{
+					"type": "p",
+					"text": "A side benefit: attention weights can be inspected. The authors find that individual heads learn clearly different tasks, many related to the syntax and meaning of sentences (see the visualisations section)."
+				}
+			]
+		},
+		{
+			"id": "training",
+			"title": "Training",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The models were trained on standard translation data on one machine with 8 GPUs, using Adam with a warm-up learning-rate schedule, dropout and label smoothing.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section gives the recipe. The details matter: several of them, like the warm-up schedule, became standard practice."
+				}
+			]
+		},
+		{
+			"id": "data",
+			"title": "Training data and batching",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "About 4.5 million English-German sentence pairs and 36 million English-French ones, split into sub-word tokens and batched by length.",
+			"blocks": [
+				{
+					"type": "table",
+					"head": ["Item", "English-German", "English-French"],
+					"rows": [
+						["Dataset", "WMT 2014", "WMT 2014"],
+						["Size", "about 4.5 million sentence pairs", "36 million sentences"],
+						["Tokenizer", "byte-pair encoding", "word-piece"],
+						["Vocabulary", "about 37,000 tokens, shared by source and target", "32,000 word-pieces"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "{{bpe|Byte-pair encoding}} splits rare words into frequent pieces, so the vocabulary stays small but any word can be written. For English-German the same vocabulary is used on both sides, which is what makes the weight tying of §3.4 possible."
+				},
+				{
+					"type": "p",
+					"text": "Sentence pairs of similar length were batched together, so little compute is wasted on padding. Each batch held about 25,000 source tokens and 25,000 target tokens."
+				}
+			]
+		},
+		{
+			"id": "hardware",
+			"title": "Hardware and schedule",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "One machine with 8 NVIDIA P100 GPUs: 12 hours for the base model, 3.5 days for the big one.",
+			"blocks": [
+				{
+					"type": "table",
+					"head": ["Model", "Time per step", "Steps", "Total time"],
+					"rows": [
+						["Base", "about 0.4 s", "100,000", "12 hours"],
+						["Big", "1.0 s", "300,000", "3.5 days"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "For comparison, the best earlier systems needed far more compute, as Table 2 in the results shows."
+				}
+			]
+		},
+		{
+			"id": "optimizer",
+			"title": "Optimizer and learning-rate schedule",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "Adam, with a learning rate that climbs linearly for 4000 steps and then decays with the inverse square root of the step number.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The optimizer is {{adam|Adam}} with $\\beta_1 = 0.9$, $\\beta_2 = 0.98$ and $\\epsilon = 10^{-9}$. The learning rate changes over training:"
+				},
+				{
+					"type": "eq",
+					"id": "lrate"
+				},
+				{
+					"type": "p",
+					"text": "The two terms inside the min cross at step_num = warmup_steps. Before that, the second term is smaller and grows linearly; this is the {{warmup|warm-up}}. After it, the first term is smaller and shrinks like $1/\\sqrt{step}$. The paper uses warmup_steps = 4000."
+				},
+				{
+					"type": "table",
+					"head": ["Step", "Learning rate", "Phase"],
+					"rows": [
+						["1", "0.0000002", "warm-up starts almost at zero"],
+						["1,000", "0.000175", "climbing linearly"],
+						["4,000", "0.000699", "peak"],
+						["16,000", "0.000349", "decaying: 4× the steps, half the rate"],
+						["100,000", "0.000140", "end of base training"]
+					],
+					"caption": "Worked values for d_model = 512"
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Early in training Adam's running averages are unreliable and the weights are random, so big steps can throw the model into a bad region. Warm-up gives it time to settle before taking full-size steps."
+				}
+			]
+		},
+		{
+			"id": "regularization",
+			"title": "Regularization",
+			"ref": "§5.4",
+			"depth": 2,
+			"simple": "Dropout after every sub-layer and on the input embeddings, plus label smoothing so the model is never trained to be 100% sure.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Residual {{dropout|dropout}}: applied to the output of each sub-layer before it is added to the sub-layer's input and normalised. Also applied to the sum of embeddings and positional encodings in both stacks. Rate for the base model: $P_{drop} = 0.1$."
+				},
+				{
+					"type": "p",
+					"text": "{{labelsmooth|Label smoothing}} with $\\epsilon_{ls} = 0.1$. Instead of training the model to put all probability on the correct token, the target keeps some probability on the other tokens."
+				},
+				{
+					"type": "example",
+					"title": "Label smoothing in numbers",
+					"steps": [
+						"With ε = 0.1, the target gives roughly 0.9 to the correct token and spreads the remaining 0.1 over the other tokens (a common way to implement it; the paper doesn't spell out the exact formula).",
+						"Over a 37,000-token vocabulary, each wrong token gets about 0.1 / 37,000 ≈ 0.0000027."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes the trade-off: label smoothing hurts {{perplexity|perplexity}}, because the model learns to be less sure, but it improves accuracy and BLEU."
+				},
+				{
+					"type": "p",
+					"text": "Table 3 confirms dropout matters: with no dropout, development BLEU falls from 25.8 to 24.6."
+				}
+			]
 		},
 		{
 			"id": "results",
 			"title": "Results",
-			"paragraphs": [
-				"The Transformer set new {{bleu}} scores on English-German and English-French translation while training far faster than recurrent systems.",
-				"It also transferred to parsing, a sign it is a general sequence model."
-			],
-			"equation": null,
-			"callout": null
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The Transformer set new records on both translation tasks at a fraction of the cost, an ablation study shows which parts matter, and it also works for parsing.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The results test the three claims of the abstract: quality, cost and generality."
+				}
+			]
+		},
+		{
+			"id": "translation",
+			"title": "Machine translation",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "The big model scores 28.4 BLEU on English-German, beating every earlier model including ensembles, and even the base model beats them at a fraction of the training cost.",
+			"blocks": [
+				{
+					"type": "table",
+					"head": [
+						"Model",
+						"BLEU EN-DE",
+						"BLEU EN-FR",
+						"Training cost EN-DE (FLOPs)",
+						"Training cost EN-FR (FLOPs)"
+					],
+					"rows": [
+						["ByteNet", "23.75", "–", "–", "–"],
+						["Deep-Att + PosUnk", "–", "39.2", "–", "1.0·10²⁰"],
+						["GNMT + RL", "24.6", "39.92", "2.3·10¹⁹", "1.4·10²⁰"],
+						["ConvS2S", "25.16", "40.46", "9.6·10¹⁸", "1.5·10²⁰"],
+						["MoE", "26.03", "40.56", "2.0·10¹⁹", "1.2·10²⁰"],
+						["GNMT + RL Ensemble", "26.30", "41.16", "1.8·10²⁰", "1.1·10²¹"],
+						["ConvS2S Ensemble", "26.36", "41.29", "7.7·10¹⁹", "1.2·10²¹"],
+						["Transformer (base)", "27.3", "38.1", "3.3·10¹⁸", "3.3·10¹⁸"],
+						["Transformer (big)", "28.4", "41.8", "2.3·10¹⁹", "2.3·10¹⁹"]
+					],
+					"caption": "Table 2: newstest2014 results; one training-cost figure is given for each Transformer"
+				},
+				{
+					"type": "p",
+					"text": "English-German: the big model beats the best earlier results, ensembles included, by more than 2.0 {{bleu|BLEU}}. Even the base model beats all earlier models and ensembles, with about 3.3·10¹⁸ {{flops|FLOPs}}: roughly a third of the cheapest competitor and about one twenty-third of the ConvS2S ensemble."
+				},
+				{
+					"type": "p",
+					"text": "English-French: the big model beats all previously published single models, at less than a quarter of the training cost of the previous state of the art. It used $P_{drop} = 0.1$ instead of 0.3."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper is inconsistent here: the abstract and Table 2 give 41.8 BLEU for English-French, while the text of §6.1 says 41.0. Quote 41.8 with the table, and know that both numbers appear."
+				},
+				{
+					"type": "p",
+					"text": "How the final models were produced:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"{{ckptavg|Checkpoint averaging}}: base models average the last 5 checkpoints, written 10 minutes apart; big models average the last 20.",
+						"{{beam|Beam search}} with beam size 4 and length penalty α = 0.6.",
+						"Maximum output length: input length + 50, stopping early when possible."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Training cost was estimated as training time × number of GPUs × each GPU's sustained single-precision speed (9.5 TFLOPS for a P100)."
+				}
+			]
+		},
+		{
+			"id": "variations",
+			"title": "Model variations (ablations)",
+			"ref": "§6.2",
+			"depth": 2,
+			"simple": "Changing one thing at a time shows: one head is worse than many, smaller keys hurt, bigger models help, dropout matters, and learned positions work as well as sinusoids.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To find what matters, the authors change the base model one part at a time and measure English-German development set (newstest2013) results, without checkpoint averaging."
+				},
+				{
+					"type": "table",
+					"head": ["Row", "Change", "Dev BLEU", "Params"],
+					"rows": [
+						[
+							"base",
+							"N=6, d_model=512, d_ff=2048, h=8, d_k=d_v=64, P_drop=0.1, ε_ls=0.1",
+							"25.8",
+							"65M"
+						],
+						[
+							"A",
+							"h=1 (d_k=512) / h=4 / h=16 / h=32, same compute",
+							"24.9 / 25.5 / 25.8 / 25.4",
+							"–"
+						],
+						["B", "d_k = 16 / 32", "25.1 / 25.4", "58M / 60M"],
+						["C", "N = 2 / 4 / 8 layers", "23.7 / 25.3 / 25.5", "36M / 50M / 80M"],
+						["C", "d_model = 256 / 1024", "24.5 / 26.0", "28M / 168M"],
+						["C", "d_ff = 1024 / 4096", "25.4 / 26.2", "53M / 90M"],
+						["D", "P_drop = 0.0 / 0.2", "24.6 / 25.5", "–"],
+						["D", "ε_ls = 0.0 / 0.2", "25.3 / 25.7", "–"],
+						["E", "learned positional embedding instead of sinusoids", "25.7", "–"],
+						["big", "d_model=1024, d_ff=4096, h=16, P_drop=0.3, 300K steps", "26.4", "213M"]
+					],
+					"caption": "Table 3 (selected): English-German development set"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Heads (A): one head is 0.9 BLEU worse than the best; too many heads also hurts.",
+						"Key size (B): smaller $d_k$ hurts, suggesting that judging compatibility is not easy and a more sophisticated function than a dot product might help.",
+						"Size (C): bigger models are better.",
+						"Dropout (D): very helpful against {{dropout|overfitting}}.",
+						"Positions (E): learned and sinusoidal encodings perform almost the same."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Perplexities in this table are per word-piece, so the paper warns not to compare them with per-word perplexities from other papers."
+				}
+			]
+		},
+		{
+			"id": "parsing",
+			"title": "English constituency parsing",
+			"ref": "§6.3",
+			"depth": 2,
+			"simple": "With almost no tuning, a 4-layer Transformer parses sentences as well as specialised parsers, even with only 40,000 training sentences.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To test generality, they apply the model to {{parsing|constituency parsing}}. It is a hard fit: the output tree must follow strict rules and is much longer than the input, and RNN sequence-to-sequence models had not reached the state of the art with little data."
+				},
+				{
+					"type": "p",
+					"text": "Setup: a 4-layer Transformer with $d_{\\text{model}} = 1024$, trained on the {{wsj|WSJ}} part of the Penn Treebank (about 40K sentences, 16K-token vocabulary), and in a semi-supervised setting with about 17M sentences (32K vocabulary)."
+				},
+				{
+					"type": "p",
+					"text": "Only dropout, learning rates and beam size were tuned; everything else was copied from the English-German base model. At inference the maximum output length was input + 300, with beam size 21 and α = 0.3."
+				},
+				{
+					"type": "table",
+					"head": ["Parser", "Training", "WSJ section 23 F1"],
+					"rows": [
+						["Vinyals & Kaiser et al. (2014)", "WSJ only", "88.3"],
+						["Petrov et al. (2006)", "WSJ only", "90.4"],
+						["Dyer et al. (2016)", "WSJ only", "91.7"],
+						["Transformer (4 layers)", "WSJ only", "91.3"],
+						["Vinyals & Kaiser et al. (2014)", "semi-supervised", "92.1"],
+						["Transformer (4 layers)", "semi-supervised", "92.7"],
+						["Luong et al. (2015)", "multi-task", "93.0"],
+						["Dyer et al. (2016)", "generative", "93.3"]
+					],
+					"caption": "Table 4 (selected)"
+				},
+				{
+					"type": "p",
+					"text": "Despite little task-specific tuning, it beats every previously reported model except the Recurrent Neural Network Grammar. Unlike RNN sequence-to-sequence models, it beats the Berkeley Parser even when trained only on the 40K WSJ sentences."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion and attention visualisations",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "The Transformer replaces recurrence with multi-head self-attention, trains much faster, sets translation records, and its attention heads visibly learn grammar-like behaviour.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors summarise: the first sequence transduction model based entirely on attention, replacing recurrent layers in encoder-decoder models with multi-headed self-attention. It trains significantly faster than recurrent or convolutional models and sets new records on both WMT 2014 tasks."
+				},
+				{
+					"type": "p",
+					"text": "Their future plans: apply attention models to other tasks and to inputs other than text (images, audio, video), study local, restricted attention for large inputs, and make generation less sequential."
+				},
+				{
+					"type": "figure",
+					"caption": "Figures 3 to 5: attention visualisations (appendix)",
+					"text": "Figure 3: in encoder self-attention at layer 5 of 6, many heads attend from the word 'making' to the distant words that complete the phrase 'making ... more difficult'. Figure 4: two heads in layer 5 seem to do anaphora resolution: from the word 'its', attention is sharply focused on what it refers to. Figure 5: two other heads show behaviour clearly related to sentence structure, and they plainly do different jobs."
+				},
+				{
+					"type": "p",
+					"text": "These pictures support the motivation for multiple heads: different heads specialise, for example in long-distance dependencies or in {{anaphora|anaphora resolution}}."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one encoder layer, shape by shape",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Everything above in one pass through an encoder layer, with the tensor shape at each step.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A summary of the paper's mechanism, for a sentence of $n$ tokens in the base model:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Look up embeddings and multiply by √512: shape (n, 512).",
+						"Add sinusoidal positional encodings and apply dropout: still (n, 512).",
+						"Project to Q, K, V for 8 heads: each (8, n, 64).",
+						"Scores QKᵀ/√64 per head: (8, n, n); softmax over the last axis (in the decoder, after the causal mask).",
+						"Weights × V: (8, n, 64); concatenate heads: (n, 512); multiply by W^O: (n, 512).",
+						"Dropout, add the layer's input, layer norm: (n, 512).",
+						"Feed-forward 512 → 2048 → 512 with ReLU, then dropout, add and layer norm again: (n, 512).",
+						"Repeat for 6 layers. The decoder does the same with a masked self-attention and an extra encoder-decoder attention, then a tied linear layer and softmax over the vocabulary."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "If you can follow these eight steps and say why each one is there, you understand the paper. The three exercises implement steps 3 to 5 and step 2."
+				}
+			]
 		}
 	]
 }
