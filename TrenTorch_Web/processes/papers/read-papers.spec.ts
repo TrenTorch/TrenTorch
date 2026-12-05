@@ -23,6 +23,7 @@ const readme = (name: string, title: string, difficulty = 'Beginner') =>
 interface PaperSpec {
 	folder: string;
 	meta?: object;
+	guide?: object;
 	exercises?: { folder: string; readme: string }[];
 }
 
@@ -49,6 +50,7 @@ function build(topics: { folder: string; meta?: object; papers: PaperSpec[] }[])
 			const paperDir = join(topicDir, paper.folder);
 			mkdirSync(paperDir, { recursive: true });
 			writeFileSync(join(paperDir, 'meta.json'), JSON.stringify(paper.meta ?? paperMeta()));
+			if (paper.guide) writeFileSync(join(paperDir, 'guide.json'), JSON.stringify(paper.guide));
 			for (const ex of paper.exercises ?? [
 				{
 					folder: '01-forward',
@@ -164,6 +166,98 @@ describe('readPaperTopics', () => {
 		const base = build([{ folder: '00-t', papers: [{ folder: '01-p' }] }]);
 		rmSync(join(base, PAPERS_DIR, '00-t', '01-p', 'meta.json'));
 		expect(() => readPaperTopics(base)).toThrow(/Missing .*meta\.json/);
+	});
+});
+
+const guide = (overrides: Record<string, unknown> = {}) => ({
+	readMinutes: 10,
+	level: 'Beginner',
+	summary: 'One sentence.',
+	problem: 'p',
+	idea: 'i',
+	result: 'r',
+	prerequisites: [{ id: 'coin', title: 'Coin', revision: 'Two. Sentences.' }],
+	glossary: { term: { term: 'Term', abbr: null, definition: 'A word.', why: null } },
+	symbols: { p: { name: 'p', tex: 'p', meaning: 'm', shape: 'scalar', analogy: 'a' } },
+	equations: {
+		eq: { number: 1, caption: 'Cap', tex: 'p', plain: 'x', symbols: ['p'], inPaper: 'y' }
+	},
+	sections: [
+		{
+			id: 'one',
+			title: 'One',
+			paragraphs: ['A {{term|word}} here.'],
+			equation: 'eq',
+			callout: null
+		}
+	],
+	...overrides
+});
+
+describe('guide.json', () => {
+	const one = (g: object) => build([{ folder: '00-t', papers: [{ folder: '01-p', guide: g }] }]);
+
+	it('is optional, and parsed when present', () => {
+		const plain = readPapers(build([{ folder: '00-t', papers: [{ folder: '01-p' }] }]));
+		expect(plain[0].guide).toBeNull();
+		expect(plain[0].topicSlug).toBe('t');
+		const [paper] = readPapers(one(guide()));
+		expect(paper.guide?.sections[0].equation).toBe('eq');
+		expect(paper.guide?.level).toBe('Beginner');
+	});
+
+	it.each([
+		[
+			'a term missing from the glossary',
+			{ sections: [{ id: 'a', title: 'A', paragraphs: ['{{nope}}'], equation: null }] },
+			/term "nope"/
+		],
+		[
+			'an equation that does not exist',
+			{ sections: [{ id: 'a', title: 'A', paragraphs: ['x'], equation: 'zzz' }] },
+			/equation "zzz"/
+		],
+		[
+			'a symbol that does not exist',
+			{
+				equations: {
+					eq: { number: 1, caption: 'c', tex: 'p', plain: 'x', symbols: ['q'], inPaper: 'y' }
+				}
+			},
+			/symbol "q"/
+		],
+		['a bad level', { level: 'Expert' }, /"level"/],
+		[
+			'duplicate section ids',
+			{
+				sections: [
+					{ id: 'a', title: 'A', paragraphs: ['x'], equation: null },
+					{ id: 'a', title: 'B', paragraphs: ['y'], equation: null }
+				]
+			},
+			/used twice/
+		]
+	])('rejects %s with a message that names the file', (_label, bad, message) => {
+		const base = one(guide(bad));
+		expect(() => readPapers(base)).toThrow(message);
+		expect(() => readPapers(base)).toThrow(/guide\.json/);
+	});
+
+	it('rejects a topic slug that equals a paper slug', () => {
+		const base = build([
+			{ folder: '00-same', papers: [{ folder: '01-a' }] },
+			{
+				folder: '01-other',
+				papers: [
+					{
+						folder: '01-same',
+						meta: paperMeta({ arxivId: '1111.1111' }),
+						exercises: [{ folder: '01-a', readme: readme('ex-same', 'Same: Thing') }]
+					}
+				]
+			}
+		]);
+		expect(() => readPaperTopics(base)).toThrow(/Topic slug "same"/);
 	});
 });
 
