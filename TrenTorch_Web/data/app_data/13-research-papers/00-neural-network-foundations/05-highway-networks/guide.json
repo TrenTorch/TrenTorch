@@ -1,97 +1,105 @@
 {
 	"readMinutes": 11,
 	"level": "Intermediate",
-	"summary": "Adding learned transform and carry gates lets neural networks route signals unimpeded across hundreds of layers, enabling direct SGD training of 100-layer models.",
-	"problem": "Even with variance-preserving initialization, plain feedforward networks become far harder to optimize as depth grows past a few dozen layers, forcing earlier works to rely on multi-stage pre-training or intermediate companion losses.",
-	"idea": "Give each layer a nonlinear transform H(x) and a learned sigmoid transform gate T(x) that blends H(x) with the untouched input x via y = H(x)·T(x) + x·(1 - T(x)), initializing the gate bias negatively so the network starts near an identity map.",
-	"result": "Highway networks up to 100 layers optimize smoothly on MNIST (about 10x lower training error than 10-layer highway nets and far better than deep plain nets), and a 19-layer convolutional highway network reaches 92.24% on CIFAR-10 directly via backpropagation.",
+	"summary": "Adding learned transform and carry gates creates unimpeded information highways across depth, enabling direct SGD optimization of 100- to 900-layer networks and outperforming two-stage FitNets on CIFAR-10.",
+	"problem": "While theoretical and empirical evidence shows depth is vital, plain networks beyond a few dozen layers fail to optimize with SGD—even under He initialization—forcing workarounds like multi-stage pre-training, auxiliary companion losses, or teacher-student distillation.",
+	"idea": "Augment each layer with learned transform gate T(x) = σ(W_T x + b_T) and tied carry gate C = 1 - T so y = H(x)·T(x) + x·(1 - T(x)), initializing b_T negatively so signals and gradients flow unimpeded across layers at startup.",
+	"result": "100-layer Highway nets optimize cleanly on MNIST (an order of magnitude lower training error than 10-layer Highway nets, while 100-layer plain nets stall), a 900-layer net trains on CIFAR-100 without optimization trouble, and 19-layer Highway 2 hits 92.24% on CIFAR-10 vs Fitnet 4's 91.61%.",
 	"prerequisites": [
 		{
 			"id": "vanishing",
 			"title": "Vanishing gradients & depth",
-			"revision": "Backpropagation multiplies error gradients by each layer's Jacobian in sequence. Across dozens of nonlinear layers, repeated multiplication by factors below 1 shrinks gradients exponentially until early layers stop learning."
+			"revision": "Backpropagation multiplies error gradients by each layer's Jacobian sequentially. When those Jacobians shrink signals below 1 across dozens of layers, early-layer gradients vanish exponentially and training stalls.",
+			"context": "Section 2 shows that when T(x) = 0, a highway block's Jacobian dy/dx equals the identity matrix I, giving gradients an unattenuated path back across 100+ layers.",
+			"sectionId": "gradient-flow"
 		},
 		{
 			"id": "sigmoid",
 			"title": "Logistic sigmoid function",
-			"revision": "The sigmoid σ(z) = 1 / (1 + e⁻ᶻ) maps any real number smoothly into (0, 1). Negative inputs push σ(z) close to 0, while positive inputs push it toward 1."
+			"revision": "The logistic sigmoid σ(z) = 1 / (1 + e⁻ᶻ) maps real inputs smoothly into the open interval (0, 1). Negative inputs push σ(z) toward 0, while positive inputs push it toward 1.",
+			"context": "Section 2.2 defines the transform gate T(x) = σ(W_T x + b_T) and initializes b_T to negative values (-1 to -10, e.g. -2 or -4) so T starts near 0 and biases layers toward carry behavior.",
+			"sectionId": "transform-gate"
 		},
 		{
 			"id": "lstm",
 			"title": "LSTM gating intuition",
-			"revision": "Long Short-Term Memory cells use learned gates in (0, 1) to decide how much state to keep versus overwrite across time steps. Highway networks transpose that temporal gating idea across the depth of a feedforward network."
+			"revision": "Long Short-Term Memory cells regulate information across time steps using learned multiplicative gates and additive cell paths. Negative gate bias initialization helps LSTMs bridge long temporal gaps early in training.",
+			"context": "Srivastava, Greff, and Schmidhuber explicitly credit Hochreiter & Schmidhuber's LSTM and Gers et al.'s negative forget-gate bias trick as the direct blueprint for highway layers across depth.",
+			"sectionId": "the-idea"
 		},
 		{
 			"id": "affine",
 			"title": "Affine transforms & tanh",
-			"revision": "A dense layer applies W x + b followed by a nonlinearity such as tanh or ReLU. In matrix notation with batch shape (N, D), the forward computation is x @ Wᵀ + b."
+			"revision": "A dense layer computes W x + b followed by a nonlinearity such as tanh or ReLU. On an (N, D) batch with square (D, D) weights, that linear projection is x @ Wᵀ + b.",
+			"context": "The full highway block in the exercises applies tanh(W_H x + b_H) for H(x) and σ(W_T x + b_T) for T(x) using square (D, D) weight matrices so input and output share dimension D.",
+			"sectionId": "full-layer"
 		}
 	],
 	"glossary": {
 		"highway": {
 			"term": "Information highway",
 			"abbr": null,
-			"definition": "A path across consecutive layers along which activations and gradients can travel without attenuation when carry gates stay open.",
-			"why": "Gives the architecture its name and prevents depth from degrading optimization."
+			"definition": "A continuous path across multiple layers along which activations and gradients travel with little or no attenuation when carry gates stay open.",
+			"why": "Gives highway networks their name and decouples optimizability from depth."
 		},
 		"tgate": {
-			"term": "Transform gate",
+			"term": "Transform gate (T)",
 			"abbr": null,
-			"definition": "A learned gating vector T(x) ∈ (0, 1)ᴰ controlling what fraction of each feature comes from the nonlinear transform H(x).",
-			"why": "When T ≈ 1 the block behaves like a standard layer; when T ≈ 0 it passes x straight through."
+			"definition": "A learned sigmoid gate T(x, W_T) ∈ (0, 1)ᴰ deciding how much of each output feature comes from the nonlinear transform H(x).",
+			"why": "When T = 1 the block acts as a plain layer; when T = 0 it copies x intact."
 		},
 		"cgate": {
-			"term": "Carry gate",
+			"term": "Carry gate (C)",
 			"abbr": null,
-			"definition": "A gating vector C(x) controlling how much of the raw input x is copied directly to the layer output, tied to 1 - T(x) in this paper.",
-			"why": "Coupling C = 1 - T keeps the blend convex and ensures gradients flow through the shortcut whenever T < 1."
+			"definition": "A gate deciding how much of the untouched input x carries through to the output, simplified to C = 1 - T in this paper.",
+			"why": "Setting C = 1 - T makes every feature a convex blend of transformed and raw input."
 		},
 		"sigmoid": {
-			"term": "Sigmoid function",
+			"term": "Logistic sigmoid",
 			"abbr": null,
-			"definition": "The smooth squashing map σ(z) = 1 / (1 + exp(-z)) that outputs values strictly between 0 and 1.",
-			"why": "Produces the elementwise gating weights for T(x)."
+			"definition": "The smooth activation σ(x) = 1 / (1 + exp(-x)) taking values strictly in (0, 1).",
+			"why": "Guarantees gate outputs remain smooth bounded weights."
 		},
 		"lstm": {
 			"term": "LSTM",
 			"abbr": "Long Short-Term Memory",
-			"definition": "A recurrent architecture with additive cell state updates regulated by forget and input gates.",
-			"why": "Highway layers directly adapt LSTM gating—and negative forget/transform bias initialization—to feedforward depth."
+			"definition": "A recurrent neural network using learned gates to preserve additive information over hundreds of time steps.",
+			"why": "Highway layers adapt LSTM gating and negative bias initialization from time to feedforward depth."
 		},
 		"jacobian": {
 			"term": "Jacobian matrix",
 			"abbr": null,
-			"definition": "The matrix of partial derivatives ∂y/∂x of a vector-valued layer output with respect to its input.",
-			"why": "When T = 0, the highway Jacobian reduces to the identity matrix I, preserving gradient norm."
+			"definition": "The matrix dy/dx of partial derivatives of a vector layer's outputs with respect to its inputs.",
+			"why": "Approaches the identity matrix I as T(x) → 0, preventing gradient decay."
 		},
 		"fitnet": {
 			"term": "FitNets",
 			"abbr": null,
-			"definition": "Thin deep networks trained in two stages using intermediate hint targets distilled from a wider pre-trained teacher network.",
-			"why": "Highway networks match or beat FitNet accuracy on CIFAR-10 in a single end-to-end training run without a teacher."
-		},
-		"sgd": {
-			"term": "SGD",
-			"abbr": "Stochastic Gradient Descent",
-			"definition": "Iterative optimization using mini-batch gradient estimates, here paired with momentum.",
-			"why": null
+			"definition": "Thin deep networks (Romero et al., 2014) requiring two-stage hint-based distillation from a wide pre-trained teacher network to train past 5 layers.",
+			"why": "Highway nets match or beat FitNet accuracy on CIFAR-10 in a single end-to-end training run."
 		},
 		"vanishing": {
 			"term": "Vanishing gradients",
 			"abbr": null,
-			"definition": "The exponential shrinking of error gradients as they backpropagate through many layers, stalling updates to early weights.",
-			"why": "Highway carry gates keep gradients flowing across 100+ layers without vanishing."
+			"definition": "Exponential decay of backpropagated gradients across deep stacks, preventing early layers from learning.",
+			"why": null
+		},
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "Mini-batch gradient optimization with momentum, able to train 100- to 900-layer highway models directly.",
+			"why": null
 		},
 		"mnist": {
 			"term": "MNIST",
 			"abbr": "Modified National Institute of Standards and Technology",
-			"definition": "Benchmark dataset of 28×28 handwritten digit images used here up to 100 layers deep to isolate optimization behavior.",
+			"definition": "28×28 handwritten digit dataset used in Section 3.1 (up to 100 layers) to measure training cross-entropy free of generalization effects.",
 			"why": null
 		},
 		"cifar": {
 			"term": "CIFAR-10 / CIFAR-100",
 			"abbr": "Canadian Institute for Advanced Research 10 / 100-class datasets",
-			"definition": "Natural 32×32 color image benchmarks with 10 or 100 object categories.",
+			"definition": "32×32 natural image benchmarks (50k train, 10k test) used for FitNet comparisons and 50- to 900-layer analyses.",
 			"why": null
 		}
 	},
@@ -100,64 +108,57 @@
 			"name": "Block input",
 			"tex": "x",
 			"meaning": "Input feature vector entering the highway layer.",
-			"shape": "vector, length D (or batch N × D)",
-			"analogy": "Incoming traffic entering a highway junction."
+			"shape": "vector, length D (or N × D)",
+			"analogy": "Incoming traffic arriving at a highway interchange."
 		},
 		"y": {
 			"name": "Block output",
 			"tex": "y",
-			"meaning": "Blended output passed to the next layer, matching x's dimension.",
+			"meaning": "Gate-blended output matching x's dimensionality.",
 			"shape": "vector, length D",
-			"analogy": "Traffic leaving the junction."
+			"analogy": "Traffic leaving the interchange."
 		},
 		"H": {
 			"name": "Nonlinear transform",
 			"tex": "H(x, W_H)",
-			"meaning": "Standard layer map, e.g. tanh(W_H x + b_H) or ReLU(W_H x + b_H).",
+			"meaning": "Affine + nonlinear branch (e.g. tanh(W_H x + b_H) or ReLU(W_H x + b_H)).",
 			"shape": "vector, length D",
-			"analogy": "The local side-road that transforms the signal."
+			"analogy": "Local scenic road transforming the signal."
 		},
 		"T": {
 			"name": "Transform gate",
 			"tex": "T(x, W_T)",
-			"meaning": "Sigmoid gate σ(W_T x + b_T) choosing between transform and carry per feature.",
-			"shape": "vector, length D, entries in (0, 1)",
-			"analogy": "Traffic signal blending the side-road and express lane."
-		},
-		"C": {
-			"name": "Carry gate",
-			"tex": "C(x, W_C)",
-			"meaning": "Weight applied to raw input x, tied to 1 - T(x, W_T) in the paper.",
-			"shape": "vector, length D",
-			"analogy": "Express-lane bypass fraction."
+			"meaning": "Sigmoid gate σ(W_T x + b_T) choosing transform vs carry per feature.",
+			"shape": "vector, length D, values in (0, 1)",
+			"analogy": "Traffic controller splitting flow between scenic road and express lane."
 		},
 		"WT": {
 			"name": "Gate weights",
 			"tex": "W_T",
-			"meaning": "Square weight matrix computing the transform gate.",
+			"meaning": "Square weight matrix computing gate pre-activations.",
 			"shape": "matrix, D × D",
-			"analogy": "Learned rule deciding when to transform vs copy."
+			"analogy": "Learned routing rules."
 		},
 		"bT": {
 			"name": "Gate bias",
 			"tex": "b_T",
-			"meaning": "Bias vector initialized negative (e.g. -2 or -4) to favor carrying early in training.",
+			"meaning": "Gate bias initialized negative (e.g. -1 to -10) to start near carry mode.",
 			"shape": "vector, length D",
-			"analogy": "Default switch setting favoring the express lane at startup."
+			"analogy": "Initial preference for the express lane."
 		},
 		"WH": {
 			"name": "Transform weights",
 			"tex": "W_H",
-			"meaning": "Square weight matrix for the nonlinear branch H(x).",
+			"meaning": "Square weight matrix for the nonlinear branch H.",
 			"shape": "matrix, D × D",
-			"analogy": "Standard layer weights inside the block."
+			"analogy": "Standard layer parameters."
 		},
 		"bH": {
 			"name": "Transform bias",
 			"tex": "b_H",
-			"meaning": "Bias vector for the nonlinear branch H(x).",
+			"meaning": "Bias vector for the nonlinear branch H.",
 			"shape": "vector, length D",
-			"analogy": "Offset inside the nonlinear branch."
+			"analogy": "Standard layer offset."
 		}
 	},
 	"equations": {
@@ -165,102 +166,114 @@
 			"number": 1,
 			"caption": "Mixing transform and carry",
 			"tex": "\\htmlClass{s-y}{y} = \\htmlClass{s-H}{H(x, W_H)} \\cdot \\htmlClass{s-T}{T(x, W_T)} + \\htmlClass{s-x}{x} \\cdot (1 - \\htmlClass{s-T}{T(x, W_T)})",
-			"plain": "Blend the transformed output and the original input elementwise using the transform gate and one minus that gate.",
+			"plain": "Blend the nonlinear transform and untouched input elementwise with the transform gate and one minus that gate.",
 			"symbols": ["y", "H", "T", "x"],
-			"inPaper": "The paper simplifies the general two-gate form H·T + x·C by setting C = 1 - T. This convex blend guarantees x, y, H(x), and T(x) share dimension D and lets every feature smoothly interpolate between full transformation (T = 1) and pure copying (T = 0)."
+			"inPaper": "Starting from two independent gates H·T + x·C, Equation (3) of the paper ties C = 1 - T. This requires x, y, H(x), and T(x) to share dimensionality D; dimensionality changes use a plain projection layer or padding/sub-sampling first."
 		},
 		"gate": {
 			"number": 2,
 			"caption": "The transform gate",
 			"tex": "\\htmlClass{s-T}{T}(\\htmlClass{s-x}{x}) = \\sigma(\\htmlClass{s-WT}{W_T}\\,\\htmlClass{s-x}{x} + \\htmlClass{s-bT}{b_T}), \\qquad \\sigma(z) = \\frac{1}{1 + e^{-z}}",
-			"plain": "Apply a linear projection to the input and squash each entry into zero-to-one with the logistic sigmoid.",
+			"plain": "Compute a linear projection of the input and pass it through the logistic sigmoid.",
 			"symbols": ["T", "x", "WT", "bT"],
-			"inPaper": "Each feature gets its own gate value between 0 and 1. Initializing b_T to a negative constant (such as -1 to -10 in random search, or -2 and -4 in the 50-layer inspection) ensures T(x) starts small so information flows unimpeded at epoch 0."
+			"inPaper": "Because σ(z) ∈ (0, 1) strictly, T(x) never hits exact 0 or 1, yet initializing b_T negative (e.g. -2 on MNIST, -4 on CIFAR-100, or searched in [-1, -10]) biases T(x) close to 0 at startup regardless of which nonlinearity H uses."
 		},
 		"jacobian": {
 			"number": 3,
 			"caption": "Limiting behavior of the Jacobian",
 			"tex": "\\frac{d\\htmlClass{s-y}{y}}{d\\htmlClass{s-x}{x}} = \\begin{cases} I, & \\htmlClass{s-T}{T(x, W_T)} = 0 \\\\ H'(\\htmlClass{s-x}{x}, W_H), & \\htmlClass{s-T}{T(x, W_T)} = 1 \\end{cases}",
-			"plain": "When the transform gate is near zero, the layer's Jacobian approaches the identity matrix so gradients pass unchanged.",
+			"plain": "When the transform gate approaches zero, the layer's Jacobian approaches the identity matrix.",
 			"symbols": ["y", "x", "T"],
-			"inPaper": "Because the carry path gives Jacobian I when T = 0, gradients propagate backward across dozens or hundreds of layers without shrinking or exploding, regardless of which nonlinearity H uses."
+			"inPaper": "Equations (4) and (5) show how a highway block interpolates smoothly between an identity pass-through (y = x, Jacobian I) and a conventional layer (y = H(x), Jacobian H'(x)) depending on input x."
 		},
 		"full": {
 			"number": 4,
 			"caption": "Full tanh highway layer",
 			"tex": "\\htmlClass{s-H}{H(x)} = \\tanh(\\htmlClass{s-WH}{W_H}\\,\\htmlClass{s-x}{x} + \\htmlClass{s-bH}{b_H}), \\qquad \\htmlClass{s-y}{y} = \\htmlClass{s-H}{H(x)}\\,\\htmlClass{s-T}{T(x)} + \\htmlClass{s-x}{x}\\,(1 - \\htmlClass{s-T}{T(x)})",
-			"plain": "Compute a tanh hidden transform and a sigmoid gate on the same input, then return their gate-weighted average.",
+			"plain": "Compute a tanh transform and a sigmoid gate on the same input and return their convex combination.",
 			"symbols": ["H", "WH", "x", "bH", "y", "T"],
-			"inPaper": "This is the complete fully connected highway block implemented in the third coding exercise. Note that when dimensionality must change between stages, the paper uses a plain layer (or sub-sampling/zero-padding) before continuing with equal-width highway layers."
+			"inPaper": "Combines Equations (1)–(3) into the exact fully connected highway block used in the paper's experiments (with tanh or ReLU for H) and implemented in the third coding exercise."
 		}
 	},
 	"sections": [
 		{
 			"id": "the-problem",
-			"title": "The problem: deep networks resist optimization",
+			"title": "The problem: depth helps representation, hurts optimization",
 			"paragraphs": [
-				"Deep neural networks can represent complex functions exponentially more compactly than shallow ones, yet optimizing plain stacks of 20, 50, or 100 layers with {{sgd}} stalls badly—even when weights use variance-preserving He initialization.",
-				"Before 2015, training very deep models required workarounds such as stage-wise pre-training of shallower networks (VGG), auxiliary companion classifiers attached to middle layers (GoogLeNet), or two-stage hint distillation from a wide teacher ({{fitnet}})."
+				"Theoretical circuit results (Håstad, 1987; Montufar et al., 2014) and ImageNet breakthroughs showed that deeper networks represent complex functions exponentially more efficiently than shallow ones. Yet simply stacking more layers quickly hits an optimization wall.",
+				"Before 2015, training very deep plain models required stage-wise pre-training of shallower networks (VGG), temporary companion losses attached to intermediate layers (GoogLeNet, Deeply-Supervised Nets), or two-stage hint distillation from a wide teacher ({{fitnet}}). Even with He initialization, plain 50- and 100-layer nets stall on training loss."
 			],
 			"equation": null,
 			"callout": null
 		},
 		{
 			"id": "the-idea",
-			"title": "The core idea: learned information highways",
+			"title": "The core idea: gated information highways",
 			"paragraphs": [
-				"Inspired by {{lstm}} recurrent cells, Srivastava, Greff, and Schmidhuber propose giving every layer an express bypass alongside its usual nonlinear transform $H(x, W_H)$. Two learned gates—a {{tgate}} $T(x, W_T)$ and a {{cgate}} $C(x, W_C)$—decide per feature how much signal is transformed versus carried untouched.",
-				"By tying $C = 1 - T$, each elementwise output is a convex blend $H(x) \\cdot T(x) + x \\cdot (1 - T(x))$. That design requires $x$, $y$, $H(x)$, and $T(x)$ to share the same dimension $D$; whenever width changes, the paper inserts a plain layer first or uses zero-padding/sub-sampling."
+				"Drawing directly on {{lstm}} recurrent cells, Srivastava, Greff, and Schmidhuber equip each feedforward layer with two extra transforms alongside its standard map $H(x, W_H)$: a {{tgate}} $T(x, W_T)$ and a {{cgate}} $C(x, W_C)$, computing $y = H(x)\\cdot T(x) + x \\cdot C(x)$.",
+				"To keep things simple, they tie $C = 1 - T$, yielding a convex per-feature blend $H(x)\\cdot T(x) + x\\cdot (1 - T(x))$. Each unit $i$ acts as an independent block choosing its own blend of transformed vs untouched input.",
+				"Because elementwise blending requires $x$, $y$, $H(x)$, and $T(x)$ to share dimension $D$, whenever a network changes width or spatial size the authors either zero-pad/sub-sample $x$ or—as done in all experiments here—insert a plain non-highway layer before stacking equal-width highway layers. Convolutional highway layers apply shared local filters and zero-padding to both $H$ and $T$."
 			],
 			"equation": "blend",
-			"callout": "If x and H(x) have different shapes, you cannot blend them directly; insert a plain projection layer first or pad/subsample x."
+			"callout": "All four tensors—x, H(x), T(x), and y—must have matching shape; use a plain projection layer whenever dimensionality changes."
 		},
 		{
 			"id": "transform-gate",
-			"title": "The transform gate and negative bias trick",
+			"title": "The transform gate and negative bias initialization",
 			"paragraphs": [
-				"The transform gate computes $T(x) = \\sigma(W_T x + b_T)$ using the logistic {{sigmoid}}, so every entry lies strictly in $(0, 1)$. For convolutional highway layers, both $H$ and $T$ use local receptive fields with weight sharing and zero-padding to preserve spatial size.",
-				"Echoing Gers et al.'s forget-gate bias trick for LSTMs, initializing $b_T$ to a negative value (such as $-2$ or $-4$) starts $T(x)$ near 0, biasing every layer toward carrying its input at epoch 0. This lets deep highway nets train with virtually any zero-mean initialization of $W_H$ and either ReLU or tanh activations."
+				"The transform gate uses a standard affine layer followed by elementwise {{sigmoid}}: $T(x) = \\sigma(W_T x + b_T)$, guaranteeing every gate entry lies in $(0, 1)$.",
+				"Inspired by Gers et al.'s (1999) trick of initializing LSTM forget gates positively to remember across long gaps, Highway Networks initialize $b_T$ to a negative value (such as $-1$ to $-10$; $-2$ on 50-layer MNIST and $-4$ on CIFAR-100). That starts $T(x) \\approx 0$ and $1 - T(x) \\approx 1$, biasing every layer toward carrying its input at epoch 0.",
+				"Remarkably, this simple negative gate bias allows very deep highway nets to train under arbitrary zero-mean weight initializations and activations like tanh or ReLU—without needing custom variance derivations for every new nonlinearity."
 			],
 			"equation": "gate",
-			"callout": "Initializing gate bias b_T at 0 starts T ≈ 0.5, which decays the carry path by (0.5)^L across L layers; start b_T negative (e.g. -2 or -3) on deep stacks."
+			"callout": "Do not initialize b_T to 0 on deep stacks: T = 0.5 attenuates the carry path by (0.5)^L across L layers before training even starts."
 		},
 		{
 			"id": "gradient-flow",
-			"title": "Why gradients flow across 100+ layers",
+			"title": "Why gradients cross 100+ layers unscathed",
 			"paragraphs": [
-				"Look at the {{jacobian}} $dy/dx$ in the two extremes. When $T(x) = 1$, the layer acts as a standard block with Jacobian $H'(x)$; when $T(x) = 0$, the output equals $x$ and the Jacobian becomes the identity matrix $I$.",
-				"During early training with negative $b_T$, the carry path dominates so error signals propagate backward nearly unattenuated to the earliest layers, solving the {{vanishing}} bottleneck without needing special activation-specific scaling rules."
+				"Inspecting the layer's output and {{jacobian}} $dy/dx$ at the boundary values clarifies why depth stops hurting optimization. When $T(x) = 1$, $y = H(x)$ and $dy/dx = H'(x)$, recovering a standard nonlinear layer.",
+				"When $T(x) = 0$, $y = x$ and $dy/dx = I$—passing both activations and backpropagated gradients straight through unchanged across arbitrary depth, forming {{highway|information highways}}."
 			],
 			"equation": "jacobian",
 			"callout": null
 		},
 		{
 			"id": "full-layer",
-			"title": "Putting a full highway layer together",
+			"title": "Building a full highway layer and parameter matching",
 			"paragraphs": [
-				"In a complete block, the same input $x$ feeds both the nonlinear branch $H(x) = \\tanh(W_H x + b_H)$ (or ReLU) and the gate branch $T(x) = \\sigma(W_T x + b_T)$. In matrix form for a batch of shape $(N, D)$ with $(D, D)$ weight matrices, that is $H = \\tanh(x W_H^\\top + b_H)$ and $T = \\sigma(x W_T^\\top + b_T)$.",
-				"Notice the parameter tradeoff: each highway layer uses two weight matrices ($W_H$ and $W_T$) instead of one, so in the paper's fair parameter-matched MNIST comparison, 50-unit highway layers match the parameter count of 71-unit plain layers."
+				"Putting everything together, a complete fully connected highway block computes $H(x) = \\tanh(W_H x + b_H)$ (or ReLU) and $T(x) = \\sigma(W_T x + b_T)$ from the same input $x$, then mixes them via $H \\cdot T + x \\cdot (1 - T)$.",
+				"In a batch implementation of shape $(N, D)$ with square $(D, D)$ matrices $W_H$ and $W_T$, each highway block uses roughly twice as many weights per unit as a plain layer. In the paper's fair parameter-matched MNIST benchmark, 50-unit highway layers match the parameter budget of 71-unit plain layers."
 			],
 			"equation": "full",
 			"callout": null
 		},
 		{
 			"id": "worked-example",
-			"title": "Worked example: a 2-unit highway block",
+			"title": "Worked example: a 2-unit tanh highway layer",
 			"paragraphs": [
-				"Take a 2D input $x = [1.0, -2.0]$, transform weights $W_H = [[1, 0], [0, 1]]$ with $b_H = [0, 0]$, and gate weights $W_T = [[0.5, 0], [0, 0.5]]$ with negative bias $b_T = [-2.0, -2.0]$. First compute $H(x) = [\\tanh(1.0), \\tanh(-2.0)] \\approx [0.7616, -0.9640]$.",
-				"Next compute the gate logits $z_T = [0.5(1.0) - 2.0, 0.5(-2.0) - 2.0] = [-1.5, -3.0]$, giving $T(x) = [\\sigma(-1.5), \\sigma(-3.0)] \\approx [0.1824, 0.0474]$ and carry weights $1 - T \\approx [0.8176, 0.9526]$. Blending gives $y_1 \\approx 0.7616(0.1824) + 1.0(0.8176) = 0.9565$ and $y_2 \\approx -0.9640(0.0474) - 2.0(0.9526) = -1.9509$—mostly carried, with feature 1 nudged slightly more than feature 2."
+				"Consider input $x = [1.0, -2.0]$, transform weights $W_H = [[1, 0], [0, 1]]$ with $b_H = [0, 0]$, and gate weights $W_T = [[0.5, 0], [0, 0.5]]$ with negative bias $b_T = [-2.0, -2.0]$. First evaluate $H(x) = [\\tanh(1.0), \\tanh(-2.0)] \\approx [0.7616, -0.9640]$.",
+				"Next evaluate gate logits $z_T = [0.5(1.0) - 2.0, 0.5(-2.0) - 2.0] = [-1.5, -3.0]$, giving $T(x) = [\\sigma(-1.5), \\sigma(-3.0)] \\approx [0.1824, 0.0474]$ and carry weights $1 - T \\approx [0.8176, 0.9526]$. Blending gives $y_1 \\approx 0.7616(0.1824) + 1.0(0.8176) = 0.9565$ and $y_2 \\approx -0.9640(0.0474) - 2.0(0.9526) = -1.9509$—carrying most of $x$ while selectively updating feature 1 more than feature 2."
 			],
 			"equation": null,
 			"callout": null
 		},
 		{
-			"id": "results-and-analysis",
-			"title": "Results and what trained gates actually do",
+			"id": "optimization-experiments",
+			"title": "100-layer MNIST optimization and 900-layer CIFAR-100",
 			"paragraphs": [
-				"On {{mnist}} training cross-entropy across 10, 20, 50, and 100 layers (even with He initialization on the plain baselines), plain nets degrade sharply with depth while 100-layer highway nets optimize effortlessly—about an order of magnitude better than 10-layer highway nets—and a 900-layer highway net on CIFAR-100 showed no optimization failure at 80 epochs. On {{cifar}} with random translations, 11-layer Highway 1 (236K params) scores 89.18% vs Fitnet 1's 89.01%, and 19-layer Highway 2 (2.3M params) scores 92.24% vs Fitnet 4's 91.61%, trained end-to-end without a teacher.",
-				"Inspecting the best 50-layer models reveals a surprise: gate biases actually grew more negative during training, and gate activity for single inputs became sparse and selective. Most feature evolution happened in the first ~10 layers on MNIST and ~30 layers on CIFAR-100, with later layers carrying features across stripes of depth—showing gates dynamically route information rather than merely helping startup."
+				"To isolate optimization from overfitting, Section 3.1 measures training cross-entropy on {{mnist}} across depths 10, 20, 50, and 100 (1 plain input layer + 9/19/49/99 hidden layers of width 50 for highway or 71 for plain + softmax). For every architecture, 40 random hyperparameter searches tuned initial LR, momentum, LR decay, ReLU vs tanh, and $b_T \\in [-1, -10]$, with all weights initialized via He et al. (2015).",
+				"Plain networks degrade drastically as depth rises from 10 to 100 layers. Highway networks show virtually depth-independent convergence—a 100-layer highway net reaches ~1 order of magnitude lower training error than a 10-layer highway net and converges far faster than plain nets. The authors even began training a 900-layer highway net on CIFAR-100 (at 80 epochs when writing) with zero optimization trouble."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "fitnet-comparison-and-internals",
+			"title": "CIFAR-10 generalization and inspecting trained gates",
+			"paragraphs": [
+				"On {{cifar}} augmented with random translations (Table 1), {{fitnet}} required two-stage teacher distillation to beat plain 5-layer maxout limits: Fitnet 1 (11 layers, ~250K params) scored 89.01%, and Fitnet 4 (19 layers, ~2.5M params) scored 91.61% (Teacher 5 layers, ~9M params: 90.18%). Trained in one end-to-end backprop pass, 11-layer Highway 1 (~236K params) reached 89.18% and 19-layer Highway 2 (~2.3M params) reached 92.24% (while 19- and 32-layer models on 40K/50K train examples reached 90.68% and 90.34%).",
+				"Figure 2 inspects the best 50-layer networks on MNIST ($b_T$ init $-2$) and CIFAR-100 ($b_T$ init $-4$) across 10,000 samples. Surprisingly, biases grew even more negative during training, and single-example gate activity was sparse and highly input-selective. Feature transformations concentrated in early layers (~10 on MNIST, ~30 on CIFAR-100), after which block outputs formed constant stripes across depth—proving gates actively route patterns rather than just aiding epoch-0 startup."
 			],
 			"equation": null,
 			"callout": null
@@ -269,8 +282,8 @@
 			"id": "limitations",
 			"title": "Limitations and what came next",
 			"paragraphs": [
-				"Because each highway block stores both transform weights $W_H$ and gate weights $W_T$ (plus biases), it doubles the parameter count and compute per layer compared to an ungated block of the same width, and requires matching input/output widths inside each stage.",
-				"Only months later, He et al. (ResNet) removed the learned gate entirely and fixed the carry path to an unconditional identity $y = x + F(x)$, achieving lower compute and massive ImageNet wins. Highway-style gating later returned in Highway LSTMs, Gated Linear Units, and modern gated attention/MLP blocks."
+				"Each highway layer pays double parameter and matrix-multiply cost for computing $W_T$ alongside $W_H$, and He et al. (2016, Identity Mappings in ResNet) later showed on 110-layer CIFAR-10 ResNets that exclusive gating ($g(x)$ on $F$, $1 - g(x)$ on shortcut) scored 8.70% vs 6.61% for parameter-free identity shortcuts—because shrinking $1 - g(x)$ below 1 suppresses shortcut gradients while making $g(x) \\to 0$ suppresses $F$.",
+				"Yet Highway Networks directly pioneered skip-connection deep learning (cited by He et al. in ResNet) and inspired Highway LSTMs, Gated Linear Units (GLU / SwiGLU), and modern gated residual mechanisms in sequence and vision models."
 			],
 			"equation": null,
 			"callout": null

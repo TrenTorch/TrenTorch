@@ -1,145 +1,165 @@
 {
-	"readMinutes": 13,
+	"readMinutes": 16,
 	"level": "Beginner",
-	"summary": "Randomly omitting half of a network's hidden units on every training step stops neurons from co-adapting and acts like averaging an exponential ensemble at test time.",
-	"problem": "Large feedforward networks trained on limited labeled data memorize training quirks instead of generalizable patterns. Standard weight decay shrinks parameters toward zero, but it still lets hidden units form fragile coalitions that break on held-out examples.",
-	"idea": "On each training presentation, drop each hidden unit independently with probability 0.5 so every surviving neuron must learn a useful feature on its own. At test time, keep every unit active and scale its outgoing weights by the keep probability.",
-	"result": "Dropout cuts MNIST test errors from 160 to 110 without pre-training, improves TIMIT speech recognition from 22.7% to 19.7%, and drops ImageNet 2010 test error from 48.6% to 42.4%.",
+	"summary": "Randomly omitting half of all hidden units on every training step prevents fragile co-adaptations, approximates an exponential shared-weight ensemble, and sets new records across MNIST, TIMIT, CIFAR-10, ImageNet, and Reuters.",
+	"problem": "Large feedforward networks trained on limited labeled data have many weight settings that fit the training set almost perfectly yet fail on held-out examples because feature detectors co-adapt to fix each other's training-set quirks.",
+	"idea": "On every training presentation, drop each hidden unit independently with probability 0.5 (and optionally 20% of visible inputs), train with per-unit max-norm constraints and high decaying learning rates, and evaluate a single mean network whose outgoing weights are scaled by the keep probability.",
+	"result": "Dropout lowers unaugmented MNIST feedforward errors from 160 to ~110 (and 79 mean errors on pre-trained DBMs), TIMIT phone recognition error from 22.7% to 19.7%, CIFAR-10 error from 16.6% to 15.6%, ImageNet-2010 test error from 48.6% to 42.4%, and Reuters RCV1-v2 error from 31.05% to 29.62%.",
 	"prerequisites": [
 		{
 			"id": "overfitting",
 			"title": "Overfitting & generalization",
-			"revision": "A model that scores well on training data but poorly on unseen test data has memorized noise instead of learning the underlying rule. Regularization techniques constrain the model so it generalizes beyond the training set."
+			"revision": "A model that achieves near-zero training error while performing poorly on unseen data has memorized dataset noise instead of learning general structure. Regularization restricts model capacity or training dynamics to close that generalization gap.",
+			"context": "In Section 1, Hinton et al. argue that when a mapping is complex and training data is limited, many distinct weight vectors fit the training set almost perfectly while generalizing poorly. Dropout targets this directly by preventing feature detectors from tuning solely to specific training partners.",
+			"sectionId": "the-problem"
 		},
 		{
 			"id": "backprop",
 			"title": "Feedforward nets & backprop",
-			"revision": "A feedforward network passes an input vector through layers of weighted sums and nonlinear activations to produce predictions. Backpropagation applies the chain rule from the output loss backwards to compute how much each weight should change."
+			"revision": "A feedforward network computes layer activations from inputs to outputs without loops, and backpropagation applies the chain rule backwards from the loss to update every weight. Each hidden neuron acts as a feature detector fed by incoming weighted connections.",
+			"context": "In dropout backpropagation, a unit zeroed in the forward pass contributes nothing to the output and receives zero gradient backwards. The backward pass multiplies incoming gradients by the exact same forward mask and scale factor.",
+			"sectionId": "backward-pass"
 		},
 		{
 			"id": "bernoulli",
 			"title": "Bernoulli distribution",
-			"revision": "A Bernoulli random variable equals 1 with a chosen probability and 0 otherwise, like a weighted coin flip. Multiplying activations by independent Bernoulli variables randomly switches units on and off."
+			"revision": "A Bernoulli random variable takes value 1 with a specified probability and 0 otherwise, modeling a single biased coin flip. Multiplying a layer vector by independent Bernoulli draws randomly turns individual neurons on or off.",
+			"context": "Every hidden unit in a dropout layer gets an independent Bernoulli coin flip on every training presentation—keeping it with probability 0.5 in Hinton et al.'s main experiments (or 1 - p in inverted dropout) and keeping 80% of visible input units on MNIST and TIMIT.",
+			"sectionId": "forward-mask"
 		},
 		{
 			"id": "ensembles",
 			"title": "Ensembles & model averaging",
-			"revision": "Averaging predictions from several differently trained models almost always outperforms any single model on test data. The drawback is having to train and evaluate many separate networks."
+			"revision": "Combining predictions from many differently trained models consistently beats any single model on held-out test data. Standard ensembling is expensive because every constituent model must be trained and evaluated separately.",
+			"context": "Hinton et al. interpret dropout with n hidden units as training 2^n shared-weight sub-networks simultaneously, then approximating their combined vote at test time with a single pass through the scaled mean network.",
+			"sectionId": "test-time-and-expectation"
 		}
 	],
 	"glossary": {
 		"overfitting": {
 			"term": "Overfitting",
 			"abbr": null,
-			"definition": "A failure to generalize where a model fits training examples tightly, including sampling noise, and performs worse on new data.",
-			"why": "Dropout targets overfitting in large networks trained on limited data."
+			"definition": "Fitting training examples—including sampling noise and rare quirks—so tightly that accuracy drops sharply on unseen test cases.",
+			"why": "Dropout specifically targets overfitting in wide feedforward and globally connected layers."
 		},
 		"coadapt": {
 			"term": "Co-adaptation",
 			"abbr": null,
-			"definition": "A brittle dependency in which hidden units only produce useful outputs when teamed up with specific other units to cancel out each other's errors.",
-			"why": "The paper argues co-adaptation on training cases is the root cause of overfitting that dropout breaks."
+			"definition": "A fragile dependency in which hidden units only make useful predictions alongside specific partner units that compensate for their mistakes.",
+			"why": "The central hypothesis of the paper: random omission forces every neuron to learn a standalone useful feature."
 		},
 		"featdet": {
 			"term": "Feature detector",
 			"abbr": null,
-			"definition": "A hidden neuron whose learned incoming weights make it respond strongly to a particular pattern in the input, such as an edge stroke or speech sound.",
-			"why": null
+			"definition": "A hidden neuron whose incoming weights respond selectively to an input pattern such as a stroke, edge, or acoustic phoneme.",
+			"why": "Appendix A.3 shows dropout turns messy co-adapted MNIST weights into clean stroke-like detectors."
 		},
 		"hidden": {
 			"term": "Hidden unit",
 			"abbr": null,
-			"definition": "A neuron in an intermediate layer between the raw inputs and the final output predictions.",
+			"definition": "A nonlinear neuron in an intermediate layer between the input vector and the final output prediction layer.",
 			"why": null
 		},
 		"feedfwd": {
 			"term": "Feedforward network",
 			"abbr": null,
-			"definition": "A neural network where signals flow strictly forward from input layer through hidden layers to output without recurrent loops.",
+			"definition": "An acyclic neural network where activations flow strictly forward from inputs through hidden layers to outputs.",
 			"why": null
 		},
 		"heldout": {
 			"term": "Held-out data",
 			"abbr": null,
-			"definition": "Labeled examples excluded from training and reserved exclusively to measure generalization error.",
+			"definition": "Validation or test examples withheld from parameter updates to measure true generalization performance.",
 			"why": null
 		},
 		"bernoulli": {
 			"term": "Bernoulli distribution",
 			"abbr": null,
-			"definition": "A discrete probability distribution over {0, 1} that models a single biased coin flip.",
-			"why": "Every unit's dropout mask entry is drawn independently from a Bernoulli distribution."
+			"definition": "A binary probability distribution over {0, 1} representing a weighted coin flip.",
+			"why": "Generates the per-unit dropout mask independently on every training presentation."
 		},
 		"hadamard": {
 			"term": "Elementwise product (⊙)",
 			"abbr": null,
-			"definition": "Multiplying two vectors or tensors of identical shape entry by entry so output position j equals a[j] × b[j].",
+			"definition": "Entry-by-entry multiplication of two equal-shape vectors or matrices: (a ⊙ b)_j = a_j × b_j.",
 			"why": null
 		},
 		"inverted": {
 			"term": "Inverted dropout",
 			"abbr": null,
-			"definition": "An implementation variant that divides kept activations by the keep probability during training so test-time weights need no rescaling.",
-			"why": "Modern frameworks and the coding exercises use inverted dropout, which is mathematically equivalent to the paper's test-time scaling."
+			"definition": "Dividing kept activations by the keep probability (1 - p) during training so test-time weights stay unscaled.",
+			"why": "Mathematically identical in expectation to the 2012 paper's test-time weight halving and standard in PyTorch and the coding exercises."
 		},
 		"maxnorm": {
 			"term": "Max-norm constraint",
 			"abbr": null,
-			"definition": "An upper bound on the squared L2 length of each hidden unit's incoming weight vector, enforced by rescaling the vector whenever an update exceeds the bound.",
-			"why": "Letting weights stay bounded let the authors train with a much higher initial learning rate without divergence."
+			"definition": "Bounding the squared L2 norm ||w||₂² ≤ ℓ of each hidden unit's incoming weight vector by projecting it back onto the sphere whenever an update overshoots.",
+			"why": "Lets MNIST training start at an aggressive learning rate of 10.0 without weight blowup."
 		},
 		"ensemble": {
 			"term": "Ensemble",
 			"abbr": null,
-			"definition": "A collection of distinct models whose predictions are combined at test time to reduce variance and error.",
-			"why": "Dropout shares weights across 2^n thinned sub-networks and approximates their combined prediction in one forward pass."
+			"definition": "Multiple distinct models whose test predictions are combined to reduce variance and error.",
+			"why": "Dropout trains up to 2^n weight-sharing sub-networks and approximates their geometric average in one forward pass."
 		},
 		"geomean": {
 			"term": "Geometric mean",
 			"abbr": null,
-			"definition": "The nth root of the product of n positive numbers, or equivalently the exponential of the average of their logarithms.",
-			"why": "For a single hidden layer with softmax outputs, the paper's mean network computes the exact geometric mean of all 2^n sub-networks."
+			"definition": "The nth root of the product of n positive probabilities (renormalized to sum to 1), equivalent to taking softmax of averaged log-probabilities.",
+			"why": "Exact for a single hidden layer with softmax outputs when weights are scaled by the keep probability."
 		},
 		"bagging": {
 			"term": "Bagging",
 			"abbr": "Bootstrap Aggregating",
-			"definition": "Training separate models on random resamples of the training data and averaging their predictions with equal weight.",
-			"why": "Hinton et al. describe dropout as an extreme form of bagging with strong parameter sharing."
+			"definition": "Training separate models on random resamples of the training data and giving each equal weight at inference.",
+			"why": "Dropout acts as extreme bagging where each sub-model trains on one mini-batch presentation and shares weights with all others."
 		},
 		"sgd": {
 			"term": "SGD",
 			"abbr": "Stochastic Gradient Descent",
-			"definition": "An iterative optimizer that updates weights using the gradient estimated on a small mini-batch of examples rather than the full dataset.",
+			"definition": "Updating weights iteratively using average gradients estimated over small mini-batches of training cases.",
 			"why": null
+		},
+		"dbn": {
+			"term": "DBN & DBM",
+			"abbr": "Deep Belief Network & Deep Boltzmann Machine",
+			"definition": "Generative multilayer probabilistic models pretrained greedily layer-by-layer with Restricted Boltzmann Machines and Contrastive Divergence before discriminative fine-tuning.",
+			"why": "Dropout fine-tuning with a small learning rate (1.0) and no max-norm cut DBN and DBM MNIST test errors sharply."
+		},
+		"lrn": {
+			"term": "LRN",
+			"abbr": "Local Response Normalization",
+			"definition": "A lateral-inhibition layer dividing each neuron's response by (1 + α ∑ a_j²)^β across N neighboring feature maps at the same spatial location.",
+			"why": "Used after pooling layers in the paper's CIFAR-10 and ImageNet CNNs (N = 9, α = 0.001, β = 0.75)."
 		},
 		"mnist": {
 			"term": "MNIST",
 			"abbr": "Modified National Institute of Standards and Technology",
-			"definition": "A benchmark of 60,000 training and 10,000 test 28×28 grayscale images of handwritten digits across 10 classes.",
+			"definition": "Benchmark of 60,000 training and 10,000 test 28×28 grayscale handwritten digit images across 10 classes.",
 			"why": null
 		},
 		"timit": {
 			"term": "TIMIT",
 			"abbr": "Texas Instruments and Massachusetts Institute of Technology",
-			"definition": "A clean speech corpus of 630 speakers reading phonetically rich sentences, evaluated on frame classification and phone recognition.",
+			"definition": "Speech corpus of 630 speakers across 8 American English dialects reading 10 sentences each, evaluated across 39 merged phone classes.",
 			"why": null
 		},
 		"cifar": {
 			"term": "CIFAR-10",
 			"abbr": "Canadian Institute for Advanced Research 10-class dataset",
-			"definition": "A dataset of 50,000 training and 10,000 test 32×32 color images across 10 object categories.",
+			"definition": "Subset of Tiny Images with 50,000 training and 10,000 test 32×32 color images across 10 object categories.",
 			"why": null
 		},
 		"imagenet": {
-			"term": "ImageNet",
-			"abbr": null,
-			"definition": "A large visual recognition dataset; the 2010 competition subset used in this paper has roughly 1.3 million training images across 1,000 classes.",
+			"term": "ImageNet (ILSVRC 2010)",
+			"abbr": "ImageNet Large Scale Visual Recognition Challenge 2010",
+			"definition": "1000-class object recognition subset containing roughly 1.3 million training, 50,000 validation, and 150,000 test images resized to 256×256.",
 			"why": null
 		},
 		"reuters": {
 			"term": "Reuters RCV1-v2",
 			"abbr": "Reuters Corpus Volume I version 2",
-			"definition": "An archive of categorized newswire stories; the paper constructs 201,369 training and 201,369 test documents across 50 mutually exclusive topics.",
+			"definition": "Newswire archive filtered in Appendix C to 402,738 documents across 50 mutually exclusive second-level topic classes, split evenly into train and test.",
 			"why": null
 		}
 	},
@@ -156,56 +176,77 @@
 			"tex": "m",
 			"meaning": "Binary vector where 1 keeps a unit and 0 drops it.",
 			"shape": "vector, length n",
-			"analogy": "The attendance sheet of coin flips for one step."
+			"analogy": "Attendance sheet of coin flips for one training presentation."
 		},
 		"p": {
 			"name": "Drop probability",
 			"tex": "p",
-			"meaning": "Probability of dropping a hidden unit (0.5 in the paper; 1 - p is the keep probability).",
+			"meaning": "Probability of dropping a unit (0.5 in the paper for hidden units, 0.2 for inputs; 1 - p is keep probability).",
 			"shape": "scalar, 0 ≤ p < 1",
-			"analogy": "Chance any given team member sits out a meeting."
+			"analogy": "Chance any given unit sits out a step."
 		},
 		"ht": {
 			"name": "Scaled masked activations",
 			"tex": "\\tilde{h}",
 			"meaning": "Activations after zeroing dropped units and scaling survivors by 1/(1 - p).",
 			"shape": "vector, length n",
-			"analogy": "Remaining members speaking louder so total volume stays steady."
+			"analogy": "Remaining speakers raising their voices so average volume stays constant."
 		},
 		"W": {
 			"name": "Trained outgoing weights",
 			"tex": "W",
-			"meaning": "Weight matrix mapping the hidden layer to the next layer during training.",
+			"meaning": "Weight matrix mapping the hidden layer to the next layer.",
 			"shape": "matrix, d × n",
-			"analogy": "How heavily the next layer listens to each unit."
+			"analogy": "How strongly the next layer weighs each unit."
 		},
 		"Wt": {
 			"name": "Mean-network test weights",
 			"tex": "W_{\\text{test}}",
-			"meaning": "Weights scaled down by the keep probability (1 - p) when no units are dropped at test time.",
+			"meaning": "Weights scaled down by the keep probability (1 - p) in the paper's original test-time rule.",
 			"shape": "matrix, d × n",
-			"analogy": "Turning every voice down when the whole team shows up."
+			"analogy": "Turning every voice down when the full team shows up at test time."
 		},
 		"L": {
 			"name": "Training loss",
 			"tex": "L",
-			"meaning": "Scalar objective minimized by gradient descent on the current mini-batch.",
+			"meaning": "Scalar cross-entropy or squared-error objective minimized on each mini-batch.",
 			"shape": "scalar",
-			"analogy": "Score measuring how wrong the prediction was."
+			"analogy": "Penalty measuring prediction error."
 		},
 		"w": {
 			"name": "Unit incoming weights",
 			"tex": "w",
-			"meaning": "Incoming weight vector for a single hidden unit.",
+			"meaning": "Incoming weight vector feeding one hidden unit.",
 			"shape": "vector, length d_in",
-			"analogy": "All connection strengths feeding one neuron."
+			"analogy": "All incoming connection strengths into one neuron."
 		},
 		"l": {
 			"name": "Max-norm bound",
 			"tex": "\\ell",
-			"meaning": "Upper bound on the squared L2 norm of w (set to 15 on MNIST).",
+			"meaning": "Upper bound on squared L2 norm ||w||₂² (cross-validated to ℓ = 15 on MNIST).",
 			"shape": "positive scalar",
-			"analogy": "A leash stopping any neuron's weights from growing unbounded."
+			"analogy": "Hard ceiling stopping weights from exploding."
+		},
+		"eps": {
+			"name": "Decaying learning rate",
+			"tex": "\\epsilon_t",
+			"meaning": "Epoch-t learning rate ε₀ fᵗ (ε₀ = 10.0, f = 0.998 on MNIST).",
+			"shape": "positive scalar",
+			"analogy": "Step size shrinking gradually as weights settle."
+		},
+		"pt": {
+			"name": "Momentum schedule",
+			"tex": "p_t",
+			"meaning": "Momentum coefficient ramping linearly from 0.5 to 0.99 over 500 epochs.",
+			"shape": "scalar in [0.5, 0.99]",
+			"analogy": "Heavy flywheel smoothing noisy sub-network gradients."
+		},
+		"ai": {
+			"name": "Normalized activity",
+			"tex": "a_{x,y}^i",
+			"meaning": "ReLU activation of filter bank i at pixel (x, y) before local response normalization.",
+			"shape": "scalar",
+			"analogy": "Raw neuron response competing with neighbors."
 		}
 	},
 	"equations": {
@@ -213,125 +254,159 @@
 			"number": 1,
 			"caption": "Inverted dropout forward pass",
 			"tex": "\\htmlClass{s-m}{m_j} \\sim \\mathrm{Bernoulli}(1 - \\htmlClass{s-p}{p}), \\qquad \\htmlClass{s-ht}{\\tilde{h}} = \\frac{\\htmlClass{s-m}{m} \\odot \\htmlClass{s-h}{h}}{1 - \\htmlClass{s-p}{p}}",
-			"plain": "Flip a coin to keep each unit with probability one minus p, zero out dropped units, and divide survivors by one minus p.",
+			"plain": "Flip a coin to keep each unit with probability one minus p, zero dropped units, and divide surviving units by one minus p.",
 			"symbols": ["m", "p", "h", "ht"],
-			"inPaper": "The 2012 paper samples a binary mask with keep probability 0.5 (notation here uses drop probability p and inverted scaling 1/(1-p) to match the coding exercises). Dividing kept units by 1-p preserves the expected activation magnitude during training, eliminating any test-time rescaling."
+			"inPaper": "The 2012 paper frames dropout with keep probability 0.5 (and 0.8 on inputs) and scales outgoing weights by keep probability at test time. Modern code and the coding exercises use drop probability p with inverted scaling 1/(1 - p) during training so inference stays untouched."
 		},
 		"backward": {
 			"number": 2,
 			"caption": "Backpropagating through the mask",
 			"tex": "\\frac{\\partial \\htmlClass{s-L}{L}}{\\partial \\htmlClass{s-h}{h}} = \\frac{\\htmlClass{s-m}{m} \\odot \\left(\\partial \\htmlClass{s-L}{L} / \\partial \\htmlClass{s-ht}{\\tilde{h}}\\right)}{1 - \\htmlClass{s-p}{p}}",
-			"plain": "Multiply the upstream gradient by the exact same binary mask and scale factor used in the forward pass.",
+			"plain": "Multiply the incoming gradient by the exact forward binary mask and the same inverted scale factor.",
 			"symbols": ["L", "h", "m", "ht", "p"],
-			"inPaper": "Because the mask is a constant 0 or 1/ (1-p) multiplier for a fixed training example, its derivative is identical to the forward multiplier. Units that were switched off receive zero gradient and do not update their incoming weights on that step."
+			"inPaper": "For a fixed forward mask m, h̃_j = (m_j / (1 - p)) h_j is linear in h_j with slope m_j / (1 - p). Dropped units (m_j = 0) contribute nothing to the loss and receive zero weight updates on that mini-batch."
 		},
 		"expectation": {
 			"number": 3,
-			"caption": "Expectation and test-time equivalence",
+			"caption": "Expectation and mean-network equivalence",
 			"tex": "\\mathbb{E}_{\\htmlClass{s-m}{m}}[\\htmlClass{s-ht}{\\tilde{h}}] = \\htmlClass{s-h}{h}, \\qquad \\htmlClass{s-Wt}{W_{\\text{test}}} = (1 - \\htmlClass{s-p}{p})\\,\\htmlClass{s-W}{W}",
-			"plain": "The expected inverted-dropout activation equals the unmasked activation, which matches the paper's rule of scaling unscaled test weights by the keep probability.",
+			"plain": "The expected inverted-dropout output equals the unmasked activation, matching the paper's test-time rule of scaling unscaled weights by the keep probability.",
 			"symbols": ["m", "ht", "h", "Wt", "p", "W"],
-			"inPaper": "In the original 2012 formulation without training-time division, test time keeps all units and multiplies W by the keep probability (0.5 in the paper). Under inverted dropout, training already divides by 1-p, so test time simply uses W unchanged with identical expected layer inputs."
+			"inPaper": "In the paper's original unscaled training, the mean network keeps every unit active at test time and halves outgoing weights (p_keep = 0.5). Because inverted dropout already divides by 1 - p during training, no weight adjustment is needed at inference."
 		},
 		"maxnorm": {
 			"number": 4,
-			"caption": "Per-unit max-norm weight constraint",
+			"caption": "Per-unit max-norm constraint",
 			"tex": "\\text{if } \\|\\htmlClass{s-w}{w}\\|_2^2 > \\htmlClass{s-l}{\\ell}: \\quad \\htmlClass{s-w}{w} \\leftarrow \\htmlClass{s-w}{w} \\sqrt{\\frac{\\htmlClass{s-l}{\\ell}}{\\|\\htmlClass{s-w}{w}\\|_2^2}}",
-			"plain": "Whenever a hidden unit's squared incoming weight norm exceeds a threshold, rescale that vector back onto the sphere of radius square root of l.",
+			"plain": "Whenever a hidden unit's incoming squared weight norm exceeds l, project it back onto the sphere of squared radius l.",
 			"symbols": ["w", "l"],
-			"inPaper": "Instead of L2 weight decay, Hinton et al. constrain each hidden unit's incoming weight vector length so aggressive learning rates cannot blow up weights. On MNIST, cross-validation selected l = 15 with an initial learning rate of 10.0."
+			"inPaper": "Rather than penalizing weights with L2 decay, Appendix A.1 constrains each hidden unit's incoming weight vector to ||w||₂² ≤ 15. No matter how huge a mini-batch update is, weights cannot diverge, enabling thorough exploration with initial learning rate 10.0."
+		},
+		"momentum": {
+			"number": 5,
+			"caption": "Appendix A.1 momentum and decay rule",
+			"tex": "\\Delta w_t = \\htmlClass{s-pt}{p_t}\\,\\Delta w_{t-1} - (1 - \\htmlClass{s-pt}{p_t})\\,\\htmlClass{s-eps}{\\epsilon_t}\\,\\langle \\nabla_w \\htmlClass{s-L}{L} \\rangle, \\qquad \\htmlClass{s-eps}{\\epsilon_t} = \\epsilon_0 f^t",
+			"plain": "Update weights using exponentially decaying learning rates and high ramping momentum that weights down new noisy steps.",
+			"symbols": ["pt", "eps", "L"],
+			"inPaper": "On MNIST from scratch, ε₀ = 10.0 decays by f = 0.998 per epoch while momentum p_t rises linearly from 0.5 to 0.99 over T = 500 epochs across 3,000 total epochs. High final momentum averages gradients across many distinct random sub-networks."
+		},
+		"lrn": {
+			"number": 6,
+			"caption": "Local response normalization in CNNs",
+			"tex": "\\hat{a}_{x,y}^i = \\htmlClass{s-ai}{a_{x,y}^i} \\left(1 + \\alpha \\sum_{j=i-N/2}^{i+N/2} (a_{x,y}^j)^2\\right)^{-\\beta}",
+			"plain": "Divide each convolutional activation by a scaled sum of squared activations across neighboring filter banks at the same pixel.",
+			"symbols": ["ai"],
+			"inPaper": "Used in Appendix F.2/G/H after max- or average-pooling on CIFAR-10 and ImageNet with N = 9, α = 0.001, and β = 0.75 to enforce lateral inhibition across adjacent channels."
 		}
 	},
 	"sections": [
 		{
 			"id": "the-problem",
-			"title": "The problem: fragile teams of neurons",
+			"title": "The problem: fragile co-adaptation on small datasets",
 			"paragraphs": [
-				"A large {{feedfwd}} trained on a small dataset has far more degrees of freedom than training examples, so many different weight settings can fit the training set almost perfectly. Most of those solutions score poorly on {{heldout}} because their {{hidden|hidden units}} memorize dataset quirks.",
-				"Hinton et al. trace this {{overfitting}} to {{coadapt}}. When all neurons are always present together, one {{featdet}} can specialize in fixing the mistakes of another specific detector; that brittle teamwork fails as soon as unseen test inputs shift the pattern."
+				"A large {{feedfwd}} with nonlinear {{hidden|hidden units}} learns {{featdet|feature detectors}} on its incoming connections. When the input-output relationship is complex and labeled training data is scarce, there are exponentially many weight configurations that fit the training set almost perfectly.",
+				"Almost all of those solutions perform much worse on {{heldout}}, producing {{overfitting}}. Hinton et al. diagnose the cause as {{coadapt}}: when every unit is always present during training, detectors tune themselves to compensate for errors made by specific other detectors.",
+				"Those fragile coalitions depend on exact training-set correlations that break on unseen test examples. Standard L2 weight decay shrinks overall weight magnitude toward zero, yet still allows surviving weights to coordinate into brittle teams."
 			],
 			"equation": null,
 			"callout": null
 		},
 		{
 			"id": "the-idea",
-			"title": "The core idea: break co-adaptation and share models",
+			"title": "The core idea: random omission, model averaging and evolution",
 			"paragraphs": [
-				"To make every neuron pull its own weight, dropout randomly omits each hidden unit with probability 0.5 on every presentation of every training case. Because any neighbor might disappear on the next step, a hidden unit cannot count on a specific partner to patch its errors and must learn features that work across many random contexts.",
-				"The authors also view dropout as efficient {{ensemble}} training. A network with n binary-gated hidden units defines $2^n$ distinct sub-networks that all share the same underlying weights, making it an extreme form of {{bagging}} where each sub-model trains on a single example and shares parameters with every other."
+				"To break co-adaptation, dropout randomly omits each hidden unit from the network with probability 0.5 on every presentation of every training case. Because a unit cannot count on any particular neighbor being present, it must detect a feature that remains generally helpful across a combinatorially huge variety of internal contexts.",
+				"Equally important, dropout acts as a low-cost {{ensemble}} method. A network with $n$ hidden units defines $2^n$ distinct thinned sub-networks that share weights whenever a unit is active—an extreme form of {{bagging}} where each sub-model trains on a single training presentation and receives extreme regularization by sharing every parameter with all other sub-models.",
+				"The authors even draw an analogy to sexual reproduction (Livnat et al., 2008): sexual recombination breaks up co-adapted gene complexes so alleles must stay robust across diverse genetic backgrounds, avoiding evolutionary dead ends just as dropout avoids brittle feature coalitions."
 			],
 			"equation": null,
 			"callout": null
 		},
 		{
 			"id": "forward-mask",
-			"title": "The forward pass: masking and scaling",
+			"title": "The forward pass: Bernoulli masks and inverted scaling",
 			"paragraphs": [
-				"On each forward step, draw a binary mask vector $m$ from a {{bernoulli}}, keeping each unit with probability $1 - p$ and dropping it with probability $p$. Multiplying the hidden vector $h$ by $m$ via the {{hadamard}} zeroes out dropped units.",
-				"If kept units are left unscaled during training while the next layer expects roughly $(1 - p)n$ active inputs, turning all $n$ units back on at test time would make activations $1 / (1 - p)$ times too large. {{inverted|Inverted dropout}} solves this during training by dividing surviving activations by $1 - p$, keeping the scale invariant between training and inference."
+				"Formally, on each training pass we sample a binary mask vector $m$ with entries drawn independently from a {{bernoulli}}, keeping each unit with probability $1 - p$ and dropping it with probability $p$ (Hinton et al. use $p = 0.5$ on hidden layers and $p = 0.2$ on input units for MNIST and TIMIT).",
+				"Zeroing dropped units via the {{hadamard}} $m \\odot h$ cuts the expected sum reaching the next layer by a factor of $1 - p$. In the original 2012 paper, training leaves $m \\odot h$ unscaled and test time multiplies outgoing weights by $1 - p$; in {{inverted}} (used in PyTorch and the coding exercises), training divides survivors by $1 - p$ immediately.",
+				"Both versions compute the exact same gradients up to a constant scaling and produce identical predictions at inference. The big advantage of inverted dropout is that your test-time forward pass requires zero dropout-specific code."
 			],
 			"equation": "mask",
-			"callout": "Check whether your parameter p is the drop probability (PyTorch/exercises) or the keep probability (the 2012 paper's 0.5 happens to match both, hiding sign errors until you try p = 0.2)."
+			"callout": "Double-check convention in your code: the paper states keep probability (0.5 hidden, 0.8 input), whereas frameworks and the exercises pass drop probability p (so keep probability is 1 - p)."
 		},
 		{
 			"id": "backward-pass",
-			"title": "The backward pass through the mask",
+			"title": "Backpropagating gradients through the dropout mask",
 			"paragraphs": [
-				"During backpropagation, a unit that was zeroed out in the forward pass had zero influence on the loss $L$, so its incoming weights must receive zero gradient on that mini-batch step.",
-				"Because the mask $m$ and scale factor $1 / (1 - p)$ act as fixed elementwise constants once sampled for a forward pass, the chain rule multiplies the upstream gradient $\\partial L / \\partial \\tilde{h}$ by the exact same $m / (1 - p)$ factor."
+				"Because each training case samples a different binary mask $m$, the forward pass executes a thinned sub-network containing only the kept units. Any unit with $m_j = 0$ had zero effect on the loss $L$, so its incoming weights must receive zero gradient on that step.",
+				"Treating the sampled mask $m$ as fixed for that forward-backward pair, differentiating $\\tilde{h}_j = \\frac{m_j}{1 - p} h_j$ multiplies the upstream gradient $\\partial L / \\partial \\tilde{h}$ elementwise by the exact same $\\frac{m}{1 - p}$ mask and scale.",
+				"In practice, frameworks cache keep_mask during forward and pass it straight into dropout_backward. Units that survive get their gradient amplified by $1/(1-p)$ to match the forward rescaling, keeping gradient magnitudes balanced."
 			],
 			"equation": "backward",
-			"callout": "Always cache and reuse the exact forward mask during the backward pass; sampling a fresh mask in backward corrupts the gradient."
+			"callout": "Never draw a new random mask inside the backward pass—you must reuse the exact mask cached during the forward pass."
 		},
 		{
 			"id": "test-time-and-expectation",
 			"title": "Why the mean network works at test time",
 			"paragraphs": [
-				"Averaging predictions across all $2^n$ sub-networks explicitly at inference is intractable even for modest layer widths. Instead, the 2012 paper runs one deterministic pass through a single mean network whose outgoing weights $W$ are halved to $(1 - p)W$.",
-				"With inverted dropout, the training expectation $\\mathbb{E}_m[\\tilde{h}] = (1 - p)\\frac{h}{1 - p} + p\\cdot 0 = h$ already matches the unmasked layer, so no weight scaling is needed at inference. For a single hidden layer feeding a softmax classifier, the paper notes this mean network computes the exact {{geomean}} of all $2^n$ sub-networks' predicted class distributions and always beats their average log probability when predictions differ."
+				"Averaging predictions across all $2^n$ dropout sub-networks by Monte Carlo sampling is slow at inference. Instead, Hinton et al. evaluate a single deterministic mean network containing all hidden units with outgoing weights scaled by $1 - p$ (halved for $p = 0.5$), or equivalently unscaled weights when training used inverted dropout.",
+				"Under inverted dropout, taking the expectation over random masks recovers the unmasked vector exactly: $\\mathbb{E}_m[\\tilde{h}_j] = (1 - p)\\frac{h_j}{1 - p} + p \\cdot 0 = h_j$. Averaging many independent Monte Carlo dropout passes in dropout_expectation converges directly to $h$.",
+				"The paper proves two deeper guarantees for the mean network. First, in a network with one hidden layer of $N$ units feeding a softmax classifier, halving weights computes the exact renormalized {{geomean}} of all $2^N$ sub-networks' predicted class distributions—and whenever sub-networks disagree, the mean network strictly assigns higher log-probability to the true class than the average log-probability of individual sub-networks. Second, for linear regression outputs, the squared error of the mean network is strictly better than the average squared error across sub-networks."
 			],
 			"equation": "expectation",
 			"callout": null
 		},
 		{
 			"id": "worked-example",
-			"title": "Worked example: three hidden units",
+			"title": "Worked example: forward, backward and expectation",
 			"paragraphs": [
-				"Suppose a hidden layer outputs $h = [2.0, -1.0, 4.0]$, we use drop probability $p = 0.5$ (so $1 - p = 0.5$), and the sampled keep mask is $m = [1, 0, 1]$. Multiplying elementwise gives $[2.0, 0.0, 4.0]$, and dividing by $1 - p = 0.5$ yields $\\tilde{h} = [4.0, 0.0, 8.0]$.",
-				"If the upstream gradient arriving at this layer is $\\partial L / \\partial \\tilde{h} = [0.3, 0.7, -0.2]$, multiplying by $m / 0.5$ gives $\\partial L / \\partial h = [0.6, 0.0, -0.4]$. The second unit receives zero gradient; across all 8 equiprobable binary masks for three units, 4 masks have $m_1 = 1$ (outputting $4.0$) and 4 have $m_1 = 0$ (outputting $0.0$), so unit 1's average output is $(4 \\cdot 4.0 + 4 \\cdot 0.0)/8 = 2.0 = h_1$."
+				"Suppose a 3-unit layer produces $h = [2.0, -1.0, 4.0]$ with drop probability $p = 0.5$ (keep probability $1 - p = 0.5$), and the sampled mask is $m = [1, 0, 1]$. Multiplying elementwise gives $[2.0, 0.0, 4.0]$, and dividing by $0.5$ yields $\\tilde{h} = [4.0, 0.0, 8.0]$.",
+				"If the upstream loss gradient arriving at $\\tilde{h}$ is $\\partial L / \\partial \\tilde{h} = [0.3, 0.7, -0.2]$, multiplying by $m / 0.5$ produces $\\partial L / \\partial h = [0.6, 0.0, -0.4]$. Unit 2 gets zero gradient because it was dropped, while units 1 and 3 get scaled by $2\\times$.",
+				"To verify the expectation identity by hand across all $2^3 = 8$ equiprobable masks, focus on unit 1 ($h_1 = 2.0$): exactly 4 masks have $m_1 = 1$ (emitting $4.0$) and 4 have $m_1 = 0$ (emitting $0.0$). Their mean is $(4 \\cdot 4.0 + 4 \\cdot 0.0) / 8 = 2.0 = h_1$. Similarly, unit 2 averages $(4 \\cdot (-2.0) + 4 \\cdot 0)/8 = -1.0$, recovering $h$ identically."
 			],
 			"equation": null,
 			"callout": null
 		},
 		{
-			"id": "training-tricks",
-			"title": "Training details: max-norm, momentum and rates",
+			"id": "optimization-details",
+			"title": "Training details: max-norm constraints and high momentum",
 			"paragraphs": [
-				"Rather than standard L2 weight decay, Hinton et al. enforce a {{maxnorm}} on each hidden unit's incoming weight vector $w$. If an {{sgd}} step pushes $\\|w\\|_2^2$ above $\\ell$ (set to 15 on MNIST), the vector is rescaled back to squared length $\\ell$.",
-				"Because weights cannot explode under this constraint, the authors start MNIST training at a very large learning rate ($\\epsilon_0 = 10.0$, multiplied by 0.998 per epoch) alongside momentum ramping linearly from 0.5 to 0.99 over 500 epochs. They apply 50% dropout to hidden units and 20% dropout to input pixels, while noting that convolutional layers benefit much less from dropout because weight sharing already limits their parameter count."
+				"In Appendix A.1, the authors replace L2 weight decay with a per-unit {{maxnorm}} on each hidden neuron's incoming weight vector $w$: whenever an update pushes $\\|w\\|_2^2 > \\ell$ ($\\ell = 15$ via cross-validation on MNIST), $w$ is divided back onto the sphere $\\|w\\|_2^2 = \\ell$.",
+				"Because weights cannot blow up regardless of step size, training starts with a huge learning rate $\\epsilon_0 = 10.0$ (applied to the average mini-batch gradient over 100 examples) and decays by $f = 0.998$ per epoch across 3,000 epochs, starting from $\\mathcal{N}(0, 0.01)$ weights with zero weight decay.",
+				"To stabilize noisy sub-network gradients, momentum $p_t$ starts at $0.5$, increases linearly to $0.99$ over $T = 500$ epochs, and scales the step by $(1 - p_t)$. When fine-tuning pretrained {{dbn|DBNs or DBMs}} (Appendices A.2 and B.2), the authors switch to a small constant learning rate of $1.0$ and drop the max-norm constraint so fine-tuning preserves pre-trained detectors."
 			],
 			"equation": "maxnorm",
 			"callout": null
 		},
 		{
-			"id": "results",
-			"title": "Experimental results across vision, speech and text",
+			"id": "momentum-and-cnn-setup",
+			"title": "Schedules, CNNs and local response normalization",
 			"paragraphs": [
-				"On {{mnist}} without pre-training, spatial convolutions, or data augmentation, standard backpropagation's best prior result was 160 test errors; 50% hidden dropout with max-norm cuts this to about 130 errors, and adding 20% input dropout reaches about 110 errors (and 79 mean errors when fine-tuning a pre-trained Deep Boltzmann Machine). Visualizing first-layer MNIST weights shows stroke-like {{featdet|detectors}} instead of noisy co-adapted patterns.",
-				"On {{timit}} speech recognition (four 4000-unit hidden layers), phone recognition error improves from 22.7% to 19.7%. On {{cifar}}, adding dropout in a locally connected fourth layer lowers error from 16.6% to 15.6%; on 1000-class {{imagenet}} 2010, adding 50% dropout in the sixth hidden layer cuts test error from 48.6% to 42.4%; and on {{reuters}}, error drops from 31.05% to 29.62%."
+				"The weight update equation from Appendix A.1 ties momentum $p_t$ and decaying step size $\\epsilon_t$ together so late training averages gradients over roughly 100 steps ($1/(1 - 0.99)$) while shrinking step sizes settle into a flat optimum. Even with constant learning rates dropout beats plain backprop, yet high decaying LR + max-norm boosts generalization significantly further.",
+				"Appendices F–H detail how dropout integrates with ReLU CNNs ($\\max(0, z)$, hidden biases initialized to $+1$ so units get positive inputs early) and {{lrn}} ($N=9, \\alpha=0.001, \\beta=0.75$) on CIFAR-10 and ImageNet. Notice why the authors apply dropout mainly to locally-connected or globally-connected top layers rather than convolutional banks: weight sharing across space already slashes parameter count and overfitting in conv layers."
 			],
-			"equation": null,
+			"equation": "momentum",
+			"callout": null
+		},
+		{
+			"id": "results-benchmarks",
+			"title": "Exact benchmark results: MNIST, TIMIT, Reuters, CIFAR-10, ImageNet",
+			"paragraphs": [
+				"On {{mnist}} (tested across 784-800-800-10, 784-1200-1200-10, 784-2000-2000-10, and 784-1200-1200-1200-10), the best prior unaugmented/unpretrained feedforward error was 160/10,000. Adding 50% hidden dropout + max-norm drops errors to ~130, adding 20% visible input dropout drops to ~110, fine-tuning a 784-500-500-2000 DBN improves from 118 to 92 errors, and fine-tuning 5 runs of a 784-500-1000-10 DBM improves from [103, 97, 94, 93, 88] to [83, 79, 78, 78, 77] (mean 79 errors, a record without spatial priors or augmentation).",
+				"On {{timit}} (21 frames of 10ms-strided 25ms log filter banks, 4×4000 hidden layers → 185 softmax HMM states merged to 39 classes + Viterbi decoding), dropout cuts phone error from 22.7% to 19.7%, removing the need for early stopping across 3–5 layers and 2000–4000 units. On {{reuters}} (402,738 docs, 50 topics, 2000 log(1+C) word features, 2000-2000-1000-50 net, 500 epochs), error drops from 31.05% to 29.62%.",
+				"On {{cifar}} (three 64-filter 5×5 conv layers + 3×3 stride-2 pooling + LRN), adding a 4th locally-connected 16×3×3 layer with 50% dropout reduces error from 16.6% to 15.6% (prior best 18.5%). On {{imagenet}} 2010 (224×224 crops + horizontal flips, 5 conv + two 4096-unit globally connected layers + 1000 softmax, 10-crop test), 50% dropout in the 6th layer drops error from 48.6% to 42.4%—beating the 6-model 2010 winner (47.2%) and prior SOTA (45.7%)."
+			],
+			"equation": "lrn",
 			"callout": null
 		},
 		{
 			"id": "limitations",
-			"title": "Limitations and what came next",
+			"title": "Extensions, limitations and what came next",
 			"paragraphs": [
-				"Dropout slows down each epoch and roughly doubles ImageNet training time in the paper's experiments (from two days to four days on a GTX 580 GPU) because noisy sub-networks take longer to converge. Its benefit is concentrated in parameter-heavy fully connected layers rather than shared-weight convolutional filters.",
-				"Follow-up work by Srivastava et al. (2014) formalized dropout across architectures, Wan et al. introduced DropConnect to drop individual weights instead of units, and Ioffe and Szegedy's Batch Normalization later reduced or replaced dropout in many convolutional vision pipelines."
+				"Dropout slows convergence per wall-clock hour—ImageNet training on a single GTX 580 GPU doubled from roughly 2 days without dropout to 4 days with dropout (CIFAR-10 took ~90 minutes)—and requires larger layer widths when keeping 50% of units active. Convolutional layers also benefit far less from standard elementwise dropout because spatially correlated activations route around single dropped pixels.",
+				"The paper itself anticipates several follow-ups: tuning per-unit dropout probabilities on validation data, making dropout probabilities a learned function of the input (creating a combinatorial mixture of experts), and viewing Naive Bayes as an extreme limit of independent feature predictions. Later work produced Srivastava et al.'s (2014) comprehensive JMLR dropout paper, SpatialDropout (Tompson et al., 2015) for conv channels, Variational Dropout, and Batch Normalization—which later replaced dropout in many convolutional vision backbones while dropout remained ubiquitous in Transformers and MLPs."
 			],
 			"equation": null,
-			"callout": null
+			"callout": "Remember to disable dropout at inference: leaving dropout active during evaluation cuts accuracy sharply because predictions become noisy and under-confident."
 		}
 	]
 }

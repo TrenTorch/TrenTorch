@@ -157,7 +157,9 @@ export function readGuide(path: string): PaperGuide {
 		return {
 			id: text(o.id, `prerequisites[${i}].id`, path),
 			title: text(o.title, `prerequisites[${i}].title`, path),
-			revision: text(o.revision, `prerequisites[${i}].revision`, path)
+			revision: text(o.revision, `prerequisites[${i}].revision`, path),
+			context: optionalText(o.context, `prerequisites[${i}].context`, path),
+			sectionId: optionalText(o.sectionId, `prerequisites[${i}].sectionId`, path)
 		};
 	});
 
@@ -242,6 +244,14 @@ export function readGuide(path: string): PaperGuide {
 			callout: optionalText(o.callout, `sections[${i}].callout`, path)
 		};
 	});
+
+	for (const pre of prerequisites) {
+		if (pre.sectionId !== null && !sectionIds.has(pre.sectionId)) {
+			throw new Error(
+				`${path}: prerequisite "${pre.id}" references section "${pre.sectionId}" missing from "sections"`
+			);
+		}
+	}
 
 	return {
 		readMinutes,

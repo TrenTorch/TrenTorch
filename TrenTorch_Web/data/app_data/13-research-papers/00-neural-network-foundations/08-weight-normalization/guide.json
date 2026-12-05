@@ -1,162 +1,177 @@
 {
-	"readMinutes": 9,
+	"readMinutes": 10,
 	"level": "Intermediate",
-	"summary": "Reparameterizing every neuron's weight vector into a scalar length g and an unnormalized direction vector v improves gradient conditioning and speeds up SGD without batch dependencies or runtime overhead.",
-	"problem": "Batch Normalization speeds up training by conditioning gradients, but it couples examples within a mini-batch, adds variance noise that breaks reinforcement learning (DQN), and cannot be applied directly to recurrent LSTM cell states.",
-	"idea": "Express each weight vector w as (g / ||v||) v, decoupling its Euclidean norm g from its direction v/||v||, and optimize g and v directly with SGD—optionally pairing it with data-dependent initialization and mean-only BatchNorm.",
-	"result": "Weight Normalization adds virtually zero runtime slowdown (vs 16% for BatchNorm), cuts CIFAR-10 unaugmented error from 8.43% to 7.31% when paired with mean-only BatchNorm, improves Space Invaders DQN score from 1,779 to 2,179, and accelerates DRAW and Convolutional VAEs.",
+	"summary": "Reparameterizing each neuron's weights into magnitude g and direction v/||v|| improves optimization conditioning and self-stabilizes step sizes deterministically—speeding up CNNs, VAEs, DRAW, and DQN with negligible runtime overhead.",
+	"problem": "Batch Normalization improves gradient conditioning via mini-batch standardization, yet adds compute overhead (~16%), couples examples in a batch, and injects high-kurtosis variance noise that breaks DQN reinforcement learning and LSTM cell states.",
+	"idea": "Write every weight vector w = (g / ||v||) v and optimize g and v directly by SGD, optionally combining data-dependent initialization on a single batch and mean-only BatchNorm (subtracting batch means without dividing by noisy batch std).",
+	"result": "WeightNorm incurs virtually zero speed overhead, cuts unaugmented CIFAR-10 error to 7.31% with mean-only BN (vs 8.43% normal, 8.05% full BN), lowers variance and boosts likelihood in MNIST/CIFAR-10 CVAEs and DRAW, and improves Space Invaders DQN score from 1,779 to 2,179.",
 	"prerequisites": [
 		{
 			"id": "norms",
 			"title": "Euclidean (L2) vector norms",
-			"revision": "The Euclidean norm ||v||₂ of a vector v is √(∑ vⱼ²), measuring its geometric length. Dividing v by ||v||₂ produces a unit-length vector pointing in the exact same direction."
+			"revision": "The L2 norm ||v||₂ = √(∑ vⱼ²) measures a vector's length in Euclidean space. Dividing v by ||v||₂ isolates a unit direction vector independent of scale.",
+			"context": "Exercise 2 computes row_norms(v) across the input axis for an (out, in) weight matrix, which Exercise 1 and 3 use to normalize every row to length g_i.",
+			"sectionId": "the-idea"
 		},
 		{
 			"id": "conditioning",
 			"title": "Hessian conditioning & natural gradients",
-			"revision": "When different parameter directions have wildly different curvatures, first-order gradient descent zig-zags slowly along narrow valleys. Reparameterizing a model changes the gradient geometry without changing the set of representable functions."
+			"revision": "First-order SGD stalls on objectives with high Hessian condition number (pathological curvature). Changing parameter coordinates can whiten gradients and mimic natural-gradient conditioning without inverting large Fisher matrices.",
+			"context": "Section 2.1 derives how WeightNorm scales gradients by g/||v|| and projects out the radial component along w (often a top eigenvector of gradient covariance), bringing gradient covariance closer to identity.",
+			"sectionId": "gradient-geometry"
 		},
 		{
 			"id": "batchnorm",
 			"title": "Batch Normalization",
-			"revision": "BatchNorm standardizes pre-activations across each mini-batch using batch mean and variance. That adds stochastic noise and prevents direct use on batch size 1, DQN, or LSTM states."
+			"revision": "BatchNorm centers and scales pre-activations using mini-batch mean and variance, adding stochasticity and cross-example coupling. That variance noise destabilizes RL value networks and tiny batches.",
+			"context": "Section 2.2 proves WeightNorm equals BatchNorm on a single layer with whitened inputs, while Section 4 introduces mean-only BatchNorm to pair activation centering with WeightNorm.",
+			"sectionId": "relation-to-bn-and-mean-only"
 		},
 		{
 			"id": "projection",
 			"title": "Orthogonal vector projection",
-			"revision": "Subtracting the component along unit vector ŵ = w/||w|| from a vector u gives (I - ŵŵᵀ)u, which is guaranteed to be perpendicular to w. By Pythagoras, adding a perpendicular step always increases vector norm."
+			"revision": "Matrix M_w = I - w wᵀ / ||w||² removes any vector component parallel to w, leaving a vector orthogonal to w. By the Pythagorean theorem, adding a perpendicular step strictly increases vector length.",
+			"context": "Equation (4) shows ∇_v L = (g/||v||) M_w ∇_w L is always perpendicular to v, causing ||v|| to self-stabilize upward whenever gradients are overly noisy.",
+			"sectionId": "gradient-geometry"
 		}
 	],
 	"glossary": {
 		"wn": {
 			"term": "Weight Normalization",
 			"abbr": null,
-			"definition": "The reparameterization w = (g / ||v||) v separating a neuron's weight norm g from its direction vector v.",
-			"why": "Improves optimization conditioning deterministically without coupling examples in a mini-batch."
+			"definition": "Reparameterizing each neuron's weight vector w as (g / ||v||₂) v and optimizing g and v directly via backpropagation.",
+			"why": "Speeds up SGD deterministically without cross-example dependencies."
 		},
 		"batchnorm": {
 			"term": "Batch Normalization",
 			"abbr": null,
-			"definition": "Standardizing each neuron's pre-activations using the mean and variance computed across the current mini-batch.",
-			"why": "Inspired WeightNorm, which avoids BatchNorm's mini-batch dependencies and variance noise."
+			"definition": "Normalizing each feature over the mini-batch mean and variance.",
+			"why": "Inspired WeightNorm; equivalent to WeightNorm for a single layer with whitened inputs."
 		},
 		"row_norm": {
 			"term": "Row norm",
 			"abbr": null,
-			"definition": "The L2 norm ||v_i||₂ computed across the input-feature axis for each output neuron row i of a linear weight matrix.",
-			"why": "Each output neuron has its own direction vector v_i and scalar scale g_i."
+			"definition": "The Euclidean norm ||v_i||₂ summed over the input dimension for each output neuron row i.",
+			"why": "Normalizes each neuron's direction independently."
 		},
 		"ortho": {
-			"term": "Orthogonal projection",
+			"term": "Orthogonal projection (M_w)",
 			"abbr": null,
-			"definition": "The matrix M_w = I - w wᵀ / ||w||² that strips away the component of a gradient parallel to w.",
-			"why": "Keeps updates ∇_v L perpendicular to v, causing ||v|| to self-stabilize automatically when gradients are noisy."
+			"definition": "The matrix M_w = I - w wᵀ / ||w||² projecting gradients onto the subspace perpendicular to w.",
+			"why": "Eliminates gradient noise along w and guarantees ||v|| grows self-stabilizingly under noisy SGD."
 		},
 		"datainit": {
 			"term": "Data-dependent initialization",
 			"abbr": null,
-			"definition": "Initializing g_i = 1 / σ[t] and b_i = -μ[t] / σ[t] using one forward pass over a single training mini-batch after sampling v ~ N(0, 0.05).",
-			"why": "Gives WeightNorm the zero-mean, unit-variance starting activations of BatchNorm without computing batch stats during training."
+			"definition": "Sampling v ~ N(0, 0.05) and setting g = 1/σ[t] and b = -μ[t]/σ[t] using one forward pass over a single mini-batch before training starts.",
+			"why": "Gives WeightNorm clean zero-mean unit-variance starting activations like BatchNorm without ongoing batch coupling."
 		},
 		"meanonly": {
 			"term": "Mean-only Batch Normalization",
 			"abbr": null,
-			"definition": "Subtracting the mini-batch mean μ[t] (and tracking a running mean for test time) without dividing by the mini-batch standard deviation.",
-			"why": "Combining mean-only BN with WeightNorm eliminates high-kurtosis variance noise and achieves state-of-the-art 7.31% CIFAR-10 error without augmentation."
+			"definition": "Subtracting the mini-batch pre-activation mean μ[t] (and tracking a running mean for test time) without dividing by mini-batch standard deviation.",
+			"why": "Avoids high-kurtosis variance division noise while centering gradients, yielding 7.31% CIFAR-10 error when paired with WeightNorm."
 		},
 		"whitened": {
 			"term": "Whitened inputs",
 			"abbr": null,
-			"definition": "Inputs whose features are independent with zero mean and unit variance, making σ[w·x] = ||w||.",
-			"why": "For a single layer with whitened inputs, WeightNorm is mathematically equivalent to BatchNorm."
-		},
-		"dqn": {
-			"term": "DQN",
-			"abbr": "Deep Q-Network",
-			"definition": "A deep reinforcement learning algorithm approximating action-value functions on Atari games using experience replay.",
-			"why": "BatchNorm's mini-batch noise destabilizes DQN, whereas deterministic WeightNorm boosts scores across Atari games."
-		},
-		"draw": {
-			"term": "DRAW",
-			"abbr": "Deep Recurrent Attention Writer",
-			"definition": "A recurrent LSTM-based variational autoencoder that sequentially generates images on MNIST.",
-			"why": "WeightNorm accelerates DRAW cleanly because it normalizes weights rather than recurrent cell states."
-		},
-		"cvae": {
-			"term": "CVAE",
-			"abbr": "Convolutional Variational Autoencoder",
-			"definition": "A generative latent-variable model using convolutional ResNet blocks for encoder q(z|x) and decoder p(x|z).",
-			"why": null
+			"definition": "Uncorrelated features with zero mean and unit variance, making σ[v·x] = ||v|| exactly.",
+			"why": "Links WeightNorm directly to BatchNorm on single layers."
 		},
 		"conditioning": {
 			"term": "Conditioning (Hessian)",
 			"abbr": null,
-			"definition": "The ratio of steepest to flattest curvature directions of the loss surface; poorly conditioned objectives cause slow zig-zagging in SGD.",
-			"why": "Decoupling weight length from direction improves conditioning without computing second-order Hessians."
+			"definition": "Curvature balance across parameter directions; poor conditioning forces SGD to zig-zag with tiny learning rates.",
+			"why": null
 		},
 		"cifar": {
 			"term": "CIFAR-10",
 			"abbr": "Canadian Institute for Advanced Research 10-class dataset",
-			"definition": "50,000 train and 10,000 test 32×32 color images across 10 object categories, evaluated here without data augmentation.",
+			"definition": "50,000 train and 10,000 test 32×32 color images across 10 classes, tested without augmentation using ConvPool-CNN-C.",
 			"why": null
+		},
+		"cvae": {
+			"term": "CVAE",
+			"abbr": "Convolutional Variational Autoencoder",
+			"definition": "Deep ResNet-based generative encoder-decoder maximizing a marginal log-likelihood lower bound on MNIST and CIFAR-10.",
+			"why": null
+		},
+		"draw": {
+			"term": "DRAW",
+			"abbr": "Deep Recurrent Attention Writer",
+			"definition": "Recurrent LSTM variational autoencoder that sequentially paints MNIST digits.",
+			"why": "WeightNorm applies directly to DRAW's LSTM weights without normalizing additive memory cells."
+		},
+		"dqn": {
+			"term": "DQN",
+			"abbr": "Deep Q-Network",
+			"definition": "Deep reinforcement learning agent trained on Atari 2600 games using experience replay.",
+			"why": "BatchNorm failed on DQN due to batch variance noise, whereas WeightNorm improved scores."
 		}
 	},
 	"symbols": {
 		"w": {
 			"name": "Effective weight vector",
 			"tex": "\\mathbf{w}_i",
-			"meaning": "Row i of weight matrix W constructed from g_i and v_i.",
+			"meaning": "Row i of weight matrix W reconstructed from g_i and v_i, with ||w_i|| = |g_i|.",
 			"shape": "vector, length in (W is out × in)",
-			"analogy": "Actual arrow combining length and pointing direction."
+			"analogy": "Actual neuron weights combining direction and magnitude."
 		},
 		"v": {
-			"name": "Direction parameter",
+			"name": "Direction vector",
 			"tex": "\\mathbf{v}_i",
-			"meaning": "Unnormalized parameter vector setting the direction of neuron i's weights.",
+			"meaning": "Unnormalized vector parameter setting direction of w_i.",
 			"shape": "vector, length in (V is out × in)",
-			"analogy": "Compass needle whose length does not change the effective weight."
+			"analogy": "Steering wheel whose length is absorbed by normalization."
 		},
 		"g": {
-			"name": "Magnitude parameter",
+			"name": "Length parameter",
 			"tex": "g_i",
-			"meaning": "Learnable scalar setting the exact Euclidean norm ||w_i||.",
+			"meaning": "Learnable scalar setting the exact L2 length of row i.",
 			"shape": "scalar (vector g of length out)",
-			"analogy": "Dedicated length slider decoupled from the compass."
+			"analogy": "Dedicated gain slider independent of v."
 		},
 		"L": {
-			"name": "Training loss",
+			"name": "Loss objective",
 			"tex": "L",
-			"meaning": "Scalar objective differentiated to update g and v.",
+			"meaning": "Scalar training loss differentiated with respect to g and v.",
 			"shape": "scalar",
-			"analogy": "Error signal guiding optimization."
+			"analogy": "Error signal guiding updates."
 		},
 		"Mw": {
 			"name": "Orthogonal projector",
 			"tex": "M_w",
-			"meaning": "Projection matrix I - w wᵀ / ||w||² removing radial components.",
+			"meaning": "Matrix I - w wᵀ / ||w||² projecting gradients perpendicular to w.",
 			"shape": "matrix, in × in",
-			"analogy": "Filter keeping only sideways steering updates."
+			"analogy": "Filter removing noisy updates parallel to the weight vector."
 		},
 		"x": {
 			"name": "Layer input",
 			"tex": "x",
-			"meaning": "Input batch entering the linear layer.",
+			"meaning": "Input mini-batch of shape (N, in).",
 			"shape": "matrix, N × in",
-			"analogy": "Batch of feature vectors."
+			"analogy": "Batch of incoming feature vectors."
 		},
 		"b": {
 			"name": "Bias vector",
 			"tex": "b",
-			"meaning": "Additive bias per output unit.",
+			"meaning": "Learnable additive offset per output unit.",
 			"shape": "vector, length out",
-			"analogy": "Baseline offset per neuron."
+			"analogy": "Baseline shift per neuron."
 		},
 		"y": {
 			"name": "Linear pre-activation",
 			"tex": "y",
-			"meaning": "Affine output x Wᵀ + b before nonlinearity.",
+			"meaning": "Output x Wᵀ + b before nonlinearity.",
 			"shape": "matrix, N × out",
-			"analogy": "Weighted responses ready for activation."
+			"analogy": "Weighted responses entering activation."
+		},
+		"t": {
+			"name": "Pre-activation scalar",
+			"tex": "t",
+			"meaning": "Dot product w · x before mean-only BN or data-dependent init.",
+			"shape": "scalar (batch vector)",
+			"analogy": "Raw projection prior to centering."
 		}
 	},
 	"equations": {
@@ -164,84 +179,93 @@
 			"number": 1,
 			"caption": "Weight normalization reparameterization",
 			"tex": "\\htmlClass{s-w}{\\mathbf{w}_i} = \\frac{\\htmlClass{s-g}{g_i}}{\\|\\htmlClass{s-v}{\\mathbf{v}_i}\\|_2}\\,\\htmlClass{s-v}{\\mathbf{v}_i}, \\qquad \\|\\htmlClass{s-v}{\\mathbf{v}_i}\\|_2 = \\sqrt{\\sum_j v_{ij}^2}",
-			"plain": "Normalize each parameter vector by its Euclidean norm and multiply by its learned scalar length.",
+			"plain": "Normalize each parameter vector by its Euclidean norm and scale by its learned magnitude.",
 			"symbols": ["w", "g", "v"],
-			"inPaper": "Every output unit i has its own vector v_i and scalar g_i, fixing ||w_i|| = |g_i| independent of ||v_i||. The authors also tested log-scale g = exp(s), but learning g directly was slightly faster to optimize with identical final accuracy."
+			"inPaper": "Equation (2) fixes ||w_i|| = |g_i| independent of v_i. The authors also tested log-scale g = exp(s), which gave identical final accuracy while optimizing slightly slower than direct scalar g. Crucially, gradients backpropagate through ||v_i||₂ rather than normalizing post-step."
 		},
 		"gradients": {
 			"number": 2,
-			"caption": "Gradients for magnitude and direction",
+			"caption": "Decoupled orthogonal gradients",
 			"tex": "\\nabla_{\\htmlClass{s-g}{g}} \\htmlClass{s-L}{L} = \\frac{\\nabla_{\\htmlClass{s-w}{\\mathbf{w}}} \\htmlClass{s-L}{L} \\cdot \\htmlClass{s-v}{\\mathbf{v}}}{\\|\\htmlClass{s-v}{\\mathbf{v}}\\|}, \\qquad \\nabla_{\\htmlClass{s-v}{\\mathbf{v}}} \\htmlClass{s-L}{L} = \\frac{\\htmlClass{s-g}{g}}{\\|\\htmlClass{s-v}{\\mathbf{v}}\\|}\\,\\htmlClass{s-Mw}{M_w}\\,\\nabla_{\\htmlClass{s-w}{\\mathbf{w}}} \\htmlClass{s-L}{L}",
-			"plain": "The scalar length gradient measures alignment with v, while the vector gradient scales by g over ||v|| and projects perpendicular to w.",
+			"plain": "Scale the direction gradient by g over ||v|| and project it orthogonal to the current weight vector.",
 			"symbols": ["g", "L", "w", "v", "Mw"],
-			"inPaper": "Here M_w = I - w wᵀ / ||w||² projects out noise along w (often the top eigenvector of gradient covariance). Because ∇_v L is orthogonal to v, under plain SGD ||v|| grows monotonically by Pythagoras whenever gradients are noisy, automatically shrinking the effective step g/||v||."
+			"inPaper": "Equations (3) and (4) show M_w = I - w wᵀ / ||w||² removes radial covariance noise along w and guarantees Δv ⟂ v under SGD, so ||v_new|| = √(1 + c²)||v|| ≥ ||v||—automatically damping effective step sizes if learning rates are large."
 		},
-		"linear": {
+		"datainit": {
 			"number": 3,
-			"caption": "Weight-normalized linear layer",
-			"tex": "\\htmlClass{s-y}{y} = \\htmlClass{s-x}{x}\\,W^\\top + \\htmlClass{s-b}{b}, \\qquad W_i = \\frac{\\htmlClass{s-g}{g_i}}{\\|\\htmlClass{s-v}{\\mathbf{v}_i}\\|}\\,\\htmlClass{s-v}{\\mathbf{v}_i}",
-			"plain": "Construct each row of the weight matrix via weight normalization, then evaluate the standard affine map.",
-			"symbols": ["y", "x", "b", "g", "v"],
-			"inPaper": "Weight normalization does not alter the set of functions a linear or conv layer can compute—only how gradients move over parameters. Unlike BatchNorm, it adds no cross-example dependencies and runs identically in training and inference."
+			"caption": "Data-dependent initialization",
+			"tex": "\\htmlClass{s-t}{t} = \\frac{\\htmlClass{s-v}{\\mathbf{v}} \\cdot \\htmlClass{s-x}{x}}{\\|\\htmlClass{s-v}{\\mathbf{v}}\\|}, \\qquad \\htmlClass{s-g}{g} \\leftarrow \\frac{1}{\\sigma[\\htmlClass{s-t}{t}]}, \\qquad \\htmlClass{s-b}{b} \\leftarrow \\frac{-\\mu[\\htmlClass{s-t}{t}]}{\\sigma[\\htmlClass{s-t}{t}]}",
+			"plain": "Run one initial mini-batch with unit-length weights and set g and b so every layer starts with zero mean and unit variance.",
+			"symbols": ["t", "v", "x", "g", "b"],
+			"inPaper": "Equations (5) and (6): after sampling v ~ N(0, 0.05), a single forward pass initializes g and b layer-by-layer just like BatchNorm once at epoch 0, with zero batch dependency during actual training."
+		},
+		"meanonly": {
+			"number": 4,
+			"caption": "Mean-only BatchNorm and linear forward",
+			"tex": "\\htmlClass{s-y}{y} = \\htmlClass{s-x}{x}\\,W^\\top + \\htmlClass{s-b}{b}, \\qquad \\tilde{t} = t - \\mu[t] + \\htmlClass{s-b}{b}, \\qquad \\nabla_t \\htmlClass{s-L}{L} = \\nabla_{\\tilde{t}} \\htmlClass{s-L}{L} - \\mu[\\nabla_{\\tilde{t}} \\htmlClass{s-L}{L}]",
+			"plain": "Evaluate the linear layer with weight-normalized W, and optionally subtract mini-batch means without dividing by noisy batch standard deviations.",
+			"symbols": ["y", "x", "b", "L"],
+			"inPaper": "Equations (7) and (8): because WeightNorm already controls scale, subtracting only the mini-batch mean (and tracking its running mean for test time) centers both activations and gradients with lightweight, near-Gaussian noise instead of BatchNorm's heavy-tailed variance noise."
 		}
 	},
 	"sections": [
 		{
 			"id": "the-problem",
-			"title": "The problem: batch coupling and high overhead",
+			"title": "The problem: curved optimization without batch noise",
 			"paragraphs": [
-				"First-order gradient descent slows to a crawl when the Hessian of the loss has poor {{conditioning}}. {{batchnorm}} fixes much of that curvature by standardizing neuron pre-activations across each mini-batch, approximating a whitened natural gradient.",
-				"However, BatchNorm introduces dependencies between examples in a mini-batch and injects variance noise. That breaks down in small-batch training, recurrent LSTM cell states, and reinforcement learning algorithms like {{dqn}}—plus it adds measurable compute and memory overhead."
+				"First-order optimization struggles when the loss Hessian exhibits high {{conditioning|condition numbers}}. Explicitly inverting Fisher curvature matrices (like KFAC or natural gradient) works well yet adds heavy linear-algebra cost.",
+				"{{batchnorm}} achieves approximate natural-gradient conditioning cheaply by standardizing pre-activations across each mini-batch—yet introduces cross-example dependencies, slows training (~16% in the authors' ConvNet setup), and injects high-kurtosis variance noise that destabilizes reinforcement learning ({{dqn}}) and harms recurrent LSTM cells."
 			],
 			"equation": null,
 			"callout": null
 		},
 		{
 			"id": "the-idea",
-			"title": "The core idea: decouple weight length from direction",
+			"title": "The core idea: separate weight length from direction",
 			"paragraphs": [
-				"Salimans and Kingma reparameterize each neuron's incoming weight vector $w_i$ (row $i$ of weight matrix $W$ of shape $(\\text{out}, \\text{in})$) into a scalar magnitude $g_i$ and a direction vector $v_i$ via $w_i = \\frac{g_i}{\\|v_i\\|_2} v_i$. Crucially, unlike older weight-projection tricks that normalize $w$ after an SGD step, training differentiates directly through this formula.",
-				"In the special case of a single layer whose inputs are {{whitened}} (zero mean, unit variance, uncorrelated), pre-activation variance equals $\\|w\\|^2$, so WeightNorm matches BatchNorm's variance scaling exactly. Because CNNs have far fewer weights than spatial activations, normalizing weights is also much cheaper."
+				"Salimans and Kingma reparameterize each neuron's $k$-dimensional weight vector $w_i$ (row $i$ of an (out, in) linear weight matrix) into a scalar magnitude $g_i$ and a direction vector $v_i$ via $w_i = \\frac{g_i}{\\|v_i\\|_2} v_i$, fixing $\\|w_i\\|_2 = |g_i|$ independent of $\\|v_i\\|_2$.",
+				"Earlier weight-scaling papers normalized $w$ after taking a gradient step on $w$. By contrast, {{wn}} writes $w(g, v)$ inside the forward graph and runs SGD directly on $g$ and $v$. Notice that on a single layer whose inputs are {{whitened}} ($\\mu = 0$, identity covariance), $\\sigma[v \\cdot x] = \\|v\\|_2$, making WeightNorm mathematically identical to BatchNorm—at far lower cost in ConvNets since weights are much fewer than spatial activations."
 			],
 			"equation": "reparam",
-			"callout": "Normalize along axis 1 (over input features) for a weight matrix of shape (out, in), not axis 0—each output unit has its own weight vector norm."
+			"callout": "Compute row norms across axis 1 (over input features) for an (out, in) weight matrix, then broadcast g[:, None] across rows."
 		},
 		{
 			"id": "gradient-geometry",
-			"title": "Why gradients self-stabilize under WeightNorm",
+			"title": "Gradient geometry: orthogonal projection and self-stabilization",
 			"paragraphs": [
-				"Differentiating $w = (g/\\|v\\|)v$ splits the update cleanly: $g$ moves along the radial projection $\\nabla_w L \\cdot (v/\\|v\\|)$, while $v$ receives $\\frac{g}{\\|v\\|} M_w \\nabla_w L$, where $M_w = I - w w^\\top / \\|w\\|^2$ is the {{ortho}} removing any component along $w$.",
-				"Because $\\Delta v$ is perpendicular to $v$, the Pythagorean theorem guarantees $\\|v_{\\text{new}}\\| = \\sqrt{1 + c^2}\\|v\\| \\ge \\|v\\|$ under plain SGD. If the learning rate is too large and gradients are noisy ($c$ large), $\\|v\\|$ automatically grows, shrinking $g/\\|v\\|$ until the effective step size stabilizes."
+				"Differentiating $w = (g/\\|v\\|)v$ reveals two clean effects. First, $\\nabla_v L = \\frac{g}{\\|v\\|} M_w \\nabla_w L$ multiplies by the {{ortho}} $M_w = I - w w^\\top / \\|w\\|^2$, projecting out any gradient component parallel to $w$ (which empirically aligns near the top eigenvector of gradient covariance $C$, whitening $D = (g^2/\\|v\\|^2) M_w C M_w$).",
+				"Second, because $\\Delta v \\propto \\nabla_v L$ is strictly orthogonal to $v$, Pythagoras guarantees $\\|v'\\| = \\sqrt{1 + c^2}\\|v\\| \\ge \\|v\\|$ (where $c = \\|\\Delta v\\|/\\|v\\|$) under plain SGD. If the learning rate is too high and gradients are noisy ($c$ large), $\\|v\\|$ grows rapidly, automatically shrinking the step multiplier $g/\\|v\\|$ until effective updates stabilize—making WeightNorm tolerant of a 10× wider LR range (0.003 vs 0.0003 on CIFAR-10)."
 			],
 			"equation": "gradients",
 			"callout": null
 		},
 		{
-			"id": "linear-layer-and-datainit",
-			"title": "Linear layers, data-dependent init and mean-only BN",
+			"id": "relation-to-bn-and-mean-only",
+			"title": "Data-dependent initialization and mean-only BatchNorm",
 			"paragraphs": [
-				"Implementing a weight-normalized linear layer simply constructs $W$ row-by-row from $v$ and $g$, then computes $x W^\\top + b$. Unlike BatchNorm, there are no running buffers and training and inference run the same code.",
-				"Because WeightNorm only controls weight norms—not initial activation scales across deep layers—the authors propose {{datainit}}: sample $v \\sim \\mathcal{N}(0, 0.05)$ and run one mini-batch forward pass, setting $g \\leftarrow 1/\\sigma[t]$ and $b \\leftarrow -\\mu[t]/\\sigma[t]$ layer by layer. To also center activations during training without high-kurtosis variance division noise, they test {{meanonly}}: subtract the batch mean $\\mu[t]$ (and track its running average for test time)."
+				"Because WeightNorm fixes weight norms rather than input activation scales, deep feedforward nets still need good startup scaling. Section 3 introduces {{datainit}}: sample $v \\sim \\mathcal{N}(0, 0.05)$, run one forward pass on a single mini-batch $X$ with unit weights $t = (v\\cdot x)/\\|v\\|$, and initialize $g \\leftarrow 1/\\sigma[t]$ and $b \\leftarrow -\\mu[t]/\\sigma[t]$ layer-by-layer (only at startup; RNNs/LSTMs fall back to standard init).",
+				"Even with WeightNorm, activation means still depend on $v$. Section 4 therefore proposes {{meanonly}}: subtract the mini-batch mean $\\mu[t]$ (tracking a running mean for test time) without dividing by $\\sigma[t]$, which also centers backpropagated gradients $\\nabla_t L - \\mu[\\nabla_{\\tilde{t}} L]$. Unlike full BatchNorm's heavy-tailed variance ratio noise, $\\mu[t]$ noise is nearly Gaussian by the Central Limit Theorem."
 			],
-			"equation": "linear",
-			"callout": "Data-dependent initialization still needs one mini-batch pass and only works on feedforward/convolutional layers; for RNNs and LSTMs, fall back to standard initialization."
+			"equation": "datainit",
+			"callout": "Data-dependent init requires one feedforward batch pass and cannot be applied to recurrent loops; use standard init on RNNs/LSTMs."
 		},
 		{
-			"id": "worked-example",
-			"title": "Worked example: a 2-output, 3-input linear layer",
+			"id": "linear-layer-and-worked-example",
+			"title": "Linear layers and worked example",
 			"paragraphs": [
-				"Let $v = [[3.0, 4.0, 0.0], [1.0, 2.0, 2.0]]$ (shape $2 \\times 3$), $g = [10.0, 6.0]$, and $b = [0.5, -1.0]$. First compute the {{row_norm|row norms}}: $\\|v_1\\|_2 = \\sqrt{3^2 + 4^2 + 0^2} = 5.0$ and $\\|v_2\\|_2 = \\sqrt{1^2 + 2^2 + 2^2} = 3.0$.",
-				"Scaling each unit direction by $g_i$ gives $W_1 = (10.0/5.0)[3, 4, 0] = [6.0, 8.0, 0.0]$ (norm 10) and $W_2 = (6.0/3.0)[1, 2, 2] = [2.0, 4.0, 4.0]$ (norm 6). For input $x = [[1.0, 0.5, -1.0]]$, $x W^\\top + b = [6(1) + 8(0.5) + 0 + 0.5, \\; 2(1) + 4(0.5) + 4(-1) - 1.0] = [10.5, -1.0]$."
+				"Implementing a weight-normalized linear layer builds $W$ via g[:, None] * v / row_norms(v)[:, None] and computes $y = x W^\\top + b$. Both training and inference run the exact same deterministic code (when not paired with mean-only BN).",
+				"Worked example: take $v = [[3.0, 4.0, 0.0], [1.0, 2.0, 2.0]]$ ((2, 3)), $g = [10.0, 6.0]$, and $b = [0.5, -1.0]$. The {{row_norm|row norms}} are $\\|v_0\\|_2 = \\sqrt{9 + 16 + 0} = 5.0$ and $\\|v_1\\|_2 = \\sqrt{1 + 4 + 4} = 3.0$. Rescaling gives $W_0 = (10/5)[3, 4, 0] = [6.0, 8.0, 0.0]$ and $W_1 = (6/3)[1, 2, 2] = [2.0, 4.0, 4.0]$. On input $x = [[1.0, 0.5, -1.0]]$, $y = [6(1) + 8(0.5) + 0 + 0.5, \\; 2(1) + 4(0.5) + 4(-1) - 1.0] = [10.5, -1.0]$."
 			],
-			"equation": null,
+			"equation": "meanonly",
 			"callout": null
 		},
 		{
 			"id": "results",
-			"title": "Experimental results across vision, VAEs, DRAW and RL",
+			"title": "Experimental results across vision, VAEs, DRAW and DQN",
 			"paragraphs": [
-				"On {{cifar}} without data augmentation (using a modified 9-layer ConvPool-CNN-C with Adam for 200 epochs), BatchNorm was 16% slower per step while WeightNorm had negligible overhead. Test errors were 8.43% (normal), 8.46% (WeightNorm), 8.05% (BatchNorm), and a state-of-the-art 7.31% for WeightNorm + mean-only BatchNorm.",
-				"On {{cvae|CVAEs}} (MNIST and CIFAR-10), WeightNorm achieves higher marginal log-likelihood lower bounds with tighter seed variance. On {{draw}} (MNIST), where BatchNorm hurts LSTM cell states, WeightNorm speeds up convergence cleanly. On Atari {{dqn}}—where BatchNorm failed without impractically huge batches—WeightNorm improves max evaluation scores on Enduro (1,448 vs 1,250), Seaquest (7,375 vs 7,188), and Space Invaders (2,179 vs 1,779), while nearly matching normal on Breakout (403 vs 410)."
+				"On unaugmented {{cifar}} (modified 9-layer ConvPool-CNN-C with ZCA whitening, $\\sigma=0.15$ Gaussian noise, leaky ReLU, batch size 100, Adam for 200 epochs—decayed after epoch 100), full BatchNorm ran ~16% slower per step while WeightNorm had zero slowdown. Test errors were 8.43% (normal param, LR 0.0003), 8.46% (WeightNorm, LR 0.003), 8.52% (mean-only BN alone), 8.05% (full BN), and a state-of-the-art 7.31% (WeightNorm + mean-only BN).",
+				"On {{cvae|Convolutional VAEs}} with ResNet blocks (Adamax $\\alpha=0.002$ + Polyak averaging) on MNIST and CIFAR-10, WeightNorm achieves higher test marginal log-likelihood lower bounds and tighter random-seed variance. On {{draw}} (MNIST), where BatchNorm harms LSTM memory cells, WeightNorm directly accelerates convergence.",
+				"On Atari {{dqn}} (batch size 64, Adamax, momentum 0.5, LR 0.0003 vs 0.0001), where BatchNorm diverged without huge batches, WeightNorm improves evaluation scores on Enduro (1,448 vs 1,250), Seaquest (7,375 vs 7,188), and Space Invaders (2,179 vs 1,779), while matching normal on Breakout (403 vs 410)."
 			],
 			"equation": null,
 			"callout": null
@@ -250,8 +274,8 @@
 			"id": "limitations",
 			"title": "Limitations and what came next",
 			"paragraphs": [
-				"WeightNorm alone does not center activations (unlike BatchNorm or LayerNorm), so deep feedforward nets still need careful or data-dependent initialization to start in a healthy regime, and pure WeightNorm trails BatchNorm on CIFAR-10 unless paired with mean-only BatchNorm.",
-				"WeightNorm later became standard in WaveNet, generative audio/flow models, and Spectral Normalization (Miyato et al., 2018, which constrains matrix spectral norm instead of vector L2 norm) for stabilizing GAN discriminators."
+				"Pure WeightNorm neither centers activations nor matches full BatchNorm's test accuracy on CIFAR-10 without adding mean-only BatchNorm, and its data-dependent initialization cannot handle RNNs. Moreover, under adaptive optimizers like Adam or momentum, the strict Pythagorean norm-growth guarantee only holds qualitatively.",
+				"WeightNorm found wide adoption in generative audio and flow models (WaveNet, Glow), RL policies, and inspired Spectral Normalization (Miyato et al., 2018, bounding the largest singular value of weight matrices) for stabilizing GAN training."
 			],
 			"equation": null,
 			"callout": null
