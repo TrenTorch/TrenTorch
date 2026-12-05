@@ -1,0 +1,228 @@
+{
+	"readMinutes": 18,
+	"level": "Beginner",
+	"summary": "Randomly switching off half the hidden units during training makes a network overfit far less.",
+	"problem": "Big nets memorise small datasets.",
+	"idea": "Drop each hidden unit with probability 0.5.",
+	"result": "Gains on digits, speech and object recognition.",
+	"prerequisites": [
+		{
+			"id": "overfitting",
+			"title": "Overfitting & generalization",
+			"revision": "A model that scores well on training data but badly on new data has memorised instead of learned. Regularization fights this."
+		},
+		{
+			"id": "backprop",
+			"title": "Feed-forward nets & backprop",
+			"revision": "Layers of weighted sums plus a nonlinearity. Backprop passes the error backwards to update each weight."
+		},
+		{
+			"id": "bernoulli",
+			"title": "Bernoulli distribution",
+			"revision": "A weighted coin: 1 with probability p, otherwise 0. Dropout flips one per unit."
+		},
+		{
+			"id": "ensembles",
+			"title": "Ensembles & model averaging",
+			"revision": "Averaging several models' predictions usually beats any single model."
+		}
+	],
+	"glossary": {
+		"overfitting": {
+			"term": "Overfitting",
+			"abbr": null,
+			"definition": "The model memorises its training examples, noise included, so it does badly on new data.",
+			"why": "The problem dropout reduces."
+		},
+		"coadapt": {
+			"term": "Co-adaptation",
+			"abbr": null,
+			"definition": "Units that only work as a team. Each patches the others' mistakes, so none learns anything useful alone.",
+			"why": null
+		},
+		"featdet": {
+			"term": "Feature detector",
+			"abbr": null,
+			"definition": "A hidden unit that switches on for one pattern in the input, such as an edge or a sound.",
+			"why": null
+		},
+		"hidden": {
+			"term": "Hidden unit",
+			"abbr": null,
+			"definition": "A neuron in a middle layer. Neither an input nor an output.",
+			"why": null
+		},
+		"feedfwd": {
+			"term": "Feedforward network",
+			"abbr": null,
+			"definition": "Information flows one way, from input to output, with no loops.",
+			"why": null
+		},
+		"heldout": {
+			"term": "Held-out data",
+			"abbr": null,
+			"definition": "Examples kept out of training and used only to measure how well the model generalises.",
+			"why": null
+		},
+		"ensemble": {
+			"term": "Ensemble",
+			"abbr": null,
+			"definition": "Many models whose predictions are averaged. Usually more accurate, but costly to train and run.",
+			"why": "Dropout acts like a huge ensemble at the price of one network."
+		},
+		"bernoulli": {
+			"term": "Bernoulli distribution",
+			"abbr": null,
+			"definition": "A random yes/no outcome: 1 with probability p, otherwise 0. A weighted coin flip.",
+			"why": null
+		},
+		"hadamard": {
+			"term": "Elementwise product (⊙)",
+			"abbr": null,
+			"definition": "Multiply two vectors entry by entry. Entry j of the result is a[j] × b[j].",
+			"why": null
+		},
+		"mnist": {
+			"term": "MNIST",
+			"abbr": "Modified National Institute of Standards and Technology",
+			"definition": "70,000 small images of handwritten digits. The classic first image benchmark.",
+			"why": null
+		},
+		"timit": {
+			"term": "TIMIT",
+			"abbr": "Texas Instruments and MIT",
+			"definition": "Recordings of many speakers reading sentences, labelled sound by sound. A standard speech benchmark.",
+			"why": null
+		},
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "Train by nudging weights a little after each small batch, in the direction that lowers the error.",
+			"why": null
+		},
+		"regul": {
+			"term": "Regularization",
+			"abbr": null,
+			"definition": "Any technique that stops a model fitting its training data too tightly.",
+			"why": null
+		},
+		"weights": {
+			"term": "Weights",
+			"abbr": null,
+			"definition": "The numbers a network learns. Every connection between two units has one.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"y": {
+			"name": "Layer activations",
+			"tex": "y",
+			"meaning": "What the hidden units output before dropout.",
+			"shape": "vector, length n",
+			"analogy": "Everyone in the room, speaking."
+		},
+		"r": {
+			"name": "Mask",
+			"tex": "r_j",
+			"meaning": "One 0 or 1 per unit. 1 keeps the unit, 0 silences it.",
+			"shape": "vector, length n",
+			"analogy": "The coin flips deciding who may speak."
+		},
+		"p": {
+			"name": "Keep probability",
+			"tex": "p",
+			"meaning": "Chance a unit is kept on a training step. The paper uses 0.5.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "How biased the coin is."
+		},
+		"yt": {
+			"name": "Thinned activations",
+			"tex": "\\tilde{y}",
+			"meaning": "Activations after masking. Dropped units are exactly 0.",
+			"shape": "vector, length n",
+			"analogy": "Only those who passed the coin flip."
+		},
+		"W": {
+			"name": "Weights",
+			"tex": "W",
+			"meaning": "Learned connection strengths into the next layer.",
+			"shape": "matrix, m × n",
+			"analogy": "How much the next layer trusts each unit."
+		},
+		"Wt": {
+			"name": "Test weights",
+			"tex": "W_{\\text{test}}",
+			"meaning": "The trained weights scaled by p, used when every unit is active.",
+			"shape": "matrix, m × n",
+			"analogy": "Turn each voice down to match the average crowd."
+		}
+	},
+	"equations": {
+		"mask": {
+			"number": 1,
+			"caption": "Mask the layer",
+			"tex": "\\htmlClass{s-r}{r_j}\\sim\\mathrm{Bernoulli}(\\htmlClass{s-p}{p}),\\qquad \\htmlClass{s-yt}{\\tilde{y}}=\\htmlClass{s-r}{r}\\odot\\htmlClass{s-y}{y}",
+			"plain": "Flip a weighted coin for every unit. Units that lose are set to zero.",
+			"symbols": [
+				"r",
+				"p",
+				"y",
+				"yt"
+			],
+			"inPaper": "Every hidden unit gets its own coin flip on every training case, so the network is a different, thinned version of itself each time. With p = 0.5 about half the units vanish, and no unit can rely on a particular neighbour. This is how the paper breaks co-adaptation."
+		},
+		"scale": {
+			"number": 2,
+			"caption": "Rescale for testing",
+			"tex": "\\htmlClass{s-Wt}{W_{\\text{test}}}=\\htmlClass{s-p}{p}\\,\\htmlClass{s-W}{W}",
+			"plain": "At test time, shrink the trained weights by p.",
+			"symbols": [
+				"Wt",
+				"p",
+				"W"
+			],
+			"inPaper": "Dropout only thins the network during training. When the trained network is used, every unit is on, so the paper halves the outgoing weights (p = 0.5). This stands in for averaging all the thinned networks, which would be far too costly to compute."
+		}
+	},
+	"sections": [
+		{
+			"id": "intro",
+			"title": "The problem",
+			"paragraphs": [
+				"Train a large {{feedfwd|feedforward network}} on a small dataset and it tends to {{overfitting|overfit}}: great on the training set, poor on {{heldout|held-out data}}.",
+				"The authors blame {{coadapt|co-adaptation}}. Many {{featdet|feature detectors}} only become useful in combination, so what works on training data falls apart on new examples."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "The idea: drop units",
+			"paragraphs": [
+				"On every training case, each {{hidden|hidden unit}} is switched off by a coin flip that keeps it with probability $p$. No unit can count on a particular neighbour, so each must detect something useful by itself.",
+				"In code: sample a mask $r$ from a {{bernoulli|Bernoulli distribution}} and multiply it in with an {{hadamard|elementwise product}}."
+			],
+			"equation": "mask",
+			"callout": null
+		},
+		{
+			"id": "test",
+			"title": "At test time",
+			"paragraphs": [
+				"Every unit is kept, but the next layer trained on only about half of its inputs, so its {{weights|weights}} are scaled down by $p$.",
+				"The authors describe this as a cheap way to average a huge {{ensemble|ensemble}} of thinned networks."
+			],
+			"equation": "scale",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"Trained with {{sgd}}, networks with dropout beat the same networks without it on {{mnist}} digits, on {{timit}} speech and on object recognition. Dropout is a strong {{regul|regularizer}}."
+			],
+			"equation": null,
+			"callout": "If test accuracy is unexpectedly low, check you aren't still dropping units at inference."
+		}
+	]
+}
