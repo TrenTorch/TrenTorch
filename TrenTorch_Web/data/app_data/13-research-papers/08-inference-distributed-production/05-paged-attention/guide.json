@@ -1,0 +1,207 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "Storing the KV cache in small non-contiguous blocks, like pages in an operating system, wastes almost no memory and lets servers batch many more requests.",
+	"problem": "Reserving one long contiguous KV cache per request wastes most of the memory.",
+	"idea": "Split the cache into fixed-size blocks and map them through a table.",
+	"result": "Two to four times the throughput of earlier serving systems.",
+	"prerequisites": [
+		{
+			"id": "kv",
+			"title": "KV caching",
+			"revision": "During generation, keys and values of past tokens are stored so each new token only computes its own. This cache grows with the sequence."
+		},
+		{
+			"id": "batch",
+			"title": "Batching requests",
+			"revision": "Serving several requests together keeps the GPU busy. Memory, not arithmetic, usually limits the batch size."
+		},
+		{
+			"id": "vm",
+			"title": "Paging in operating systems",
+			"revision": "Memory is cut into fixed pages, and a table maps logical addresses to physical pages that may be scattered."
+		},
+		{
+			"id": "decode",
+			"title": "Autoregressive decoding",
+			"revision": "Output is produced one token at a time, so the final length of a request is unknown at the start."
+		}
+	],
+	"glossary": {
+		"kvcache": {
+			"term": "KV cache",
+			"abbr": null,
+			"definition": "The stored keys and values of earlier tokens, kept so a language model does not recompute them for each new token.",
+			"why": null
+		},
+		"gpu": {
+			"term": "GPU",
+			"abbr": "Graphics Processing Unit",
+			"definition": "A chip with thousands of small cores, built to do many multiplications at once.",
+			"why": null
+		},
+		"autoreg": {
+			"term": "Autoregressive decoding",
+			"abbr": null,
+			"definition": "Generating text one token at a time, each new token depending on all the previous ones.",
+			"why": null
+		},
+		"fragment": {
+			"term": "Fragmentation",
+			"abbr": null,
+			"definition": "Memory that is reserved but unusable because it is split into awkward gaps or over-allocated.",
+			"why": "The main source of waste in earlier servers."
+		},
+		"throughput": {
+			"term": "Throughput",
+			"abbr": null,
+			"definition": "How much work, such as requests or tokens, the system completes per second.",
+			"why": null
+		},
+		"vmem": {
+			"term": "Virtual memory",
+			"abbr": null,
+			"definition": "An operating system trick that maps fixed-size pages of memory to scattered physical locations.",
+			"why": "The model for the paper's block table."
+		},
+		"latency": {
+			"term": "Latency",
+			"abbr": null,
+			"definition": "How long one request takes from start to finish.",
+			"why": null
+		},
+		"head": {
+			"term": "Attention head",
+			"abbr": null,
+			"definition": "One of the parallel attention operations inside a layer.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"c": {
+			"name": "Cache per token",
+			"tex": "c",
+			"meaning": "Bytes of KV cache needed for one token.",
+			"shape": "scalar, bytes",
+			"analogy": "Space one token takes up."
+		},
+		"nl": {
+			"name": "Layers",
+			"tex": "n_{\\ell}",
+			"meaning": "Number of transformer layers.",
+			"shape": "scalar",
+			"analogy": "Floors in the building."
+		},
+		"nh": {
+			"name": "KV heads",
+			"tex": "n_h",
+			"meaning": "Number of key-value heads per layer.",
+			"shape": "scalar",
+			"analogy": "Rooms per floor."
+		},
+		"dh": {
+			"name": "Head size",
+			"tex": "d_h",
+			"meaning": "Width of each key or value vector.",
+			"shape": "scalar",
+			"analogy": "Size of each shelf."
+		},
+		"b": {
+			"name": "Bytes per number",
+			"tex": "b",
+			"meaning": "Storage per value, for example 2 for 16-bit.",
+			"shape": "scalar",
+			"analogy": "Weight of each item."
+		},
+		"n": {
+			"name": "Tokens",
+			"tex": "n",
+			"meaning": "Number of tokens in a request so far.",
+			"shape": "scalar",
+			"analogy": "Pages written."
+		},
+		"B": {
+			"name": "Block size",
+			"tex": "B",
+			"meaning": "Tokens held in one cache block.",
+			"shape": "scalar",
+			"analogy": "Pages per notebook."
+		},
+		"nb": {
+			"name": "Blocks needed",
+			"tex": "n_b",
+			"meaning": "Cache blocks a request occupies.",
+			"shape": "scalar",
+			"analogy": "Notebooks used."
+		}
+	},
+	"equations": {
+		"bytes": {
+			"number": 1,
+			"caption": "Cache bytes per token",
+			"tex": "\\htmlClass{s-c}{c}=2\\,\\htmlClass{s-nl}{n_{\\ell}}\\,\\htmlClass{s-nh}{n_h}\\,\\htmlClass{s-dh}{d_h}\\,\\htmlClass{s-b}{b}",
+			"plain": "A token needs one key and one value in every head of every layer.",
+			"symbols": ["c", "nl", "nh", "dh", "b"],
+			"inPaper": "The paper uses this to show how heavy the cache is: for a 13-billion-parameter model it is about 800 KB per token, so one long request takes gigabytes. That makes careful memory management essential."
+		},
+		"blocks": {
+			"number": 2,
+			"caption": "Blocks per request",
+			"tex": "\\htmlClass{s-nb}{n_b}=\\left\\lceil \\frac{\\htmlClass{s-n}{n}}{\\htmlClass{s-B}{B}}\\right\\rceil",
+			"plain": "Round the token count up to a whole number of fixed-size blocks.",
+			"symbols": ["nb", "n", "B"],
+			"inPaper": "Blocks are handed out only when a request actually needs them. The only waste left is the unused tail of the final block, which is smaller than one block."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem: wasted cache",
+			"paragraphs": [
+				"A server holds the {{kvcache}} of every active request in {{gpu}} memory. Because {{autoreg|generation}} length is unknown, earlier systems reserved room for the maximum length, leaving most of it empty.",
+				"This {{fragment|fragmentation}} limits the batch size, which directly limits {{throughput}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "size",
+			"title": "How big the cache is",
+			"paragraphs": [
+				"The cache grows linearly with sequence length and is large for big models. It is also dynamic, because each request grows at its own pace."
+			],
+			"equation": "bytes",
+			"callout": null
+		},
+		{
+			"id": "paged",
+			"title": "PagedAttention",
+			"paragraphs": [
+				"The cache is divided into blocks that each hold a fixed number of tokens, and a block table maps a request's logical blocks to physical ones, as in {{vmem|virtual memory}}. A new block is allocated only when the previous one fills.",
+				"The attention kernel is modified to fetch keys and values through the table, so blocks need not be adjacent."
+			],
+			"equation": "blocks",
+			"callout": null
+		},
+		{
+			"id": "sharing",
+			"title": "Sharing and scheduling",
+			"paragraphs": [
+				"Blocks can be shared between requests, for example when sampling several outputs from one prompt. A block is copied only when one request needs to change it.",
+				"When memory runs out, vLLM can evict or swap the blocks of some requests and resume them later."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"The vLLM system built on this idea reaches two to four times the throughput of earlier systems at similar {{latency}}. The gain is larger for long sequences and complex sampling.",
+				"The lesson is that classic operating-system ideas apply directly to model serving."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

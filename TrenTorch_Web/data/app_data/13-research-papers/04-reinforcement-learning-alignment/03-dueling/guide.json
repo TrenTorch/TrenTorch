@@ -1,0 +1,164 @@
+{
+	"readMinutes": 15,
+	"level": "Intermediate",
+	"summary": "Splitting the Q-network into a state-value stream and an advantage stream lets it learn which states matter without learning every action.",
+	"problem": "Many states do not need a precise value for every action.",
+	"idea": "Output V(s) and A(s,a) separately and combine them with the mean advantage subtracted.",
+	"result": "Faster learning and better Atari scores, especially with many similar actions.",
+	"prerequisites": [
+		{
+			"id": "qv",
+			"title": "Q, V and advantage",
+			"revision": "V(s) is the value of a state, Q(s,a) the value of an action in it. The advantage A = Q - V says how much better one action is than average."
+		},
+		{
+			"id": "dqn",
+			"title": "Deep Q-networks",
+			"revision": "A network maps a state to one Q-value per action and is trained on bootstrapped targets."
+		},
+		{
+			"id": "shared",
+			"title": "Shared layers and heads",
+			"revision": "Early layers can be shared while later layers (heads) specialise. Each head gets its own gradient signal."
+		}
+	],
+	"glossary": {
+		"qvalue": {
+			"term": "Q-value",
+			"abbr": null,
+			"definition": "The expected return from taking a given action in a given state and acting well afterwards.",
+			"why": null
+		},
+		"valuefn": {
+			"term": "Value function",
+			"abbr": null,
+			"definition": "The expected return from a state if the agent keeps following its policy.",
+			"why": "Learned by the other stream and shared across all actions."
+		},
+		"advantage": {
+			"term": "Advantage",
+			"abbr": null,
+			"definition": "How much better an action is than the average action in that state.",
+			"why": "Learned by its own output stream."
+		},
+		"cnn": {
+			"term": "Convolutional network",
+			"abbr": "CNN",
+			"definition": "A network that slides small filters over an image, well suited to reading pixels.",
+			"why": null
+		},
+		"bootstrap": {
+			"term": "Bootstrapping",
+			"abbr": null,
+			"definition": "Building a target from your own current estimate of a later state instead of waiting for the real outcome.",
+			"why": null
+		},
+		"replay": {
+			"term": "Experience replay",
+			"abbr": null,
+			"definition": "A memory of past transitions from which random mini-batches are drawn, breaking the order of the data.",
+			"why": null
+		},
+		"stream": {
+			"term": "Stream",
+			"abbr": null,
+			"definition": "A separate branch of the network that ends in its own output.",
+			"why": null
+		},
+		"ident": {
+			"term": "Identifiability",
+			"abbr": null,
+			"definition": "Whether the pieces of a model can be told apart from the data alone. Here V and A cannot be separated without a constraint.",
+			"why": "Why the mean advantage is subtracted."
+		}
+	},
+	"symbols": {
+		"q": {
+			"name": "Q-value",
+			"tex": "Q(s,a)",
+			"meaning": "Value of action a in state s.",
+			"shape": "scalar per action",
+			"analogy": "Score of each move."
+		},
+		"v": {
+			"name": "State value",
+			"tex": "V(s)",
+			"meaning": "How good the situation is, whatever you do.",
+			"shape": "scalar",
+			"analogy": "How good the position is."
+		},
+		"a": {
+			"name": "Advantage",
+			"tex": "A(s,a)",
+			"meaning": "Extra value of action a over the typical one.",
+			"shape": "scalar per action",
+			"analogy": "How much this move beats the average move."
+		},
+		"n": {
+			"name": "Number of actions",
+			"tex": "|\\mathcal{A}|",
+			"meaning": "How many actions are available.",
+			"shape": "integer",
+			"analogy": "Menu size."
+		},
+		"th": {
+			"name": "Shared weights",
+			"tex": "\\theta",
+			"meaning": "Convolutional layers feeding both streams.",
+			"shape": "vector",
+			"analogy": "Shared eyes."
+		}
+	},
+	"equations": {
+		"duel": {
+			"number": 1,
+			"caption": "Dueling aggregation",
+			"tex": "\\htmlClass{s-q}{Q(s,a)}=\\htmlClass{s-v}{V(s)}+\\Big(\\htmlClass{s-a}{A(s,a)}-\\frac{1}{\\htmlClass{s-n}{|\\mathcal{A}|}}\\sum_{a'}A(s,a')\\Big)",
+			"plain": "The Q-value is the state value plus each action's advantage measured against the average advantage.",
+			"symbols": ["q", "v", "a", "n"],
+			"inPaper": "Without the subtraction, V and A could trade a constant back and forth and the split would mean nothing. Centering the advantage pins V down as the average-action value, and the paper found it more stable than subtracting the maximum."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"In many states the choice of action barely matters, yet a standard {{qvalue|Q-network}} must learn a separate value for each action.",
+				"The authors want a design that can learn the worth of a state without trying every action in it."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Two streams, one output",
+			"paragraphs": [
+				"After shared {{cnn|convolutional}} layers the network splits into two {{stream|streams}}: one estimates the {{valuefn|state value}}, the other the {{advantage}} of each action.",
+				"Every update to the value stream improves the estimate for all actions at once, so learning is more efficient."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "method",
+			"title": "Combining the streams",
+			"paragraphs": [
+				"Adding the two outputs directly is ambiguous, an issue of {{ident|identifiability}}. The fix is to subtract the average advantage, shown below.",
+				"The result is still an ordinary Q-vector, so any Q-learning method, including {{replay}} and {{bootstrap|bootstrapped}} targets, works unchanged."
+			],
+			"equation": "duel",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Experiments and takeaways",
+			"paragraphs": [
+				"On a 57-game Atari benchmark the dueling network beat the standard architecture, with the largest gains when there are many actions. It also combined well with prioritised replay and double Q-learning.",
+				"The takeaway is that a small architectural change that matches the structure of the problem can give a solid gain."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

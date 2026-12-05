@@ -1,0 +1,177 @@
+{
+	"readMinutes": 18,
+	"level": "Intermediate",
+	"summary": "A contracting path, an expanding path and skip connections between them let a network segment images precisely from very few labelled examples.",
+	"problem": "Segmentation needs precise outlines with scarce labels.",
+	"idea": "Symmetric encoder-decoder with skip connections, plus heavy augmentation.",
+	"result": "Won ISBI cell-tracking challenges with about 30 training images.",
+	"prerequisites": [
+		{
+			"id": "conv",
+			"title": "Convolution & pooling",
+			"revision": "Convolutions detect patterns and pooling halves the map size, so deeper layers see wider context."
+		},
+		{
+			"id": "seg",
+			"title": "Semantic segmentation",
+			"revision": "Assign a class to every pixel instead of one label for the whole image."
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax & cross-entropy",
+			"revision": "Softmax makes class probabilities per pixel and cross-entropy penalises low probability on the true class."
+		}
+	],
+	"glossary": {
+		"encoder": {
+			"term": "Contracting path",
+			"abbr": null,
+			"definition": "The encoder half: repeated convolutions and pooling that shrink the map while adding channels to capture context.",
+			"why": null
+		},
+		"decoder": {
+			"term": "Expanding path",
+			"abbr": null,
+			"definition": "The decoder half: upsampling plus convolutions that grow the map back to full resolution.",
+			"why": null
+		},
+		"skip": {
+			"term": "Skip connection",
+			"abbr": null,
+			"definition": "A link that copies encoder features directly to the matching decoder level.",
+			"why": "Restores fine location detail lost in pooling."
+		},
+		"crop": {
+			"term": "Cropping",
+			"abbr": null,
+			"definition": "Trimming the encoder map to the decoder size, needed because unpadded convolutions shrink borders.",
+			"why": null
+		},
+		"augment": {
+			"term": "Data augmentation",
+			"abbr": null,
+			"definition": "Creating extra training examples by transforming the existing ones, here with random elastic deformations.",
+			"why": null
+		},
+		"weightmap": {
+			"term": "Weight map",
+			"abbr": null,
+			"definition": "A per-pixel loss weight, here large on thin gaps between touching cells.",
+			"why": null
+		},
+		"overtile": {
+			"term": "Overlap-tile strategy",
+			"abbr": null,
+			"definition": "Segmenting a large image in tiles, mirroring the border so each tile has context and no seams.",
+			"why": null
+		},
+		"upconv": {
+			"term": "Up-convolution",
+			"abbr": null,
+			"definition": "Upsampling the map then applying a 2×2 convolution that halves the channels.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"w": {
+			"name": "Pixel weight",
+			"tex": "w(\\mathbf{x})",
+			"meaning": "Importance of pixel x in the loss.",
+			"shape": "scalar map",
+			"analogy": "A highlighter."
+		},
+		"wc": {
+			"name": "Class balance weight",
+			"tex": "w_c",
+			"meaning": "Weight offsetting class frequency.",
+			"shape": "scalar map",
+			"analogy": "A fairness correction."
+		},
+		"d1": {
+			"name": "Nearest-cell distance",
+			"tex": "d_1",
+			"meaning": "Distance to the border of the closest cell.",
+			"shape": "scalar map",
+			"analogy": "Gap to nearest neighbour."
+		},
+		"d2": {
+			"name": "Second-nearest distance",
+			"tex": "d_2",
+			"meaning": "Distance to the second closest cell border.",
+			"shape": "scalar map",
+			"analogy": "Gap to the next one."
+		},
+		"p": {
+			"name": "Pixel probability",
+			"tex": "p_{\\ell(\\mathbf{x})}",
+			"meaning": "Predicted probability of the true class at pixel x.",
+			"shape": "scalar map",
+			"analogy": "The model's confidence."
+		},
+		"E": {
+			"name": "Loss",
+			"tex": "E",
+			"meaning": "Weighted cross-entropy summed over pixels.",
+			"shape": "scalar",
+			"analogy": "The penalty."
+		}
+	},
+	"equations": {
+		"wmap": {
+			"number": 1,
+			"caption": "Border weight map",
+			"tex": "\\htmlClass{s-w}{w(\\mathbf{x})}=\\htmlClass{s-wc}{w_c(\\mathbf{x})}+w_0\\exp\\!\\left(-\\dfrac{(\\htmlClass{s-d1}{d_1}+\\htmlClass{s-d2}{d_2})^2}{2\\sigma^2}\\right)",
+			"plain": "A pixel counts more the closer it lies to two different cells at once.",
+			"symbols": ["w", "wc", "d1", "d2"],
+			"inPaper": "Touching cells would otherwise merge into one blob. Large weights on the thin background between them force the network to separate them."
+		},
+		"loss": {
+			"number": 2,
+			"caption": "Weighted pixel loss",
+			"tex": "\\htmlClass{s-E}{E}=-\\sum_{\\mathbf{x}}\\htmlClass{s-w}{w(\\mathbf{x})}\\log \\htmlClass{s-p}{p_{\\ell(\\mathbf{x})}(\\mathbf{x})}",
+			"plain": "Sum the weighted negative log probability of the correct class over all pixels.",
+			"symbols": ["E", "w", "p"],
+			"inPaper": "This is ordinary pixel-wise cross-entropy with the weight map applied. It lets the model learn well from only a few annotated images."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Few labels, exact outlines",
+			"paragraphs": [
+				"Biomedical images rarely come with thousands of labelled examples, yet outlines must be pixel-precise. Sliding-window approaches were slow and traded location accuracy for context."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "arch",
+			"title": "The U shape",
+			"paragraphs": [
+				"A {{encoder}} captures context, then a {{decoder}} with {{upconv|up-convolutions}} restores resolution. At each level a {{skip}} brings high-resolution encoder features across, after {{crop|cropping}}.",
+				"Large images are handled with the {{overtile}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "train",
+			"title": "Training from few images",
+			"paragraphs": [
+				"Heavy {{augment|augmentation}}, especially elastic deformation, stretches the small dataset. A {{weightmap}} makes the network separate touching cells."
+			],
+			"equation": "wmap",
+			"callout": null
+		},
+		{
+			"id": "loss",
+			"title": "The loss and results",
+			"paragraphs": [
+				"Training minimises a weighted pixel-wise cross-entropy. On the ISBI neuronal-structure and cell-tracking challenges, U-Net beat earlier methods and ran in under a second per image.",
+				"The design became the default for segmentation, and later for the denoiser in diffusion models."
+			],
+			"equation": "loss",
+			"callout": null
+		}
+	]
+}

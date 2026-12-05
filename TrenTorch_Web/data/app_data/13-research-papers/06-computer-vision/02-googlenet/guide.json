@@ -1,0 +1,171 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "Parallel filters of several sizes with cheap 1×1 reductions give a deep, accurate network that uses far fewer parameters than its rivals.",
+	"problem": "Bigger networks cost too much compute and overfit.",
+	"idea": "Inception modules mix 1×1, 3×3, 5×5 and pooling in parallel.",
+	"result": "22 layers, 12 times fewer parameters than AlexNet, won ILSVRC 2014.",
+	"prerequisites": [
+		{
+			"id": "conv",
+			"title": "Convolutions & channels",
+			"revision": "A convolution layer turns C_in input channels into C_out output channels using small filters. Cost grows with filter area and both channel counts."
+		},
+		{
+			"id": "pool",
+			"title": "Pooling",
+			"revision": "Pooling summarizes a small window by its maximum or mean, shrinking the feature map."
+		},
+		{
+			"id": "aux",
+			"title": "Gradient flow in deep nets",
+			"revision": "Gradients weaken as they pass back through many layers. Extra loss terms attached mid-network can help."
+		}
+	],
+	"glossary": {
+		"inception": {
+			"term": "Inception module",
+			"abbr": null,
+			"definition": "A block that runs 1×1, 3×3 and 5×5 convolutions and pooling side by side on the same input and joins their outputs.",
+			"why": null
+		},
+		"reduce": {
+			"term": "1×1 convolution",
+			"abbr": null,
+			"definition": "A filter covering one pixel that mixes channels. Used here to shrink channel count before costly large filters.",
+			"why": "The paper's main way to cut compute."
+		},
+		"concat": {
+			"term": "Concatenation",
+			"abbr": null,
+			"definition": "Stacking feature maps one after another along the channel axis.",
+			"why": null
+		},
+		"auxclf": {
+			"term": "Auxiliary classifier",
+			"abbr": null,
+			"definition": "A small side classifier attached to a middle layer, whose loss is added to the main one during training only.",
+			"why": null
+		},
+		"gap": {
+			"term": "Global average pooling",
+			"abbr": null,
+			"definition": "Averaging each channel over the whole map to one number, replacing large fully connected layers.",
+			"why": null
+		},
+		"sparse": {
+			"term": "Sparse structure",
+			"abbr": null,
+			"definition": "A network where most possible connections are absent. The authors approximate one using dense building blocks.",
+			"why": null
+		},
+		"ilsvrc": {
+			"term": "ILSVRC",
+			"abbr": "Large Scale Visual Recognition Challenge",
+			"definition": "The yearly ImageNet contest the paper won.",
+			"why": null
+		},
+		"params": {
+			"term": "Parameters",
+			"abbr": null,
+			"definition": "The learned numbers (filter weights and biases) of a network. Fewer means less memory and less overfitting.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"k": {
+			"name": "Kernel size",
+			"tex": "k",
+			"meaning": "Side length of a square filter.",
+			"shape": "scalar",
+			"analogy": "Width of a stencil."
+		},
+		"Cin": {
+			"name": "Input channels",
+			"tex": "C_{in}",
+			"meaning": "Channels entering the layer.",
+			"shape": "scalar",
+			"analogy": "Number of input colours."
+		},
+		"Cout": {
+			"name": "Output channels",
+			"tex": "C_{out}",
+			"meaning": "Filters in the layer, one output channel each.",
+			"shape": "scalar",
+			"analogy": "Number of detectors."
+		},
+		"L": {
+			"name": "Total loss",
+			"tex": "L",
+			"meaning": "Training loss combining main and side heads.",
+			"shape": "scalar",
+			"analogy": "The final grade."
+		},
+		"a": {
+			"name": "Auxiliary weight",
+			"tex": "\\lambda",
+			"meaning": "Weight on each auxiliary loss; the paper uses 0.3.",
+			"shape": "scalar",
+			"analogy": "Volume of a side voice."
+		}
+	},
+	"equations": {
+		"cost": {
+			"number": 1,
+			"caption": "Conv parameter count",
+			"tex": "\\htmlClass{s-Cin}{C_{in}}\\cdot\\htmlClass{s-k}{k}^2\\cdot\\htmlClass{s-Cout}{C_{out}}",
+			"plain": "A convolution has one k by k filter per input channel for every output channel.",
+			"symbols": ["Cin", "k", "Cout"],
+			"inPaper": "Counting weights shows why a direct 5×5 on many channels is costly. Placing a 1×1 reduction in front shrinks C_in first, so the module stays cheap while the network grows wider and deeper."
+		},
+		"loss": {
+			"number": 2,
+			"caption": "Weighted total loss",
+			"tex": "\\htmlClass{s-L}{L}=L_{\\text{main}}+\\htmlClass{s-a}{\\lambda}\\left(L_{\\text{aux1}}+L_{\\text{aux2}}\\right)",
+			"plain": "The final loss is the main loss plus a discounted share of each side classifier's loss.",
+			"symbols": ["L", "a"],
+			"inPaper": "The two auxiliary heads inject gradient into the middle of the 22-layer network during training, and are discarded at inference. Weighting them at 0.3 keeps them a nudge rather than the goal."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Going deeper cheaply",
+			"paragraphs": [
+				"Better accuracy usually meant bigger networks, which raise cost and invite overfitting on limited labelled data. The authors wanted depth and width without a matching explosion in {{params|parameters}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "inception",
+			"title": "The inception module",
+			"paragraphs": [
+				"Rather than choose one filter size, an {{inception}} module applies several in parallel and joins them by {{concat}}. This approximates a {{sparse}} structure using dense parts.",
+				"Running a $5\\times5$ filter over many channels is expensive, so a {{reduce}} first shrinks the channels."
+			],
+			"equation": "cost",
+			"callout": null
+		},
+		{
+			"id": "arch",
+			"title": "GoogLeNet and training",
+			"paragraphs": [
+				"GoogLeNet stacks nine such modules into 22 layers and ends with {{gap}} instead of heavy fully connected layers.",
+				"Two {{auxclf|auxiliary classifiers}} sit on middle layers to push gradient into the early network and add some regularization."
+			],
+			"equation": "loss",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"The model won {{ilsvrc}} 2014 classification with about 6.7% top-5 error using roughly 12 times fewer parameters than AlexNet, and it also did well at detection.",
+				"The lesson is that clever, sparse-minded design can beat simply scaling a network."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

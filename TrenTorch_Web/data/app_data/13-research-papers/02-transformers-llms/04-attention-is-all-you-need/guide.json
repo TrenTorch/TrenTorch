@@ -1,0 +1,222 @@
+{
+	"readMinutes": 25,
+	"level": "Intermediate",
+	"summary": "The Transformer replaces recurrence with attention alone, making sequence models faster to train and stronger.",
+	"problem": "Recurrent models process words in order, so they train slowly and struggle with long links.",
+	"idea": "Stack layers of self-attention and feed-forward blocks, with position signals added.",
+	"result": "Better translation scores at a fraction of the training cost.",
+	"prerequisites": [
+		{
+			"id": "dot",
+			"title": "Dot products",
+			"revision": "The dot product of two vectors is large when they point the same way. It is a cheap similarity score."
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Softmax converts scores into weights that sum to 1."
+		},
+		{
+			"id": "matmul",
+			"title": "Matrix multiplication",
+			"revision": "Multiplying matrices applies many linear maps at once. It runs very fast on GPUs."
+		},
+		{
+			"id": "encdec",
+			"title": "Encoder-decoder models",
+			"revision": "One stack reads the source and another generates the target, with the decoder looking at the encoder output."
+		},
+		{
+			"id": "trig",
+			"title": "Sine and cosine",
+			"revision": "Sines and cosines of different frequencies give smooth waves. Combining many frequencies gives each position a unique pattern."
+		}
+	],
+	"glossary": {
+		"selfatt": {
+			"term": "Self-attention",
+			"abbr": null,
+			"definition": "Every position in a sequence looks at every other position and mixes their information.",
+			"why": null
+		},
+		"query": {
+			"term": "Query",
+			"abbr": null,
+			"definition": "A vector asking what this position is looking for.",
+			"why": null
+		},
+		"key": {
+			"term": "Key",
+			"abbr": null,
+			"definition": "A vector advertising what each position contains, matched against queries.",
+			"why": null
+		},
+		"value": {
+			"term": "Value",
+			"abbr": null,
+			"definition": "The content that is actually passed on once a key matches.",
+			"why": null
+		},
+		"head": {
+			"term": "Attention head",
+			"abbr": null,
+			"definition": "One independent attention computation. Several run in parallel.",
+			"why": null
+		},
+		"multihead": {
+			"term": "Multi-head attention",
+			"abbr": null,
+			"definition": "Running several smaller attentions side by side and joining the results.",
+			"why": "Lets the model focus on different relations at once."
+		},
+		"posenc": {
+			"term": "Positional encoding",
+			"abbr": null,
+			"definition": "A vector added to each word so the model knows its place in the sequence.",
+			"why": "Needed because attention ignores order."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "Turns scores into weights that sum to one.",
+			"why": null
+		},
+		"bleu": {
+			"term": "BLEU",
+			"abbr": "Bilingual Evaluation Understudy",
+			"definition": "A score comparing translations with human references.",
+			"why": "Used for headline results."
+		},
+		"recurrence": {
+			"term": "Recurrence",
+			"abbr": null,
+			"definition": "Processing a sequence one step at a time, each step waiting for the last.",
+			"why": null
+		},
+		"parallel": {
+			"term": "Parallelisation",
+			"abbr": null,
+			"definition": "Computing many things at the same moment on hardware instead of one after another.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"Q": {
+			"name": "Queries",
+			"tex": "Q",
+			"meaning": "One query vector per position.",
+			"shape": "matrix, n × d_k",
+			"analogy": "Questions asked."
+		},
+		"K": {
+			"name": "Keys",
+			"tex": "K",
+			"meaning": "One key vector per position.",
+			"shape": "matrix, n × d_k",
+			"analogy": "Labels on drawers."
+		},
+		"V": {
+			"name": "Values",
+			"tex": "V",
+			"meaning": "One value vector per position.",
+			"shape": "matrix, n × d_v",
+			"analogy": "The drawers' contents."
+		},
+		"dk": {
+			"name": "Key dimension",
+			"tex": "d_k",
+			"meaning": "Length of query and key vectors.",
+			"shape": "integer",
+			"analogy": "Size of the question."
+		},
+		"pos": {
+			"name": "Position",
+			"tex": "pos",
+			"meaning": "Index of a word in the sequence.",
+			"shape": "integer",
+			"analogy": "Seat number."
+		},
+		"i": {
+			"name": "Dimension pair",
+			"tex": "i",
+			"meaning": "Index of a sine-cosine pair inside the encoding.",
+			"shape": "integer",
+			"analogy": "Which frequency."
+		},
+		"d": {
+			"name": "Model width",
+			"tex": "d_{\\text{model}}",
+			"meaning": "Size of the vectors flowing through the model.",
+			"shape": "integer",
+			"analogy": "Width of the pipe."
+		}
+	},
+	"equations": {
+		"att": {
+			"number": 1,
+			"caption": "Scaled dot-product attention",
+			"tex": "\\mathrm{Attention}(\\htmlClass{s-Q}{Q},\\htmlClass{s-K}{K},\\htmlClass{s-V}{V})=\\mathrm{softmax}\\!\\left(\\frac{\\htmlClass{s-Q}{Q}\\htmlClass{s-K}{K^{\\top}}}{\\sqrt{\\htmlClass{s-dk}{d_k}}}\\right)\\htmlClass{s-V}{V}",
+			"plain": "Compare queries to keys, scale, turn into weights, then average the values.",
+			"symbols": ["Q", "K", "V", "dk"],
+			"inPaper": "This is the core operation of the whole model. Dividing by the square root of the key size stops large dot products from making the softmax too sharp."
+		},
+		"pe": {
+			"number": 2,
+			"caption": "Sinusoidal positions",
+			"tex": "PE_{(\\htmlClass{s-pos}{pos},2\\htmlClass{s-i}{i})}=\\sin\\!\\Big(\\frac{\\htmlClass{s-pos}{pos}}{10000^{2\\htmlClass{s-i}{i}/\\htmlClass{s-d}{d_{\\text{model}}}}}\\Big),\\quad PE_{(\\htmlClass{s-pos}{pos},2\\htmlClass{s-i}{i}+1)}=\\cos\\!\\Big(\\frac{\\htmlClass{s-pos}{pos}}{10000^{2\\htmlClass{s-i}{i}/\\htmlClass{s-d}{d_{\\text{model}}}}}\\Big)",
+			"plain": "Each position gets a pattern of waves of many wavelengths, one sine and one cosine per pair.",
+			"symbols": ["pos", "i", "d"],
+			"inPaper": "Since attention has no sense of order, these patterns are added to the word vectors. Any shift between positions is a simple transformation of the waves."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Why drop recurrence",
+			"paragraphs": [
+				"{{recurrence}} forces words to be processed in order, limiting {{parallel|parallelisation}} and making distant links hard to learn.",
+				"The Transformer uses only attention to connect positions."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "att",
+			"title": "Scaled dot-product attention",
+			"paragraphs": [
+				"Each position makes a {{query}}, a {{key}} and a {{value}}. Query-key matches, passed through {{softmax}}, weight the values."
+			],
+			"equation": "att",
+			"callout": null
+		},
+		{
+			"id": "heads",
+			"title": "Multiple heads",
+			"paragraphs": [
+				"{{multihead}} projects into smaller spaces, runs several {{head|heads}} at once and joins them, so different heads can track different relations.",
+				"{{selfatt}} is used in both encoder and decoder, and the decoder also attends to the encoder."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "pos",
+			"title": "Adding position",
+			"paragraphs": [
+				"Attention alone treats the input as a bag of words, so a {{posenc}} is added."
+			],
+			"equation": "pe",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"The Transformer set new {{bleu}} scores on English-German and English-French translation while training far faster than recurrent systems.",
+				"It also transferred to parsing, a sign it is a general sequence model."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

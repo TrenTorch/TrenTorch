@@ -1,0 +1,188 @@
+{
+	"readMinutes": 18,
+	"level": "Intermediate",
+	"summary": "Replacing each convolution's linear filter with a tiny multilayer network and ending with global average pooling gives accurate, compact image classifiers.",
+	"problem": "A linear filter is a weak pattern detector.",
+	"idea": "Slide a small MLP over the image and average maps at the end.",
+	"result": "Top results on CIFAR-10, CIFAR-100, SVHN and MNIST.",
+	"prerequisites": [
+		{
+			"id": "conv",
+			"title": "Convolution",
+			"revision": "A filter slides over an image and computes a weighted sum at each location, producing a feature map."
+		},
+		{
+			"id": "mlp",
+			"title": "Multilayer perceptron",
+			"revision": "Stacked layers of weighted sums and nonlinearities. It can model complex nonlinear functions."
+		},
+		{
+			"id": "pool",
+			"title": "Pooling",
+			"revision": "Summarises a region of a feature map, for example by averaging, shrinking the map."
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax classification",
+			"revision": "Turns a list of scores into probabilities that sum to one."
+		}
+	],
+	"glossary": {
+		"conv": {
+			"term": "Convolutional layer",
+			"abbr": null,
+			"definition": "A layer that slides a small filter across an image to detect a pattern at every position.",
+			"why": null
+		},
+		"mlpconv": {
+			"term": "Mlpconv layer",
+			"abbr": null,
+			"definition": "A convolution whose filter is replaced by a small multilayer network applied at every position.",
+			"why": "The paper's building block."
+		},
+		"onebyone": {
+			"term": "1×1 convolution",
+			"abbr": null,
+			"definition": "A convolution with a one-pixel filter: a per-position weighted sum across channels.",
+			"why": "How the extra mlp layers are implemented."
+		},
+		"featmap": {
+			"term": "Feature map",
+			"abbr": null,
+			"definition": "A 2D grid of one feature's values across image positions.",
+			"why": null
+		},
+		"gap": {
+			"term": "Global average pooling",
+			"abbr": null,
+			"definition": "Average each whole feature map into a single number.",
+			"why": null
+		},
+		"overfit": {
+			"term": "Overfitting",
+			"abbr": null,
+			"definition": "Doing well on training data but poorly on new data.",
+			"why": "Global average pooling has no weights, so it cannot overfit."
+		},
+		"fc": {
+			"term": "Fully connected layer",
+			"abbr": null,
+			"definition": "A layer where every output depends on every input, with many weights.",
+			"why": "The traditional classifier layer being removed."
+		},
+		"relu": {
+			"term": "ReLU",
+			"abbr": "Rectified Linear Unit",
+			"definition": "Activation that returns max(0, x).",
+			"why": null
+		},
+		"channel": {
+			"term": "Channel",
+			"abbr": null,
+			"definition": "One feature map in a stack of maps.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"f": {
+			"name": "Feature at position",
+			"tex": "f_{i,j,k}",
+			"meaning": "Value of feature k at pixel (i, j).",
+			"shape": "scalar",
+			"analogy": "One cell of a map."
+		},
+		"w": {
+			"name": "Weights",
+			"tex": "w_{k}",
+			"meaning": "Weights of the k-th neuron in the layer.",
+			"shape": "vector over input channels",
+			"analogy": "A tiny pattern recipe."
+		},
+		"b": {
+			"name": "Bias",
+			"tex": "b_k",
+			"meaning": "Offset for neuron k.",
+			"shape": "scalar",
+			"analogy": "Starting offset."
+		},
+		"fp": {
+			"name": "Previous layer features",
+			"tex": "f^{n-1}_{i,j}",
+			"meaning": "All channels at position (i, j) of the previous layer.",
+			"shape": "vector over channels",
+			"analogy": "Everything seen at one spot."
+		},
+		"F": {
+			"name": "Feature map",
+			"tex": "F_c",
+			"meaning": "The c-th final feature map.",
+			"shape": "H × W grid",
+			"analogy": "One class map."
+		},
+		"z": {
+			"name": "Class score",
+			"tex": "z_c",
+			"meaning": "Average of map c, used as the score of class c.",
+			"shape": "scalar",
+			"analogy": "Class vote."
+		}
+	},
+	"equations": {
+		"mlp": {
+			"number": 1,
+			"caption": "Mlpconv layer",
+			"tex": "\\htmlClass{s-f}{f^{n}_{i,j,k}}=\\max\\bigl(\\htmlClass{s-w}{w_{k}}^{\\top}\\htmlClass{s-fp}{f^{n-1}_{i,j}}+\\htmlClass{s-b}{b_k},\\,0\\bigr)",
+			"plain": "Each position applies a weighted sum over channels followed by a rectifier, and several of these are stacked.",
+			"symbols": ["f", "w", "fp", "b"],
+			"inPaper": "Stacking such layers gives each patch a small nonlinear network instead of one linear filter. That is much better at abstracting a local pattern before sending it up."
+		},
+		"gap": {
+			"number": 2,
+			"caption": "Global average pooling",
+			"tex": "\\htmlClass{s-z}{z_c}=\\frac{1}{HW}\\sum_{i=1}^{H}\\sum_{j=1}^{W}\\htmlClass{s-F}{F_c}(i,j)",
+			"plain": "The score of a class is the average of its feature map over all positions.",
+			"symbols": ["z", "F"],
+			"inPaper": "This replaces large fully connected layers with a parameter-free step. Each final map is forced to act as a confidence map for one category, so the result is easy to interpret."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Linear filters are limiting",
+			"paragraphs": [
+				"A standard {{conv}} detects patterns with a linear filter followed by a nonlinearity, which assumes the underlying concepts are linearly separable.",
+				"Common classifiers then flatten the maps into big {{fc|fully connected layers}} that {{overfit}} easily."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "mlpconv",
+			"title": "A small network per patch",
+			"paragraphs": [
+				"The {{mlpconv}} layer applies a multilayer perceptron at each position. It is implemented with extra {{onebyone|1×1 convolutions}} and {{relu}}."
+			],
+			"equation": "mlp",
+			"callout": null
+		},
+		{
+			"id": "gap",
+			"title": "Pool over the whole map",
+			"paragraphs": [
+				"The last mlpconv layer produces one {{featmap|feature map}} per class, and {{gap}} turns each into a score fed straight to a softmax.",
+				"It adds no weights, so there is nothing to {{overfit}}."
+			],
+			"equation": "gap",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Stacked mlpconv blocks with dropout between them set the best published results at the time on CIFAR-10, CIFAR-100 and SVHN, and were competitive on MNIST, with fewer parameters than rivals."
+			],
+			"equation": null,
+			"callout": "1×1 convolutions and global average pooling later became standard."
+		}
+	]
+}

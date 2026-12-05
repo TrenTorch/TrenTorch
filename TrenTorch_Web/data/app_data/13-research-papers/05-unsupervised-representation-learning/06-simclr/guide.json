@@ -1,0 +1,210 @@
+{
+	"readMinutes": 18,
+	"level": "Intermediate",
+	"summary": "A plain contrastive recipe with strong augmentation, a projection head and large batches matches supervised features without labels.",
+	"problem": "Self-supervised vision methods were complex and lagged supervised learning.",
+	"idea": "Pull two augmented views of one image together and push all other images in the batch away.",
+	"result": "Linear probes on its features reach the accuracy of supervised ResNet-50.",
+	"prerequisites": [
+		{
+			"id": "cnn",
+			"title": "Convolutional networks",
+			"revision": "Layers of small sliding filters that detect patterns in images. They output a feature vector for each image."
+		},
+		{
+			"id": "augp",
+			"title": "Data augmentation",
+			"revision": "Random crops, flips and colour changes to an image. They give different views of the same content."
+		},
+		{
+			"id": "cosp",
+			"title": "Cosine similarity",
+			"revision": "The cosine of the angle between two vectors. It is 1 when they point the same way."
+		},
+		{
+			"id": "softmaxp",
+			"title": "Softmax & cross-entropy",
+			"revision": "Softmax turns scores into probabilities and cross-entropy penalises the wrong one. Together they train a classifier."
+		}
+	],
+	"glossary": {
+		"contrastive": {
+			"term": "Contrastive learning",
+			"abbr": null,
+			"definition": "Learning by pulling matching pairs together and pushing mismatched pairs apart.",
+			"why": null
+		},
+		"aug": {
+			"term": "Augmentation",
+			"abbr": null,
+			"definition": "A random change to an image, such as a crop or a colour shift, that keeps its content.",
+			"why": "The main source of the training signal."
+		},
+		"projhead": {
+			"term": "Projection head",
+			"abbr": null,
+			"definition": "A small network on top of the encoder, used only during training, whose output is fed to the loss.",
+			"why": "Found to improve the features below it."
+		},
+		"ntxent": {
+			"term": "NT-Xent",
+			"abbr": "Normalized Temperature-scaled Cross Entropy",
+			"definition": "A contrastive loss that scores one positive pair against all other examples in the batch, with a temperature.",
+			"why": "The loss used here."
+		},
+		"temp": {
+			"term": "Temperature",
+			"abbr": null,
+			"definition": "A constant that sharpens or softens the softmax. Small values focus on the hardest negatives.",
+			"why": null
+		},
+		"negatives": {
+			"term": "Negative pair",
+			"abbr": null,
+			"definition": "Two views that come from different images, which should not match.",
+			"why": null
+		},
+		"cosim": {
+			"term": "Cosine similarity",
+			"abbr": null,
+			"definition": "The cosine of the angle between two vectors, ranging from -1 to 1.",
+			"why": null
+		},
+		"linprobe": {
+			"term": "Linear evaluation",
+			"abbr": null,
+			"definition": "Freezing the learned features and training only a single linear classifier on top to measure their quality.",
+			"why": null
+		},
+		"l2norm": {
+			"term": "L2 normalization",
+			"abbr": null,
+			"definition": "Scaling a vector so its length is exactly 1.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"zi": {
+			"name": "Anchor embedding",
+			"tex": "z_i",
+			"meaning": "Projection of one augmented view.",
+			"shape": "vector, length d",
+			"analogy": "The reference photo."
+		},
+		"zj": {
+			"name": "Positive embedding",
+			"tex": "z_j",
+			"meaning": "Projection of the other view of the same image.",
+			"shape": "vector, length d",
+			"analogy": "Its twin."
+		},
+		"zk": {
+			"name": "Other embedding",
+			"tex": "z_k",
+			"meaning": "Projection of any other view in the batch.",
+			"shape": "vector, length d",
+			"analogy": "A stranger."
+		},
+		"tau": {
+			"name": "Temperature",
+			"tex": "\\tau",
+			"meaning": "Scales the similarity scores.",
+			"shape": "scalar, positive",
+			"analogy": "A volume dial."
+		},
+		"N": {
+			"name": "Batch size",
+			"tex": "N",
+			"meaning": "Number of images, giving 2N views.",
+			"shape": "scalar",
+			"analogy": "How many images per step."
+		},
+		"u": {
+			"name": "Vector",
+			"tex": "u",
+			"meaning": "Any vector to compare or normalise.",
+			"shape": "vector",
+			"analogy": "A generic arrow."
+		},
+		"v": {
+			"name": "Second vector",
+			"tex": "v",
+			"meaning": "The vector compared with u.",
+			"shape": "vector",
+			"analogy": "Another arrow."
+		}
+	},
+	"equations": {
+		"cos": {
+			"number": 1,
+			"caption": "Cosine similarity",
+			"tex": "\\mathrm{sim}(\\htmlClass{s-u}{u},\\htmlClass{s-v}{v})=\\frac{\\htmlClass{s-u}{u}^{\\top}\\htmlClass{s-v}{v}}{\\lVert \\htmlClass{s-u}{u}\\rVert\\,\\lVert \\htmlClass{s-v}{v}\\rVert}",
+			"plain": "Compare two vectors by the angle between them, ignoring their length.",
+			"symbols": ["u", "v"],
+			"inPaper": "Similarity is measured after the projection head. Ignoring length stops the model from cheating with large vectors."
+		},
+		"ntx": {
+			"number": 2,
+			"caption": "NT-Xent loss",
+			"tex": "\\ell_{i,j}=-\\log\\frac{\\exp\\left(\\mathrm{sim}(\\htmlClass{s-zi}{z_i},\\htmlClass{s-zj}{z_j})/\\htmlClass{s-tau}{\\tau}\\right)}{\\sum_{k=1,\\,k\\ne i}^{2\\htmlClass{s-N}{N}}\\exp\\left(\\mathrm{sim}(\\htmlClass{s-zi}{z_i},\\htmlClass{s-zk}{z_k})/\\htmlClass{s-tau}{\\tau}\\right)}",
+			"plain": "Score the matching view against every other view in the batch.",
+			"symbols": ["zi", "zj", "zk", "tau", "N"],
+			"inPaper": "Each of the 2N views treats its twin as the right answer among 2N-1 candidates. A larger batch gives more negatives for free, which is why the paper trains with very large batches."
+		},
+		"nrm": {
+			"number": 3,
+			"caption": "Normalize embeddings",
+			"tex": "\\hat{\\htmlClass{s-u}{u}}=\\frac{\\htmlClass{s-u}{u}}{\\lVert \\htmlClass{s-u}{u}\\rVert_2}",
+			"plain": "Divide a vector by its length so it has length one.",
+			"symbols": ["u"],
+			"inPaper": "Normalising lets the dot product equal the cosine similarity. The temperature then controls how sharp the loss is."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Earlier self-supervised methods used special architectures or memory banks. The authors ask what a minimal {{contrastive}} recipe needs."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "recipe",
+			"title": "The recipe",
+			"paragraphs": [
+				"Each image gets two random {{aug|augmentations}}. Both go through an encoder and a {{projhead}}, and similarity is the {{cosim}} of the outputs."
+			],
+			"equation": "cos",
+			"callout": null
+		},
+		{
+			"id": "loss",
+			"title": "The loss",
+			"paragraphs": [
+				"The {{ntxent}} loss treats the other view as the right match and all other views in the batch as {{negatives|negative pairs}}, sharpened by a {{temp}}."
+			],
+			"equation": "ntx",
+			"callout": null
+		},
+		{
+			"id": "norm",
+			"title": "Normalised outputs",
+			"paragraphs": [
+				"Before the loss the outputs are scaled by {{l2norm}} so that only direction matters."
+			],
+			"equation": "nrm",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"Strong colour and crop augmentation, a nonlinear projection head, a large batch and the loss all mattered. On {{linprobe|linear evaluation}} the features matched a fully supervised ResNet-50."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

@@ -1,0 +1,196 @@
+{
+	"readMinutes": 22,
+	"level": "Advanced",
+	"summary": "Sophia scales momentum by a cheap diagonal curvature estimate and clips every coordinate step, which speeds up language model pretraining.",
+	"problem": "Adam needs many steps to pretrain language models and ignores curvature.",
+	"idea": "Divide momentum by a lightly refreshed Hessian estimate and clip each step.",
+	"result": "About half the steps of Adam to reach the same loss on GPT-style models.",
+	"prerequisites": [
+		{
+			"id": "adam",
+			"title": "Adam optimizer",
+			"revision": "Adam scales steps by a running estimate of squared gradients. It adapts per parameter but does not measure curvature directly."
+		},
+		{
+			"id": "hessian",
+			"title": "Hessian & curvature",
+			"revision": "The Hessian holds second derivatives. Its diagonal says how sharply the loss bends along each parameter, so flat directions can take larger steps."
+		},
+		{
+			"id": "hvp",
+			"title": "Hessian-vector products",
+			"revision": "You can multiply the Hessian by a vector without writing it down, using two backward passes. This costs about as much as a gradient."
+		},
+		{
+			"id": "clip",
+			"title": "Clipping",
+			"revision": "Limiting a value to a range so rare, huge updates cannot destabilise training."
+		}
+	],
+	"glossary": {
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The vector of slopes that says how the loss changes when each parameter is nudged.",
+			"why": null
+		},
+		"hessian": {
+			"term": "Hessian",
+			"abbr": null,
+			"definition": "The matrix of second derivatives of the loss. It describes how steeply the loss curves in each direction.",
+			"why": null
+		},
+		"curvature": {
+			"term": "Curvature",
+			"abbr": null,
+			"definition": "How quickly the slope changes. High curvature directions need small steps, flat ones can take large steps.",
+			"why": null
+		},
+		"hutch": {
+			"term": "Hutchinson estimator",
+			"abbr": null,
+			"definition": "A way to estimate the diagonal of a matrix by multiplying it with random vectors and averaging.",
+			"why": "How Sophia estimates curvature cheaply."
+		},
+		"clip": {
+			"term": "Clipping",
+			"abbr": null,
+			"definition": "Capping each coordinate of an update to a fixed range.",
+			"why": "Guards against bad curvature estimates."
+		},
+		"pretrain": {
+			"term": "Pretraining",
+			"abbr": null,
+			"definition": "The first, expensive stage of training a language model on large amounts of text.",
+			"why": null
+		},
+		"secondorder": {
+			"term": "Second-order optimizer",
+			"abbr": null,
+			"definition": "An optimizer that uses curvature, not only slopes, to choose steps.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"h": {
+			"name": "Curvature estimate",
+			"tex": "\\hat h",
+			"meaning": "A single-sample estimate of the Hessian diagonal.",
+			"shape": "vector, same as parameters",
+			"analogy": "One noisy reading of the bendiness."
+		},
+		"u": {
+			"name": "Random vector",
+			"tex": "u",
+			"meaning": "Random Gaussian vector used for probing.",
+			"shape": "vector",
+			"analogy": "A random poke."
+		},
+		"H": {
+			"name": "Hessian",
+			"tex": "\\nabla^2 L",
+			"meaning": "Matrix of second derivatives of the loss.",
+			"shape": "matrix",
+			"analogy": "The shape of the bowl."
+		},
+		"th": {
+			"name": "Parameters",
+			"tex": "\\theta_t",
+			"meaning": "The weights being trained.",
+			"shape": "vector",
+			"analogy": "Your position."
+		},
+		"eta": {
+			"name": "Learning rate",
+			"tex": "\\eta_t",
+			"meaning": "Step size from the schedule.",
+			"shape": "scalar",
+			"analogy": "Stride."
+		},
+		"m": {
+			"name": "Momentum",
+			"tex": "m_t",
+			"meaning": "Running average of gradients.",
+			"shape": "vector",
+			"analogy": "The compass."
+		},
+		"hh": {
+			"name": "Smoothed curvature",
+			"tex": "h_t",
+			"meaning": "Running average of curvature estimates, refreshed every few steps.",
+			"shape": "vector",
+			"analogy": "The averaged bendiness reading."
+		},
+		"gam": {
+			"name": "Curvature scale",
+			"tex": "\\gamma",
+			"meaning": "Constant that sets how large clipped steps may get.",
+			"shape": "scalar",
+			"analogy": "A tuning knob."
+		},
+		"eps": {
+			"name": "Epsilon",
+			"tex": "\\epsilon",
+			"meaning": "Small constant to avoid dividing by zero.",
+			"shape": "scalar",
+			"analogy": "Cushion."
+		}
+	},
+	"equations": {
+		"hut": {
+			"number": 1,
+			"caption": "Hutchinson estimate",
+			"tex": "\\htmlClass{s-h}{\\hat h}=\\htmlClass{s-u}{u}\\odot\\left(\\htmlClass{s-H}{\\nabla^2 L}\\,\\htmlClass{s-u}{u}\\right),\\qquad \\htmlClass{s-u}{u}\\sim\\mathcal N(0,I)",
+			"plain": "Probe the curvature with a random vector and multiply entrywise by the response.",
+			"symbols": ["h", "u", "H"],
+			"inPaper": "On average this gives the diagonal of the Hessian, and it costs about one extra gradient computation. Sophia only does it every k steps, so the overhead stays small."
+		},
+		"upd": {
+			"number": 2,
+			"caption": "Clipped second-order step",
+			"tex": "\\htmlClass{s-th}{\\theta_{t+1}}=\\htmlClass{s-th}{\\theta_t}-\\htmlClass{s-eta}{\\eta_t}\\,\\mathrm{clip}\\!\\left(\\frac{\\htmlClass{s-m}{m_t}}{\\max(\\htmlClass{s-gam}{\\gamma}\\,\\htmlClass{s-hh}{h_t},\\,\\htmlClass{s-eps}{\\epsilon})},\\,1\\right)",
+			"plain": "Divide momentum by the smoothed curvature, then cap every coordinate at one.",
+			"symbols": ["th", "eta", "m", "gam", "hh", "eps"],
+			"inPaper": "Flat directions get bigger steps than in Adam, while the clip stops steps from exploding where curvature is tiny, negative or badly estimated. This worst-case protection is what lets a second-order idea work at language model scale."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"{{pretrain|Pretraining}} a large language model costs millions of steps. Adam adapts to gradient size but not to {{curvature}}, and true {{secondorder|second-order methods}} are too slow."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "hess",
+			"title": "Cheap curvature",
+			"paragraphs": [
+				"Sophia estimates the diagonal of the {{hessian|Hessian}} every few steps using the {{hutch|Hutchinson estimator}}, so the extra cost is a small fraction of training."
+			],
+			"equation": "hut",
+			"callout": null
+		},
+		{
+			"id": "step",
+			"title": "Clipped step",
+			"paragraphs": [
+				"Momentum is divided by a smoothed curvature estimate, and each coordinate is {{clip|clipped}}. When the estimate is unreliable the update falls back to a sign-like step."
+			],
+			"equation": "upd",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"On GPT-2 style models from 125M to 770M parameters, Sophia reaches the same loss in roughly half as many steps as Adam, with similar wall-clock cost per step.",
+				"The paper also gives a theory in which the rate does not depend on the worst curvature."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

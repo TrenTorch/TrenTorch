@@ -1,0 +1,245 @@
+{
+	"readMinutes": 19,
+	"level": "Intermediate",
+	"summary": "A tutorial on optimizing costly black-box functions by modelling them with a Gaussian process and choosing each next test using an acquisition function.",
+	"problem": "Some functions, such as model training runs, are too expensive to evaluate many times.",
+	"idea": "Fit a probabilistic surrogate and evaluate where an acquisition function says is most promising.",
+	"result": "Good optima in few evaluations; the tutorial covers methods, extensions and practice.",
+	"prerequisites": [
+		{
+			"id": "gaussian",
+			"title": "Gaussian distribution",
+			"revision": "A bell curve described by a mean and a standard deviation. Its cumulative function gives probabilities of falling below a value."
+		},
+		{
+			"id": "blackbox",
+			"title": "Black-box optimization",
+			"revision": "You can evaluate the function but not see inside or differentiate it. Each evaluation costs time or money."
+		},
+		{
+			"id": "explore",
+			"title": "Exploration vs exploitation",
+			"revision": "Sample where the model predicts good results, or where it is uncertain. Good search balances the two."
+		},
+		{
+			"id": "gp",
+			"title": "Gaussian process regression",
+			"revision": "A prior over functions updated by observations, giving a mean and an uncertainty at every point."
+		}
+	],
+	"glossary": {
+		"surrogate": {
+			"term": "Surrogate model",
+			"abbr": null,
+			"definition": "A cheap probabilistic model of the expensive function, updated after each evaluation.",
+			"why": null
+		},
+		"gp": {
+			"term": "Gaussian process",
+			"abbr": null,
+			"definition": "A distribution over functions that gives, at every input, a mean prediction and an uncertainty.",
+			"why": "The surrogate used in the tutorial."
+		},
+		"acq": {
+			"term": "Acquisition function",
+			"abbr": null,
+			"definition": "A score that says how useful it would be to evaluate the function at a point.",
+			"why": "The thing maximized to choose the next test."
+		},
+		"ei": {
+			"term": "Expected improvement",
+			"abbr": null,
+			"definition": "The average amount by which a new evaluation would beat the best value so far.",
+			"why": null
+		},
+		"pi": {
+			"term": "Probability of improvement",
+			"abbr": null,
+			"definition": "The chance that a new evaluation beats the best value so far, ignoring by how much.",
+			"why": null
+		},
+		"lcb": {
+			"term": "Lower confidence bound",
+			"abbr": null,
+			"definition": "The model mean minus a multiple of its uncertainty. Minimising it prefers low or uncertain points.",
+			"why": "Written for minimization problems."
+		},
+		"explore": {
+			"term": "Exploration",
+			"abbr": null,
+			"definition": "Evaluating where the model is uncertain, to learn more.",
+			"why": null
+		},
+		"exploit": {
+			"term": "Exploitation",
+			"abbr": null,
+			"definition": "Evaluating where the model already predicts good values.",
+			"why": null
+		},
+		"incumbent": {
+			"term": "Incumbent",
+			"abbr": null,
+			"definition": "The best value found so far.",
+			"why": null
+		},
+		"cdf": {
+			"term": "Normal CDF",
+			"abbr": null,
+			"definition": "The probability that a standard Gaussian variable falls below a number.",
+			"why": null
+		},
+		"hp": {
+			"term": "Hyperparameter tuning",
+			"abbr": null,
+			"definition": "Choosing settings of a learning algorithm by scoring them with expensive training runs.",
+			"why": "The main application."
+		}
+	},
+	"symbols": {
+		"mu": {
+			"name": "Posterior mean",
+			"tex": "\\mu(x)",
+			"meaning": "Surrogate prediction at x.",
+			"shape": "scalar",
+			"analogy": "Best guess."
+		},
+		"sg": {
+			"name": "Posterior spread",
+			"tex": "\\sigma(x)",
+			"meaning": "Surrogate uncertainty at x.",
+			"shape": "scalar, positive",
+			"analogy": "How sure the guess is."
+		},
+		"fb": {
+			"name": "Incumbent",
+			"tex": "f^{*}",
+			"meaning": "Best value observed so far.",
+			"shape": "scalar",
+			"analogy": "Record to beat."
+		},
+		"z": {
+			"name": "Standardized gap",
+			"tex": "z",
+			"meaning": "Gap to the record in units of uncertainty.",
+			"shape": "scalar",
+			"analogy": "How many sigmas ahead."
+		},
+		"Phi": {
+			"name": "Normal CDF",
+			"tex": "\\Phi",
+			"meaning": "Cumulative distribution of a standard normal.",
+			"shape": "function",
+			"analogy": "Chance of falling below."
+		},
+		"ph": {
+			"name": "Normal density",
+			"tex": "\\varphi",
+			"meaning": "Density of a standard normal.",
+			"shape": "function",
+			"analogy": "The bell curve height."
+		},
+		"ka": {
+			"name": "Exploration weight",
+			"tex": "\\kappa",
+			"meaning": "How much uncertainty is rewarded.",
+			"shape": "scalar, at least 0",
+			"analogy": "Adventurousness."
+		},
+		"EI": {
+			"name": "Expected improvement",
+			"tex": "\\mathrm{EI}(x)",
+			"meaning": "Average improvement over the record from sampling x.",
+			"shape": "scalar",
+			"analogy": "Expected gain."
+		},
+		"PI": {
+			"name": "Improvement probability",
+			"tex": "\\mathrm{PI}(x)",
+			"meaning": "Chance of beating the record at x.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "Odds of a win."
+		},
+		"LCB": {
+			"name": "Confidence bound",
+			"tex": "\\mathrm{LCB}(x)",
+			"meaning": "Optimistic value for minimization.",
+			"shape": "scalar",
+			"analogy": "Best case at x."
+		}
+	},
+	"equations": {
+		"ei": {
+			"number": 1,
+			"caption": "Expected improvement",
+			"tex": "\\htmlClass{s-EI}{\\mathrm{EI}(x)}=(\\htmlClass{s-fb}{f^{*}}-\\htmlClass{s-mu}{\\mu})\\,\\htmlClass{s-Phi}{\\Phi}(\\htmlClass{s-z}{z})+\\htmlClass{s-sg}{\\sigma}\\,\\htmlClass{s-ph}{\\varphi}(\\htmlClass{s-z}{z}),\\quad \\htmlClass{s-z}{z}=\\frac{\\htmlClass{s-fb}{f^{*}}-\\htmlClass{s-mu}{\\mu}}{\\htmlClass{s-sg}{\\sigma}}",
+			"plain": "For minimization, the expected gain over the record has a closed form from the mean and spread.",
+			"symbols": ["EI", "fb", "mu", "Phi", "z", "sg", "ph"],
+			"inPaper": "The first term rewards points predicted to be good, and the second rewards uncertain ones. EI is the tutorial's main acquisition function because it balances the two automatically and is cheap to maximize."
+		},
+		"pi": {
+			"number": 2,
+			"caption": "Probability of improvement",
+			"tex": "\\htmlClass{s-PI}{\\mathrm{PI}(x)}=\\htmlClass{s-Phi}{\\Phi}\\!\\left(\\frac{\\htmlClass{s-fb}{f^{*}}-\\htmlClass{s-mu}{\\mu}}{\\htmlClass{s-sg}{\\sigma}}\\right)",
+			"plain": "The chance that the new value beats the record, ignoring by how much.",
+			"symbols": ["PI", "Phi", "fb", "mu", "sg"],
+			"inPaper": "This simpler score can favour tiny but certain gains, so it tends to under-explore. It is a baseline that helps show why EI also weighs the size of the improvement."
+		},
+		"lcb": {
+			"number": 3,
+			"caption": "Lower confidence bound",
+			"tex": "\\htmlClass{s-LCB}{\\mathrm{LCB}(x)}=\\htmlClass{s-mu}{\\mu}-\\htmlClass{s-ka}{\\kappa}\\,\\htmlClass{s-sg}{\\sigma}",
+			"plain": "Optimistic estimate: the mean minus kappa times the spread.",
+			"symbols": ["LCB", "mu", "ka", "sg"],
+			"inPaper": "Choosing the point with the smallest value picks low means or high uncertainty. The knob kappa sets how much to explore, and it comes with regret guarantees in the bandit literature."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Expensive black boxes",
+			"paragraphs": [
+				"Tuning a model is {{hp}}: every try is a full training run. Optimization must work in a few evaluations with no gradients."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "loop",
+			"title": "The Bayesian loop",
+			"paragraphs": [
+				"A {{surrogate}}, usually a {{gp|Gaussian process}}, summarises what is known. An {{acq|acquisition function}} turns it into a score for the next point.",
+				"After each evaluation the surrogate is updated and the loop repeats."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "ei",
+			"title": "Expected improvement",
+			"paragraphs": [
+				"{{ei|EI}} averages how much a point would beat the {{incumbent}}. It trades off {{exploit|exploitation}} against {{explore|exploration}} on its own, using the {{cdf}} for the closed form."
+			],
+			"equation": "ei",
+			"callout": null
+		},
+		{
+			"id": "others",
+			"title": "Other acquisition functions",
+			"paragraphs": [
+				"{{pi|Probability of improvement}} counts only the odds of a win. The {{lcb|lower confidence bound}} adds an explicit exploration knob."
+			],
+			"equation": "pi",
+			"callout": null
+		},
+		{
+			"id": "lcbsec",
+			"title": "Confidence bounds",
+			"paragraphs": [
+				"The bound is optimistic, so the point with the best bound is tried next.",
+				"The tutorial also covers noisy, batch, multi-fidelity and constrained settings and warns about practical pitfalls."
+			],
+			"equation": "lcb",
+			"callout": null
+		}
+	]
+}

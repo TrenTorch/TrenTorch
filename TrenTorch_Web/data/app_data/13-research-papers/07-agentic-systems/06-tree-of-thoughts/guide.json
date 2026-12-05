@@ -1,0 +1,191 @@
+{
+	"readMinutes": 18,
+	"level": "Intermediate",
+	"summary": "Treating reasoning as a search over partial thoughts lets a model explore, judge and backtrack.",
+	"problem": "Left-to-right generation cannot look ahead or recover from early mistakes.",
+	"idea": "Generate several thoughts per step, score them, and keep the best.",
+	"result": "Large gains on puzzles such as Game of 24.",
+	"prerequisites": [
+		{
+			"id": "cot",
+			"title": "Chain-of-thought",
+			"revision": "A single line of reasoning steps. It cannot revisit a wrong turn."
+		},
+		{
+			"id": "bfs",
+			"title": "Breadth-first search",
+			"revision": "Explore all options at one depth before going deeper. The count grows quickly with depth."
+		},
+		{
+			"id": "beam",
+			"title": "Beam search",
+			"revision": "Keep only the best few partial solutions at each depth. This caps the cost."
+		},
+		{
+			"id": "heuristic",
+			"title": "Heuristics",
+			"revision": "A cheap estimate of how promising a state is. It guides which branches to follow."
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Language model",
+			"abbr": null,
+			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
+			"why": null
+		},
+		"thought": {
+			"term": "Thought",
+			"abbr": null,
+			"definition": "A short chunk of text that is one intermediate step toward the solution.",
+			"why": null
+		},
+		"state": {
+			"term": "State",
+			"abbr": null,
+			"definition": "The problem plus the thoughts chosen so far, a node in the tree.",
+			"why": null
+		},
+		"branching": {
+			"term": "Branching factor",
+			"abbr": null,
+			"definition": "The number of candidate thoughts proposed from each state.",
+			"why": "Drives how fast the search grows."
+		},
+		"beam": {
+			"term": "Beam",
+			"abbr": null,
+			"definition": "The small set of best states kept at each depth.",
+			"why": null
+		},
+		"evaluator": {
+			"term": "Value judgement",
+			"abbr": null,
+			"definition": "Asking the model to rate a state, for example as sure, maybe or impossible.",
+			"why": null
+		},
+		"pruning": {
+			"term": "Pruning",
+			"abbr": null,
+			"definition": "Discarding branches that look hopeless so no time is spent on them.",
+			"why": null
+		},
+		"backtrack": {
+			"term": "Backtracking",
+			"abbr": null,
+			"definition": "Returning to an earlier state to try a different choice after a dead end.",
+			"why": null
+		},
+		"game24": {
+			"term": "Game of 24",
+			"abbr": null,
+			"definition": "Make 24 from four given numbers using basic arithmetic. It needs search and lookahead.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"S": {
+			"name": "Candidate states",
+			"tex": "S",
+			"meaning": "All states proposed at a depth, before selection.",
+			"shape": "set",
+			"analogy": "Everyone who might advance."
+		},
+		"V": {
+			"name": "Value",
+			"tex": "V",
+			"meaning": "The model's rating of one state.",
+			"shape": "scalar",
+			"analogy": "A judge's score."
+		},
+		"b": {
+			"name": "Beam width",
+			"tex": "b",
+			"meaning": "How many states survive each step.",
+			"shape": "integer",
+			"analogy": "Places in the next round."
+		},
+		"k": {
+			"name": "Branching",
+			"tex": "k",
+			"meaning": "Thoughts proposed per state.",
+			"shape": "integer",
+			"analogy": "Ideas per person."
+		},
+		"D": {
+			"name": "Depth",
+			"tex": "D",
+			"meaning": "Number of steps in the search.",
+			"shape": "integer",
+			"analogy": "Rounds in the tournament."
+		}
+	},
+	"equations": {
+		"beam": {
+			"number": 1,
+			"caption": "Keep the best b",
+			"tex": "S_t=\\arg\\max_{S'\\subset \\htmlClass{s-S}{S},\\ |S'|=\\htmlClass{s-b}{b}}\\ \\sum_{s\\in S'}\\htmlClass{s-V}{V}(s)",
+			"plain": "From all candidates, keep the group of the chosen size with the highest total rating.",
+			"symbols": ["S", "V", "b"],
+			"inPaper": "After proposing thoughts, the model rates each state and only the top few advance. This beam step keeps the search from exploding while still comparing several lines of thought."
+		},
+		"cost": {
+			"number": 2,
+			"caption": "Search cost",
+			"tex": "N\\approx \\htmlClass{s-D}{D}\\cdot\\htmlClass{s-b}{b}\\cdot\\htmlClass{s-k}{k}",
+			"plain": "Total thoughts generated grows with depth, beam width and branching together.",
+			"symbols": ["D", "b", "k"],
+			"inPaper": "Each depth proposes branching thoughts from every kept state, so cost is the product. Without a beam it would grow exponentially, which is why selection and pruning matter."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Ordinary {{llm|language model}} decoding writes one token after another and cannot explore alternatives or {{backtrack}}. Tasks like {{game24}} punish an early wrong turn."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "The idea: search over thoughts",
+			"paragraphs": [
+				"Tree of Thoughts splits the problem into {{thought|thoughts}} and treats each partial solution as a {{state}}. From every state the model proposes several next thoughts.",
+				"Then the model itself gives a {{evaluator|value judgement}} of each new state."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "select",
+			"title": "Selecting and pruning",
+			"paragraphs": [
+				"A breadth-first version keeps only the {{beam}} of best states per depth. Alternatively, {{pruning}} drops any branch scoring below a cutoff.",
+				"Selection keeps the work bounded and focused."
+			],
+			"equation": "beam",
+			"callout": null
+		},
+		{
+			"id": "cost",
+			"title": "What it costs",
+			"paragraphs": [
+				"Each state spawns {{branching|branching-factor}} children, so cost multiplies with depth. The beam turns exponential growth into a product.",
+				"More thoughts mean more model calls, so accuracy is traded for compute."
+			],
+			"equation": "cost",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"On Game of 24, creative writing and mini crosswords, the search clearly beat plain and chain-of-thought prompting. On Game of 24, chain-of-thought solved a small share of problems while the tree search solved most."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

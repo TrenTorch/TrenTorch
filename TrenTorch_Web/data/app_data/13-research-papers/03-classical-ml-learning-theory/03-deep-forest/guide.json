@@ -1,0 +1,203 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "Stacks layers of random forests, passing class probabilities forward, to get deep representation learning without gradients.",
+	"problem": "Deep networks need lots of data, many hyperparameters and gradient training.",
+	"idea": "Feed each forest layer the original features plus the class vectors from the previous layer.",
+	"result": "Competitive with deep nets on image and text tasks with default settings.",
+	"prerequisites": [
+		{
+			"id": "forest",
+			"title": "Random forests",
+			"revision": "Many decision trees are trained on random subsets and their votes are combined. This reduces variance."
+		},
+		{
+			"id": "ensemble",
+			"title": "Ensembles & diversity",
+			"revision": "Combining models helps most when they make different mistakes. Diversity matters as much as accuracy."
+		},
+		{
+			"id": "crossval",
+			"title": "Cross-validation",
+			"revision": "Split the data into folds and predict each fold with a model trained on the others. This gives honest predictions on training data."
+		},
+		{
+			"id": "class",
+			"title": "Class probabilities",
+			"revision": "A classifier can output a probability for each class instead of just one label. The probabilities sum to 1."
+		}
+	],
+	"glossary": {
+		"cascade": {
+			"term": "Cascade forest",
+			"abbr": null,
+			"definition": "A stack of layers, each made of several forests, where each layer reads the previous layer's output.",
+			"why": "The deep architecture of the paper."
+		},
+		"classvec": {
+			"term": "Class vector",
+			"abbr": null,
+			"definition": "The list of class probabilities a forest outputs for one example.",
+			"why": "What passes between layers."
+		},
+		"rf": {
+			"term": "Random forest",
+			"abbr": null,
+			"definition": "An ensemble of decision trees trained on random samples of rows and features.",
+			"why": null
+		},
+		"crf": {
+			"term": "Completely random forest",
+			"abbr": null,
+			"definition": "A forest whose trees pick split features at random, which makes it very diverse.",
+			"why": null
+		},
+		"kfold": {
+			"term": "k-fold cross-validation",
+			"abbr": null,
+			"definition": "Predict each fold using a model trained on the other folds, so a layer never sees its own training labels.",
+			"why": "Prevents overfitting from class vectors."
+		},
+		"mgs": {
+			"term": "Multi-grained scanning",
+			"abbr": null,
+			"definition": "Slide windows of several sizes over raw input and train forests on each window to capture local structure.",
+			"why": null
+		},
+		"overfit": {
+			"term": "Overfitting",
+			"abbr": null,
+			"definition": "Memorising training data, noise included, so new data is predicted poorly.",
+			"why": null
+		},
+		"diversity": {
+			"term": "Diversity",
+			"abbr": null,
+			"definition": "Ensemble members that make different mistakes, which makes the average stronger.",
+			"why": null
+		},
+		"rep": {
+			"term": "Representation learning",
+			"abbr": null,
+			"definition": "Turning raw input into features that make the task easier.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"v": {
+			"name": "Class vector",
+			"tex": "\\mathbf{v}",
+			"meaning": "Averaged class probabilities from the trees of one forest.",
+			"shape": "vector, length C",
+			"analogy": "A forest's vote tally."
+		},
+		"t": {
+			"name": "Tree",
+			"tex": "T_m",
+			"meaning": "Class distribution at the leaf reached in tree m.",
+			"shape": "vector, length C",
+			"analogy": "One tree's opinion."
+		},
+		"M": {
+			"name": "Tree count",
+			"tex": "M",
+			"meaning": "Number of trees in the forest.",
+			"shape": "integer",
+			"analogy": "Size of the committee."
+		},
+		"x": {
+			"name": "Input",
+			"tex": "\\mathbf{x}",
+			"meaning": "Original features of the example.",
+			"shape": "vector",
+			"analogy": "The raw data."
+		},
+		"z": {
+			"name": "Layer input",
+			"tex": "\\mathbf{z}^{(l)}",
+			"meaning": "Features plus the class vectors from the previous layer.",
+			"shape": "vector",
+			"analogy": "Original data plus the last layer's hints."
+		},
+		"y": {
+			"name": "Prediction",
+			"tex": "\\hat{y}",
+			"meaning": "Class with the highest averaged probability.",
+			"shape": "class label",
+			"analogy": "The final vote winner."
+		},
+		"f": {
+			"name": "Forest count",
+			"tex": "F",
+			"meaning": "Number of forests in a layer.",
+			"shape": "integer",
+			"analogy": "Committees per layer."
+		}
+	},
+	"equations": {
+		"cv": {
+			"number": 1,
+			"caption": "Forest class vector",
+			"tex": "\\htmlClass{s-v}{\\mathbf{v}}=\\frac{1}{\\htmlClass{s-M}{M}}\\sum_{m=1}^{\\htmlClass{s-M}{M}}\\htmlClass{s-t}{T_m}(\\htmlClass{s-z}{\\mathbf{z}})",
+			"plain": "A forest averages the class distributions of its trees.",
+			"symbols": ["v", "M", "t", "z"],
+			"inPaper": "This is the output each forest gives, and it is the only thing passed between layers. Averaging many trees keeps the class vector stable and informative."
+		},
+		"aug": {
+			"number": 2,
+			"caption": "Augmented input",
+			"tex": "\\htmlClass{s-z}{\\mathbf{z}^{(l+1)}}=\\big[\\htmlClass{s-x}{\\mathbf{x}},\\ \\htmlClass{s-v}{\\mathbf{v}}_1,\\dots,\\htmlClass{s-v}{\\mathbf{v}}_{\\htmlClass{s-f}{F}}\\big]",
+			"plain": "The next layer sees the original features joined with every forest's class vector.",
+			"symbols": ["z", "x", "v", "f"],
+			"inPaper": "Concatenating the raw features with the previous hints works like a skip connection, so each layer can refine the last. This is how depth is built without backpropagation."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Beyond neural networks",
+			"paragraphs": [
+				"Deep nets work, but need big data, many hyperparameters and gradient training. The authors ask whether depth can be built from non-differentiable parts."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "cascade",
+			"title": "The cascade forest",
+			"paragraphs": [
+				"Each layer holds several forests, mixing {{rf|random forests}} and {{crf|completely random forests}} for {{diversity}}. Each outputs a {{classvec|class vector}}."
+			],
+			"equation": "cv",
+			"callout": null
+		},
+		{
+			"id": "layers",
+			"title": "Layer by layer",
+			"paragraphs": [
+				"The class vectors are joined to the original features and fed to the next layer, forming a {{cascade|cascade}} that learns a richer {{rep|representation}} at every step.",
+				"To avoid {{overfit}}, class vectors come from {{kfold}}. Layers are added until validation accuracy stops improving, so depth is chosen automatically."
+			],
+			"equation": "aug",
+			"callout": null
+		},
+		{
+			"id": "mgs",
+			"title": "Scanning raw data",
+			"paragraphs": [
+				"For images and sequences, {{mgs}} slides windows of several sizes over the input and trains forests on each, giving the cascade local structure to work with."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"With the same default settings across tasks, gcForest matched or beat deep nets on image, face, music and text benchmarks and worked on small datasets."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

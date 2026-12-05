@@ -1,0 +1,184 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "Predicting boxes and class probabilities for a whole image in one network pass gives real-time object detection.",
+	"problem": "Detection pipelines were multi-stage and slow.",
+	"idea": "Divide the image into an S×S grid; each cell predicts boxes and classes.",
+	"result": "45 fps with 63.4% mAP on VOC 2007; a faster variant hits 155 fps.",
+	"prerequisites": [
+		{
+			"id": "cnn",
+			"title": "CNN feature extraction",
+			"revision": "Stacked convolutions summarise an image into a small grid of features."
+		},
+		{
+			"id": "iou",
+			"title": "Intersection over union",
+			"revision": "Overlap area divided by combined area of two boxes, measuring how well they match."
+		},
+		{
+			"id": "regress",
+			"title": "Regression & squared error",
+			"revision": "Predict numbers directly and penalise the squared difference from the truth."
+		}
+	],
+	"glossary": {
+		"grid": {
+			"term": "Grid cell",
+			"abbr": null,
+			"definition": "One square of the S×S division of the image. The cell containing an object's centre is responsible for detecting it.",
+			"why": null
+		},
+		"confidence": {
+			"term": "Confidence",
+			"abbr": null,
+			"definition": "A box's predicted probability of containing an object, times how well the box fits it.",
+			"why": null
+		},
+		"iou": {
+			"term": "IOU",
+			"abbr": "Intersection over Union",
+			"definition": "Overlap area of two boxes divided by their union.",
+			"why": null
+		},
+		"nms": {
+			"term": "Non-maximum suppression",
+			"abbr": null,
+			"definition": "Removing lower-scoring boxes that overlap a better one so each object appears once.",
+			"why": null
+		},
+		"map": {
+			"term": "mAP",
+			"abbr": "mean Average Precision",
+			"definition": "The standard detection score, averaged over classes.",
+			"why": null
+		},
+		"realtime": {
+			"term": "Real-time",
+			"abbr": null,
+			"definition": "Fast enough to process video, roughly 30 frames per second or more.",
+			"why": null
+		},
+		"unified": {
+			"term": "Unified detection",
+			"abbr": null,
+			"definition": "Doing localisation and classification in one network, rather than proposing regions first.",
+			"why": null
+		},
+		"sse": {
+			"term": "Sum-squared error",
+			"abbr": null,
+			"definition": "Adding up squared differences between predictions and truth, used for the whole loss here.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"S": {
+			"name": "Grid size",
+			"tex": "S",
+			"meaning": "Cells per side; the paper uses 7.",
+			"shape": "scalar",
+			"analogy": "Chessboard size."
+		},
+		"i": {
+			"name": "Cell index",
+			"tex": "i",
+			"meaning": "Which cell holds the object centre.",
+			"shape": "integer",
+			"analogy": "Square number."
+		},
+		"x": {
+			"name": "Box centre offset",
+			"tex": "x,y",
+			"meaning": "Box centre relative to its cell, between 0 and 1.",
+			"shape": "2 numbers",
+			"analogy": "Position within the square."
+		},
+		"ws": {
+			"name": "Box size",
+			"tex": "w,h",
+			"meaning": "Width and height relative to the whole image.",
+			"shape": "2 numbers",
+			"analogy": "Share of the picture."
+		},
+		"C": {
+			"name": "Confidence",
+			"tex": "C",
+			"meaning": "Probability an object is present times IOU.",
+			"shape": "scalar",
+			"analogy": "Certainty score."
+		},
+		"Pr": {
+			"name": "Object probability",
+			"tex": "\\Pr(\\text{Object})",
+			"meaning": "Chance a box contains an object.",
+			"shape": "scalar",
+			"analogy": "Is anything there?"
+		},
+		"Pc": {
+			"name": "Class probability",
+			"tex": "\\Pr(\\text{Class}_i\\mid\\text{Object})",
+			"meaning": "Chance of each class given an object is present, one set per cell.",
+			"shape": "vector, 20",
+			"analogy": "Which kind?"
+		}
+	},
+	"equations": {
+		"conf": {
+			"number": 1,
+			"caption": "Confidence score",
+			"tex": "\\htmlClass{s-C}{C}=\\htmlClass{s-Pr}{\\Pr(\\text{Object})}\\times\\mathrm{IOU}^{\\text{truth}}_{\\text{pred}}",
+			"plain": "A box is confident when an object is likely there and the box fits it well.",
+			"symbols": ["C", "Pr"],
+			"inPaper": "During training the target is the IOU with the true box, or 0 if the cell is empty. It teaches each box to judge its own accuracy."
+		},
+		"score": {
+			"number": 2,
+			"caption": "Class-specific score",
+			"tex": "\\htmlClass{s-Pc}{\\Pr(\\text{Class}_i\\mid\\text{Object})}\\times \\htmlClass{s-C}{C}=\\Pr(\\text{Class}_i)\\times\\mathrm{IOU}^{\\text{truth}}_{\\text{pred}}",
+			"plain": "Multiply the class probability by the box confidence to score each class for each box.",
+			"symbols": ["Pc", "C"],
+			"inPaper": "At test time these scores are thresholded and passed to non-maximum suppression. They encode both what the object is and how well the box fits."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Detection as a pipeline",
+			"paragraphs": [
+				"Detectors like R-CNN generated region proposals, classified each, then cleaned up the results, which was accurate but too slow for {{realtime}} use."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "One pass over a grid",
+			"paragraphs": [
+				"{{unified}} treats detection as regression. The image is split into an $S\\times S$ {{grid}}; each cell predicts boxes with a centre, size and {{confidence}}, plus class probabilities.",
+				"The cell holding an object's centre is responsible for it."
+			],
+			"equation": "conf",
+			"callout": null
+		},
+		{
+			"id": "score",
+			"title": "Scoring and training",
+			"paragraphs": [
+				"Class probabilities are multiplied by box confidence to give class-specific scores, then {{nms}} prunes duplicates. A single {{sse}} loss trains everything, weighting localisation and no-object terms differently.",
+				"The network is a 24-layer CNN trained end to end."
+			],
+			"equation": "score",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"The base model runs at 45 frames per second with 63.4% {{map}} on VOC 2007, far faster than competitors. It makes more localisation errors and struggles with small groups of objects, but fewer background false positives, and generalises well to artwork."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

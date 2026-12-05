@@ -1,0 +1,190 @@
+{
+	"readMinutes": 22,
+	"level": "Advanced",
+	"summary": "Rotating query and key vectors by position-dependent angles makes attention depend only on relative distance.",
+	"problem": "Position information was added in ways that did not cleanly express distance.",
+	"idea": "Rotate each pair of features by an angle proportional to position.",
+	"result": "Better long-text results and a clean relative-position property.",
+	"prerequisites": [
+		{
+			"id": "attn",
+			"title": "Self-attention",
+			"revision": "Attention scores come from dot products of queries and keys."
+		},
+		{
+			"id": "rot",
+			"title": "2D rotations",
+			"revision": "A rotation matrix turns a vector by an angle without changing its length."
+		},
+		{
+			"id": "complex",
+			"title": "Complex numbers",
+			"revision": "Multiplying by e^{iθ} rotates a point by θ. Pairs of real numbers can be treated as one complex number."
+		},
+		{
+			"id": "posenc",
+			"title": "Positional encodings",
+			"revision": "Signals that tell attention where each token sits."
+		}
+	],
+	"glossary": {
+		"rope": {
+			"term": "Rotary position embedding",
+			"abbr": "RoPE",
+			"definition": "Encoding position by rotating vector pairs by a position-dependent angle.",
+			"why": null
+		},
+		"relpos": {
+			"term": "Relative position",
+			"abbr": null,
+			"definition": "The distance between two tokens, rather than their absolute places.",
+			"why": null
+		},
+		"abspos": {
+			"term": "Absolute position",
+			"abbr": null,
+			"definition": "The index of a token counted from the start.",
+			"why": null
+		},
+		"rotation": {
+			"term": "Rotation matrix",
+			"abbr": null,
+			"definition": "A matrix that turns a 2D vector through an angle and keeps its length.",
+			"why": null
+		},
+		"theta": {
+			"term": "Frequency",
+			"abbr": null,
+			"definition": "How quickly the angle grows with position for one feature pair; low pairs turn fast, high pairs slowly.",
+			"why": null
+		},
+		"decay": {
+			"term": "Long-term decay",
+			"abbr": null,
+			"definition": "The property that tokens far apart get weaker dependence.",
+			"why": "A desirable bias RoPE provides."
+		},
+		"dot": {
+			"term": "Dot product",
+			"abbr": null,
+			"definition": "A sum of products of matching entries; large when vectors align.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"q": {
+			"name": "Query",
+			"tex": "q_m",
+			"meaning": "Query vector at position m.",
+			"shape": "vector, length d",
+			"analogy": "The question."
+		},
+		"k": {
+			"name": "Key",
+			"tex": "k_n",
+			"meaning": "Key vector at position n.",
+			"shape": "vector, length d",
+			"analogy": "The label."
+		},
+		"R": {
+			"name": "Rotation",
+			"tex": "R_{m}",
+			"meaning": "Block-diagonal rotation by angle m times theta per pair.",
+			"shape": "matrix, d × d",
+			"analogy": "The twist."
+		},
+		"th": {
+			"name": "Frequency",
+			"tex": "\\theta_i",
+			"meaning": "Rotation rate for pair i.",
+			"shape": "scalar",
+			"analogy": "Dial speed."
+		},
+		"m": {
+			"name": "Position",
+			"tex": "m",
+			"meaning": "Index of the token.",
+			"shape": "integer",
+			"analogy": "Seat."
+		},
+		"d": {
+			"name": "Head size",
+			"tex": "d",
+			"meaning": "Vector length, an even number.",
+			"shape": "integer",
+			"analogy": "Width."
+		}
+	},
+	"equations": {
+		"freq": {
+			"number": 1,
+			"caption": "Rotation frequencies",
+			"tex": "\\htmlClass{s-th}{\\theta_i}=10000^{-2(i-1)/\\htmlClass{s-d}{d}},\\quad i\\in\\{1,\\dots,\\htmlClass{s-d}{d}/2\\}",
+			"plain": "Each feature pair gets its own rotation speed, from fast to slow.",
+			"symbols": ["th", "d"],
+			"inPaper": "Many speeds let the model read both fine and coarse distances, as in sinusoidal encodings."
+		},
+		"rot": {
+			"number": 2,
+			"caption": "Rotate a pair",
+			"tex": "\\begin{pmatrix}x_1'\\\\x_2'\\end{pmatrix}=\\begin{pmatrix}\\cos \\htmlClass{s-m}{m}\\htmlClass{s-th}{\\theta}&-\\sin \\htmlClass{s-m}{m}\\htmlClass{s-th}{\\theta}\\\\\\sin \\htmlClass{s-m}{m}\\htmlClass{s-th}{\\theta}&\\cos \\htmlClass{s-m}{m}\\htmlClass{s-th}{\\theta}\\end{pmatrix}\\begin{pmatrix}x_1\\\\x_2\\end{pmatrix}",
+			"plain": "Each pair of features is turned by an angle that grows with the token position.",
+			"symbols": ["m", "th"],
+			"inPaper": "Applied to queries and keys, never to values, this injects position without extra parameters."
+		},
+		"rel": {
+			"number": 3,
+			"caption": "Relative dot product",
+			"tex": "(\\htmlClass{s-R}{R_m}\\htmlClass{s-q}{q})^{\\top}(\\htmlClass{s-R}{R_n}\\htmlClass{s-k}{k})=\\htmlClass{s-q}{q}^{\\top}\\htmlClass{s-R}{R_{n-m}}\\htmlClass{s-k}{k}",
+			"plain": "After rotating both vectors, their dot product depends only on the gap between positions.",
+			"symbols": ["R", "q", "k"],
+			"inPaper": "This is the key property: absolute positions cancel, leaving only relative distance."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Most models used {{abspos|absolute}} signals added to word vectors. Attention cares about {{relpos|relative position}}, which was hard to express."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Rotating features",
+			"paragraphs": [
+				"{{rope}} treats feature pairs as 2D points and turns each by an angle, using a {{rotation}} whose speed is set by a {{theta}}."
+			],
+			"equation": "freq",
+			"callout": null
+		},
+		{
+			"id": "rotate",
+			"title": "How it is applied",
+			"paragraphs": ["Queries and keys at position $m$ are rotated before their {{dot}} is taken."],
+			"equation": "rot",
+			"callout": null
+		},
+		{
+			"id": "rel",
+			"title": "The relative property",
+			"paragraphs": [
+				"Because rotations compose, the score depends only on the offset between tokens.",
+				"It also gives {{decay|long-term decay}}."
+			],
+			"equation": "rel",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"RoFormer outperformed alternatives on long-text classification and converged faster in pre-training."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

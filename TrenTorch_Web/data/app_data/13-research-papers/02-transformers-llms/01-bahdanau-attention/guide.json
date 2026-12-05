@@ -1,0 +1,229 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "Letting a translator look back at every source word, with learned weights, removes the fixed-size bottleneck of encoder-decoder models.",
+	"problem": "Squeezing a whole sentence into one vector hurts long sentences.",
+	"idea": "Score every source position for each output word and take a weighted average.",
+	"result": "Translation quality no longer collapses on long sentences.",
+	"prerequisites": [
+		{
+			"id": "rnn",
+			"title": "Recurrent networks",
+			"revision": "An RNN reads a sequence one step at a time and carries a hidden state forward. That state summarises everything read so far."
+		},
+		{
+			"id": "encdec",
+			"title": "Encoder-decoder models",
+			"revision": "An encoder turns the input sentence into numbers and a decoder writes the output from them. Both are usually recurrent."
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Softmax turns any list of scores into positive numbers that sum to 1. Larger scores get larger shares."
+		},
+		{
+			"id": "tanh",
+			"title": "Feed-forward layers",
+			"revision": "A layer multiplies by weights and applies a nonlinearity such as tanh. A tiny two-layer net can score how well two vectors match."
+		}
+	],
+	"glossary": {
+		"encoder": {
+			"term": "Encoder",
+			"abbr": null,
+			"definition": "The part of the model that reads the source sentence and turns it into vectors.",
+			"why": null
+		},
+		"decoder": {
+			"term": "Decoder",
+			"abbr": null,
+			"definition": "The part that writes the translation one word at a time.",
+			"why": null
+		},
+		"bottleneck": {
+			"term": "Fixed-length bottleneck",
+			"abbr": null,
+			"definition": "The habit of forcing a sentence of any length through one vector of constant size, so detail is lost.",
+			"why": "The weakness the paper attacks."
+		},
+		"birnn": {
+			"term": "Bidirectional RNN",
+			"abbr": "RNN: Recurrent Neural Network",
+			"definition": "Two recurrent nets, one reading left to right and one right to left, whose states are joined at each word.",
+			"why": "Gives every source word context from both sides."
+		},
+		"annotation": {
+			"term": "Annotation",
+			"abbr": null,
+			"definition": "The vector the encoder produces for one source position, summarising that word and its surroundings.",
+			"why": null
+		},
+		"alignment": {
+			"term": "Alignment",
+			"abbr": null,
+			"definition": "A soft link between a target word and the source words it is translated from.",
+			"why": "Learned as a by-product, not supervised."
+		},
+		"context": {
+			"term": "Context vector",
+			"abbr": null,
+			"definition": "A weighted average of annotations, rebuilt for every output word.",
+			"why": null
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "A function turning scores into weights that are positive and sum to one.",
+			"why": null
+		},
+		"bleu": {
+			"term": "BLEU",
+			"abbr": "Bilingual Evaluation Understudy",
+			"definition": "A score that counts how many short word sequences in a translation also appear in a human reference.",
+			"why": "The metric used to compare systems."
+		},
+		"nmt": {
+			"term": "Neural machine translation",
+			"abbr": "NMT",
+			"definition": "Translating text with one large neural network trained end to end.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"e": {
+			"name": "Alignment score",
+			"tex": "e_{ij}",
+			"meaning": "How well source position j matches the output word being written at step i.",
+			"shape": "scalar",
+			"analogy": "A relevance grade for each source word."
+		},
+		"a": {
+			"name": "Attention weight",
+			"tex": "\\alpha_{ij}",
+			"meaning": "The share of attention source position j gets at step i. Weights over j sum to 1.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "A slice of the reader's focus."
+		},
+		"h": {
+			"name": "Annotation",
+			"tex": "h_j",
+			"meaning": "Encoder vector for source position j.",
+			"shape": "vector",
+			"analogy": "A note taken on word j."
+		},
+		"s": {
+			"name": "Decoder state",
+			"tex": "s_{i-1}",
+			"meaning": "Decoder memory just before writing output word i.",
+			"shape": "vector",
+			"analogy": "What the writer has composed so far."
+		},
+		"c": {
+			"name": "Context vector",
+			"tex": "c_i",
+			"meaning": "The attention-weighted blend of annotations used to write word i.",
+			"shape": "vector",
+			"analogy": "The notes that matter right now."
+		},
+		"v": {
+			"name": "Score parameters",
+			"tex": "v_a, W_a, U_a",
+			"meaning": "Learned weights of the small scoring network.",
+			"shape": "vector and matrices",
+			"analogy": "The grader's rubric."
+		},
+		"T": {
+			"name": "Source length",
+			"tex": "T_x",
+			"meaning": "Number of words in the source sentence.",
+			"shape": "integer",
+			"analogy": "How long the text is."
+		}
+	},
+	"equations": {
+		"score": {
+			"number": 1,
+			"caption": "Additive alignment score",
+			"tex": "\\htmlClass{s-e}{e_{ij}}=\\htmlClass{s-v}{v_a^{\\top}}\\tanh\\!\\big(\\htmlClass{s-v}{W_a}\\htmlClass{s-s}{s_{i-1}}+\\htmlClass{s-v}{U_a}\\htmlClass{s-h}{h_j}\\big)",
+			"plain": "A small network compares the decoder state with one annotation and returns a single relevance number.",
+			"symbols": ["e", "v", "s", "h"],
+			"inPaper": "This learned scorer replaces any fixed matching rule, so the model itself decides which source words matter. It is run for every source position at every output step."
+		},
+		"weights": {
+			"number": 2,
+			"caption": "Normalise to weights",
+			"tex": "\\htmlClass{s-a}{\\alpha_{ij}}=\\frac{\\exp(\\htmlClass{s-e}{e_{ij}})}{\\sum_{k=1}^{\\htmlClass{s-T}{T_x}}\\exp(\\htmlClass{s-e}{e_{ik}})}",
+			"plain": "Scores are turned into shares that add up to one.",
+			"symbols": ["a", "e", "T"],
+			"inPaper": "The weights make the alignment soft, so gradients flow back to the scorer and it can be trained with the rest of the network."
+		},
+		"ctx": {
+			"number": 3,
+			"caption": "Weighted context",
+			"tex": "\\htmlClass{s-c}{c_i}=\\sum_{j=1}^{\\htmlClass{s-T}{T_x}}\\htmlClass{s-a}{\\alpha_{ij}}\\,\\htmlClass{s-h}{h_j}",
+			"plain": "The context is the average of annotations, weighted by attention.",
+			"symbols": ["c", "T", "a", "h"],
+			"inPaper": "The decoder gets a fresh context for each output word instead of one fixed summary, which removes the bottleneck."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The bottleneck",
+			"paragraphs": [
+				"Earlier {{nmt}} systems used an {{encoder}} to compress a sentence into one vector for the {{decoder}}. This {{bottleneck}} gets worse as sentences grow.",
+				"The authors argue the decoder should be able to choose which source words to consult."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "encode",
+			"title": "Encoding with annotations",
+			"paragraphs": [
+				"The encoder is a {{birnn}}, so each source word gets an {{annotation}} $h_j$ that sees context on both sides.",
+				"The sentence is therefore stored as a list of vectors, not one."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "score",
+			"title": "Scoring the source",
+			"paragraphs": [
+				"For each output word, a small network scores every annotation against the decoder state, then {{softmax}} turns the scores into weights."
+			],
+			"equation": "score",
+			"callout": null
+		},
+		{
+			"id": "norm",
+			"title": "Weights and context",
+			"paragraphs": [
+				"The weights say how the decoder is {{alignment|aligned}} to the source at this step.",
+				"Averaging annotations with those weights gives the {{context}} vector used to predict the next word."
+			],
+			"equation": "weights",
+			"callout": null
+		},
+		{
+			"id": "ctx",
+			"title": "Building the context",
+			"paragraphs": [
+				"The decoder state, previous word and context together predict the next word."
+			],
+			"equation": "ctx",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"On English to French, the attention model beats a plain encoder-decoder on {{bleu}} and stays good on long sentences.",
+				"Plots of the weights show sensible, mostly monotone word alignments."
+			],
+			"equation": null,
+			"callout": "Attention costs one score per source-target pair, so cost grows with sentence length squared."
+		}
+	]
+}

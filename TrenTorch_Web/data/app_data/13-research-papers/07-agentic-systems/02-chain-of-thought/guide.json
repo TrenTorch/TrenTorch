@@ -1,0 +1,132 @@
+{
+	"readMinutes": 14,
+	"level": "Beginner",
+	"summary": "Showing a large model worked examples with their reasoning steps unlocks multi-step problem solving.",
+	"problem": "Large models still fail at arithmetic and logic when answering directly.",
+	"idea": "Put step-by-step reasoning in the few-shot examples.",
+	"result": "Large jumps on math word problems, with no training.",
+	"prerequisites": [
+		{
+			"id": "fewshot",
+			"title": "Few-shot prompting",
+			"revision": "A handful of example inputs and outputs in the prompt shows the model the task. No weights change."
+		},
+		{
+			"id": "scale",
+			"title": "Model scale",
+			"revision": "Bigger models often gain abilities that smaller ones lack. Some behaviours only appear past a size threshold."
+		},
+		{
+			"id": "wordprob",
+			"title": "Math word problems",
+			"revision": "Short stories that hide a calculation. Solving them needs several small steps, not one jump."
+		},
+		{
+			"id": "parsing",
+			"title": "Text parsing",
+			"revision": "Pulling a specific piece, such as a final number, out of longer generated text."
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Language model",
+			"abbr": null,
+			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
+			"why": null
+		},
+		"prompt": {
+			"term": "Prompt",
+			"abbr": null,
+			"definition": "The text given to a language model to steer what it writes next.",
+			"why": null
+		},
+		"cot": {
+			"term": "Chain of thought",
+			"abbr": null,
+			"definition": "A series of intermediate reasoning steps written out before the final answer.",
+			"why": "The paper's central prompt ingredient."
+		},
+		"fewshot": {
+			"term": "Few-shot prompting",
+			"abbr": null,
+			"definition": "Putting a few solved examples in the prompt so the model copies the pattern.",
+			"why": null
+		},
+		"emergent": {
+			"term": "Emergent ability",
+			"abbr": null,
+			"definition": "A skill that is nearly absent in small models and appears once the model is large enough.",
+			"why": "Reasoning by chain of thought shows up only at large scale."
+		},
+		"gsm8k": {
+			"term": "GSM8K",
+			"abbr": "Grade School Math 8K",
+			"definition": "About eight thousand grade-school math word problems. A standard test of multi-step arithmetic.",
+			"why": null
+		},
+		"greedy": {
+			"term": "Greedy decoding",
+			"abbr": null,
+			"definition": "Always choosing the single most likely next word, with no randomness.",
+			"why": null
+		},
+		"gold": {
+			"term": "Gold answer",
+			"abbr": null,
+			"definition": "The known correct answer used to grade a prediction.",
+			"why": null
+		}
+	},
+	"symbols": {},
+	"equations": {},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Simply making a {{llm|language model}} bigger did not fix multi-step tasks such as math word problems. Asked for an answer straight away, even large models often guess wrongly."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "The idea: show your working",
+			"paragraphs": [
+				"In {{fewshot}} prompting, each example normally pairs a question with an answer. Here each example also includes the reasoning in between, a {{cot|chain of thought}}.",
+				"Imitating that style, the model writes its own steps for a new question and usually lands on a better answer."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "answers",
+			"title": "Reading the answer back",
+			"paragraphs": [
+				"Examples end with a fixed phrase such as The answer is, so a program can take the text after the last such phrase as the final answer.",
+				"To score it, the extracted value is compared with the {{gold}} after normalising things like thousands separators, so 1,000 equals 1000."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"Using {{greedy|greedy decoding}}, chain-of-thought prompting sharply improved results on {{gsm8k}} and on commonsense and symbolic tasks for the largest models.",
+				"The gain is an {{emergent|emergent ability}}: small models gain little or get worse."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "takeaways",
+			"title": "Takeaways",
+			"paragraphs": [
+				"Part of a model's reasoning power sits unused until the {{prompt}} asks for it. The intermediate text also makes answers easier to inspect, though it does not prove the reasoning is faithful."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

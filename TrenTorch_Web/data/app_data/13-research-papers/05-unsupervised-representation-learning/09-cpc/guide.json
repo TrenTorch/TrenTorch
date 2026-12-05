@@ -1,0 +1,211 @@
+{
+	"readMinutes": 17,
+	"level": "Advanced",
+	"summary": "Predicting future latent codes from past context with a contrastive loss learns features and maximises a bound on mutual information.",
+	"problem": "Predicting raw future data is hard and wasteful, and generic features need a better target.",
+	"idea": "Predict in latent space and pick the true future code from a set of random ones.",
+	"result": "Useful features in speech, images, text and reinforcement learning.",
+	"prerequisites": [
+		{
+			"id": "mip",
+			"title": "Mutual information",
+			"revision": "Measures how much knowing one variable tells you about another. It is zero for independent variables."
+		},
+		{
+			"id": "arp",
+			"title": "Autoregressive models",
+			"revision": "A model reads a sequence step by step and keeps a summary of what it has seen. Here the summary is used to predict what comes next."
+		},
+		{
+			"id": "softmaxp",
+			"title": "Softmax classification",
+			"revision": "Scores become probabilities and the true class is rewarded. The classes here are candidate future codes."
+		},
+		{
+			"id": "bilp",
+			"title": "Bilinear scores",
+			"revision": "Two vectors are compared through a learned matrix between them. It lets the context be rotated before matching."
+		}
+	],
+	"glossary": {
+		"ctx": {
+			"term": "Context vector",
+			"abbr": null,
+			"definition": "A summary of everything the model has seen up to the current step, made by a recurrent network.",
+			"why": null
+		},
+		"latent": {
+			"term": "Latent code",
+			"abbr": null,
+			"definition": "A compressed vector produced by an encoder for one piece of the input.",
+			"why": null
+		},
+		"infonce": {
+			"term": "InfoNCE loss",
+			"abbr": null,
+			"definition": "A loss that picks the true future code among negatives drawn at random.",
+			"why": "The training loss."
+		},
+		"mi": {
+			"term": "Mutual information",
+			"abbr": null,
+			"definition": "How much knowing one variable reduces uncertainty about the other.",
+			"why": null
+		},
+		"negs": {
+			"term": "Negative samples",
+			"abbr": null,
+			"definition": "Codes taken from other places or sequences that are not the true future.",
+			"why": null
+		},
+		"score": {
+			"term": "Density ratio",
+			"abbr": null,
+			"definition": "How much more likely the real future is, compared with a random code. It is estimated rather than modelled directly.",
+			"why": null
+		},
+		"encoder": {
+			"term": "Encoder",
+			"abbr": null,
+			"definition": "A network that turns each piece of the raw input into a latent code.",
+			"why": null
+		},
+		"predictive": {
+			"term": "Predictive coding",
+			"abbr": null,
+			"definition": "Learning by forecasting what comes next and correcting mistakes.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"c": {
+			"name": "Context",
+			"tex": "c_t",
+			"meaning": "Summary of the past up to time t.",
+			"shape": "vector",
+			"analogy": "The story so far."
+		},
+		"z": {
+			"name": "Future code",
+			"tex": "z_{t+k}",
+			"meaning": "Latent code k steps ahead.",
+			"shape": "vector, length d",
+			"analogy": "What happens next."
+		},
+		"Wk": {
+			"name": "Prediction matrix",
+			"tex": "W_k",
+			"meaning": "Learned matrix for predicting k steps ahead.",
+			"shape": "matrix, d × d",
+			"analogy": "The forecast lens."
+		},
+		"f": {
+			"name": "Score",
+			"tex": "f_k",
+			"meaning": "How well a code fits the context.",
+			"shape": "scalar, positive",
+			"analogy": "A match score."
+		},
+		"X": {
+			"name": "Sample set",
+			"tex": "X",
+			"meaning": "One true code plus N-1 negatives.",
+			"shape": "set of N codes",
+			"analogy": "The line-up."
+		},
+		"N": {
+			"name": "Set size",
+			"tex": "N",
+			"meaning": "Number of candidates in the set.",
+			"shape": "scalar",
+			"analogy": "Crowd size."
+		},
+		"L": {
+			"name": "Loss",
+			"tex": "\\mathcal{L}_N",
+			"meaning": "The contrastive loss for N candidates.",
+			"shape": "scalar",
+			"analogy": "The penalty."
+		},
+		"I": {
+			"name": "Mutual information",
+			"tex": "I",
+			"meaning": "Information shared between context and future code.",
+			"shape": "scalar, nats",
+			"analogy": "How much one reveals the other."
+		}
+	},
+	"equations": {
+		"score": {
+			"number": 1,
+			"caption": "Bilinear score",
+			"tex": "\\htmlClass{s-f}{f_k}(\\htmlClass{s-z}{z_{t+k}},\\htmlClass{s-c}{c_t})=\\exp\\left(\\htmlClass{s-z}{z_{t+k}}^{\\top}\\htmlClass{s-Wk}{W_k}\\,\\htmlClass{s-c}{c_t}\\right)",
+			"plain": "The fit between a future code and the context is a bilinear score made positive by an exponential.",
+			"symbols": ["f", "z", "Wk", "c"],
+			"inPaper": "Each step ahead gets its own matrix. The score is kept simple so the context must carry the useful information."
+		},
+		"loss": {
+			"number": 2,
+			"caption": "CPC loss",
+			"tex": "\\htmlClass{s-L}{\\mathcal{L}_N}=-\\,\\mathbb{E}_{\\htmlClass{s-X}{X}}\\left[\\log\\frac{\\htmlClass{s-f}{f_k}(z_{t+k},\\htmlClass{s-c}{c_t})}{\\sum_{z_j\\in \\htmlClass{s-X}{X}}\\htmlClass{s-f}{f_k}(z_j,\\htmlClass{s-c}{c_t})}\\right]",
+			"plain": "Pick the true future code from the candidate set by its relative score.",
+			"symbols": ["L", "f", "c", "X"],
+			"inPaper": "This is a softmax classification of the true code among N. Doing it well forces the context to hold what is predictive of the future."
+		},
+		"mib": {
+			"number": 3,
+			"caption": "Information bound",
+			"tex": "\\htmlClass{s-I}{I}(z_{t+k};\\,\\htmlClass{s-c}{c_t})\\ \\ge\\ \\log \\htmlClass{s-N}{N}-\\htmlClass{s-L}{\\mathcal{L}_N}",
+			"plain": "Mutual information is at least the log of the set size minus the loss.",
+			"symbols": ["I", "N", "L", "c"],
+			"inPaper": "Lowering the loss therefore raises a lower bound on shared information. The bound tightens as N grows, so more negatives help."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Good features should keep what is shared across time and drop noise. Predicting raw data is costly, so the authors predict in {{latent|latent space}} instead, in the spirit of {{predictive}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "arch",
+			"title": "Encoder and context",
+			"paragraphs": [
+				"An {{encoder}} makes a latent code for every step and a recurrent network summarises the past into a {{ctx}}. The context is scored against future codes."
+			],
+			"equation": "score",
+			"callout": null
+		},
+		{
+			"id": "loss",
+			"title": "Choosing the right future",
+			"paragraphs": [
+				"The model must choose the true code among {{negs}} using {{infonce}}. This trains both the encoder and the context network."
+			],
+			"equation": "loss",
+			"callout": null
+		},
+		{
+			"id": "mi",
+			"title": "The information view",
+			"paragraphs": [
+				"The loss gives a lower bound on {{mi}} between context and future. The score acts as a {{score|density ratio}} estimate."
+			],
+			"equation": "mib",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"The same recipe gave strong features on speech, image patches, text and reinforcement learning tasks, with simple linear classifiers on top."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

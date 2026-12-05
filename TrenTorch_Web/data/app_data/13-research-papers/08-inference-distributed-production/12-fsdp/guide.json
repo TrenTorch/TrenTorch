@@ -1,0 +1,206 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "PyTorch's fully sharded data parallel stores one slice of every parameter, gradient and optimizer state per GPU, and reassembles layers only when they are being used.",
+	"problem": "Full model copies on every GPU stop very large models from training.",
+	"idea": "Shard everything and overlap communication with computation, one layer unit at a time.",
+	"result": "Near-linear scaling of models up to trillions of parameters on hundreds of GPUs.",
+	"prerequisites": [
+		{
+			"id": "dp",
+			"title": "Data parallelism",
+			"revision": "Each GPU runs the whole model on different data and averages gradients. Simple, but each GPU needs room for the whole model."
+		},
+		{
+			"id": "zero",
+			"title": "ZeRO sharding",
+			"revision": "Splitting optimizer states, gradients and parameters across GPUs removes the duplicated memory of data parallelism."
+		},
+		{
+			"id": "collective",
+			"title": "Collective operations",
+			"revision": "All-gather assembles a full tensor from shards. Reduce-scatter sums tensors and leaves each GPU with one shard."
+		},
+		{
+			"id": "flat",
+			"title": "Flattened parameters",
+			"revision": "Many small tensors are packed into one long vector, which makes sharding and communication efficient."
+		}
+	],
+	"glossary": {
+		"dataparallel": {
+			"term": "Data parallelism",
+			"abbr": null,
+			"definition": "Every device holds a full copy of the model and trains on a different slice of the batch, then gradients are averaged.",
+			"why": null
+		},
+		"optstate": {
+			"term": "Optimizer states",
+			"abbr": null,
+			"definition": "Extra numbers the optimizer keeps per weight, such as running averages of gradients.",
+			"why": null
+		},
+		"shard": {
+			"term": "Shard",
+			"abbr": null,
+			"definition": "One equal slice of a tensor, stored on a single device.",
+			"why": null
+		},
+		"rank": {
+			"term": "Rank (process)",
+			"abbr": null,
+			"definition": "The index of one worker process in a distributed job.",
+			"why": null
+		},
+		"allgather": {
+			"term": "All-gather",
+			"abbr": null,
+			"definition": "A collective step where every device receives the full tensor assembled from every device's shard.",
+			"why": "Rebuilds a unit's full weights just before they are needed."
+		},
+		"reducescatter": {
+			"term": "Reduce-scatter",
+			"abbr": null,
+			"definition": "A collective step that sums tensors across devices and leaves each device with just one shard of the sum.",
+			"why": "Sums gradients and hands each rank its slice."
+		},
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The direction and size by which each weight should change to lower the loss.",
+			"why": null
+		},
+		"activation": {
+			"term": "Activations",
+			"abbr": null,
+			"definition": "The intermediate outputs of the layers during the forward pass.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"N": {
+			"name": "Parameters in unit",
+			"tex": "N",
+			"meaning": "Total number of parameters in the flattened unit.",
+			"shape": "scalar",
+			"analogy": "Size of the whole book."
+		},
+		"Wd": {
+			"name": "World size",
+			"tex": "W",
+			"meaning": "Number of ranks sharing the unit.",
+			"shape": "scalar",
+			"analogy": "Number of readers."
+		},
+		"sh": {
+			"name": "Shard size",
+			"tex": "n_{\\text{shard}}",
+			"meaning": "Parameters stored by each rank, with padding.",
+			"shape": "scalar",
+			"analogy": "One reader's share."
+		},
+		"Pb": {
+			"name": "Parameter bytes",
+			"tex": "P",
+			"meaning": "Memory for all parameters.",
+			"shape": "bytes",
+			"analogy": "The whole library."
+		},
+		"Gb": {
+			"name": "Gradient bytes",
+			"tex": "G",
+			"meaning": "Memory for all gradients.",
+			"shape": "bytes",
+			"analogy": "All the notes."
+		},
+		"Ob": {
+			"name": "Optimizer bytes",
+			"tex": "O",
+			"meaning": "Memory for all optimizer states.",
+			"shape": "bytes",
+			"analogy": "All the bookkeeping."
+		},
+		"U": {
+			"name": "Unsharded unit",
+			"tex": "U",
+			"meaning": "Bytes of the largest unit gathered at once.",
+			"shape": "bytes",
+			"analogy": "The book currently open."
+		},
+		"Mr": {
+			"name": "Rank memory",
+			"tex": "M_{\\text{rank}}",
+			"meaning": "Approximate model-state memory on one rank.",
+			"shape": "bytes",
+			"analogy": "One reader's desk."
+		}
+	},
+	"equations": {
+		"shard": {
+			"number": 1,
+			"caption": "Shard size",
+			"tex": "\\htmlClass{s-sh}{n_{\\text{shard}}}=\\left\\lceil \\frac{\\htmlClass{s-N}{N}}{\\htmlClass{s-Wd}{W}}\\right\\rceil",
+			"plain": "Each rank holds the total divided by the number of ranks, rounded up so the pieces are equal.",
+			"symbols": ["sh", "N", "Wd"],
+			"inPaper": "The flattened parameter vector is padded so it divides evenly, because collectives work best on equal-sized pieces. This is why a rank can hold slightly more than its exact share."
+		},
+		"mem": {
+			"number": 2,
+			"caption": "Memory per rank",
+			"tex": "\\htmlClass{s-Mr}{M_{\\text{rank}}}\\approx\\frac{\\htmlClass{s-Pb}{P}+\\htmlClass{s-Gb}{G}+\\htmlClass{s-Ob}{O}}{\\htmlClass{s-Wd}{W}}+\\htmlClass{s-U}{U}",
+			"plain": "Each rank stores its share of everything, plus the full weights of the one unit currently being computed.",
+			"symbols": ["Mr", "Pb", "Gb", "Ob", "Wd", "U"],
+			"inPaper": "The extra term is why the unit size matters. Wrapping the model into many modest units keeps the gathered piece small, so peak memory approaches the sharded ideal."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"With {{dataparallel|data parallelism}}, every GPU keeps the whole model and its {{optstate|optimizer states}}, which caps the model size at one device. The paper describes a production-ready solution inside PyTorch, building on ideas from ZeRO."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "design",
+			"title": "How FSDP works",
+			"paragraphs": [
+				"The model is wrapped into units. Each unit's parameters are flattened and {{shard|sharded}} across {{rank|ranks}}.",
+				"Before a unit runs forward or backward, an {{allgather}} rebuilds its full weights. They are freed right after, and gradients are summed and scattered with a {{reducescatter}}."
+			],
+			"equation": "shard",
+			"callout": null
+		},
+		{
+			"id": "memory",
+			"title": "Memory model",
+			"paragraphs": [
+				"Only one unit is in full form at a time, so memory is mostly the sharded state plus that unit. Smaller units lower the peak, but too many add communication overhead."
+			],
+			"equation": "mem",
+			"callout": null
+		},
+		{
+			"id": "overlap",
+			"title": "Overlapping communication",
+			"paragraphs": [
+				"The gathers for the next unit are issued while the current unit computes (prefetching). A rate limiter stops too many gathers from being in flight and exhausting memory.",
+				"Sharding strategies also let users shard within a node and replicate across nodes to reduce slow cross-node traffic."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Experiments cover GPT-style and recommendation models, showing near-linear scaling in TFLOPS to hundreds of GPUs and models up to many billions of parameters. Memory, not speed, is the first limit it removes.",
+				"The takeaway is practical: choose unit sizes, prefetching and sharding strategy to balance memory and communication."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

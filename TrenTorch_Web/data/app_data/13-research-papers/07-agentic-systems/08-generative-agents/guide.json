@@ -1,0 +1,195 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "Software characters that store experiences and retrieve them by recency, importance and relevance behave believably.",
+	"problem": "A language model cannot read a whole life of events each time it acts.",
+	"idea": "Keep a memory stream and fetch the best-scoring memories.",
+	"result": "Believable social behaviour in a small simulated town.",
+	"prerequisites": [
+		{
+			"id": "context",
+			"title": "Context window",
+			"revision": "A model reads only a limited amount of text per call. Long histories must be filtered."
+		},
+		{
+			"id": "exp",
+			"title": "Exponential decay",
+			"revision": "A quantity multiplied by a fixed factor below 1 each step. It fades quickly, then slowly."
+		},
+		{
+			"id": "cosine",
+			"title": "Cosine similarity",
+			"revision": "A measure of how closely two vectors point the same way. Used to compare meanings."
+		},
+		{
+			"id": "norm",
+			"title": "Min-max scaling",
+			"revision": "Rescale values to the range 0 to 1 so different measures can be added fairly."
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Language model",
+			"abbr": null,
+			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
+			"why": null
+		},
+		"agent": {
+			"term": "Agent",
+			"abbr": null,
+			"definition": "A language model wrapped in a loop that lets it choose actions and see their results.",
+			"why": null
+		},
+		"memorystream": {
+			"term": "Memory stream",
+			"abbr": null,
+			"definition": "A time-ordered log of everything the character has experienced, in plain language.",
+			"why": null
+		},
+		"recency": {
+			"term": "Recency",
+			"abbr": null,
+			"definition": "How recently a memory was used. Newer memories score higher.",
+			"why": null
+		},
+		"importance": {
+			"term": "Importance",
+			"abbr": null,
+			"definition": "A rating of how much a memory matters, such as 1 for brushing teeth and 10 for a breakup.",
+			"why": null
+		},
+		"relevance": {
+			"term": "Relevance",
+			"abbr": null,
+			"definition": "How closely a memory relates to the current situation, measured by similarity of meaning.",
+			"why": null
+		},
+		"reflection": {
+			"term": "Reflection",
+			"abbr": null,
+			"definition": "A higher-level conclusion the character writes by summarising several memories.",
+			"why": null
+		},
+		"simulacra": {
+			"term": "Simulacrum",
+			"abbr": null,
+			"definition": "A software character that imitates human behaviour.",
+			"why": null
+		},
+		"decay": {
+			"term": "Decay factor",
+			"abbr": null,
+			"definition": "A number below 1 that is multiplied in for each passing hour, shrinking old scores.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"score": {
+			"name": "Retrieval score",
+			"tex": "\\text{score}",
+			"meaning": "How worth retrieving a memory is right now.",
+			"shape": "scalar",
+			"analogy": "A memory's rank in a popularity contest."
+		},
+		"rec": {
+			"name": "Recency",
+			"tex": "\\text{rec}",
+			"meaning": "How recently the memory was accessed, as a decayed value.",
+			"shape": "scalar 0 to 1",
+			"analogy": "How fresh it feels."
+		},
+		"imp": {
+			"name": "Importance",
+			"tex": "\\text{imp}",
+			"meaning": "How significant the memory is.",
+			"shape": "scalar 0 to 1",
+			"analogy": "How much it mattered."
+		},
+		"rel": {
+			"name": "Relevance",
+			"tex": "\\text{rel}",
+			"meaning": "Similarity of the memory to the current query.",
+			"shape": "scalar 0 to 1",
+			"analogy": "How on-topic it is."
+		},
+		"gamma": {
+			"name": "Decay factor",
+			"tex": "\\gamma",
+			"meaning": "Per-hour multiplier, close to 1, for fading.",
+			"shape": "scalar below 1",
+			"analogy": "How fast memories go stale."
+		},
+		"h": {
+			"name": "Hours",
+			"tex": "h",
+			"meaning": "Time since the memory was last retrieved.",
+			"shape": "number of hours",
+			"analogy": "How long ago."
+		}
+	},
+	"equations": {
+		"score": {
+			"number": 1,
+			"caption": "Retrieval score",
+			"tex": "\\htmlClass{s-score}{\\text{score}}=\\htmlClass{s-rec}{\\text{rec}}+\\htmlClass{s-imp}{\\text{imp}}+\\htmlClass{s-rel}{\\text{rel}}",
+			"plain": "A memory's score is the sum of its recency, importance and relevance.",
+			"symbols": ["score", "rec", "imp", "rel"],
+			"inPaper": "After each term is rescaled to the same range, equal weights add them up. The few highest-scoring memories go into the prompt, so each decision uses what is fresh, significant and on topic."
+		},
+		"recency": {
+			"number": 2,
+			"caption": "Recency decay",
+			"tex": "\\htmlClass{s-rec}{\\text{rec}}=\\htmlClass{s-gamma}{\\gamma}^{\\,\\htmlClass{s-h}{h}}",
+			"plain": "Recency shrinks by a constant factor for every hour since the memory was last used.",
+			"symbols": ["rec", "gamma", "h"],
+			"inPaper": "Exponential decay makes recent events dominate while still letting old ones fade gently instead of vanishing. The paper uses a factor close to 1 per game hour."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"To act believably over days, a character must remember and use past events. Feeding the whole history to a {{llm|language model}} overflows its prompt."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "stream",
+			"title": "Memory stream and retrieval",
+			"paragraphs": [
+				"Each {{agent|character}} writes observations into a {{memorystream|memory stream}}. For the current situation it scores every memory on {{recency}}, {{importance}} and {{relevance}}."
+			],
+			"equation": "score",
+			"callout": null
+		},
+		{
+			"id": "decay",
+			"title": "Scoring recency",
+			"paragraphs": [
+				"Recency decays with a {{decay|decay factor}} per hour, so a memory used moments ago scores near one and an old one is close to zero."
+			],
+			"equation": "recency",
+			"callout": null
+		},
+		{
+			"id": "topk",
+			"title": "Using the best memories",
+			"paragraphs": [
+				"The few top-scoring memories are placed in the prompt. Periodically the character also writes {{reflection|reflections}}, higher-level insights that are saved back into the stream."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"In a small town of {{simulacra|simulacra}}, the characters planned days, spread news and organised a party. Ablations showed that observation, planning and reflection each mattered to believability."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

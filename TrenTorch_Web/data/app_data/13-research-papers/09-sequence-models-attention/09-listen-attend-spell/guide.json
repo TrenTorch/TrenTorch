@@ -1,0 +1,155 @@
+{
+	"readMinutes": 15,
+	"level": "Intermediate",
+	"summary": "A speech recognizer maps audio straight to characters using a pyramidal listener and an attention-based speller.",
+	"problem": "Speech pipelines chain many separately trained parts.",
+	"idea": "One encoder-decoder with attention, with a listener that shortens the audio.",
+	"result": "Competitive word error rates on a Google voice search task without a language model.",
+	"prerequisites": [
+		{
+			"id": "seq2seq",
+			"title": "Encoder-decoder with attention",
+			"revision": "An encoder summarises the input and a decoder emits tokens while attending to it."
+		},
+		{
+			"id": "blstm",
+			"title": "Bidirectional LSTM",
+			"revision": "Run an LSTM forwards and backwards so each step sees past and future."
+		},
+		{
+			"id": "logprob",
+			"title": "Log-likelihood",
+			"revision": "Sum of log probabilities of the correct outputs. Training minimises its negative."
+		}
+	],
+	"glossary": {
+		"listener": {
+			"term": "Listener",
+			"abbr": null,
+			"definition": "The encoder that turns audio frames into higher-level features.",
+			"why": null
+		},
+		"speller": {
+			"term": "Speller",
+			"abbr": null,
+			"definition": "The attention decoder that spells out characters one at a time.",
+			"why": null
+		},
+		"pyramid": {
+			"term": "Pyramidal BLSTM",
+			"abbr": null,
+			"definition": "Stacked bidirectional LSTMs where each layer joins consecutive pairs of outputs, halving the length.",
+			"why": "Shortens the audio before attention."
+		},
+		"beam": {
+			"term": "Beam search",
+			"abbr": null,
+			"definition": "Keep the k best partial outputs at every step instead of only one.",
+			"why": null
+		},
+		"wer": {
+			"term": "Word error rate",
+			"abbr": "WER",
+			"definition": "Share of words that are wrong, counting substitutions, insertions and deletions.",
+			"why": null
+		},
+		"ctc": {
+			"term": "Connectionist temporal classification",
+			"abbr": "CTC",
+			"definition": "A loss that assumes outputs are independent given the audio.",
+			"why": null
+		},
+		"nll": {
+			"term": "Negative log-likelihood",
+			"abbr": null,
+			"definition": "Loss equal to minus the log probability the model gives to the true output.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"y": {
+			"name": "Character",
+			"tex": "y_i",
+			"meaning": "The i-th output character.",
+			"shape": "symbol",
+			"analogy": "One letter."
+		},
+		"x": {
+			"name": "Audio",
+			"tex": "x",
+			"meaning": "The input filterbank frames.",
+			"shape": "sequence of vectors",
+			"analogy": "The recording."
+		},
+		"T": {
+			"name": "Frames",
+			"tex": "T",
+			"meaning": "Length of the input after the pyramid.",
+			"shape": "integer",
+			"analogy": "Number of listening steps."
+		},
+		"k": {
+			"name": "Beam width",
+			"tex": "k",
+			"meaning": "Number of hypotheses kept in beam search.",
+			"shape": "integer",
+			"analogy": "How many candidates stay alive."
+		}
+	},
+	"equations": {
+		"nll": {
+			"number": 1,
+			"caption": "Sequence loss",
+			"tex": "\\max_\\theta\\sum_i\\log P(\\htmlClass{s-y}{y_i}\\mid \\htmlClass{s-x}{x},y_{<i};\\theta)",
+			"plain": "Train the net to give the true next character high probability given the audio and the characters before it.",
+			"symbols": ["y", "x"],
+			"inPaper": "Each character conditions on earlier characters, so the speller implicitly learns a language model. This differs from losses that treat outputs as independent."
+		},
+		"len": {
+			"number": 2,
+			"caption": "Pyramid length",
+			"tex": "T'=\\frac{\\htmlClass{s-T}{T}}{2^{j}}",
+			"plain": "Each pyramid layer halves the sequence length, so j layers shorten it by 2 to the j.",
+			"symbols": ["T"],
+			"inPaper": "The paper uses three pyramid layers for an eightfold reduction. This shrinks the sequence the speller must attend over, which makes attention learnable."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Many parts, one goal",
+			"paragraphs": [
+				"Classical systems separate acoustic, pronunciation and language models. {{ctc}} removes some of these but still assumes outputs are independent."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "listener",
+			"title": "The listener",
+			"paragraphs": [
+				"A {{listener}} reads filterbank frames with a {{pyramid}}. Each layer halves the length, so a long utterance becomes a short sequence of features."
+			],
+			"equation": "len",
+			"callout": null
+		},
+		{
+			"id": "speller",
+			"title": "The speller",
+			"paragraphs": [
+				"The {{speller}} is an attention LSTM that emits one character at a time, conditioned on the characters so far. Training minimises the {{nll}}."
+			],
+			"equation": "nll",
+			"callout": null
+		},
+		{
+			"id": "decode",
+			"title": "Decoding and results",
+			"paragraphs": [
+				"At test time {{beam}} finds a likely transcript, optionally reranked with a language model. On a voice-search task the model reaches competitive {{wer}} with no dictionary."
+			],
+			"equation": null,
+			"callout": "Without the pyramid, attention over long audio is hard to train."
+		}
+	]
+}

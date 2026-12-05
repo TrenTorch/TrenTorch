@@ -1,0 +1,211 @@
+{
+	"readMinutes": 24,
+	"level": "Advanced",
+	"summary": "Sending each token to a single expert feed-forward network scales parameters hugely at constant compute per token.",
+	"problem": "Dense models spend compute on every parameter for every token.",
+	"idea": "Route each token to just one of many experts, and balance load.",
+	"result": "Faster pre-training at equal compute, scaling to a trillion parameters.",
+	"prerequisites": [
+		{
+			"id": "moe",
+			"title": "Mixture of experts",
+			"revision": "Several sub-networks specialise, and a gate chooses which to use for each input."
+		},
+		{
+			"id": "ffn",
+			"title": "Feed-forward block",
+			"revision": "The Transformer sub-layer applied separately to each token."
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Turns router scores into probabilities."
+		},
+		{
+			"id": "parallel",
+			"title": "Model parallelism",
+			"revision": "Splitting a model across devices so each holds some parameters."
+		}
+	],
+	"glossary": {
+		"expert": {
+			"term": "Expert",
+			"abbr": null,
+			"definition": "One feed-forward network among many, used by only some tokens.",
+			"why": null
+		},
+		"router": {
+			"term": "Router",
+			"abbr": null,
+			"definition": "A small layer that gives each token a probability for each expert.",
+			"why": null
+		},
+		"sparse": {
+			"term": "Sparse model",
+			"abbr": null,
+			"definition": "A model that uses only part of its parameters for each input.",
+			"why": null
+		},
+		"moe": {
+			"term": "Mixture of experts",
+			"abbr": "MoE",
+			"definition": "A layer with several experts and a gate choosing among them.",
+			"why": null
+		},
+		"top1": {
+			"term": "Top-1 routing",
+			"abbr": null,
+			"definition": "Sending each token to only its highest-scoring expert.",
+			"why": "The simplification this paper makes."
+		},
+		"capacity": {
+			"term": "Expert capacity",
+			"abbr": null,
+			"definition": "The most tokens an expert will accept in a batch; extra tokens are dropped.",
+			"why": null
+		},
+		"auxloss": {
+			"term": "Auxiliary loss",
+			"abbr": null,
+			"definition": "An extra loss term, here encouraging even use of experts.",
+			"why": null
+		},
+		"dropped": {
+			"term": "Dropped token",
+			"abbr": null,
+			"definition": "A token that overflows an expert and skips it via the residual connection.",
+			"why": null
+		},
+		"load": {
+			"term": "Load balance",
+			"abbr": null,
+			"definition": "Whether experts receive similar numbers of tokens.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"p": {
+			"name": "Router probability",
+			"tex": "p_i(x)",
+			"meaning": "Probability that token x goes to expert i.",
+			"shape": "scalar",
+			"analogy": "Votes for experts."
+		},
+		"f": {
+			"name": "Token fraction",
+			"tex": "f_i",
+			"meaning": "Fraction of tokens in the batch sent to expert i.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "Actual load."
+		},
+		"P": {
+			"name": "Mean probability",
+			"tex": "P_i",
+			"meaning": "Average router probability for expert i over the batch.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "Intended load."
+		},
+		"N": {
+			"name": "Experts",
+			"tex": "N",
+			"meaning": "Number of experts.",
+			"shape": "integer",
+			"analogy": "Team size."
+		},
+		"alpha": {
+			"name": "Loss weight",
+			"tex": "\\alpha",
+			"meaning": "Scale of the balancing loss, 0.01 in the paper.",
+			"shape": "scalar",
+			"analogy": "Strictness."
+		},
+		"cf": {
+			"name": "Capacity factor",
+			"tex": "c",
+			"meaning": "Slack multiplier on the even split.",
+			"shape": "scalar, at least 1",
+			"analogy": "Spare seats."
+		},
+		"T": {
+			"name": "Tokens per batch",
+			"tex": "T",
+			"meaning": "Tokens in the batch.",
+			"shape": "integer",
+			"analogy": "Crowd size."
+		}
+	},
+	"equations": {
+		"bal": {
+			"number": 1,
+			"caption": "Load-balancing loss",
+			"tex": "\\mathcal{L}_{\\text{aux}}=\\htmlClass{s-alpha}{\\alpha}\\,\\htmlClass{s-N}{N}\\sum_{i=1}^{\\htmlClass{s-N}{N}}\\htmlClass{s-f}{f_i}\\,\\htmlClass{s-P}{P_i}",
+			"plain": "Penalise routers that send many tokens to the experts they favour most.",
+			"symbols": ["alpha", "N", "f", "P"],
+			"inPaper": "The sum is lowest when load is uniform, so adding it nudges the router toward balanced use."
+		},
+		"cap": {
+			"number": 2,
+			"caption": "Expert capacity",
+			"tex": "\\text{capacity}=\\frac{\\htmlClass{s-T}{T}}{\\htmlClass{s-N}{N}}\\times \\htmlClass{s-cf}{c}",
+			"plain": "Each expert can take its equal share of tokens times a slack factor.",
+			"symbols": ["T", "N", "cf"],
+			"inPaper": "Fixed capacity keeps shapes static for hardware. Too small drops tokens, too large wastes memory."
+		},
+		"route": {
+			"number": 3,
+			"caption": "Routing",
+			"tex": "y=\\htmlClass{s-p}{p_{i^*}(x)}\\,E_{i^*}(x),\\quad i^*=\\arg\\max_i \\htmlClass{s-p}{p_i(x)}",
+			"plain": "Each token goes to its single best expert, and the output is scaled by that probability.",
+			"symbols": ["p"],
+			"inPaper": "Choosing one expert halves communication and compute compared with sending to two or more."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"In dense models every token uses every parameter. A {{sparse}} model grows capacity without growing per-token cost."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "route",
+			"title": "Switch routing",
+			"paragraphs": [
+				"A {{router}} scores each {{expert}} for each token. Switch keeps only the best with {{top1}}, a simpler variant of {{moe}}."
+			],
+			"equation": "route",
+			"callout": null
+		},
+		{
+			"id": "balance",
+			"title": "Balancing load",
+			"paragraphs": [
+				"If a few experts hog tokens, others idle. An {{auxloss}} encourages good {{load|load balance}}."
+			],
+			"equation": "bal",
+			"callout": null
+		},
+		{
+			"id": "capacity",
+			"title": "Capacity",
+			"paragraphs": [
+				"Each expert has a limited {{capacity}}. Overflow becomes a {{dropped|dropped token}}."
+			],
+			"equation": "cap",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Switch models reached the same quality as dense models several times faster, and scaled to a trillion parameters.",
+				"Techniques such as smaller initialisation and expert dropout kept training stable."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

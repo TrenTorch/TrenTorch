@@ -1,0 +1,223 @@
+{
+	"readMinutes": 18,
+	"level": "Intermediate",
+	"summary": "Boosted trees with a leakage-free way of turning categories into numbers and a prediction-shift fix called ordered boosting.",
+	"problem": "Encoding categories with target averages leaks labels, and boosting reuses the same data it was trained on.",
+	"idea": "Compute every encoding and every residual only from examples earlier in a random order.",
+	"result": "Beat other boosting libraries on many datasets with default settings.",
+	"prerequisites": [
+		{
+			"id": "boosting",
+			"title": "Gradient boosting",
+			"revision": "Trees are added in sequence, each fitted to the errors of the model so far. The sum of their outputs is the prediction."
+		},
+		{
+			"id": "categorical",
+			"title": "Categorical features",
+			"revision": "A feature that takes values from an unordered set, like a city or a product ID. Models need them turned into numbers."
+		},
+		{
+			"id": "leakage",
+			"title": "Target leakage",
+			"revision": "If a feature is computed using the label of the very example it describes, the model can cheat. It then fails on new data."
+		},
+		{
+			"id": "trees",
+			"title": "Decision trees",
+			"revision": "A tree asks yes/no questions about features and ends in a leaf with a prediction. Boosting combines many small trees."
+		}
+	],
+	"glossary": {
+		"categorical": {
+			"term": "Categorical feature",
+			"abbr": null,
+			"definition": "A feature taking values from an unordered set, such as a city name or a product ID.",
+			"why": null
+		},
+		"ts": {
+			"term": "Target statistic",
+			"abbr": null,
+			"definition": "A number for a category value, built from the average label of examples that share it.",
+			"why": "The way CatBoost encodes categories."
+		},
+		"leak": {
+			"term": "Target leakage",
+			"abbr": null,
+			"definition": "The encoding of an example uses its own label, so the model learns a shortcut that is absent at test time.",
+			"why": null
+		},
+		"shift": {
+			"term": "Prediction shift",
+			"abbr": null,
+			"definition": "The model fitted on the training labels sees different residual behaviour on training data than on new data, which biases learning.",
+			"why": null
+		},
+		"ordered": {
+			"term": "Ordered boosting",
+			"abbr": null,
+			"definition": "Train so that the residual of each example comes from a model that never saw that example.",
+			"why": null
+		},
+		"perm": {
+			"term": "Random permutation",
+			"abbr": null,
+			"definition": "A random ordering of the training examples. Each example is only allowed to use those before it.",
+			"why": null
+		},
+		"oblivious": {
+			"term": "Oblivious tree",
+			"abbr": null,
+			"definition": "A tree that uses the same question at every node of a level, so it is a balanced, symmetric table of 2 to the depth leaves.",
+			"why": "Makes prediction fast and acts as regularization."
+		},
+		"prior": {
+			"term": "Prior",
+			"abbr": null,
+			"definition": "A default value for the label average, mixed in so rare categories do not get extreme encodings.",
+			"why": null
+		},
+		"smoothing": {
+			"term": "Smoothing",
+			"abbr": null,
+			"definition": "Pulling an estimate toward a default so that little data gives a cautious value.",
+			"why": null
+		},
+		"overfit": {
+			"term": "Overfitting",
+			"abbr": null,
+			"definition": "Fitting training noise so well that predictions on new data get worse.",
+			"why": null
+		},
+		"onehot": {
+			"term": "One-hot encoding",
+			"abbr": null,
+			"definition": "Give each category its own 0/1 column. It explodes when there are many categories.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "Encoded value",
+			"tex": "\\hat{x}",
+			"meaning": "Numeric stand-in for the category of one example.",
+			"shape": "scalar",
+			"analogy": "A category swapped for a score."
+		},
+		"cnt": {
+			"name": "Matching label sum",
+			"tex": "S",
+			"meaning": "Sum of labels of earlier examples with the same category.",
+			"shape": "scalar",
+			"analogy": "What earlier examples of this kind had."
+		},
+		"n": {
+			"name": "Matching count",
+			"tex": "n",
+			"meaning": "Number of earlier examples with the same category.",
+			"shape": "integer",
+			"analogy": "How many earlier examples there are."
+		},
+		"a": {
+			"name": "Prior weight",
+			"tex": "a",
+			"meaning": "How many pseudo-examples the prior counts for.",
+			"shape": "scalar, positive",
+			"analogy": "Strength of the default belief."
+		},
+		"p": {
+			"name": "Prior value",
+			"tex": "p",
+			"meaning": "Default label average, usually the global mean.",
+			"shape": "scalar",
+			"analogy": "The fallback guess."
+		},
+		"idx": {
+			"name": "Leaf index",
+			"tex": "i",
+			"meaning": "Which of the 2^d leaves an example falls into.",
+			"shape": "integer",
+			"analogy": "The row in the lookup table."
+		},
+		"b": {
+			"name": "Answer bit",
+			"tex": "b_k",
+			"meaning": "Yes/no answer (1 or 0) to the question used at level k.",
+			"shape": "0 or 1",
+			"analogy": "One bit of the address."
+		},
+		"d": {
+			"name": "Depth",
+			"tex": "d",
+			"meaning": "Number of levels in the oblivious tree.",
+			"shape": "integer",
+			"analogy": "How many questions."
+		}
+	},
+	"equations": {
+		"ts": {
+			"number": 1,
+			"caption": "Ordered target statistic",
+			"tex": "\\htmlClass{s-x}{\\hat{x}}=\\frac{\\htmlClass{s-cnt}{S}+\\htmlClass{s-a}{a}\\,\\htmlClass{s-p}{p}}{\\htmlClass{s-n}{n}+\\htmlClass{s-a}{a}}",
+			"plain": "Average the labels of earlier examples with the same category, blended with a prior.",
+			"symbols": ["x", "cnt", "a", "p", "n"],
+			"inPaper": "Because S and n only count examples before this one in the random order, the example's own label never enters its encoding. The prior keeps rare categories from getting extreme values."
+		},
+		"leaf": {
+			"number": 2,
+			"caption": "Oblivious leaf index",
+			"tex": "\\htmlClass{s-idx}{i}=\\sum_{k=0}^{\\htmlClass{s-d}{d}-1}2^{k}\\,\\htmlClass{s-b}{b_k}",
+			"plain": "Read the yes/no answers as binary digits to get the leaf number.",
+			"symbols": ["idx", "d", "b"],
+			"inPaper": "Since each level asks one question for all nodes, the answers form a binary number that directly addresses a leaf. This makes trees symmetric, quick to evaluate and less prone to overfit."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Categories and bias",
+			"paragraphs": [
+				"Many real tables have {{categorical|categorical features}}. {{onehot|One-hot encoding}} is costly for many values, so the usual shortcut is a {{ts|target statistic}}.",
+				"Computing it over the whole training set causes {{leak|target leakage}}, and boosting adds a second bias called {{shift|prediction shift}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "ordered-ts",
+			"title": "Encode using only the past",
+			"paragraphs": [
+				"Shuffle the data with a {{perm|random permutation}}. Each example is encoded from only the examples before it, mixed with a {{prior}} for {{smoothing}}."
+			],
+			"equation": "ts",
+			"callout": null
+		},
+		{
+			"id": "ordered-boost",
+			"title": "Ordered boosting",
+			"paragraphs": [
+				"The same idea fixes {{shift}}: the residual of an example is computed by a model trained only on earlier examples, so the model never grades its own homework.",
+				"CatBoost keeps several permutations and supporting models to make this affordable."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "trees",
+			"title": "Oblivious trees",
+			"paragraphs": [
+				"CatBoost grows {{oblivious|oblivious trees}}, where a whole level shares one split. A leaf is found by reading the answers as bits."
+			],
+			"equation": "leaf",
+			"callout": "This structure also reduces {{overfit}} and is easy to run fast on CPUs and GPUs."
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"On benchmark datasets with many categorical columns, CatBoost beat XGBoost and LightGBM with little tuning, and ablations showed that ordered encoding and ordered boosting each helped."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

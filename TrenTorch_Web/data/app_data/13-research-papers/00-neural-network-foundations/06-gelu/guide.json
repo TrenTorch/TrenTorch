@@ -1,0 +1,159 @@
+{
+	"readMinutes": 15,
+	"level": "Beginner",
+	"summary": "GELU weights each input by how likely a standard Gaussian is to fall below it, giving a smooth activation that tends to beat ReLU.",
+	"problem": "ReLU gates inputs by sign only.",
+	"idea": "Weight each input by its percentile under a Gaussian.",
+	"result": "Better or equal accuracy on vision, language and speech tasks.",
+	"prerequisites": [
+		{
+			"id": "relu",
+			"title": "ReLU",
+			"revision": "Outputs the input if positive and 0 otherwise. A hard switch at zero."
+		},
+		{
+			"id": "cdf",
+			"title": "Cumulative distribution",
+			"revision": "The CDF gives the probability that a random value is at most x. It rises smoothly from 0 to 1."
+		},
+		{
+			"id": "gaussian",
+			"title": "Gaussian distribution",
+			"revision": "The bell curve with mean 0 and variance 1 is the standard version. Its CDF is a smooth S-shape."
+		},
+		{
+			"id": "dropout",
+			"title": "Dropout",
+			"revision": "Random zeroing of units during training. It is a stochastic regularizer."
+		}
+	],
+	"glossary": {
+		"activation": {
+			"term": "Activation function",
+			"abbr": null,
+			"definition": "A nonlinear function applied to each unit's sum, giving the network its flexibility.",
+			"why": null
+		},
+		"gaussian": {
+			"term": "Standard Gaussian",
+			"abbr": null,
+			"definition": "The bell-shaped distribution with average 0 and variance 1.",
+			"why": null
+		},
+		"cdf": {
+			"term": "CDF",
+			"abbr": "Cumulative Distribution Function",
+			"definition": "The probability that a random value falls at or below x.",
+			"why": "Called Φ in the paper."
+		},
+		"relu": {
+			"term": "ReLU",
+			"abbr": "Rectified Linear Unit",
+			"definition": "An activation that returns max(0, x).",
+			"why": null
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "A regularizer that randomly zeroes units while training.",
+			"why": "GELU is motivated as an expected, smooth version of dropout combined with ReLU."
+		},
+		"zoneout": {
+			"term": "Stochastic regularizer",
+			"abbr": null,
+			"definition": "A method that adds randomness during training, such as dropout.",
+			"why": null
+		},
+		"tanh": {
+			"term": "Tanh",
+			"abbr": "Hyperbolic tangent",
+			"definition": "A smooth S-shaped function ranging from -1 to 1.",
+			"why": null
+		},
+		"nonmono": {
+			"term": "Non-monotonic",
+			"abbr": null,
+			"definition": "Not always rising: the output can dip before it climbs.",
+			"why": "GELU dips slightly below zero for small negative inputs."
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "Input",
+			"tex": "x",
+			"meaning": "The unit's weighted sum.",
+			"shape": "scalar",
+			"analogy": "The raw score."
+		},
+		"Phi": {
+			"name": "Gaussian CDF",
+			"tex": "\\Phi(x)",
+			"meaning": "Probability a standard Gaussian value is at most x.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "The percentile."
+		},
+		"f": {
+			"name": "GELU output",
+			"tex": "\\mathrm{GELU}(x)",
+			"meaning": "Input scaled by its percentile.",
+			"shape": "scalar",
+			"analogy": "Score weighted by rank."
+		}
+	},
+	"equations": {
+		"gelu": {
+			"number": 1,
+			"caption": "GELU",
+			"tex": "\\htmlClass{s-f}{\\mathrm{GELU}(x)}=\\htmlClass{s-x}{x}\\,\\htmlClass{s-Phi}{\\Phi(x)}=\\htmlClass{s-x}{x}\\cdot\\tfrac12\\left[1+\\operatorname{erf}\\!\\left(\\tfrac{\\htmlClass{s-x}{x}}{\\sqrt2}\\right)\\right]",
+			"plain": "Multiply the input by the chance that a standard bell-curve value is below it.",
+			"symbols": ["f", "x", "Phi"],
+			"inPaper": "Large positive inputs pass almost unchanged, large negative ones fade to zero, and values in between are smoothly scaled. Unlike ReLU, the weighting depends on the input value, not just its sign."
+		},
+		"approx": {
+			"number": 2,
+			"caption": "Tanh approximation",
+			"tex": "\\htmlClass{s-f}{\\mathrm{GELU}(x)}\\approx 0.5\\,\\htmlClass{s-x}{x}\\left(1+\\tanh\\!\\left[\\sqrt{\\tfrac{2}{\\pi}}\\left(\\htmlClass{s-x}{x}+0.044715\\,\\htmlClass{s-x}{x}^3\\right)\\right]\\right)",
+			"plain": "A cheaper formula that closely follows the exact curve.",
+			"symbols": ["f", "x"],
+			"inPaper": "The exact form needs the error function, so the paper gives a fast approximation that many libraries still use."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Beyond a hard gate",
+			"paragraphs": [
+				"{{relu}} multiplies each input by 0 or 1 depending only on its sign. {{dropout}} and similar {{zoneout|stochastic regularizers}} also gate inputs, but randomly."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Gate by percentile",
+			"paragraphs": [
+				"Weight each input $x$ by $\\Phi(x)$, the {{cdf}} of a {{gaussian}}. Bigger inputs are more likely kept. Taking the expectation of that random gate gives a deterministic function."
+			],
+			"equation": "gelu",
+			"callout": null
+		},
+		{
+			"id": "approx",
+			"title": "Cheap version",
+			"paragraphs": [
+				"A {{tanh}} based formula approximates it well. The curve is smooth and {{nonmono|non-monotonic}}, dipping slightly below zero."
+			],
+			"equation": "approx",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Experiments",
+			"paragraphs": [
+				"Compared with ReLU and ELU as the {{activation}}, GELU reached equal or better results on MNIST, CIFAR, Twitter part-of-speech tagging and TIMIT speech."
+			],
+			"equation": null,
+			"callout": "GELU became standard in BERT and GPT-style Transformers."
+		}
+	]
+}

@@ -1,0 +1,167 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "An automated search over activation functions discovered Swish, x times sigmoid of x, which often beats ReLU when swapped in.",
+	"problem": "ReLU is used by habit; better activations are unknown.",
+	"idea": "Search the space of formulas automatically.",
+	"result": "Swish gains about 0.6 to 0.9 points of ImageNet accuracy.",
+	"prerequisites": [
+		{
+			"id": "relu",
+			"title": "ReLU",
+			"revision": "Outputs max(0, x). It is the long-time default activation."
+		},
+		{
+			"id": "sigmoid",
+			"title": "Sigmoid",
+			"revision": "Maps any number to the range 0 to 1 smoothly."
+		},
+		{
+			"id": "derivative",
+			"title": "Derivatives",
+			"revision": "The derivative tells how fast a function changes. Backpropagation multiplies derivatives of every layer."
+		},
+		{
+			"id": "rl",
+			"title": "Search with reinforcement learning",
+			"revision": "A controller proposes candidates, receives a score, and improves its proposals. It is used here to propose formulas."
+		}
+	],
+	"glossary": {
+		"activation": {
+			"term": "Activation function",
+			"abbr": null,
+			"definition": "A nonlinear function applied to each unit's weighted sum.",
+			"why": null
+		},
+		"relu": {
+			"term": "ReLU",
+			"abbr": "Rectified Linear Unit",
+			"definition": "Returns max(0, x).",
+			"why": "The baseline."
+		},
+		"sigmoid": {
+			"term": "Sigmoid",
+			"abbr": null,
+			"definition": "Smooth function that maps any input to between 0 and 1.",
+			"why": null
+		},
+		"search": {
+			"term": "Automated search",
+			"abbr": null,
+			"definition": "Letting a program try many candidate designs and keep the best, rather than designing by hand.",
+			"why": "How Swish was found."
+		},
+		"rnnctrl": {
+			"term": "Controller",
+			"abbr": null,
+			"definition": "A small model that proposes new candidate formulas and learns from their scores.",
+			"why": null
+		},
+		"unbounded": {
+			"term": "Unbounded above",
+			"abbr": null,
+			"definition": "Output keeps growing with the input instead of flattening.",
+			"why": null
+		},
+		"nonmono": {
+			"term": "Non-monotonic",
+			"abbr": null,
+			"definition": "The output can dip as the input increases, rather than only rising.",
+			"why": "Swish dips for negative inputs."
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": null,
+			"definition": "A benchmark of over a million labelled photos.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "Input",
+			"tex": "x",
+			"meaning": "The unit's weighted sum.",
+			"shape": "scalar",
+			"analogy": "Raw score."
+		},
+		"beta": {
+			"name": "Beta",
+			"tex": "\\beta",
+			"meaning": "Constant or trainable value that sets the sharpness.",
+			"shape": "scalar",
+			"analogy": "A sharpness dial."
+		},
+		"s": {
+			"name": "Sigmoid",
+			"tex": "\\sigma",
+			"meaning": "The logistic function 1/(1+e^-z).",
+			"shape": "function",
+			"analogy": "Smooth gate."
+		},
+		"f": {
+			"name": "Swish output",
+			"tex": "f(x)",
+			"meaning": "Input scaled by a sigmoid of itself.",
+			"shape": "scalar",
+			"analogy": "Self-gated score."
+		}
+	},
+	"equations": {
+		"swish": {
+			"number": 1,
+			"caption": "Swish",
+			"tex": "\\htmlClass{s-f}{f(x)}=\\htmlClass{s-x}{x}\\cdot\\htmlClass{s-s}{\\sigma}(\\htmlClass{s-beta}{\\beta}\\htmlClass{s-x}{x})",
+			"plain": "Multiply the input by a sigmoid of the input.",
+			"symbols": ["f", "x", "s", "beta"],
+			"inPaper": "The input gates itself. With a large beta it turns into ReLU, with beta of zero it is a straight line, so it interpolates between the two. The paper mostly uses beta = 1."
+		},
+		"grad": {
+			"number": 2,
+			"caption": "Swish gradient",
+			"tex": "f'(x)=\\htmlClass{s-beta}{\\beta}\\htmlClass{s-f}{f(x)}+\\htmlClass{s-s}{\\sigma}(\\htmlClass{s-beta}{\\beta}\\htmlClass{s-x}{x})\\bigl(1-\\htmlClass{s-beta}{\\beta}\\htmlClass{s-f}{f(x)}\\bigr)",
+			"plain": "The slope can be written using the function value and the sigmoid.",
+			"symbols": ["beta", "f", "s", "x"],
+			"inPaper": "This form lets implementations reuse the forward values for the backward pass. Unlike ReLU, the slope is smooth everywhere."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "An unquestioned default",
+			"paragraphs": [
+				"Hundreds of {{activation|activation functions}} have been proposed, yet {{relu}} dominates because alternatives rarely help consistently."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "search",
+			"title": "Let a program look",
+			"paragraphs": [
+				"The authors define a space of formulas built from simple unary and binary operations and use {{search}} with a {{rnnctrl}} to score candidates on small networks.",
+				"The best discovered forms were simple, and the strongest was $x\\cdot\\sigma(\\beta x)$ using the {{sigmoid}}."
+			],
+			"equation": "swish",
+			"callout": null
+		},
+		{
+			"id": "props",
+			"title": "Properties",
+			"paragraphs": [
+				"Swish is smooth, {{nonmono|non-monotonic}}, and {{unbounded}} above, and has a bounded floor."
+			],
+			"equation": "grad",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Replacing ReLU with Swish improved Mobile NASNet-A by about 0.9 points and Inception-ResNet-v2 by about 0.6 on {{imagenet}}, and also helped on machine translation."
+			],
+			"equation": null,
+			"callout": "It is a drop-in replacement: change the activation and keep the rest."
+		}
+	]
+}

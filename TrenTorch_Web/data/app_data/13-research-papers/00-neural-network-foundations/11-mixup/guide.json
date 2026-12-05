@@ -1,0 +1,200 @@
+{
+	"readMinutes": 15,
+	"level": "Beginner",
+	"summary": "Training on random blends of two examples and their labels regularises a network, improving accuracy and robustness at almost no cost.",
+	"problem": "Networks memorise training points and are brittle off them.",
+	"idea": "Train on convex combinations of pairs of inputs and labels.",
+	"result": "Better results on ImageNet, CIFAR, speech and GAN stability.",
+	"prerequisites": [
+		{
+			"id": "erm",
+			"title": "Empirical risk minimization",
+			"revision": "Training minimises the average loss on the training examples. It trusts the data points exactly."
+		},
+		{
+			"id": "onehot",
+			"title": "One-hot labels",
+			"revision": "A class label as a vector with a 1 at the correct class and 0 elsewhere."
+		},
+		{
+			"id": "beta",
+			"title": "Beta distribution",
+			"revision": "A distribution over numbers between 0 and 1 controlled by a shape parameter alpha."
+		},
+		{
+			"id": "overfit",
+			"title": "Overfitting & augmentation",
+			"revision": "Models can memorise training data. Data augmentation creates variants to help them generalise."
+		}
+	],
+	"glossary": {
+		"erm": {
+			"term": "ERM",
+			"abbr": "Empirical Risk Minimization",
+			"definition": "The standard recipe: minimise the average training loss over the given examples.",
+			"why": "What mixup goes beyond."
+		},
+		"vicinal": {
+			"term": "Vicinal risk",
+			"abbr": null,
+			"definition": "Training on points near the real examples, not only the examples.",
+			"why": null
+		},
+		"augment": {
+			"term": "Data augmentation",
+			"abbr": null,
+			"definition": "Creating modified copies of training data, such as flipped images.",
+			"why": null
+		},
+		"onehot": {
+			"term": "One-hot label",
+			"abbr": null,
+			"definition": "A label vector with 1 for the true class and 0 elsewhere.",
+			"why": null
+		},
+		"beta": {
+			"term": "Beta distribution",
+			"abbr": null,
+			"definition": "A distribution over values between 0 and 1, whose shape is set by alpha.",
+			"why": null
+		},
+		"convexcomb": {
+			"term": "Convex combination",
+			"abbr": null,
+			"definition": "A weighted average of two things with weights that are non-negative and sum to one.",
+			"why": null
+		},
+		"memorize": {
+			"term": "Memorization",
+			"abbr": null,
+			"definition": "Fitting even random or wrong training labels exactly.",
+			"why": "Mixup reduces it."
+		},
+		"adversarial": {
+			"term": "Adversarial example",
+			"abbr": null,
+			"definition": "An input altered slightly to make a model fail.",
+			"why": "Mixup makes models more robust."
+		},
+		"gan": {
+			"term": "GAN",
+			"abbr": "Generative Adversarial Network",
+			"definition": "A generator and a discriminator trained against each other.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"xi": {
+			"name": "First input",
+			"tex": "x_i",
+			"meaning": "One training input.",
+			"shape": "tensor",
+			"analogy": "Ingredient A."
+		},
+		"xj": {
+			"name": "Second input",
+			"tex": "x_j",
+			"meaning": "Another randomly chosen input.",
+			"shape": "tensor",
+			"analogy": "Ingredient B."
+		},
+		"yi": {
+			"name": "First label",
+			"tex": "y_i",
+			"meaning": "One-hot label of the first input.",
+			"shape": "vector",
+			"analogy": "Label A."
+		},
+		"yj": {
+			"name": "Second label",
+			"tex": "y_j",
+			"meaning": "One-hot label of the second input.",
+			"shape": "vector",
+			"analogy": "Label B."
+		},
+		"lam": {
+			"name": "Mixing weight",
+			"tex": "\\lambda",
+			"meaning": "Random number between 0 and 1 drawn from a Beta distribution.",
+			"shape": "scalar",
+			"analogy": "How much of A."
+		},
+		"alpha": {
+			"name": "Beta shape",
+			"tex": "\\alpha",
+			"meaning": "Shape parameter; small alpha gives mostly near-pure examples.",
+			"shape": "scalar",
+			"analogy": "Mixing strength dial."
+		},
+		"xm": {
+			"name": "Mixed input",
+			"tex": "\\tilde{x}",
+			"meaning": "Blended input.",
+			"shape": "tensor",
+			"analogy": "Smoothie."
+		},
+		"ym": {
+			"name": "Mixed label",
+			"tex": "\\tilde{y}",
+			"meaning": "Blended label.",
+			"shape": "vector",
+			"analogy": "Matching recipe."
+		}
+	},
+	"equations": {
+		"mix": {
+			"number": 1,
+			"caption": "Mix two examples",
+			"tex": "\\htmlClass{s-xm}{\\tilde{x}}=\\htmlClass{s-lam}{\\lambda}\\htmlClass{s-xi}{x_i}+(1-\\htmlClass{s-lam}{\\lambda})\\htmlClass{s-xj}{x_j},\\qquad \\htmlClass{s-ym}{\\tilde{y}}=\\htmlClass{s-lam}{\\lambda}\\htmlClass{s-yi}{y_i}+(1-\\htmlClass{s-lam}{\\lambda})\\htmlClass{s-yj}{y_j}",
+			"plain": "Blend two inputs and their labels using the same weight.",
+			"symbols": ["xm", "lam", "xi", "xj", "ym", "yi", "yj"],
+			"inPaper": "The network sees points between the training examples and is taught that the label should change linearly between them. This pushes it towards simple behaviour between classes."
+		},
+		"draw": {
+			"number": 2,
+			"caption": "Drawing the weight",
+			"tex": "\\htmlClass{s-lam}{\\lambda}\\sim\\mathrm{Beta}(\\htmlClass{s-alpha}{\\alpha},\\htmlClass{s-alpha}{\\alpha})",
+			"plain": "The mixing weight is random, drawn from a symmetric bell-like distribution on 0 to 1.",
+			"symbols": ["lam", "alpha"],
+			"inPaper": "Alpha controls how strongly examples are mixed. Values like 0.2 to 1 are used on typical tasks, and large alpha can cause underfitting."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Memorising the data",
+			"paragraphs": [
+				"{{erm}} fits the training points exactly. Large networks can {{memorize|memorise}} even random labels, and they are fragile against {{adversarial|adversarial examples}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Blend pairs of examples",
+			"paragraphs": [
+				"Draw two examples at random and take their {{convexcomb|convex combination}}, labels included, using the same weight on both. This follows the {{vicinal}} principle and is a form of {{augment|data augmentation}}."
+			],
+			"equation": "mix",
+			"callout": null
+		},
+		{
+			"id": "weight",
+			"title": "Choosing the mix",
+			"paragraphs": [
+				"The weight comes from a {{beta}} distribution. In code a shuffled copy of the batch supplies the partners, so it needs just a few lines and little compute."
+			],
+			"equation": "draw",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"Mixup improved ImageNet, CIFAR-10 and CIFAR-100 accuracy, speech tasks and tabular data, and made nets sturdier to corrupted labels and adversarial inputs. It also stabilised {{gan|GAN}} training."
+			],
+			"equation": null,
+			"callout": "With soft mixed labels use a loss that accepts probability targets."
+		}
+	]
+}

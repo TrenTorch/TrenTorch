@@ -1,0 +1,205 @@
+{
+	"readMinutes": 18,
+	"level": "Advanced",
+	"summary": "A normalizing flow of normalization, invertible 1x1 convolutions and coupling layers gives exact likelihoods and efficient sampling.",
+	"problem": "Flow models needed fixed channel shuffles and lagged GANs and VAEs on image quality.",
+	"idea": "Learn the channel mixing as an invertible 1x1 convolution and normalise with data-initialised actnorm.",
+	"result": "Exact likelihoods and realistic high-resolution face synthesis with editable attributes.",
+	"prerequisites": [
+		{
+			"id": "covp",
+			"title": "Change of variables",
+			"revision": "Transforming a random variable changes its density by the size of the Jacobian determinant. This keeps probabilities adding to one."
+		},
+		{
+			"id": "detp",
+			"title": "Determinants",
+			"revision": "The determinant measures how a linear map scales volume. Its log turns products into sums."
+		},
+		{
+			"id": "convp",
+			"title": "1x1 convolutions",
+			"revision": "A per-pixel linear map mixing channels. It is a small matrix multiplied at every location."
+		},
+		{
+			"id": "flowsp",
+			"title": "Normalizing flows",
+			"revision": "A stack of invertible steps maps data to a simple distribution. Each step must be easy to invert and to compute its log-determinant."
+		}
+	],
+	"glossary": {
+		"flow": {
+			"term": "Normalizing flow",
+			"abbr": null,
+			"definition": "A chain of invertible transformations that turns data into a simple distribution, such as a Gaussian, while tracking the density change.",
+			"why": null
+		},
+		"actnorm": {
+			"term": "Actnorm",
+			"abbr": null,
+			"definition": "A per-channel scale and shift whose values are set from the first batch, then learned.",
+			"why": "Replaces batch normalization."
+		},
+		"logdet": {
+			"term": "Log-determinant",
+			"abbr": null,
+			"definition": "The logarithm of the volume change of a transformation, needed for exact likelihood.",
+			"why": null
+		},
+		"coupling": {
+			"term": "Affine coupling layer",
+			"abbr": null,
+			"definition": "Splits channels, then scales and shifts one half using a network that reads the other half.",
+			"why": null
+		},
+		"inv1": {
+			"term": "Invertible 1x1 convolution",
+			"abbr": null,
+			"definition": "A learned mixing of channels that can be undone exactly by its inverse matrix.",
+			"why": "Replaces fixed permutations."
+		},
+		"jac": {
+			"term": "Jacobian",
+			"abbr": null,
+			"definition": "The matrix of all partial derivatives of an output with respect to an input.",
+			"why": null
+		},
+		"nll": {
+			"term": "Exact likelihood",
+			"abbr": null,
+			"definition": "The true probability of a data point under the model, with no bound or approximation.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"s": {
+			"name": "Scale",
+			"tex": "s",
+			"meaning": "Per-channel scale.",
+			"shape": "vector",
+			"analogy": "A volume knob."
+		},
+		"b": {
+			"name": "Shift",
+			"tex": "b",
+			"meaning": "Per-channel offset.",
+			"shape": "vector",
+			"analogy": "A baseline."
+		},
+		"W": {
+			"name": "Mixing matrix",
+			"tex": "W",
+			"meaning": "Square channel-mixing matrix.",
+			"shape": "matrix, c × c",
+			"analogy": "A channel shuffler."
+		},
+		"hw": {
+			"name": "Spatial size",
+			"tex": "h\\cdot w",
+			"meaning": "Number of pixels, each getting the same mixing.",
+			"shape": "scalar",
+			"analogy": "Pixels per channel."
+		},
+		"xa": {
+			"name": "First half",
+			"tex": "x_a",
+			"meaning": "Channels left unchanged.",
+			"shape": "tensor",
+			"analogy": "The read-only half."
+		},
+		"xb": {
+			"name": "Second half",
+			"tex": "x_b",
+			"meaning": "Channels transformed.",
+			"shape": "tensor",
+			"analogy": "The edited half."
+		},
+		"t": {
+			"name": "Coupling shift",
+			"tex": "t",
+			"meaning": "Shift produced by a network from the first half.",
+			"shape": "tensor",
+			"analogy": "The offset."
+		},
+		"sc": {
+			"name": "Coupling scale",
+			"tex": "s_c",
+			"meaning": "Scale produced by a network from the first half.",
+			"shape": "tensor, positive",
+			"analogy": "The stretch."
+		}
+	},
+	"equations": {
+		"act": {
+			"number": 1,
+			"caption": "Actnorm step",
+			"tex": "y=\\htmlClass{s-s}{s}\\odot x+\\htmlClass{s-b}{b}",
+			"plain": "Scale and shift each channel with learned numbers.",
+			"symbols": ["s", "b"],
+			"inPaper": "The scale and shift start from batch statistics so outputs begin at zero mean and unit variance. This stands in for batch norm and works with tiny batches."
+		},
+		"ld": {
+			"number": 2,
+			"caption": "1x1 log-determinant",
+			"tex": "\\log\\left|\\det\\frac{\\partial y}{\\partial x}\\right|=\\htmlClass{s-hw}{h\\cdot w}\\cdot\\log\\left|\\det \\htmlClass{s-W}{W}\\right|",
+			"plain": "The volume change equals pixel count times the log-determinant of the mixing matrix.",
+			"symbols": ["hw", "W"],
+			"inPaper": "Every pixel uses the same matrix, so the cost depends only on a small channel-by-channel determinant. This makes learned mixing cheap to include."
+		},
+		"cp": {
+			"number": 3,
+			"caption": "Affine coupling",
+			"tex": "y_b=\\htmlClass{s-sc}{s_c}\\odot \\htmlClass{s-xb}{x_b}+\\htmlClass{s-t}{t},\\quad y_a=\\htmlClass{s-xa}{x_a},\\quad \\log|\\det|=\\sum\\log|\\htmlClass{s-sc}{s_c}|",
+			"plain": "Keep one half, then scale and shift the other half using values computed from the kept half.",
+			"symbols": ["sc", "xb", "t", "xa"],
+			"inPaper": "The network computing the scale and shift can be as large as needed without affecting invertibility. The determinant is just a sum of logs."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"A {{flow}} gives an {{nll|exact likelihood}} and fast sampling, but earlier flows were harder to scale and had fixed channel orderings."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "actnorm",
+			"title": "Actnorm",
+			"paragraphs": [
+				"{{actnorm}} normalises each channel with learned scale and shift, started from the first batch."
+			],
+			"equation": "act",
+			"callout": null
+		},
+		{
+			"id": "inv",
+			"title": "Learned mixing",
+			"paragraphs": [
+				"An {{inv1}} lets the model choose how channels are shuffled. Its {{logdet}} is cheap because the same small matrix applies at every pixel."
+			],
+			"equation": "ld",
+			"callout": null
+		},
+		{
+			"id": "coupling",
+			"title": "Coupling layers",
+			"paragraphs": [
+				"An {{coupling}} changes only half the channels, using the other half as input. Its {{jac}} is triangular, so the likelihood term is easy."
+			],
+			"equation": "cp",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"Stacking these steps gave better likelihoods than earlier flows and sharp high-resolution face samples. Moving along learned attribute directions let faces be edited, for example adding a smile."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

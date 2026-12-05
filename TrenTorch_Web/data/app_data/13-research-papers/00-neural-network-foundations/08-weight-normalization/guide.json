@@ -1,0 +1,154 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "Splitting each weight vector into a length and a direction decouples them and speeds up training with almost no overhead.",
+	"problem": "Ill-conditioned weights slow optimisation.",
+	"idea": "Write each weight vector as a learned length times a unit direction.",
+	"result": "Faster convergence without batch statistics.",
+	"prerequisites": [
+		{
+			"id": "vecnorm",
+			"title": "Vector length",
+			"revision": "The Euclidean norm of a vector is the square root of the sum of its squared entries. Dividing by it gives a unit vector of length 1."
+		},
+		{
+			"id": "gradient",
+			"title": "Gradient descent",
+			"revision": "Weights move step by step along the direction that lowers the loss. Conditioning of the problem decides how fast."
+		},
+		{
+			"id": "bn",
+			"title": "Batch normalization",
+			"revision": "Standardises activations using batch statistics. It adds cost and ties examples together."
+		}
+	],
+	"glossary": {
+		"reparam": {
+			"term": "Reparameterization",
+			"abbr": null,
+			"definition": "Writing the same quantity in terms of different learnable numbers.",
+			"why": "The paper's core move."
+		},
+		"gradient": {
+			"term": "Gradient descent",
+			"abbr": null,
+			"definition": "Repeatedly moving the weights downhill on the loss.",
+			"why": null
+		},
+		"norm": {
+			"term": "Norm",
+			"abbr": null,
+			"definition": "The length of a vector.",
+			"why": null
+		},
+		"direction": {
+			"term": "Unit vector",
+			"abbr": null,
+			"definition": "A vector of length 1, which carries only a direction.",
+			"why": null
+		},
+		"conditioning": {
+			"term": "Conditioning",
+			"abbr": null,
+			"definition": "How evenly the loss curves in all directions. Poor conditioning forces small steps and slow progress.",
+			"why": null
+		},
+		"bn": {
+			"term": "Batch normalization",
+			"abbr": null,
+			"definition": "Standardising activations using the statistics of a mini-batch.",
+			"why": "The alternative this method avoids."
+		},
+		"recurrent": {
+			"term": "Recurrent network",
+			"abbr": null,
+			"definition": "A model for sequences that reuses its weights at each step.",
+			"why": "Where batch statistics are hard to use."
+		},
+		"init": {
+			"term": "Initialization",
+			"abbr": null,
+			"definition": "The starting values of parameters.",
+			"why": "Weight norm uses a data-dependent start."
+		}
+	},
+	"symbols": {
+		"w": {
+			"name": "Weight vector",
+			"tex": "\\mathbf{w}",
+			"meaning": "Incoming weights of one neuron.",
+			"shape": "vector, length k",
+			"analogy": "The neuron's recipe."
+		},
+		"v": {
+			"name": "Direction parameter",
+			"tex": "\\mathbf{v}",
+			"meaning": "Free vector that only defines a direction.",
+			"shape": "vector, length k",
+			"analogy": "Which way to point."
+		},
+		"g": {
+			"name": "Length parameter",
+			"tex": "g",
+			"meaning": "Learned scalar that sets the length of w.",
+			"shape": "scalar",
+			"analogy": "How far to stretch."
+		},
+		"nv": {
+			"name": "Norm of v",
+			"tex": "\\lVert\\mathbf{v}\\rVert",
+			"meaning": "Euclidean length of v.",
+			"shape": "scalar",
+			"analogy": "Ruler reading."
+		}
+	},
+	"equations": {
+		"wn": {
+			"number": 1,
+			"caption": "Weight normalization",
+			"tex": "\\htmlClass{s-w}{\\mathbf{w}}=\\frac{\\htmlClass{s-g}{g}}{\\htmlClass{s-nv}{\\lVert\\mathbf{v}\\rVert}}\\,\\htmlClass{s-v}{\\mathbf{v}}",
+			"plain": "The weight vector equals a learned length times the direction of another vector.",
+			"symbols": ["w", "g", "nv", "v"],
+			"inPaper": "The length is now controlled by one number g, independent of the direction in v. Gradient descent then optimises length and direction separately, which improves conditioning at nearly no cost."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Slow optimisation",
+			"paragraphs": [
+				"The shape of the loss depends on how each neuron's weights are scaled, and poor {{conditioning}} slows {{gradient|gradient descent}}-based training. {{bn}} helps but ties examples together."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Separate length from direction",
+			"paragraphs": [
+				"{{reparam|Reparameterize}} each weight vector as a scalar $g$ times a {{direction|unit vector}} found by dividing $\\mathbf{v}$ by its {{norm}}."
+			],
+			"equation": "wn",
+			"callout": null
+		},
+		{
+			"id": "properties",
+			"title": "Why it helps",
+			"paragraphs": [
+				"Gradient steps on $g$ and $\\mathbf{v}$ are decoupled, and the gradient with respect to $\\mathbf{v}$ is orthogonal to it. This makes the problem better behaved without using batch statistics, so it also suits {{recurrent}} nets.",
+				"A data-dependent {{init|initialization}} sets g and bias so the first batch has unit variance."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Experiments",
+			"paragraphs": [
+				"The method sped up training on CIFAR-10 image classifiers, a DRAW generative model, a variational autoencoder, and deep reinforcement learning agents."
+			],
+			"equation": null,
+			"callout": "Cost is negligible compared with batch normalization."
+		}
+	]
+}

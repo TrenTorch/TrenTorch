@@ -1,0 +1,243 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "A convolutional network learns to play Atari games straight from screen pixels by fitting Q-values with replayed experience.",
+	"problem": "Reinforcement learning was unstable with neural networks and needed hand-made features.",
+	"idea": "Fit a Q-network to bootstrapped targets, drawing training data from a replay memory.",
+	"result": "One network beat earlier methods on several Atari games, and beat a human expert on three.",
+	"prerequisites": [
+		{
+			"id": "mdp",
+			"title": "Markov decision process",
+			"revision": "An agent sees a state, picks an action, and receives a reward and a new state. Its goal is to maximise total discounted reward."
+		},
+		{
+			"id": "qfunc",
+			"title": "Q-functions",
+			"revision": "Q(s,a) is the expected return of taking action a in state s and then acting well. The best action is the one with the highest Q."
+		},
+		{
+			"id": "supervised",
+			"title": "Regression with gradient descent",
+			"revision": "A network is trained by shrinking a squared error between prediction and target. Targets are normally fixed labels."
+		}
+	],
+	"glossary": {
+		"agent": {
+			"term": "Agent",
+			"abbr": null,
+			"definition": "The learner that picks actions in an environment and tries to collect as much reward as it can.",
+			"why": null
+		},
+		"env": {
+			"term": "Environment",
+			"abbr": null,
+			"definition": "Everything the agent interacts with. It reacts to each action with a new situation and a reward.",
+			"why": null
+		},
+		"state": {
+			"term": "State",
+			"abbr": null,
+			"definition": "A description of the current situation, such as the pixels on a game screen.",
+			"why": null
+		},
+		"reward": {
+			"term": "Reward",
+			"abbr": null,
+			"definition": "A number the environment hands back after each action. It says how good that step was.",
+			"why": null
+		},
+		"return": {
+			"term": "Return",
+			"abbr": null,
+			"definition": "The total reward collected from some step onward, with later rewards counted for less.",
+			"why": null
+		},
+		"discount": {
+			"term": "Discount factor",
+			"abbr": null,
+			"definition": "A number just below 1 that shrinks future rewards, so near-term reward matters more.",
+			"why": null
+		},
+		"qvalue": {
+			"term": "Q-value",
+			"abbr": null,
+			"definition": "The expected return from taking a given action in a given state and acting well afterwards.",
+			"why": "The quantity the network outputs, one number per action."
+		},
+		"qlearning": {
+			"term": "Q-learning",
+			"abbr": null,
+			"definition": "Learn Q-values by pushing each estimate toward the reward plus the best next estimate.",
+			"why": null
+		},
+		"bootstrap": {
+			"term": "Bootstrapping",
+			"abbr": null,
+			"definition": "Building a target from your own current estimate of a later state instead of waiting for the real outcome.",
+			"why": null
+		},
+		"replay": {
+			"term": "Experience replay",
+			"abbr": null,
+			"definition": "A memory of past transitions from which random mini-batches are drawn, breaking the order of the data.",
+			"why": "Stabilises training by mixing old and new frames."
+		},
+		"targetnet": {
+			"term": "Target network",
+			"abbr": null,
+			"definition": "A slowly changing copy of the network used only to compute training targets, so the targets do not shift on every step.",
+			"why": null
+		},
+		"cnn": {
+			"term": "Convolutional network",
+			"abbr": "CNN",
+			"definition": "A network that slides small filters over an image, well suited to reading pixels.",
+			"why": null
+		},
+		"epsgreedy": {
+			"term": "Epsilon-greedy",
+			"abbr": null,
+			"definition": "Pick a random action with small probability epsilon, otherwise the best-looking one.",
+			"why": null
+		},
+		"sgd": {
+			"term": "Gradient descent",
+			"abbr": null,
+			"definition": "Adjust parameters a little in the direction that lowers a loss.",
+			"why": null
+		},
+		"offpolicy": {
+			"term": "Off-policy learning",
+			"abbr": null,
+			"definition": "Learning from data that was collected by a different (older or exploratory) policy than the one being improved.",
+			"why": null
+		},
+		"atari": {
+			"term": "Atari 2600",
+			"abbr": null,
+			"definition": "A home games console whose games serve as a standard testbed. The agent sees only the screen pixels.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"s": {
+			"name": "State",
+			"tex": "s",
+			"meaning": "The game screen (a stack of recent frames) before acting.",
+			"shape": "image tensor",
+			"analogy": "What the player sees right now."
+		},
+		"a": {
+			"name": "Action",
+			"tex": "a",
+			"meaning": "A joystick choice from the game's small action set.",
+			"shape": "integer",
+			"analogy": "The button you press."
+		},
+		"r": {
+			"name": "Reward",
+			"tex": "r",
+			"meaning": "Score change after the action.",
+			"shape": "scalar",
+			"analogy": "Points gained this step."
+		},
+		"g": {
+			"name": "Discount factor",
+			"tex": "\\gamma",
+			"meaning": "How much later reward is worth compared with immediate reward.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "Tomorrow's money, a bit less than today's."
+		},
+		"th": {
+			"name": "Online weights",
+			"tex": "\\theta",
+			"meaning": "Parameters of the network being trained.",
+			"shape": "vector",
+			"analogy": "The student's current knowledge."
+		},
+		"tho": {
+			"name": "Old weights",
+			"tex": "\\theta^-",
+			"meaning": "Frozen copy of the weights used to make targets.",
+			"shape": "vector",
+			"analogy": "The answer key, updated only occasionally."
+		},
+		"y": {
+			"name": "Target",
+			"tex": "y",
+			"meaning": "The value the Q-estimate is pushed toward.",
+			"shape": "scalar",
+			"analogy": "The grade the student is aiming for."
+		}
+	},
+	"equations": {
+		"target": {
+			"number": 1,
+			"caption": "Bootstrapped target",
+			"tex": "\\htmlClass{s-y}{y}=\\htmlClass{s-r}{r}+\\htmlClass{s-g}{\\gamma}\\max_{a'}Q(s',a';\\htmlClass{s-tho}{\\theta^-})",
+			"plain": "The target is the immediate reward plus the discounted best Q-value the frozen network predicts for the next screen.",
+			"symbols": ["y", "r", "g", "tho"],
+			"inPaper": "This is the Q-learning target. Because it uses the network's own estimate of the next state, the agent can learn without waiting for the game to end. Using a frozen copy of the weights keeps the target from shifting at every step."
+		},
+		"loss": {
+			"number": 2,
+			"caption": "Squared TD loss",
+			"tex": "L(\\htmlClass{s-th}{\\theta})=\\mathbb{E}\\big[(\\htmlClass{s-y}{y}-Q(\\htmlClass{s-s}{s},\\htmlClass{s-a}{a};\\htmlClass{s-th}{\\theta}))^2\\big]",
+			"plain": "Train the network to shrink the squared gap between its Q-value and the target.",
+			"symbols": ["th", "y", "s", "a"],
+			"inPaper": "Minibatches of transitions are drawn at random from the replay memory and this loss is minimised with gradient descent. Random sampling removes the strong correlation between consecutive frames that would otherwise destabilise learning."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Earlier agents relied on hand-crafted features of the {{state}}. The goal here is to learn control directly from raw pixels of {{atari|Atari}} games, with only the {{reward}} (score) as guidance.",
+				"Combining deep networks with {{qlearning}} is hard: successive frames are highly correlated, and the target moves as the network changes."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Q-network and replay",
+			"paragraphs": [
+				"A {{cnn}} reads a stack of recent frames and outputs one {{qvalue}} per action, so one pass scores every move. Actions are chosen {{epsgreedy|epsilon-greedily}}.",
+				"Each transition is stored in {{replay|a replay memory}} and training uses random minibatches. This breaks correlations and reuses each experience many times."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "method",
+			"title": "The training target",
+			"paragraphs": [
+				"The network is trained toward a {{bootstrap|bootstrapped}} target built from the reward and the best next Q-value, scaled by the {{discount}}. For non-terminal steps the target uses a frozen copy of the weights (the {{targetnet}}), a stabiliser popularised by the later journal version.",
+				"The loss is the squared difference between this target and the current prediction, minimised with {{sgd}}."
+			],
+			"equation": "target",
+			"callout": "If the episode ends, the target is just the reward."
+		},
+		{
+			"id": "loss",
+			"title": "The loss",
+			"paragraphs": [
+				"Training minimises how far the network's Q-value is from its target on sampled transitions."
+			],
+			"equation": "loss",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Experiments and takeaways",
+			"paragraphs": [
+				"The same network, architecture and hyper-parameters were used on seven games. It outperformed earlier learning methods on six and surpassed a human expert on three.",
+				"The lasting lesson is that replay plus a stable target makes deep {{offpolicy|off-policy}} value learning workable, which launched modern deep reinforcement learning."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

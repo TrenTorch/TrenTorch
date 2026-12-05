@@ -1,0 +1,200 @@
+{
+	"readMinutes": 22,
+	"level": "Intermediate",
+	"summary": "Splitting each transformer weight matrix across GPUs in a column-then-row pattern trains very large models with only a few synchronisations.",
+	"problem": "Models too large for one GPU need splitting without heavy new tooling.",
+	"idea": "Shard the feed-forward and attention matrices so each block needs one all-reduce.",
+	"result": "An 8.3 billion parameter model trained at high GPU efficiency.",
+	"prerequisites": [
+		{
+			"id": "transformer",
+			"title": "Transformer layers",
+			"revision": "Each layer has an attention part and a feed-forward part, both built mainly from big matrix multiplications."
+		},
+		{
+			"id": "matmulblock",
+			"title": "Block matrix multiplication",
+			"revision": "A matrix can be cut into column or row blocks. Multiplying block by block and combining gives the same answer."
+		},
+		{
+			"id": "dp",
+			"title": "Data parallelism",
+			"revision": "Copies of the model train on different data and average gradients. It needs the whole model on every device."
+		},
+		{
+			"id": "collective",
+			"title": "Collective communication",
+			"revision": "Devices can exchange data in groups. An all-reduce sums tensors from all devices and gives everyone the total."
+		}
+	],
+	"glossary": {
+		"transformer": {
+			"term": "Transformer",
+			"abbr": null,
+			"definition": "A network built from stacked attention and feed-forward layers.",
+			"why": null
+		},
+		"gpu": {
+			"term": "GPU",
+			"abbr": "Graphics Processing Unit",
+			"definition": "A chip with thousands of small cores, built to do many multiplications at once.",
+			"why": null
+		},
+		"dataparallel": {
+			"term": "Data parallelism",
+			"abbr": null,
+			"definition": "Every device holds a full copy of the model and trains on a different slice of the batch, then gradients are averaged.",
+			"why": null
+		},
+		"modelparallel": {
+			"term": "Model parallelism",
+			"abbr": null,
+			"definition": "Splitting the model itself across devices because it is too big for one.",
+			"why": null
+		},
+		"allreduce": {
+			"term": "All-reduce",
+			"abbr": null,
+			"definition": "A collective step where every device contributes a tensor and every device receives the elementwise sum.",
+			"why": "The only communication needed per sublayer in each direction."
+		},
+		"head": {
+			"term": "Attention head",
+			"abbr": null,
+			"definition": "One of the parallel attention operations inside a layer.",
+			"why": null
+		},
+		"mlp": {
+			"term": "Feed-forward block",
+			"abbr": null,
+			"definition": "Two linear layers with a nonlinearity between them, applied to each token separately.",
+			"why": null
+		},
+		"shard": {
+			"term": "Shard",
+			"abbr": null,
+			"definition": "One equal slice of a tensor, stored on a single device.",
+			"why": null
+		},
+		"matmul": {
+			"term": "Matrix multiplication",
+			"abbr": null,
+			"definition": "The core operation of neural nets, and the one GPUs are fastest at.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"X": {
+			"name": "Input",
+			"tex": "X",
+			"meaning": "Activations entering the feed-forward block, copied to every GPU.",
+			"shape": "matrix, tokens × h",
+			"analogy": "The shared question."
+		},
+		"Ai": {
+			"name": "Column shard",
+			"tex": "A_i",
+			"meaning": "The i-th column block of the first weight matrix, held by GPU i.",
+			"shape": "matrix, h × 4h/t",
+			"analogy": "One GPU's slice of the first layer."
+		},
+		"Yi": {
+			"name": "Local hidden",
+			"tex": "Y_i",
+			"meaning": "Output of the nonlinearity on GPU i, never gathered.",
+			"shape": "matrix, tokens × 4h/t",
+			"analogy": "A private partial result."
+		},
+		"Bi": {
+			"name": "Row shard",
+			"tex": "B_i",
+			"meaning": "The i-th row block of the second weight matrix on GPU i.",
+			"shape": "matrix, 4h/t × h",
+			"analogy": "Matching slice of the second layer."
+		},
+		"Z": {
+			"name": "Block output",
+			"tex": "Z",
+			"meaning": "Final output after summing across GPUs.",
+			"shape": "matrix, tokens × h",
+			"analogy": "The combined answer."
+		},
+		"t": {
+			"name": "Parallel degree",
+			"tex": "t",
+			"meaning": "How many GPUs share the layer.",
+			"shape": "scalar",
+			"analogy": "Size of the team."
+		}
+	},
+	"equations": {
+		"col": {
+			"number": 1,
+			"caption": "Column-split layer",
+			"tex": "\\htmlClass{s-Yi}{Y_i}=\\mathrm{GeLU}(\\htmlClass{s-X}{X}\\,\\htmlClass{s-Ai}{A_i}),\\quad i=1,\\dots,\\htmlClass{s-t}{t}",
+			"plain": "Each GPU applies the nonlinearity to its own slice of the first layer with no communication.",
+			"symbols": ["Yi", "X", "Ai", "t"],
+			"inPaper": "Splitting the first matrix by columns makes the nonlinearity act independently on each piece. Splitting by rows would force a sum before the nonlinearity, so the paper chooses columns."
+		},
+		"row": {
+			"number": 2,
+			"caption": "Row-split sum",
+			"tex": "\\htmlClass{s-Z}{Z}=\\sum_{i=1}^{\\htmlClass{s-t}{t}}\\htmlClass{s-Yi}{Y_i}\\,\\htmlClass{s-Bi}{B_i}",
+			"plain": "Each GPU multiplies its local piece by its slice of the second layer, and the partial results are added together.",
+			"symbols": ["Z", "t", "Yi", "Bi"],
+			"inPaper": "Because the second matrix is split by rows, each GPU already holds the input piece it needs. A single all-reduce adds the partial results, so a whole feed-forward block costs one sync in the forward pass and one in the backward pass."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Large {{transformer|transformers}} do not fit in one {{gpu}}, and {{dataparallel|data parallelism}} alone keeps a full copy on every device.",
+				"Existing {{modelparallel|model parallelism}} systems needed custom compilers or rewrites. The authors wanted something that needs only a few communication calls."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "mlp",
+			"title": "Splitting the feed-forward block",
+			"paragraphs": [
+				"The block multiplies by a first matrix, applies GeLU, and multiplies by a second matrix. Splitting the first by columns lets each GPU apply the nonlinearity on its own.",
+				"Splitting the second by rows means each GPU's partial output only needs to be summed with the others."
+			],
+			"equation": "col",
+			"callout": null
+		},
+		{
+			"id": "sum",
+			"title": "One all-reduce per block",
+			"paragraphs": [
+				"The partial outputs are added with a single {{allreduce}}. The backward pass has a matching one, placed at the start of the block.",
+				"The same pattern applies to attention: each GPU takes a subset of the {{head|heads}}, and the output projection is split by rows."
+			],
+			"equation": "row",
+			"callout": "Total communication is just four all-reduces per transformer layer, forward and backward."
+		},
+		{
+			"id": "details",
+			"title": "Embeddings and combining with data parallelism",
+			"paragraphs": [
+				"The large vocabulary matrix is also split across GPUs, and the output layer shares it. Results are combined with {{dataparallel|data-parallel}} groups so that hundreds of GPUs can be used together.",
+				"Layer norms and dropout are cheap and are duplicated on each GPU."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"The authors train a model with 8.3 billion parameters on 512 GPUs and keep about three quarters of ideal scaling. They also train a BERT-style model of 3.9 billion parameters.",
+				"Both reach strong results on language-modelling and reading benchmarks, showing that larger models keep improving."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

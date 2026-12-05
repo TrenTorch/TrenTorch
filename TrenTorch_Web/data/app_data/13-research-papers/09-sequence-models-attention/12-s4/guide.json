@@ -1,0 +1,218 @@
+{
+	"readMinutes": 18,
+	"level": "Advanced",
+	"summary": "A structured state space layer works as a convolution during training and a recurrence during generation, handling extremely long dependencies.",
+	"problem": "Sequences of thousands of steps overwhelm RNNs, CNNs and Transformers.",
+	"idea": "Parameterise the state matrix stably so the kernel is cheap to compute.",
+	"result": "Top results on the Long Range Arena including the hardest task, and on raw speech.",
+	"prerequisites": [
+		{
+			"id": "ode",
+			"title": "Linear state space",
+			"revision": "A hidden state changes by a linear differential equation driven by the input."
+		},
+		{
+			"id": "conv",
+			"title": "Convolution",
+			"revision": "Output is the input slid against a kernel, computable quickly with the FFT."
+		},
+		{
+			"id": "rnn",
+			"title": "Recurrence",
+			"revision": "A state updated step by step with constant memory per step."
+		},
+		{
+			"id": "hippo",
+			"title": "HiPPO",
+			"revision": "A special state matrix that lets the state keep a compressed history of the whole input."
+		}
+	],
+	"glossary": {
+		"ssm": {
+			"term": "State space model",
+			"abbr": "SSM",
+			"definition": "A linear dynamical system used as a sequence layer.",
+			"why": null
+		},
+		"hippo": {
+			"term": "HiPPO matrix",
+			"abbr": null,
+			"definition": "A particular state matrix built so the state tracks a polynomial approximation of the past.",
+			"why": "Used as the initial A."
+		},
+		"dplr": {
+			"term": "Diagonal plus low-rank",
+			"abbr": "DPLR",
+			"definition": "A matrix written as a diagonal plus a rank-one correction, enabling fast and stable computation.",
+			"why": null
+		},
+		"kernel": {
+			"term": "SSM convolution kernel",
+			"abbr": null,
+			"definition": "The sequence of weights that turns the whole system into one long convolution.",
+			"why": null
+		},
+		"fft": {
+			"term": "Fast Fourier transform",
+			"abbr": "FFT",
+			"definition": "An algorithm that performs long convolutions in n log n time.",
+			"why": null
+		},
+		"zoh": {
+			"term": "Discretization",
+			"abbr": null,
+			"definition": "Converting the continuous system to one step per sample.",
+			"why": null
+		},
+		"lra": {
+			"term": "Long Range Arena",
+			"abbr": null,
+			"definition": "A benchmark of tasks with sequences from 1,000 to 16,000 steps.",
+			"why": null
+		},
+		"path": {
+			"term": "Path-X",
+			"abbr": null,
+			"definition": "A task of 16,384 steps asking whether two dots are linked, unsolved before S4.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"A": {
+			"name": "State matrix",
+			"tex": "A",
+			"meaning": "Rule of how the state evolves.",
+			"shape": "N by N",
+			"analogy": "How memory flows."
+		},
+		"B": {
+			"name": "Input matrix",
+			"tex": "B",
+			"meaning": "How input enters the state.",
+			"shape": "N",
+			"analogy": "Write port."
+		},
+		"C": {
+			"name": "Output matrix",
+			"tex": "C",
+			"meaning": "How output reads the state.",
+			"shape": "N",
+			"analogy": "Read port."
+		},
+		"Ab": {
+			"name": "Discrete state matrix",
+			"tex": "\\bar A",
+			"meaning": "Discretised A.",
+			"shape": "N by N",
+			"analogy": "Decay per step."
+		},
+		"Bb": {
+			"name": "Discrete input",
+			"tex": "\\bar B",
+			"meaning": "Discretised B.",
+			"shape": "N",
+			"analogy": "Write per step."
+		},
+		"K": {
+			"name": "Kernel",
+			"tex": "\\bar K",
+			"meaning": "The convolution kernel.",
+			"shape": "vector, length L",
+			"analogy": "The response to a single pulse."
+		},
+		"L": {
+			"name": "Length",
+			"tex": "L",
+			"meaning": "Sequence length.",
+			"shape": "integer",
+			"analogy": "Number of steps."
+		},
+		"x": {
+			"name": "Input",
+			"tex": "x",
+			"meaning": "Input signal.",
+			"shape": "vector",
+			"analogy": "The data."
+		},
+		"y": {
+			"name": "Output",
+			"tex": "y",
+			"meaning": "Output signal.",
+			"shape": "vector",
+			"analogy": "The result."
+		}
+	},
+	"equations": {
+		"rec": {
+			"number": 1,
+			"caption": "Recurrent view",
+			"tex": "h_k=\\htmlClass{s-Ab}{\\bar A}h_{k-1}+\\htmlClass{s-Bb}{\\bar B}\\htmlClass{s-x}{x_k},\\qquad \\htmlClass{s-y}{y_k}=\\htmlClass{s-C}{C}h_k",
+			"plain": "Each step decays the state and adds the new input, then reads the output.",
+			"symbols": ["Ab", "Bb", "x", "y", "C"],
+			"inPaper": "This form is used for autoregressive generation. It needs only the current state, so each new sample costs constant time."
+		},
+		"ker": {
+			"number": 2,
+			"caption": "Kernel",
+			"tex": "\\htmlClass{s-K}{\\bar K}=(\\htmlClass{s-C}{C}\\htmlClass{s-Bb}{\\bar B},\\ \\htmlClass{s-C}{C}\\htmlClass{s-Ab}{\\bar A}\\htmlClass{s-Bb}{\\bar B},\\ \\ldots,\\ \\htmlClass{s-C}{C}\\htmlClass{s-Ab}{\\bar A}^{\\htmlClass{s-L}{L}-1}\\htmlClass{s-Bb}{\\bar B})",
+			"plain": "Unrolling the recurrence gives a list of weights, one for each lag.",
+			"symbols": ["K", "C", "Ab", "Bb", "L"],
+			"inPaper": "Computing this list naively is slow. The paper's algebra with a diagonal-plus-low-rank A makes it cheap."
+		},
+		"conv": {
+			"number": 3,
+			"caption": "Convolutional view",
+			"tex": "\\htmlClass{s-y}{y}=\\htmlClass{s-K}{\\bar K}*\\htmlClass{s-x}{x}",
+			"plain": "The whole output equals the input convolved with the kernel.",
+			"symbols": ["y", "K", "x"],
+			"inPaper": "Training uses this form with an FFT, so all steps run in parallel. Both views compute the same function."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Very long dependencies",
+			"paragraphs": [
+				"Sequences like raw audio or long images have thousands of steps. RNNs forget and Transformers become costly, and benchmarks such as the {{lra}} showed all models failing."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "ssm",
+			"title": "The state space layer",
+			"paragraphs": [
+				"An {{ssm}} with a good initial matrix, such as the {{hippo}} matrix, can in principle remember a very long history. The trouble was that running it is slow and numerically unstable."
+			],
+			"equation": "rec",
+			"callout": null
+		},
+		{
+			"id": "struct",
+			"title": "Structure makes it fast",
+			"paragraphs": [
+				"S4 writes A in {{dplr}} form. This yields a stable, cheap way to compute the {{kernel}}."
+			],
+			"equation": "ker",
+			"callout": null
+		},
+		{
+			"id": "views",
+			"title": "Two views",
+			"paragraphs": [
+				"Training uses the convolution with the {{fft}}, and generation uses the recurrence."
+			],
+			"equation": "conv",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"S4 gets the best average on the {{lra}} and is the first to solve {{path}}. It also models raw speech and does well on image and language benchmarks."
+			],
+			"equation": null,
+			"callout": "Same weights, two ways to run them."
+		}
+	]
+}

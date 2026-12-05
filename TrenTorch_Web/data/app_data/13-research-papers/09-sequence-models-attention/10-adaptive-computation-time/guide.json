@@ -1,0 +1,178 @@
+{
+	"readMinutes": 16,
+	"level": "Advanced",
+	"summary": "A recurrent net learns to decide how many internal steps to spend per input through a differentiable halting rule and a cost on thinking time.",
+	"problem": "RNNs spend the same effort on easy and hard inputs.",
+	"idea": "Halt when accumulated halting probability reaches one.",
+	"result": "Learns to ponder longer on harder inputs for parity, addition, sorting and text.",
+	"prerequisites": [
+		{
+			"id": "rnn",
+			"title": "Recurrent networks",
+			"revision": "A net with a state updated at each time step from the previous state and input."
+		},
+		{
+			"id": "sigmoid",
+			"title": "Sigmoid",
+			"revision": "A function that squashes a number into (0,1), here read as a probability."
+		},
+		{
+			"id": "reg",
+			"title": "Regularization",
+			"revision": "An extra loss term that pushes the model toward a desired behaviour."
+		}
+	],
+	"glossary": {
+		"pond": {
+			"term": "Ponder",
+			"abbr": null,
+			"definition": "Take extra internal updates on one input before moving to the next.",
+			"why": null
+		},
+		"halt": {
+			"term": "Halting unit",
+			"abbr": null,
+			"definition": "A sigmoid output that says how likely the net is to stop at this internal step.",
+			"why": null
+		},
+		"rem": {
+			"term": "Remainder",
+			"abbr": null,
+			"definition": "The leftover probability that makes halting probabilities add to exactly one.",
+			"why": "Guarantees a proper weighted average."
+		},
+		"cost": {
+			"term": "Ponder cost",
+			"abbr": null,
+			"definition": "A penalty on the number of steps plus remainder, to discourage endless thinking.",
+			"why": null
+		},
+		"diff": {
+			"term": "Differentiable",
+			"abbr": null,
+			"definition": "Smooth enough that gradient descent can train it.",
+			"why": "Why the stop rule uses weights not a hard switch."
+		},
+		"rnn": {
+			"term": "Recurrent network",
+			"abbr": null,
+			"definition": "A network that carries a state forward in time.",
+			"why": null
+		},
+		"parity": {
+			"term": "Parity task",
+			"abbr": null,
+			"definition": "Report whether the number of 1s in a binary vector is odd.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"h": {
+			"name": "Halting probability",
+			"tex": "h_t^n",
+			"meaning": "Chance of halting at internal step n of input t.",
+			"shape": "scalar in (0,1)",
+			"analogy": "Odds of stopping now."
+		},
+		"N": {
+			"name": "Steps taken",
+			"tex": "N(t)",
+			"meaning": "Number of internal steps for input t.",
+			"shape": "integer",
+			"analogy": "How long it thought."
+		},
+		"R": {
+			"name": "Remainder",
+			"tex": "R(t)",
+			"meaning": "One minus the halting probabilities before the last step.",
+			"shape": "scalar",
+			"analogy": "The leftover share."
+		},
+		"tau": {
+			"name": "Time penalty",
+			"tex": "\\tau",
+			"meaning": "Weight on the ponder cost.",
+			"shape": "scalar",
+			"analogy": "Price of each thought."
+		},
+		"s": {
+			"name": "State",
+			"tex": "s_t^n",
+			"meaning": "Internal state at step n.",
+			"shape": "vector",
+			"analogy": "The scratch pad."
+		},
+		"p": {
+			"name": "Step weight",
+			"tex": "p_t^n",
+			"meaning": "Weight given to step n in the output average.",
+			"shape": "scalar",
+			"analogy": "Share of the final answer."
+		}
+	},
+	"equations": {
+		"N": {
+			"number": 1,
+			"caption": "Stopping rule",
+			"tex": "\\htmlClass{s-N}{N(t)}=\\min\\Bigl\\{n:\\sum_{m=1}^{n}\\htmlClass{s-h}{h_t^{m}}\\ge1-\\epsilon\\Bigr\\}",
+			"plain": "Keep updating until the halting probabilities add up to nearly one.",
+			"symbols": ["N", "h"],
+			"inPaper": "The small epsilon lets the net halt on the first step. The final step takes the remainder, so weights sum to one."
+		},
+		"out": {
+			"number": 2,
+			"caption": "Weighted output",
+			"tex": "\\htmlClass{s-s}{s_t}=\\sum_{n=1}^{\\htmlClass{s-N}{N(t)}}\\htmlClass{s-p}{p_t^n}\\,\\htmlClass{s-s}{s_t^n},\\quad p_t^{N}=\\htmlClass{s-R}{R(t)}",
+			"plain": "The next state is an average of the intermediate states, weighted by halting shares.",
+			"symbols": ["s", "N", "p", "R"],
+			"inPaper": "This weighted sum is what makes the process differentiable: gradients reach the halting units. Without it a hard stop would give no learning signal."
+		},
+		"cost": {
+			"number": 3,
+			"caption": "Ponder cost",
+			"tex": "\\hat{\\mathcal L}=\\mathcal L+\\htmlClass{s-tau}{\\tau}\\sum_t\\bigl(\\htmlClass{s-N}{N(t)}+\\htmlClass{s-R}{R(t)}\\bigr)",
+			"plain": "Add a penalty proportional to steps used plus the remainder.",
+			"symbols": ["tau", "N", "R"],
+			"inPaper": "Only the remainder carries gradients, since the step count is not smooth. Raising tau trades accuracy for speed."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Fixed compute per step",
+			"paragraphs": [
+				"A standard {{rnn}} does one update per input, whatever the difficulty. Some problems need more thought and some less."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "halt",
+			"title": "Learning when to stop",
+			"paragraphs": [
+				"At each input the net performs several internal updates, each with a {{halt|halting unit}}. It stops when the cumulative probability reaches one."
+			],
+			"equation": "N",
+			"callout": null
+		},
+		{
+			"id": "output",
+			"title": "Averaging the steps",
+			"paragraphs": [
+				"Outputs and states are averaged using the halting weights, with the {{rem|remainder}} on the last step."
+			],
+			"equation": "out",
+			"callout": null
+		},
+		{
+			"id": "cost",
+			"title": "Cost and results",
+			"paragraphs": [
+				"A {{cost}} discourages needless {{pond|pondering}}. On the {{parity}} task and on addition and sorting, networks spend more steps on harder cases.",
+				"On character-level text it ponders more at word boundaries, where surprise is high."
+			],
+			"equation": "cost",
+			"callout": null
+		}
+	]
+}

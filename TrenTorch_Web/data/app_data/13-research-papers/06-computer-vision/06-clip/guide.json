@@ -1,0 +1,176 @@
+{
+	"readMinutes": 22,
+	"level": "Intermediate",
+	"summary": "Training image and text encoders to match captions to pictures lets a model classify new categories from their names alone.",
+	"problem": "Vision models only know a fixed label set.",
+	"idea": "Contrast matching image-text pairs against all others in a batch.",
+	"result": "Zero-shot CLIP matches a supervised ResNet-50 on ImageNet.",
+	"prerequisites": [
+		{
+			"id": "embed",
+			"title": "Embeddings & cosine similarity",
+			"revision": "A vector represents an input, and the dot product of unit vectors measures how alike two are."
+		},
+		{
+			"id": "xent",
+			"title": "Cross-entropy & softmax",
+			"revision": "Softmax turns scores into probabilities. Cross-entropy penalises low probability on the right answer."
+		},
+		{
+			"id": "enc",
+			"title": "Encoders",
+			"revision": "A network (CNN, ViT or transformer) mapping an image or text to a vector."
+		}
+	],
+	"glossary": {
+		"contrastive": {
+			"term": "Contrastive learning",
+			"abbr": null,
+			"definition": "Training so that matching pairs end up close and mismatched pairs far apart in embedding space.",
+			"why": null
+		},
+		"zeroshot": {
+			"term": "Zero-shot classification",
+			"abbr": null,
+			"definition": "Classifying into categories never trained on, by comparing the image to text descriptions of each class.",
+			"why": null
+		},
+		"prompt": {
+			"term": "Prompt template",
+			"abbr": null,
+			"definition": "A sentence such as \"a photo of a {label}\" that wraps a class name before encoding.",
+			"why": "Improves zero-shot accuracy."
+		},
+		"temperature": {
+			"term": "Temperature",
+			"abbr": null,
+			"definition": "A learned scalar that sharpens or flattens the similarity scores before softmax.",
+			"why": null
+		},
+		"wit": {
+			"term": "WebImageText (WIT)",
+			"abbr": null,
+			"definition": "The 400 million image-caption pairs scraped from the internet for training.",
+			"why": null
+		},
+		"logits": {
+			"term": "Logits",
+			"abbr": null,
+			"definition": "Raw scores before softmax.",
+			"why": null
+		},
+		"natlang": {
+			"term": "Natural language supervision",
+			"abbr": null,
+			"definition": "Using free-form text paired with images as the training signal instead of fixed class labels.",
+			"why": null
+		},
+		"robust": {
+			"term": "Distribution shift",
+			"abbr": null,
+			"definition": "Test images that look different from training data, such as sketches.",
+			"why": "CLIP is far more robust to this."
+		}
+	},
+	"symbols": {
+		"L": {
+			"name": "Loss",
+			"tex": "L",
+			"meaning": "The training loss being minimised.",
+			"shape": "scalar",
+			"analogy": "The penalty."
+		},
+		"I": {
+			"name": "Image embeddings",
+			"tex": "I",
+			"meaning": "Normalised image features for the batch.",
+			"shape": "matrix, n × d",
+			"analogy": "Photos as arrows."
+		},
+		"T": {
+			"name": "Text embeddings",
+			"tex": "T",
+			"meaning": "Normalised caption features for the batch.",
+			"shape": "matrix, n × d",
+			"analogy": "Captions as arrows."
+		},
+		"t": {
+			"name": "Temperature",
+			"tex": "\\tau",
+			"meaning": "Learned scale; logits are multiplied by exp(τ).",
+			"shape": "scalar",
+			"analogy": "A volume knob."
+		},
+		"Z": {
+			"name": "Logit matrix",
+			"tex": "Z",
+			"meaning": "Scaled similarity of every image with every caption.",
+			"shape": "matrix, n × n",
+			"analogy": "A scoreboard."
+		},
+		"n": {
+			"name": "Batch size",
+			"tex": "n",
+			"meaning": "Pairs per batch.",
+			"shape": "scalar",
+			"analogy": "Class size."
+		}
+	},
+	"equations": {
+		"logit": {
+			"number": 1,
+			"caption": "Similarity logits",
+			"tex": "\\htmlClass{s-Z}{Z}=e^{\\htmlClass{s-t}{\\tau}}\\,\\htmlClass{s-I}{I}\\htmlClass{s-T}{T}^{\\top}",
+			"plain": "Score every image against every caption by dot product, then scale.",
+			"symbols": ["Z", "t", "I", "T"],
+			"inPaper": "Entry (i, j) says how well image i fits caption j. The diagonal holds the true pairs, so the training goal is to make the diagonal win each row and column."
+		},
+		"loss": {
+			"number": 2,
+			"caption": "Symmetric loss",
+			"tex": "\\htmlClass{s-L}{\\mathcal{L}}=\\tfrac12\\left[\\mathrm{CE}_{\\text{rows}}(\\htmlClass{s-Z}{Z})+\\mathrm{CE}_{\\text{cols}}(\\htmlClass{s-Z}{Z})\\right]",
+			"plain": "Average the cross-entropy of picking the right caption for each image and the right image for each caption.",
+			"symbols": ["L", "Z"],
+			"inPaper": "Using both directions trains the two encoders together. With 400 million pairs and large batches, every other item acts as a negative example for free."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Fixed labels are limiting",
+			"paragraphs": [
+				"Standard classifiers learn a closed list of classes and need new labelled data for anything else. Text on the internet, by contrast, describes images in open-ended terms through {{natlang}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "contrast",
+			"title": "Matching images to captions",
+			"paragraphs": [
+				"An image encoder and a text encoder map each pair into one space. Using {{contrastive}} training on {{wit}}, the true caption must outscore all others in the batch, with a learned {{temperature}} setting the sharpness."
+			],
+			"equation": "logit",
+			"callout": null
+		},
+		{
+			"id": "loss",
+			"title": "The training objective",
+			"paragraphs": [
+				"The {{logits}} are scored in both directions with cross-entropy and averaged. No class labels or generation are needed."
+			],
+			"equation": "loss",
+			"callout": null
+		},
+		{
+			"id": "zeroshot",
+			"title": "Zero-shot use",
+			"paragraphs": [
+				"To classify, wrap each class name in a {{prompt}}, encode it, and pick the closest text for the image. This gives {{zeroshot}} prediction for any label set.",
+				"On ImageNet it matches a supervised ResNet-50, and holds up far better under {{robust|distribution shift}}."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

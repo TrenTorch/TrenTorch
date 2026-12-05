@@ -1,0 +1,216 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "Normalizing each layer's inputs across the mini-batch stabilises training, allowing larger learning rates and far fewer steps.",
+	"problem": "Layer inputs keep shifting while earlier layers learn.",
+	"idea": "Standardise activations per mini-batch, then rescale with learned parameters.",
+	"result": "Same accuracy in 14 times fewer steps on ImageNet.",
+	"prerequisites": [
+		{
+			"id": "sgd",
+			"title": "Mini-batch SGD",
+			"revision": "Training updates weights using the average gradient over a small batch of examples. Each batch gives a noisy but cheap estimate."
+		},
+		{
+			"id": "stats",
+			"title": "Mean & variance",
+			"revision": "The mean is the average value, the variance is the average squared distance from it. Subtracting the mean and dividing by the standard deviation gives a standard scale."
+		},
+		{
+			"id": "lr",
+			"title": "Learning rate",
+			"revision": "The step size of each weight update. Too large and training diverges, too small and it crawls."
+		},
+		{
+			"id": "activ",
+			"title": "Saturating activations",
+			"revision": "Sigmoid and tanh flatten out for large inputs, so gradients nearly vanish there."
+		}
+	],
+	"glossary": {
+		"ics": {
+			"term": "Internal covariate shift",
+			"abbr": null,
+			"definition": "The distribution of a layer's inputs changes as the layers before it are updated, forcing it to keep readjusting.",
+			"why": "The authors' explanation of slow training."
+		},
+		"minibatch": {
+			"term": "Mini-batch",
+			"abbr": null,
+			"definition": "A small group of training examples processed together.",
+			"why": null
+		},
+		"whiten": {
+			"term": "Normalization",
+			"abbr": null,
+			"definition": "Rescaling values to have mean 0 and variance 1.",
+			"why": null
+		},
+		"eps": {
+			"term": "Epsilon",
+			"abbr": null,
+			"definition": "A tiny constant added to avoid dividing by zero.",
+			"why": null
+		},
+		"gamma": {
+			"term": "Scale and shift",
+			"abbr": null,
+			"definition": "Two learned numbers per feature that let the network undo the normalization if that is best.",
+			"why": null
+		},
+		"runstat": {
+			"term": "Running statistics",
+			"abbr": null,
+			"definition": "Averages of the batch mean and variance collected during training, used instead of batch values at test time.",
+			"why": "Make inference independent of the batch."
+		},
+		"lr": {
+			"term": "Learning rate",
+			"abbr": null,
+			"definition": "The size of each weight update step.",
+			"why": null
+		},
+		"saturate": {
+			"term": "Saturation",
+			"abbr": null,
+			"definition": "When an activation function flattens out so its gradient is almost zero.",
+			"why": null
+		},
+		"regul": {
+			"term": "Regularization",
+			"abbr": null,
+			"definition": "Anything that discourages overfitting.",
+			"why": "Batch normalization also acts as a mild regularizer, reducing the need for dropout."
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": null,
+			"definition": "A benchmark of over a million photos in 1000 categories.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "Activation",
+			"tex": "x_i",
+			"meaning": "One feature value for example i in the mini-batch.",
+			"shape": "scalar",
+			"analogy": "One student's score."
+		},
+		"mu": {
+			"name": "Batch mean",
+			"tex": "\\mu_B",
+			"meaning": "Average of that feature over the mini-batch.",
+			"shape": "scalar",
+			"analogy": "Class average."
+		},
+		"var": {
+			"name": "Batch variance",
+			"tex": "\\sigma_B^2",
+			"meaning": "Spread of that feature over the mini-batch.",
+			"shape": "scalar",
+			"analogy": "How varied the class is."
+		},
+		"eps": {
+			"name": "Epsilon",
+			"tex": "\\epsilon",
+			"meaning": "Small constant for numerical safety.",
+			"shape": "scalar",
+			"analogy": "A safety cushion."
+		},
+		"xh": {
+			"name": "Normalized value",
+			"tex": "\\hat{x}_i",
+			"meaning": "Activation with mean 0 and variance 1 over the batch.",
+			"shape": "scalar",
+			"analogy": "Score as a grade curve."
+		},
+		"g": {
+			"name": "Scale",
+			"tex": "\\gamma",
+			"meaning": "Learned multiplier.",
+			"shape": "scalar per feature",
+			"analogy": "A volume knob."
+		},
+		"b": {
+			"name": "Shift",
+			"tex": "\\beta",
+			"meaning": "Learned offset.",
+			"shape": "scalar per feature",
+			"analogy": "A baseline adjustment."
+		},
+		"y": {
+			"name": "Output",
+			"tex": "y_i",
+			"meaning": "The value passed on to the next layer.",
+			"shape": "scalar",
+			"analogy": "The re-scaled score."
+		}
+	},
+	"equations": {
+		"norm": {
+			"number": 1,
+			"caption": "Normalize the batch",
+			"tex": "\\htmlClass{s-xh}{\\hat{x}_i}=\\frac{\\htmlClass{s-x}{x_i}-\\htmlClass{s-mu}{\\mu_B}}{\\sqrt{\\htmlClass{s-var}{\\sigma_B^2}+\\htmlClass{s-eps}{\\epsilon}}}",
+			"plain": "Subtract the batch average and divide by the batch spread.",
+			"symbols": ["xh", "x", "mu", "var", "eps"],
+			"inPaper": "Every feature is standardised using the current mini-batch, so the next layer sees inputs with a steady scale. This removes the shifting inputs that the authors blame for slow training."
+		},
+		"affine": {
+			"number": 2,
+			"caption": "Scale and shift",
+			"tex": "\\htmlClass{s-y}{y_i}=\\htmlClass{s-g}{\\gamma}\\,\\htmlClass{s-xh}{\\hat{x}_i}+\\htmlClass{s-b}{\\beta}",
+			"plain": "Multiply by a learned scale and add a learned shift.",
+			"symbols": ["y", "g", "xh", "b"],
+			"inPaper": "Forcing zero mean and unit variance everywhere would limit what a layer can express. The two learned numbers let the network recover any scale it prefers, including the identity."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Why training is slow",
+			"paragraphs": [
+				"As the weights of early layers change, the inputs seen by later layers keep drifting, a problem the authors call {{ics}}. It forces small {{lr|learning rates}} and careful starting values, and pushes inputs into {{saturate|saturating}} zones."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Normalize inside the network",
+			"paragraphs": [
+				"Within each layer, standardise every feature using the statistics of the current {{minibatch}}, as an ordinary part of the model and of backpropagation.",
+				"This is {{whiten|normalization}} done per feature, with a small {{eps}} added for safety."
+			],
+			"equation": "norm",
+			"callout": null
+		},
+		{
+			"id": "affine",
+			"title": "Keep expressiveness",
+			"paragraphs": [
+				"Pure normalization could erase useful information, so each feature then gets a learned {{gamma}}."
+			],
+			"equation": "affine",
+			"callout": null
+		},
+		{
+			"id": "inference",
+			"title": "Training versus inference",
+			"paragraphs": [
+				"At test time the output must not depend on whichever other examples share the batch. So {{runstat}} gathered during training replace the batch values."
+			],
+			"equation": null,
+			"callout": "Remember model.eval() so the running statistics are used."
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"On {{imagenet}}, the same accuracy was reached in about 14 times fewer training steps, and an ensemble of batch-normalized networks beat the previous best published result. Higher rates were usable, and the technique works as light {{regul}}."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

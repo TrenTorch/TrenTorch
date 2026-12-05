@@ -1,0 +1,200 @@
+{
+	"readMinutes": 15,
+	"level": "Intermediate",
+	"summary": "Choosing the next action with one network and scoring it with another removes most of DQN's habit of overestimating values.",
+	"problem": "Taking a max over noisy Q-estimates makes them systematically too high.",
+	"idea": "Select the next action with the online network, evaluate it with the target network.",
+	"result": "Lower overestimation and better scores on most Atari games.",
+	"prerequisites": [
+		{
+			"id": "qlearn",
+			"title": "Q-learning and DQN",
+			"revision": "Q-learning bootstraps a target from reward plus the best next Q-value. DQN does this with a neural network and a frozen target copy."
+		},
+		{
+			"id": "maxnoise",
+			"title": "Max of noisy estimates",
+			"revision": "If each estimate has random error, the largest one tends to be an overestimate. Taking a max therefore adds upward bias."
+		},
+		{
+			"id": "argmax",
+			"title": "Argmax",
+			"revision": "argmax returns the index of the largest entry, here the action with the highest Q-value."
+		}
+	],
+	"glossary": {
+		"qvalue": {
+			"term": "Q-value",
+			"abbr": null,
+			"definition": "The expected return from taking a given action in a given state and acting well afterwards.",
+			"why": null
+		},
+		"qlearning": {
+			"term": "Q-learning",
+			"abbr": null,
+			"definition": "Learn Q-values by pushing each estimate toward the reward plus the best next estimate.",
+			"why": null
+		},
+		"bootstrap": {
+			"term": "Bootstrapping",
+			"abbr": null,
+			"definition": "Building a target from your own current estimate of a later state instead of waiting for the real outcome.",
+			"why": null
+		},
+		"targetnet": {
+			"term": "Target network",
+			"abbr": null,
+			"definition": "A slowly changing copy of the network used only to compute training targets, so the targets do not shift on every step.",
+			"why": "Already exists in DQN and is reused as the second estimator."
+		},
+		"bias": {
+			"term": "Bias",
+			"abbr": null,
+			"definition": "A systematic error that pushes an estimate consistently in one direction.",
+			"why": "The max in DQN's target makes its estimates too optimistic."
+		},
+		"discount": {
+			"term": "Discount factor",
+			"abbr": null,
+			"definition": "A number just below 1 that shrinks future rewards, so near-term reward matters more.",
+			"why": null
+		},
+		"reward": {
+			"term": "Reward",
+			"abbr": null,
+			"definition": "A number the environment hands back after each action. It says how good that step was.",
+			"why": null
+		},
+		"offpolicy": {
+			"term": "Off-policy learning",
+			"abbr": null,
+			"definition": "Learning from data that was collected by a different (older or exploratory) policy than the one being improved.",
+			"why": null
+		},
+		"overest": {
+			"term": "Overestimation",
+			"abbr": null,
+			"definition": "Predicted values that are systematically higher than the true values.",
+			"why": "The failure this paper measures and reduces."
+		},
+		"decouple": {
+			"term": "Decoupling",
+			"abbr": null,
+			"definition": "Using one estimator to choose and a separate one to judge, so errors in the two do not reinforce each other.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"r": {
+			"name": "Reward",
+			"tex": "r",
+			"meaning": "Immediate reward after the action.",
+			"shape": "scalar",
+			"analogy": "Points this step."
+		},
+		"g": {
+			"name": "Discount factor",
+			"tex": "\\gamma",
+			"meaning": "Weight on future value.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "Patience."
+		},
+		"th": {
+			"name": "Online weights",
+			"tex": "\\theta",
+			"meaning": "Network that picks the action.",
+			"shape": "vector",
+			"analogy": "The chooser."
+		},
+		"tho": {
+			"name": "Target weights",
+			"tex": "\\theta^-",
+			"meaning": "Network that scores the picked action.",
+			"shape": "vector",
+			"analogy": "The judge."
+		},
+		"sn": {
+			"name": "Next state",
+			"tex": "s'",
+			"meaning": "The state reached after acting.",
+			"shape": "image tensor",
+			"analogy": "Where you landed."
+		},
+		"y": {
+			"name": "Target",
+			"tex": "y",
+			"meaning": "Value the online Q is trained toward.",
+			"shape": "scalar",
+			"analogy": "Grade to aim for."
+		}
+	},
+	"equations": {
+		"dqn": {
+			"number": 1,
+			"caption": "DQN target",
+			"tex": "\\htmlClass{s-y}{y}=\\htmlClass{s-r}{r}+\\htmlClass{s-g}{\\gamma}\\max_{a'}Q(\\htmlClass{s-sn}{s'},a';\\htmlClass{s-tho}{\\theta^-})",
+			"plain": "The same network both finds the best next action and says how good it is.",
+			"symbols": ["y", "r", "g", "tho", "sn"],
+			"inPaper": "Because one estimator both picks the maximum and reads its value, any upward noise is selected and then counted. This is the source of the overestimation the paper analyses."
+		},
+		"ddqn": {
+			"number": 2,
+			"caption": "Double DQN target",
+			"tex": "\\htmlClass{s-y}{y}=\\htmlClass{s-r}{r}+\\htmlClass{s-g}{\\gamma}\\,Q\\big(\\htmlClass{s-sn}{s'},\\arg\\max_{a'}Q(\\htmlClass{s-sn}{s'},a';\\htmlClass{s-th}{\\theta});\\htmlClass{s-tho}{\\theta^-}\\big)",
+			"plain": "One network chooses the best next action and the other network reports its value.",
+			"symbols": ["y", "r", "g", "th", "tho", "sn"],
+			"inPaper": "The change is tiny: the existing target network is reused as the judge. Errors in the two networks are largely independent, so a lucky overestimate is rarely both picked and confirmed."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"{{qlearning}} takes a maximum over action values, and that maximum is biased upward when estimates are noisy. The result is {{overest|overestimation}}.",
+				"The authors show it appears in DQN on real games, not only in toy examples, and that it can hurt the quality of the learned policy."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Decouple choice from evaluation",
+			"paragraphs": [
+				"The old idea of double Q-learning keeps two estimators so the one that picks an action is not the one that scores it. Here the online network picks and the {{targetnet}} scores.",
+				"This needs no new networks or hyper-parameters beyond DQN."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "method",
+			"title": "The two targets",
+			"paragraphs": [
+				"Standard DQN uses the same weights to select and evaluate the next action, as shown first.",
+				"Double DQN keeps the {{bootstrap|bootstrapped}} structure but splits the roles, as the second equation shows."
+			],
+			"equation": "dqn",
+			"callout": null
+		},
+		{
+			"id": "double",
+			"title": "The Double DQN target",
+			"paragraphs": [
+				"The online network selects the action with an argmax, and the {{targetnet}} supplies its {{qvalue}}."
+			],
+			"equation": "ddqn",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Experiments and takeaways",
+			"paragraphs": [
+				"On Atari games the learned values under DQN were far above the true achieved returns, while Double DQN's were close. Scores improved on many games, with the biggest gains where overestimation hurt most.",
+				"The takeaway is that a one-line change to the target gives a cheaper and more accurate learner."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

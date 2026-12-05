@@ -1,0 +1,179 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "Sharing each key-value head among a group of query heads gets close to multi-head quality at close to multi-query speed, and existing checkpoints can be converted cheaply.",
+	"problem": "Multi-query attention is fast but loses quality and is unstable to train.",
+	"idea": "Use an intermediate number of key-value heads, and convert checkpoints by pooling then briefly retraining.",
+	"result": "Near multi-head quality with speed close to multi-query attention.",
+	"prerequisites": [
+		{
+			"id": "mha",
+			"title": "Multi-head attention",
+			"revision": "Each head has its own queries, keys and values. This is accurate but the cache grows with the number of heads."
+		},
+		{
+			"id": "mqa",
+			"title": "Multi-query attention",
+			"revision": "All heads share one key and value head. The cache is tiny but quality can drop."
+		},
+		{
+			"id": "kv",
+			"title": "KV cache",
+			"revision": "Stored keys and values of earlier tokens, reloaded at every decoding step."
+		},
+		{
+			"id": "uptrain",
+			"title": "Continued pre-training",
+			"revision": "A trained checkpoint can be trained further for a small fraction of its original cost to adapt it to a change."
+		}
+	],
+	"glossary": {
+		"mha": {
+			"term": "Multi-head attention",
+			"abbr": null,
+			"definition": "Running several attention operations in parallel, each with its own queries, keys and values.",
+			"why": null
+		},
+		"kvcache": {
+			"term": "KV cache",
+			"abbr": null,
+			"definition": "The stored keys and values of earlier tokens, kept so a language model does not recompute them for each new token.",
+			"why": "Its size now scales with the number of groups."
+		},
+		"latency": {
+			"term": "Latency",
+			"abbr": null,
+			"definition": "How long one request takes from start to finish.",
+			"why": null
+		},
+		"autoreg": {
+			"term": "Autoregressive decoding",
+			"abbr": null,
+			"definition": "Generating text one token at a time, each new token depending on all the previous ones.",
+			"why": null
+		},
+		"membound": {
+			"term": "Memory-bound",
+			"abbr": null,
+			"definition": "Limited by how fast data can be moved, not by how fast the chip can calculate.",
+			"why": null
+		},
+		"head": {
+			"term": "Attention head",
+			"abbr": null,
+			"definition": "One of the parallel attention operations inside a layer.",
+			"why": null
+		},
+		"finetune": {
+			"term": "Fine-tuning",
+			"abbr": null,
+			"definition": "Continuing to train a pretrained model on a smaller task-specific dataset.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"H": {
+			"name": "Query heads",
+			"tex": "H",
+			"meaning": "Number of query heads.",
+			"shape": "scalar",
+			"analogy": "Number of readers."
+		},
+		"G": {
+			"name": "KV groups",
+			"tex": "G",
+			"meaning": "Number of key-value heads, each shared by a group of query heads.",
+			"shape": "scalar, divides H",
+			"analogy": "Number of shared shelves."
+		},
+		"i": {
+			"name": "Head index",
+			"tex": "i",
+			"meaning": "Index of a query head, counting from 0.",
+			"shape": "integer, 0 to H-1",
+			"analogy": "Reader's number."
+		},
+		"g": {
+			"name": "Group index",
+			"tex": "g(i)",
+			"meaning": "Which key-value head query head i uses.",
+			"shape": "integer, 0 to G-1",
+			"analogy": "Reader's shelf."
+		},
+		"dk": {
+			"name": "Head width",
+			"tex": "d_k",
+			"meaning": "Width of each key or value vector.",
+			"shape": "scalar",
+			"analogy": "Card length."
+		}
+	},
+	"equations": {
+		"grp": {
+			"number": 1,
+			"caption": "Group assignment",
+			"tex": "\\htmlClass{s-g}{g(i)}=\\left\\lfloor \\frac{\\htmlClass{s-i}{i}\\,\\htmlClass{s-G}{G}}{\\htmlClass{s-H}{H}}\\right\\rfloor",
+			"plain": "Neighbouring query heads are mapped to the same key-value head, in equal-sized groups.",
+			"symbols": ["g", "i", "G", "H"],
+			"inPaper": "Each of the query heads looks up the keys and values of its group. With one group this is multi-query attention, and with as many groups as query heads it is ordinary multi-head attention."
+		},
+		"cache": {
+			"number": 2,
+			"caption": "Cache per token",
+			"tex": "2\\,\\htmlClass{s-G}{G}\\,\\htmlClass{s-dk}{d_k}\\ \\text{per layer, against}\\ 2\\,\\htmlClass{s-H}{H}\\,\\htmlClass{s-dk}{d_k}\\ \\text{for multi-head}",
+			"plain": "The cache shrinks by the ratio of query heads to groups.",
+			"symbols": ["G", "dk", "H"],
+			"inPaper": "A handful of groups keeps most of the memory and bandwidth saving. The paper shows that eight groups lie on a good point between speed and quality."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"{{mha|Multi-head attention}} gives good quality but a heavy {{kvcache}}. Multi-query attention shrinks it to one head but can lose quality and sometimes trains unstably.",
+				"Few teams wanted to retrain a whole large model just to switch."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "groups",
+			"title": "Grouped heads",
+			"paragraphs": [
+				"The query heads are split into equal groups, and every group shares one key and value head. The number of groups is a dial between the two extremes."
+			],
+			"equation": "grp",
+			"callout": null
+		},
+		{
+			"id": "convert",
+			"title": "Converting checkpoints",
+			"paragraphs": [
+				"To turn an existing model into this form, the key and value heads within each group are averaged (mean-pooled) into one. The model is then trained a little more, using about five percent of the original compute.",
+				"Mean pooling worked better than picking a single head or starting from scratch."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "cost",
+			"title": "Speed and memory",
+			"paragraphs": [
+				"Cache size and the data loaded per step scale with the number of groups, so {{latency}} for {{autoreg|decoding}} falls sharply even with a moderate group count."
+			],
+			"equation": "cache",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"paragraphs": [
+				"On T5 models, with eight groups the converted model nearly matches multi-head quality on summarisation, translation and question answering, with speed near multi-query attention.",
+				"The takeaway is that a small number of shared heads is enough to remove the {{membound|memory bottleneck}} while preserving quality."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

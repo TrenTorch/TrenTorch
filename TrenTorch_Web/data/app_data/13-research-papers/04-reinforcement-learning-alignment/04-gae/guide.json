@@ -1,0 +1,205 @@
+{
+	"readMinutes": 17,
+	"level": "Advanced",
+	"summary": "Advantages are estimated as an exponentially weighted sum of one-step TD errors, with a single knob lambda trading bias against variance.",
+	"problem": "Policy gradients need good advantage estimates, but raw returns are noisy and a value function alone is biased.",
+	"idea": "Blend n-step estimates with weight lambda, which collapses to a simple sum of TD errors.",
+	"result": "Stable learning of difficult 3D locomotion with neural-network policies.",
+	"prerequisites": [
+		{
+			"id": "pgrad",
+			"title": "Policy gradient",
+			"revision": "Increase the log-probability of actions in proportion to their advantage. Accurate advantages mean a cleaner gradient."
+		},
+		{
+			"id": "vfun",
+			"title": "Value functions",
+			"revision": "V(s) predicts the expected discounted return from state s. It is fitted by regression on observed returns."
+		},
+		{
+			"id": "biasvar",
+			"title": "Bias-variance trade-off",
+			"revision": "Estimators that use real rewards for longer are unbiased but noisy. Ones that lean on a learned value are smooth but biased."
+		}
+	],
+	"glossary": {
+		"pg": {
+			"term": "Policy gradient",
+			"abbr": null,
+			"definition": "Improve a policy by nudging its parameters so that actions with high advantage become more likely.",
+			"why": null
+		},
+		"advantage": {
+			"term": "Advantage",
+			"abbr": null,
+			"definition": "How much better an action is than the average action in that state.",
+			"why": "The quantity being estimated."
+		},
+		"valuefn": {
+			"term": "Value function",
+			"abbr": null,
+			"definition": "The expected return from a state if the agent keeps following its policy.",
+			"why": null
+		},
+		"tderr": {
+			"term": "TD error",
+			"abbr": "Temporal Difference error",
+			"definition": "The gap between a one-step guess (reward plus discounted next estimate) and the current estimate.",
+			"why": "The building block of the estimator."
+		},
+		"variance": {
+			"term": "Variance",
+			"abbr": null,
+			"definition": "How much an estimate jumps around from one sample to the next. Noisy estimates make learning slow.",
+			"why": null
+		},
+		"bias": {
+			"term": "Bias",
+			"abbr": null,
+			"definition": "A systematic error that pushes an estimate consistently in one direction.",
+			"why": null
+		},
+		"discount": {
+			"term": "Discount factor",
+			"abbr": null,
+			"definition": "A number just below 1 that shrinks future rewards, so near-term reward matters more.",
+			"why": null
+		},
+		"bootstrap": {
+			"term": "Bootstrapping",
+			"abbr": null,
+			"definition": "Building a target from your own current estimate of a later state instead of waiting for the real outcome.",
+			"why": null
+		},
+		"return": {
+			"term": "Return",
+			"abbr": null,
+			"definition": "The total reward collected from some step onward, with later rewards counted for less.",
+			"why": null
+		},
+		"lam": {
+			"term": "Lambda (λ)",
+			"abbr": null,
+			"definition": "A number from 0 to 1 that sets how far ahead the estimate looks. Small values trust the value function, large values trust real rewards.",
+			"why": "The paper's bias-variance knob."
+		},
+		"locomotion": {
+			"term": "Locomotion",
+			"abbr": null,
+			"definition": "Learning to move a body, such as a simulated robot learning to walk or run.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"d": {
+			"name": "TD error",
+			"tex": "\\delta_t",
+			"meaning": "One-step surprise: reward plus discounted next value minus current value.",
+			"shape": "scalar per step",
+			"analogy": "How wrong the last prediction was."
+		},
+		"r": {
+			"name": "Reward",
+			"tex": "r_t",
+			"meaning": "Reward received at step t.",
+			"shape": "scalar",
+			"analogy": "Points this step."
+		},
+		"v": {
+			"name": "Value estimate",
+			"tex": "V",
+			"meaning": "Learned prediction of return from a state.",
+			"shape": "function of state",
+			"analogy": "The forecast."
+		},
+		"g": {
+			"name": "Discount factor",
+			"tex": "\\gamma",
+			"meaning": "Weight of future reward.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "Patience."
+		},
+		"l": {
+			"name": "Lambda",
+			"tex": "\\lambda",
+			"meaning": "Mixing weight between short and long lookahead.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "How far ahead you trust the news."
+		},
+		"A": {
+			"name": "Advantage estimate",
+			"tex": "\\hat{A}_t",
+			"meaning": "GAE estimate of how much better the chosen action was than average.",
+			"shape": "scalar per step",
+			"analogy": "How much this move beat the average."
+		}
+	},
+	"equations": {
+		"td": {
+			"number": 1,
+			"caption": "TD residual",
+			"tex": "\\htmlClass{s-d}{\\delta_t}=\\htmlClass{s-r}{r_t}+\\htmlClass{s-g}{\\gamma}\\,\\htmlClass{s-v}{V}(s_{t+1})-\\htmlClass{s-v}{V}(s_t)",
+			"plain": "Compare what happened (reward plus the next state's value) with what the value function expected.",
+			"symbols": ["d", "r", "g", "v"],
+			"inPaper": "Each residual is a low-variance but slightly biased estimate of the action's advantage. They are the raw ingredients that the paper then combines."
+		},
+		"gae": {
+			"number": 2,
+			"caption": "GAE sum",
+			"tex": "\\htmlClass{s-A}{\\hat{A}_t}=\\sum_{l=0}^{\\infty}(\\htmlClass{s-g}{\\gamma}\\htmlClass{s-l}{\\lambda})^{l}\\,\\htmlClass{s-d}{\\delta_{t+l}}",
+			"plain": "The advantage is a weighted sum of future surprises, with weights that fade geometrically.",
+			"symbols": ["A", "g", "l", "d"],
+			"inPaper": "Setting lambda to 0 gives only the one-step residual (low variance, more bias). Setting it to 1 recovers the full return minus the baseline (unbiased, noisy). Intermediate values give the best of both, which is what makes policy gradients work on hard tasks."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"A {{pg|policy gradient}} needs an estimate of each action's {{advantage}}. Using raw {{return|returns}} is unbiased but has huge {{variance}}, which wastes samples on long tasks.",
+				"Using a learned {{valuefn|value function}} cuts variance but adds {{bias}}. The paper looks for a controllable middle ground."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Mix many lookaheads",
+			"paragraphs": [
+				"Estimators that look ahead k steps trade bias for variance in different amounts. The authors average all of them with exponentially decaying weights governed by {{lam|lambda}}.",
+				"Remarkably the average collapses into a neat sum of one-step {{tderr|TD errors}}, so it is as cheap to compute as one-step methods."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "method",
+			"title": "The two formulas",
+			"paragraphs": [
+				"First define the TD residual from the reward and the {{valuefn|value function}}, using {{bootstrap|bootstrapping}} for the next state."
+			],
+			"equation": "td",
+			"callout": null
+		},
+		{
+			"id": "gae",
+			"title": "Generalized advantage",
+			"paragraphs": [
+				"The estimate sums the residuals, discounting them by both {{discount|gamma}} and lambda, so errors far in the future count for little."
+			],
+			"equation": "gae",
+			"callout": "The value function itself is trained with a trust region so it does not change too violently."
+		},
+		{
+			"id": "results",
+			"title": "Experiments and takeaways",
+			"paragraphs": [
+				"Combined with trust-region policy optimisation, the method learned running and standing-up gaits for simulated 3D bodies, a hard {{locomotion}} problem, from raw sensor inputs and few hand-made assumptions.",
+				"The takeaway is that one extra hyper-parameter, lambda, gives a practical dial between bias and variance. GAE became the default advantage estimator for later policy-gradient methods."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

@@ -1,0 +1,203 @@
+{
+	"readMinutes": 22,
+	"level": "Intermediate",
+	"summary": "A 175-billion-parameter language model can pick up new tasks from a few examples in its prompt, with no weight updates.",
+	"problem": "Each new task needed its own labelled dataset and fine-tuning.",
+	"idea": "Scale a decoder-only Transformer hugely and let it learn tasks in context.",
+	"result": "Strong few-shot performance on many tasks, sometimes rivalling fine-tuned models.",
+	"prerequisites": [
+		{
+			"id": "lm",
+			"title": "Autoregressive language models",
+			"revision": "Predict each token from the tokens before it. Generation repeats this one token at a time."
+		},
+		{
+			"id": "transformer",
+			"title": "Transformer decoder",
+			"revision": "Self-attention layers where each token may only look backwards."
+		},
+		{
+			"id": "logprob",
+			"title": "Log probability",
+			"revision": "Probabilities of long sequences are multiplied, so we add logs instead. Higher is more likely."
+		},
+		{
+			"id": "finetune",
+			"title": "Fine-tuning",
+			"revision": "Updating a pre-trained model on labelled task data. This is what in-context learning avoids."
+		}
+	],
+	"glossary": {
+		"fewshot": {
+			"term": "Few-shot learning",
+			"abbr": null,
+			"definition": "Showing a handful of worked examples in the prompt, then a new question.",
+			"why": "The paper's main setting."
+		},
+		"zeroshot": {
+			"term": "Zero-shot",
+			"abbr": null,
+			"definition": "Giving only an instruction, with no examples.",
+			"why": null
+		},
+		"oneshot": {
+			"term": "One-shot",
+			"abbr": null,
+			"definition": "Giving exactly one example in the prompt.",
+			"why": null
+		},
+		"icl": {
+			"term": "In-context learning",
+			"abbr": null,
+			"definition": "Picking up a task from the prompt alone, with no change to weights.",
+			"why": null
+		},
+		"causal": {
+			"term": "Causal mask",
+			"abbr": null,
+			"definition": "A rule that stops each token attending to later tokens.",
+			"why": "Keeps training faithful to left-to-right generation."
+		},
+		"prompt": {
+			"term": "Prompt",
+			"abbr": null,
+			"definition": "The text given to the model before it continues.",
+			"why": null
+		},
+		"autoreg": {
+			"term": "Autoregressive model",
+			"abbr": null,
+			"definition": "A model that generates one token at a time, each conditioned on previous ones.",
+			"why": null
+		},
+		"params": {
+			"term": "Parameters",
+			"abbr": null,
+			"definition": "The learned numbers of a model; GPT-3 has 175 billion.",
+			"why": null
+		},
+		"contamination": {
+			"term": "Data contamination",
+			"abbr": null,
+			"definition": "Benchmark text leaking into the training data, which can inflate scores.",
+			"why": "The authors measure and discuss it."
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "Token",
+			"tex": "x_t",
+			"meaning": "Token at position t.",
+			"shape": "integer id",
+			"analogy": "A word."
+		},
+		"th": {
+			"name": "Parameters",
+			"tex": "\\theta",
+			"meaning": "All learned weights.",
+			"shape": "tensors",
+			"analogy": "The knobs."
+		},
+		"M": {
+			"name": "Mask matrix",
+			"tex": "M",
+			"meaning": "Entries are 0 where attention is allowed and minus infinity where it is not.",
+			"shape": "matrix, n × n",
+			"analogy": "A blindfold for the future."
+		},
+		"Q": {
+			"name": "Queries",
+			"tex": "Q",
+			"meaning": "Query vectors.",
+			"shape": "matrix",
+			"analogy": "Questions."
+		},
+		"K": {
+			"name": "Keys",
+			"tex": "K",
+			"meaning": "Key vectors.",
+			"shape": "matrix",
+			"analogy": "Labels."
+		},
+		"V": {
+			"name": "Values",
+			"tex": "V",
+			"meaning": "Value vectors.",
+			"shape": "matrix",
+			"analogy": "Contents."
+		},
+		"dk": {
+			"name": "Key dimension",
+			"tex": "d_k",
+			"meaning": "Size of keys.",
+			"shape": "integer",
+			"analogy": "Question size."
+		}
+	},
+	"equations": {
+		"lm": {
+			"number": 1,
+			"caption": "Autoregressive objective",
+			"tex": "\\log p_{\\htmlClass{s-th}{\\theta}}(\\htmlClass{s-x}{x_1,\\dots,x_n})=\\sum_{t=1}^{n}\\log p_{\\htmlClass{s-th}{\\theta}}(\\htmlClass{s-x}{x_t}\\mid \\htmlClass{s-x}{x_{<t}})",
+			"plain": "The log probability of a text is the sum of the log probabilities of each token given all earlier ones.",
+			"symbols": ["th", "x"],
+			"inPaper": "GPT-3 is trained only to maximise this. In-context abilities emerge from doing it well at enormous scale. The same sum scores a candidate answer in evaluation."
+		},
+		"mask": {
+			"number": 2,
+			"caption": "Causal attention",
+			"tex": "\\mathrm{softmax}\\!\\left(\\frac{\\htmlClass{s-Q}{Q}\\htmlClass{s-K}{K^{\\top}}}{\\sqrt{\\htmlClass{s-dk}{d_k}}}+\\htmlClass{s-M}{M}\\right)\\htmlClass{s-V}{V}",
+			"plain": "Attention where future positions are blocked before the weights are computed.",
+			"symbols": ["Q", "K", "dk", "M", "V"],
+			"inPaper": "Adding minus infinity to future scores gives them zero weight, so each token only uses the past, as an autoregressive model needs."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Fine-tuning needs a labelled set per task, and models may exploit quirks of narrow data.",
+				"Humans often need just an instruction or a couple of examples."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "model",
+			"title": "The model",
+			"paragraphs": [
+				"GPT-3 is an {{autoreg}} Transformer with {{params}} at 175 billion, trained to predict the next token."
+			],
+			"equation": "lm",
+			"callout": null
+		},
+		{
+			"id": "mask",
+			"title": "Causal attention",
+			"paragraphs": ["A {{causal}} makes every token see only earlier ones."],
+			"equation": "mask",
+			"callout": null
+		},
+		{
+			"id": "icl",
+			"title": "Learning in context",
+			"paragraphs": [
+				"At test time the {{prompt}} contains a task description and maybe examples. This is {{icl}}, with {{zeroshot}}, {{oneshot}} and {{fewshot}} variants.",
+				"No gradients are computed; the examples simply condition the next-token predictions."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results and caveats",
+			"paragraphs": [
+				"Few-shot GPT-3 does well on translation, question answering and arithmetic, and improves smoothly with model size.",
+				"The authors check {{contamination}} and note remaining weaknesses and risks."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

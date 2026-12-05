@@ -1,0 +1,187 @@
+{
+	"readMinutes": 18,
+	"level": "Advanced",
+	"summary": "Policy updates are chosen to maximise a surrogate objective while keeping the new policy close to the old in KL divergence, giving reliable improvement.",
+	"problem": "Large policy-gradient steps can wreck performance, and step sizes are hard to tune.",
+	"idea": "Bound each update by a KL-divergence trust region around the current policy.",
+	"result": "Steady learning on locomotion and Atari with the same hyper-parameters.",
+	"prerequisites": [
+		{
+			"id": "pgrad",
+			"title": "Policy gradient",
+			"revision": "Nudge the policy toward actions with positive advantage. A single bad step can make the data collected next time much worse."
+		},
+		{
+			"id": "impsamp",
+			"title": "Importance sampling",
+			"revision": "To use data from an old policy for a new one, reweight each sample by the ratio of their action probabilities."
+		},
+		{
+			"id": "klp",
+			"title": "KL divergence",
+			"revision": "Measures how different two distributions are, and is zero only when they match. It is not symmetric."
+		}
+	],
+	"glossary": {
+		"policy": {
+			"term": "Policy",
+			"abbr": null,
+			"definition": "The agent's rule for choosing actions, usually a network that outputs action probabilities.",
+			"why": null
+		},
+		"pg": {
+			"term": "Policy gradient",
+			"abbr": null,
+			"definition": "Improve a policy by nudging its parameters so that actions with high advantage become more likely.",
+			"why": null
+		},
+		"advantage": {
+			"term": "Advantage",
+			"abbr": null,
+			"definition": "How much better an action is than the average action in that state.",
+			"why": null
+		},
+		"kl": {
+			"term": "KL divergence",
+			"abbr": "Kullback-Leibler divergence",
+			"definition": "A non-negative number measuring how far one probability distribution is from another. Zero means they are identical.",
+			"why": "Used as the measure of how far an update may move."
+		},
+		"offpolicy": {
+			"term": "Off-policy learning",
+			"abbr": null,
+			"definition": "Learning from data that was collected by a different (older or exploratory) policy than the one being improved.",
+			"why": null
+		},
+		"surrogate": {
+			"term": "Surrogate objective",
+			"abbr": null,
+			"definition": "A stand-in objective that is easy to compute from old data and agrees with the true goal to first order near the old policy.",
+			"why": "The quantity maximised."
+		},
+		"trust": {
+			"term": "Trust region",
+			"abbr": null,
+			"definition": "A neighbourhood around the current solution inside which an approximation is considered reliable.",
+			"why": "Here defined by a KL budget."
+		},
+		"natgrad": {
+			"term": "Conjugate gradient",
+			"abbr": null,
+			"definition": "An iterative way to solve a linear system without forming a huge matrix. Used to find the update direction cheaply.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"th": {
+			"name": "New policy parameters",
+			"tex": "\\theta",
+			"meaning": "Parameters being optimised.",
+			"shape": "vector",
+			"analogy": "The proposed new strategy."
+		},
+		"tho": {
+			"name": "Old policy parameters",
+			"tex": "\\theta_{\\text{old}}",
+			"meaning": "Parameters that collected the data.",
+			"shape": "vector",
+			"analogy": "The current strategy."
+		},
+		"pi": {
+			"name": "Policy probability",
+			"tex": "\\pi",
+			"meaning": "Probability of an action given a state.",
+			"shape": "scalar per action",
+			"analogy": "Chance the agent picks this move."
+		},
+		"A": {
+			"name": "Advantage",
+			"tex": "\\hat{A}",
+			"meaning": "How much better the action was than average under the old policy.",
+			"shape": "scalar",
+			"analogy": "Move quality."
+		},
+		"kl": {
+			"name": "KL divergence",
+			"tex": "D_{\\mathrm{KL}}",
+			"meaning": "Distance between old and new action distributions at a state.",
+			"shape": "scalar, at least 0",
+			"analogy": "How far the new strategy has drifted."
+		},
+		"dl": {
+			"name": "Trust-region size",
+			"tex": "\\delta",
+			"meaning": "The largest average KL the update may spend.",
+			"shape": "scalar",
+			"analogy": "The leash length."
+		}
+	},
+	"equations": {
+		"obj": {
+			"number": 1,
+			"caption": "Surrogate objective",
+			"tex": "\\max_{\\htmlClass{s-th}{\\theta}}\\;\\mathbb{E}\\Big[\\frac{\\htmlClass{s-pi}{\\pi}_{\\htmlClass{s-th}{\\theta}}(a\\mid s)}{\\htmlClass{s-pi}{\\pi}_{\\htmlClass{s-tho}{\\theta_{\\text{old}}}}(a\\mid s)}\\,\\htmlClass{s-A}{\\hat{A}}\\Big]",
+			"plain": "Choose parameters that raise the probability of good actions, weighted by how much better than average they were.",
+			"symbols": ["th", "pi", "tho", "A"],
+			"inPaper": "The probability ratio lets one batch of old-policy data score any nearby new policy. Maximising this alone would be dangerous, because the approximation only holds near the old policy."
+		},
+		"con": {
+			"number": 2,
+			"caption": "KL constraint",
+			"tex": "\\text{subject to}\\quad \\mathbb{E}\\big[\\htmlClass{s-kl}{D_{\\mathrm{KL}}}(\\pi_{\\htmlClass{s-tho}{\\theta_{\\text{old}}}}(\\cdot\\mid s)\\,\\|\\,\\pi_{\\htmlClass{s-th}{\\theta}}(\\cdot\\mid s))\\big]\\le \\htmlClass{s-dl}{\\delta}",
+			"plain": "The average divergence between the old and new action distributions must stay below a small limit.",
+			"symbols": ["kl", "tho", "th", "dl"],
+			"inPaper": "This constraint is what makes the step safe. The theory gives a guarantee that bounded KL means the true performance cannot get worse, and in practice a fixed limit works without per-task tuning."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Plain {{pg|policy gradient}} methods need a step size that is small enough to be safe but large enough to be fast, and a single bad step can collapse the {{policy}}.",
+				"The authors want updates that are guaranteed, or nearly so, to improve performance."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "Stay close to the old policy",
+			"paragraphs": [
+				"Theory shows the new policy's performance can be written as the old one's plus an expectation of {{advantage|advantages}} under the new policy. That is hard to use directly, so a {{surrogate}} based on the old policy's data replaces it.",
+				"The surrogate is accurate only nearby, so each step must stay inside a {{trust}}, measured by {{kl|KL divergence}}."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "method",
+			"title": "Objective and constraint",
+			"paragraphs": [
+				"Maximise the surrogate formed from the probability ratio and the advantages. This is an {{offpolicy|off-policy}}-style reweighting of the batch just collected."
+			],
+			"equation": "obj",
+			"callout": null
+		},
+		{
+			"id": "constraint",
+			"title": "The trust region",
+			"paragraphs": [
+				"The average KL from the old policy to the new one is held below a small budget."
+			],
+			"equation": "con",
+			"callout": "The practical algorithm solves this approximately with a line search and {{natgrad|conjugate gradient}}."
+		},
+		{
+			"id": "results",
+			"title": "Experiments and takeaways",
+			"paragraphs": [
+				"The same hyper-parameters worked for simulated swimming, hopping and walking from sensor inputs, and for playing Atari games from pixels.",
+				"The takeaway is that a principled limit on policy change makes learning reliable. The cost is complexity, which later motivated simpler clipped methods like PPO."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

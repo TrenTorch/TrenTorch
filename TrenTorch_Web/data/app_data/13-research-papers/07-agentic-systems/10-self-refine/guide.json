@@ -1,0 +1,169 @@
+{
+	"readMinutes": 14,
+	"level": "Beginner",
+	"summary": "One model drafts an answer, critiques it, and revises it in a loop, improving results with no extra training.",
+	"problem": "First drafts are often flawed and models rarely fix them.",
+	"idea": "Alternate self-feedback and refinement until satisfied.",
+	"result": "Consistent gains across tasks like code and dialogue.",
+	"prerequisites": [
+		{
+			"id": "prompting",
+			"title": "Prompting",
+			"revision": "Instructions and examples in the prompt steer a model. Different instructions give different roles."
+		},
+		{
+			"id": "iter",
+			"title": "Iterative improvement",
+			"revision": "Make something, check it, adjust it, repeat. Each round should be better than the last."
+		},
+		{
+			"id": "feedback",
+			"title": "Feedback",
+			"revision": "A critique that names specific flaws and how to fix them."
+		},
+		{
+			"id": "stop",
+			"title": "Stopping rules",
+			"revision": "A loop needs a limit, either a quality check or a fixed step budget."
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Language model",
+			"abbr": null,
+			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
+			"why": null
+		},
+		"prompt": {
+			"term": "Prompt",
+			"abbr": null,
+			"definition": "The text given to a language model to steer what it writes next.",
+			"why": null
+		},
+		"draft": {
+			"term": "Draft",
+			"abbr": null,
+			"definition": "The current version of the output, before any revision.",
+			"why": null
+		},
+		"selffeedback": {
+			"term": "Self-feedback",
+			"abbr": null,
+			"definition": "A critique the model writes about its own draft.",
+			"why": "The signal that drives revision."
+		},
+		"refine": {
+			"term": "Refinement",
+			"abbr": null,
+			"definition": "Rewriting a draft so it addresses the critique.",
+			"why": null
+		},
+		"loop": {
+			"term": "Refinement loop",
+			"abbr": null,
+			"definition": "Generate, critique and revise repeatedly until the critic is happy or the step budget ends.",
+			"why": null
+		},
+		"noextra": {
+			"term": "Training-free",
+			"abbr": null,
+			"definition": "Needing no extra data, labels or weight updates, only prompts.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "Task input",
+			"tex": "x",
+			"meaning": "The original request.",
+			"shape": "text",
+			"analogy": "The assignment."
+		},
+		"y": {
+			"name": "Draft at round t",
+			"tex": "y_t",
+			"meaning": "The current output.",
+			"shape": "text",
+			"analogy": "The draft on the desk."
+		},
+		"fb": {
+			"name": "Feedback",
+			"tex": "\\text{fb}_t",
+			"meaning": "The critique of the draft.",
+			"shape": "text",
+			"analogy": "Margin notes."
+		},
+		"M": {
+			"name": "Model",
+			"tex": "\\mathcal{M}",
+			"meaning": "The same language model playing every role.",
+			"shape": "function from prompt to text",
+			"analogy": "One person wearing three hats."
+		}
+	},
+	"equations": {
+		"fb": {
+			"number": 1,
+			"caption": "Self-feedback",
+			"tex": "\\htmlClass{s-fb}{\\text{fb}_t}=\\htmlClass{s-M}{\\mathcal{M}}\\big(p_{\\text{fb}}\\,\\|\\,\\htmlClass{s-x}{x}\\,\\|\\,\\htmlClass{s-y}{y_t}\\big)",
+			"plain": "The model reads the task and its draft and writes a critique.",
+			"symbols": ["fb", "M", "x", "y"],
+			"inPaper": "A feedback prompt is joined to the task and current draft. The critique is specific, so the next step can fix real flaws rather than rewrite blindly."
+		},
+		"ref": {
+			"number": 2,
+			"caption": "Refinement step",
+			"tex": "\\htmlClass{s-y}{y_{t+1}}=\\htmlClass{s-M}{\\mathcal{M}}\\big(p_{\\text{refine}}\\,\\|\\,\\htmlClass{s-x}{x}\\,\\|\\,\\htmlClass{s-y}{y_t}\\,\\|\\,\\htmlClass{s-fb}{\\text{fb}_t}\\big)",
+			"plain": "The same model rewrites the draft using the task, the draft and the critique.",
+			"symbols": ["y", "M", "x", "fb"],
+			"inPaper": "Showing the previous draft alongside its critique makes the revision a targeted edit. Repeating the pair of steps forms the loop."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"A {{llm|language model}} often produces a decent but imperfect first {{draft}}. People improve their work by reviewing it, but models usually answer once and stop."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "idea",
+			"title": "The idea: critique then revise",
+			"paragraphs": [
+				"One model plays three roles by changing the {{prompt}}: it writes the draft, then gives {{selffeedback|self-feedback}}, then performs {{refine|refinement}}."
+			],
+			"equation": "fb",
+			"callout": null
+		},
+		{
+			"id": "refine",
+			"title": "The revision step",
+			"paragraphs": [
+				"The refine prompt contains the task, the previous draft and the critique, so the model edits instead of starting afresh."
+			],
+			"equation": "ref",
+			"callout": null
+		},
+		{
+			"id": "stop",
+			"title": "When to stop",
+			"paragraphs": [
+				"The {{loop|refinement loop}} ends when the critique says the draft is fine or a maximum number of rounds is reached. Recording the first accepted round shows how many revisions were needed."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"Across seven tasks, including code optimisation, dialogue and math reasoning, outputs after refinement were preferred over single-pass outputs. The method is {{noextra|training-free}}, though weak models critique poorly."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}

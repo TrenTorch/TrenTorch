@@ -1,0 +1,197 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "Initializing weights with variance 2/n and giving each rectifier a learnable slope lets very deep networks train and pass human-level accuracy on ImageNet.",
+	"problem": "Deep rectifier nets stall with standard initialisation.",
+	"idea": "Scale initial weights for ReLU, and learn the negative slope.",
+	"result": "4.94% top-5 error, below the 5.1% human estimate.",
+	"prerequisites": [
+		{
+			"id": "relu",
+			"title": "ReLU activation",
+			"revision": "A rectifier outputs the input if positive and zero otherwise. It is cheap and does not saturate for positive inputs."
+		},
+		{
+			"id": "variance",
+			"title": "Variance & signal propagation",
+			"revision": "Variance measures how spread out values are. In a deep net, each layer can shrink or inflate the spread of its signal."
+		},
+		{
+			"id": "conv",
+			"title": "Convolutional layers",
+			"revision": "A small filter slides across an image, computing weighted sums at each position. Stacking them builds up image features."
+		},
+		{
+			"id": "backprop",
+			"title": "Backpropagation",
+			"revision": "The error is passed backwards through the layers to find how each weight should change."
+		}
+	],
+	"glossary": {
+		"rectifier": {
+			"term": "Rectifier",
+			"abbr": null,
+			"definition": "A unit that outputs max(0, y): positive inputs pass through, negative ones become 0.",
+			"why": "The activation family studied in this paper."
+		},
+		"init": {
+			"term": "Initialization",
+			"abbr": null,
+			"definition": "Choosing the starting values of the weights before training begins.",
+			"why": "Poor starting scale can stop training altogether."
+		},
+		"variance": {
+			"term": "Variance",
+			"abbr": null,
+			"definition": "A measure of how widely values are spread around their mean.",
+			"why": null
+		},
+		"vanish": {
+			"term": "Vanishing signal",
+			"abbr": null,
+			"definition": "When activations or gradients shrink layer after layer until they are almost zero, so nothing useful is learned.",
+			"why": null
+		},
+		"fanin": {
+			"term": "Fan-in",
+			"abbr": null,
+			"definition": "The number of inputs feeding into one unit. For a convolution it is kernel height × width × input channels.",
+			"why": null
+		},
+		"xavier": {
+			"term": "Xavier initialization",
+			"abbr": null,
+			"definition": "An older scheme that sets weight variance from the layer sizes, assuming a symmetric activation such as tanh.",
+			"why": "The baseline that fails for rectifiers."
+		},
+		"prelu": {
+			"term": "PReLU",
+			"abbr": "Parametric Rectified Linear Unit",
+			"definition": "A rectifier whose slope on negative inputs is a learned number rather than fixed at zero.",
+			"why": "The paper's first contribution."
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": null,
+			"definition": "A benchmark of over a million photos in 1000 categories.",
+			"why": null
+		},
+		"topk": {
+			"term": "Top-5 error",
+			"abbr": null,
+			"definition": "The fraction of images whose true label is not among the model's five best guesses.",
+			"why": null
+		},
+		"gaussian": {
+			"term": "Gaussian distribution",
+			"abbr": null,
+			"definition": "The bell-curve distribution, defined by its mean and variance.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"n": {
+			"name": "Fan-in",
+			"tex": "n_l",
+			"meaning": "Number of inputs to each unit in layer l.",
+			"shape": "scalar",
+			"analogy": "How many voices each unit listens to."
+		},
+		"sd": {
+			"name": "Weight standard deviation",
+			"tex": "\\sigma_w",
+			"meaning": "Spread of the randomly drawn initial weights.",
+			"shape": "scalar",
+			"analogy": "How loud the starting weights are."
+		},
+		"y": {
+			"name": "Pre-activation",
+			"tex": "y",
+			"meaning": "The weighted sum entering the rectifier.",
+			"shape": "scalar",
+			"analogy": "The raw score before the gate."
+		},
+		"a": {
+			"name": "Negative slope",
+			"tex": "a",
+			"meaning": "Learned slope applied to negative inputs.",
+			"shape": "scalar (one per channel or shared)",
+			"analogy": "How much of the negative side leaks through."
+		},
+		"f": {
+			"name": "Activation output",
+			"tex": "f(y)",
+			"meaning": "Value after the PReLU.",
+			"shape": "scalar",
+			"analogy": "What the unit finally says."
+		}
+	},
+	"equations": {
+		"init": {
+			"number": 1,
+			"caption": "He initialization",
+			"tex": "\\htmlClass{s-sd}{\\sigma_w}=\\sqrt{\\frac{2}{\\htmlClass{s-n}{n_l}}}",
+			"plain": "Draw initial weights with a standard deviation equal to the square root of two divided by the number of inputs.",
+			"symbols": ["sd", "n"],
+			"inPaper": "A rectifier zeroes about half its inputs, so the paper doubles the variance that older schemes use to keep the signal at a steady size. With this rule 30-layer nets train from scratch, where the older rule stalled."
+		},
+		"prelu": {
+			"number": 2,
+			"caption": "Parametric ReLU",
+			"tex": "\\htmlClass{s-f}{f(y)}=\\max(0,\\htmlClass{s-y}{y})+\\htmlClass{s-a}{a}\\,\\min(0,\\htmlClass{s-y}{y})",
+			"plain": "Pass positive inputs unchanged and multiply negative ones by a learned number.",
+			"symbols": ["f", "y", "a"],
+			"inPaper": "The slope is trained by backpropagation with almost no extra cost. It improves accuracy and, with the new initialization, helps push the model below the human error estimate."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "Why deep rectifier nets stall",
+			"paragraphs": [
+				"Rectifiers train faster than older activations, but very deep nets built from them often fail to start learning. Earlier {{init|initialization}} recipes such as {{xavier}} assume symmetric activations and let the signal fade.",
+				"The authors ask two questions: how should weights start for {{rectifier|rectifiers}}, and can the rectifier itself be improved?"
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "init",
+			"title": "A rectifier-aware starting point",
+			"paragraphs": [
+				"Track the {{variance}} of activations from layer to layer. Because a rectifier discards the negative half, the variance must be doubled to keep the signal from a {{vanish|vanishing}} act.",
+				"The result is a {{gaussian}} draw whose spread depends on the {{fanin}} of the layer."
+			],
+			"equation": "init",
+			"callout": "Biases start at zero; only weights are drawn at random."
+		},
+		{
+			"id": "prelu",
+			"title": "Learning the negative slope",
+			"paragraphs": [
+				"{{prelu}} replaces the fixed zero on the negative side with a trainable slope. It adds a tiny number of parameters yet lets each layer decide how much negative signal to keep."
+			],
+			"equation": "prelu",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "Results on ImageNet",
+			"paragraphs": [
+				"On {{imagenet}}, a PReLU network with the new initialization reached 4.94% {{topk}}, below the 5.1% the authors cite for human labellers.",
+				"Models trained with the new start also converged where the older recipe did not, notably at 22 and 30 layers."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "takeaways",
+			"title": "Takeaways",
+			"paragraphs": [
+				"Match initialization to the activation you use. The \"He\" rule is now the default for ReLU networks in most libraries."
+			],
+			"equation": null,
+			"callout": "In PyTorch this is nn.init.kaiming_normal_."
+		}
+	]
+}

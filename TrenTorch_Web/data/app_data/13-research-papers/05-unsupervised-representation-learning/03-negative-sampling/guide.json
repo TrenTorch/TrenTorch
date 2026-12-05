@@ -1,0 +1,224 @@
+{
+	"readMinutes": 16,
+	"level": "Intermediate",
+	"summary": "Replacing the full softmax with a few sampled wrong words, and thinning frequent words, makes word2vec much faster and better.",
+	"problem": "The softmax over the whole vocabulary is slow, and common words dominate training.",
+	"idea": "Contrast each true pair with a handful of random noise words, and skip common words often.",
+	"result": "Faster training, better vectors, and phrase vectors with additive meaning.",
+	"prerequisites": [
+		{
+			"id": "w2v",
+			"title": "Skip-gram word2vec",
+			"revision": "A word predicts its neighbours, and training pulls vectors of co-occurring words together. The cost is a softmax over the whole vocabulary."
+		},
+		{
+			"id": "sigmoidp",
+			"title": "Sigmoid function",
+			"revision": "Squashes any number into 0 to 1. Large positive scores give nearly 1 and large negative scores give nearly 0."
+		},
+		{
+			"id": "logistic",
+			"title": "Logistic loss",
+			"revision": "Treats prediction as real versus fake and uses the log of the sigmoid. It is a small binary classifier."
+		},
+		{
+			"id": "zipf",
+			"title": "Zipf distribution of words",
+			"revision": "A few words such as the appear very often, while most words are rare. Raw counts are very uneven."
+		}
+	],
+	"glossary": {
+		"negsamp": {
+			"term": "Negative sampling",
+			"abbr": null,
+			"definition": "Instead of scoring every word, train the model to tell a true neighbour from a few random words.",
+			"why": "The main speedup."
+		},
+		"noise": {
+			"term": "Noise distribution",
+			"abbr": null,
+			"definition": "The distribution that random wrong words are drawn from.",
+			"why": null
+		},
+		"subsamp": {
+			"term": "Subsampling",
+			"abbr": null,
+			"definition": "Randomly discarding some occurrences of very frequent words in the training text.",
+			"why": null
+		},
+		"sigmoid": {
+			"term": "Sigmoid",
+			"abbr": null,
+			"definition": "A squashing function that maps any score to a probability between 0 and 1.",
+			"why": null
+		},
+		"hsoftmax": {
+			"term": "Hierarchical softmax",
+			"abbr": null,
+			"definition": "A tree-based way to approximate the softmax using a path of binary decisions.",
+			"why": "The earlier speedup, which negative sampling beats here."
+		},
+		"unigram": {
+			"term": "Unigram frequency",
+			"abbr": null,
+			"definition": "How often a word appears in the corpus, as a share of all words.",
+			"why": null
+		},
+		"phrase": {
+			"term": "Phrase vector",
+			"abbr": null,
+			"definition": "A single vector for a multi-word unit such as a city name, found by joining words that often occur together.",
+			"why": null
+		},
+		"compos": {
+			"term": "Compositionality",
+			"abbr": null,
+			"definition": "The meaning of a combination can be built from its parts, here by simply adding vectors.",
+			"why": null
+		},
+		"vocab": {
+			"term": "Vocabulary",
+			"abbr": null,
+			"definition": "The full list of distinct words the model knows.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"vi": {
+			"name": "Centre vector",
+			"tex": "v_{w_I}",
+			"meaning": "Input vector of the centre word.",
+			"shape": "vector, length d",
+			"analogy": "The word being studied."
+		},
+		"vo": {
+			"name": "Context vector",
+			"tex": "v'^{\\top}_{w_O}",
+			"meaning": "Output vector of the true neighbour, transposed for the dot product.",
+			"shape": "vector, length d",
+			"analogy": "The real neighbour."
+		},
+		"k": {
+			"name": "Negatives count",
+			"tex": "k",
+			"meaning": "Number of noise words per true pair.",
+			"shape": "scalar, 5 to 20",
+			"analogy": "How many fakes."
+		},
+		"pn": {
+			"name": "Noise distribution",
+			"tex": "P_n(w)",
+			"meaning": "Probability of drawing word w as noise.",
+			"shape": "distribution over vocabulary",
+			"analogy": "A weighted lottery."
+		},
+		"f": {
+			"name": "Word frequency",
+			"tex": "f(w_i)",
+			"meaning": "Fraction of the corpus taken by the word.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "How common the word is."
+		},
+		"t": {
+			"name": "Threshold",
+			"tex": "t",
+			"meaning": "Frequency above which words get thinned. Around 1e-5.",
+			"shape": "scalar",
+			"analogy": "The cutoff for common."
+		},
+		"U": {
+			"name": "Unigram",
+			"tex": "U(w)",
+			"meaning": "Raw frequency of word w.",
+			"shape": "scalar",
+			"analogy": "Popularity."
+		},
+		"Z": {
+			"name": "Normalizer",
+			"tex": "Z",
+			"meaning": "Sum that makes the noise weights total 1.",
+			"shape": "scalar",
+			"analogy": "The scaling factor."
+		},
+		"pk": {
+			"name": "Discard probability",
+			"tex": "P(w_i)",
+			"meaning": "Chance that an occurrence is discarded.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "Odds of being dropped."
+		}
+	},
+	"equations": {
+		"ns": {
+			"number": 1,
+			"caption": "Negative sampling loss",
+			"tex": "\\log\\sigma\\!\\left(\\htmlClass{s-vo}{v'^{\\top}_{w_O}}\\htmlClass{s-vi}{v_{w_I}}\\right)+\\sum_{i=1}^{\\htmlClass{s-k}{k}}\\mathbb{E}_{w_i\\sim \\htmlClass{s-pn}{P_n(w)}}\\left[\\log\\sigma\\!\\left(-v'^{\\top}_{w_i}\\htmlClass{s-vi}{v_{w_I}}\\right)\\right]",
+			"plain": "Reward a high score for the true neighbour and a low score for each random word.",
+			"symbols": ["vo", "vi", "k", "pn"],
+			"inPaper": "Each update now touches only k+1 words instead of the whole vocabulary. Telling real pairs from fakes is enough to learn good vectors."
+		},
+		"sub": {
+			"number": 2,
+			"caption": "Discard probability",
+			"tex": "\\htmlClass{s-pk}{P(w_i)}=1-\\sqrt{\\frac{\\htmlClass{s-t}{t}}{\\htmlClass{s-f}{f(w_i)}}}",
+			"plain": "The more common a word is, the more likely each occurrence is thrown away.",
+			"symbols": ["pk", "t", "f"],
+			"inPaper": "Words like the carry little meaning but fill the corpus. Thinning them speeds training and gives rarer words more attention."
+		},
+		"noise": {
+			"number": 3,
+			"caption": "Noise distribution",
+			"tex": "\\htmlClass{s-pn}{P_n(w)}=\\frac{\\htmlClass{s-U}{U(w)}^{3/4}}{\\htmlClass{s-Z}{Z}}",
+			"plain": "Draw noise words in proportion to their frequency raised to the power three quarters.",
+			"symbols": ["pn", "U", "Z"],
+			"inPaper": "The paper found this flattened curve worked best. Rare words get picked more often than their raw count would allow."
+		}
+	},
+	"sections": [
+		{
+			"id": "problem",
+			"title": "The problem",
+			"paragraphs": [
+				"Skip-gram needs a softmax over the whole {{vocab|vocabulary}}, and the {{hsoftmax}} workaround is awkward. Frequent words also drown out informative ones."
+			],
+			"equation": null,
+			"callout": null
+		},
+		{
+			"id": "ns",
+			"title": "Negative sampling",
+			"paragraphs": [
+				"{{negsamp|Negative sampling}} turns each step into a small real-versus-fake test using the {{sigmoid}}. Only the true word and a few noise words are updated."
+			],
+			"equation": "ns",
+			"callout": null
+		},
+		{
+			"id": "noise",
+			"title": "Choosing the noise",
+			"paragraphs": [
+				"Noise words come from a {{noise}} based on {{unigram}} counts raised to the three-quarter power. This softens the pull of common words."
+			],
+			"equation": "noise",
+			"callout": null
+		},
+		{
+			"id": "sub",
+			"title": "Thinning common words",
+			"paragraphs": [
+				"{{subsamp|Subsampling}} drops frequent words with a probability that grows with their frequency. It speeds training and improves vectors for rare words."
+			],
+			"equation": "sub",
+			"callout": null
+		},
+		{
+			"id": "results",
+			"title": "What they found",
+			"paragraphs": [
+				"Negative sampling trained faster and gave better analogy scores than the tree approach. The authors also learned {{phrase|phrase vectors}} and showed simple {{compos|addition}} works, for example Russia plus river lands near Volga River."
+			],
+			"equation": null,
+			"callout": null
+		}
+	]
+}
