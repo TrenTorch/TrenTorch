@@ -1,255 +1,1235 @@
 {
-	"readMinutes": 12,
+	"readMinutes": 38,
 	"level": "Intermediate",
-	"summary": "Replaces Empirical Risk Minimization with a simple domain-agnostic Vicinal Risk Minimization rule that trains neural networks on convex linear combinations of pairs of examples and their labels, improving generalization, label-noise robustness, calibration, and adversarial stability.",
-	"problem": "Deep networks trained under Empirical Risk Minimization (ERM) memorize finite training datasets—even completely random labels—and exhibit sharp confidence spikes and erratic behavior right outside observed training examples, including vulnerability to single-step adversarial perturbations.",
-	"idea": "Draw virtual training pairs (x_tilde, y_tilde) as convex combinations lambda * x_i + (1 - lambda) * x_j and lambda * y_i + (1 - lambda) * y_j where lambda ~ Beta(alpha, alpha), enforcing linear interpolation behavior between classes across the entire input space.",
-	"result": "Improves ImageNet-2012 Top-1 accuracy across ResNet-50/101 and ResNeXt-101 (e.g., ResNet-50 200-epoch Top-1 error drops from 23.6% to 22.1%), cuts CIFAR-10 WRN-28-10 error from 3.8% to 2.7%, slashes 80%-corrupted-label overfitting, boosts ImageNet FGSM robustness by 2.7x, and stabilizes GAN training.",
+	"summary": "Mixup replaces Empirical Risk Minimization with a simple domain-agnostic learning rule that trains neural networks on weighted linear blends of random example pairs and their labels, encouraging smooth linear behavior between classes.",
+	"problem": "Large neural networks trained by Empirical Risk Minimization memorize finite datasets—even random labels—and make abrupt, overconfident predictions on slightly shifted or adversarial inputs outside the training points.",
+	"idea": "Construct virtual training pairs by taking convex combinations of two random training inputs and their one-hot labels using a weight sampled from a symmetric Beta(alpha, alpha) distribution.",
+	"result": "Mixup improves generalization on ImageNet-2012, CIFAR-10, CIFAR-100, Google commands speech, and UCI tabular datasets, cuts corrupted-label memorization, boosts FGSM adversarial robustness, and stabilizes GAN training.",
 	"prerequisites": [
 		{
-			"id": "erm-overfitting",
-			"title": "Empirical Risk Minimization vs generalization",
-			"revision": "Empirical Risk Minimization (ERM) approximates the true population risk by averaging training loss equally over observed samples (x_i, y_i) using Dirac delta spikes. Large neural networks can reach zero ERM training loss via memorization while generalizing poorly outside training neighborhoods.",
-			"context": "Zhang et al. frame mixup explicitly as Vicinal Risk Minimization (VRM): replacing Dirac delta point masses around training samples with a smooth cross-example linear vicinal distribution.",
-			"sectionId": "erm-to-vrm"
+			"id": "erm-vs-generalization",
+			"title": "Empirical Risk Minimization and overfitting",
+			"revision": "Standard supervised learning minimizes average training loss across the observed dataset. When a network has as many parameters as training examples or more, minimizing training error alone does not prevent memorization or erratic predictions between samples.",
+			"context": "The introduction frames mixup as a direct response to why Empirical Risk Minimization fails when network parameter counts match or exceed dataset size.",
+			"sectionId": "introduction"
 		},
 		{
 			"id": "beta-distribution",
-			"title": "Symmetric Beta(alpha, alpha) distribution",
-			"revision": "A symmetric Beta(alpha, alpha) distribution emits values lambda in (0, 1) with mean 0.5 and shape governed by alpha > 0. Small alpha (< 1) concentrates probability mass near endpoints 0 and 1, alpha = 1 matches Uniform(0, 1), and large alpha concentrates near 0.5.",
-			"context": "The single hyperparameter alpha controls how far virtual examples venture halfway between pairs of training points—ranging from alpha in [0.1, 0.4] on ImageNet to alpha = 8 or 32 under severe label noise.",
-			"sectionId": "mixup-vicinal-rule"
+			"title": "The symmetric Beta(alpha, alpha) distribution",
+			"revision": "A Beta(alpha, alpha) random variable lies strictly between 0 and 1 with mean 0.5. Small alpha below 1 concentrates near 0 and 1, alpha = 1 gives a flat Uniform(0, 1) distribution, and large alpha concentrates around 0.5.",
+			"context": "Section 2 draws the mixing weight lambda from a symmetric Beta(alpha, alpha) distribution, whose single parameter alpha interpolates smoothly from standard training to heavy midpoint mixing.",
+			"sectionId": "erm-to-vrm"
 		},
 		{
-			"id": "one-hot-cross-entropy",
-			"title": "One-hot labels and soft cross-entropy loss",
-			"revision": "Classification targets are commonly encoded as one-hot vectors y in R^C, where linear combinations produce soft label probabilities summing to 1. Because cross-entropy loss is linear in the target vector y, training on blended labels equals blending the individual losses with identical weights.",
-			"context": "In PyTorch and Caffe2 training loops, mixing targets directly and mixing per-pair losses with lambda and (1 - lambda) produce the exact same objective.",
-			"sectionId": "loss-linearity"
+			"id": "convex-combinations",
+			"title": "Convex combinations and one-hot vectors",
+			"revision": "A convex combination takes lambda * a + (1 - lambda) * b with lambda in [0, 1]. Applying it to two one-hot probability vectors produces a valid probability distribution whose entries are non-negative and sum to 1.",
+			"context": "Both inputs and one-hot labels are combined as weighted averages with non-negative weights summing to 1, keeping virtual images inside the data range and virtual targets valid probability distributions.",
+			"sectionId": "erm-to-vrm"
+		},
+		{
+			"id": "cross-entropy-linearity",
+			"title": "Cross-entropy loss with soft targets",
+			"revision": "Cross-entropy loss computes the negative dot product between the target vector y and the log-probabilities log f(x). Because it is linear in y, evaluating cross-entropy on a weighted blend of two labels equals the weighted blend of the two separate losses.",
+			"context": "Exercise 3 and standard PyTorch mixup training rely on cross-entropy being linear in the target vector, so evaluating loss against the mixed target equals mixing the two per-class losses.",
+			"sectionId": "erm-to-vrm"
 		}
 	],
 	"glossary": {
 		"erm": {
 			"term": "Empirical Risk Minimization",
 			"abbr": "ERM",
-			"definition": "Training rule that replaces the unknown data distribution P(x, y) with the empirical sum of Dirac delta masses at the n observed training points.",
-			"why": "Allows arbitrarily high-capacity networks to memorize individual points without constraining model predictions between samples."
+			"definition": "The standard training principle of minimizing the average loss over the finite set of observed training examples, treating the empirical distribution as a sum of point masses.",
+			"why": "ERM places no constraint on how a network behaves in the space between training points."
 		},
 		"vrm": {
 			"term": "Vicinal Risk Minimization",
 			"abbr": "VRM",
-			"definition": "Minimizing expected loss over a density estimate nu(x_tilde, y_tilde | x_i, y_i) defined in the neighborhood around training examples.",
-			"why": "Classical VRM adds small local Gaussian jitter within one class, whereas mixup constructs a linear cross-class vicinity."
+			"definition": "A learning principle that replaces point masses at each training sample with a neighborhood density, sampling virtual training examples from that vicinity.",
+			"why": "Data augmentation is VRM in practice, and mixup proposes a universal cross-example vicinity."
 		},
-		"mixup": {
-			"term": "mixup Vicinal Distribution",
+		"vc": {
+			"term": "VC-complexity",
+			"abbr": "Vapnik-Chervonenkis complexity",
+			"definition": "A classical measure of a model family's capacity to shatter or memorize arbitrary labelings of data points.",
+			"why": "Classical ERM guarantees assume model capacity stays fixed rather than growing alongside dataset size."
+		},
+		"dirac": {
+			"term": "Dirac delta distribution",
 			"abbr": null,
-			"definition": "A data-agnostic vicinal distribution sampling linear interpolations lambda x_i + (1 - lambda) x_j and lambda y_i + (1 - lambda) y_j for lambda ~ Beta(alpha, alpha).",
-			"why": "Encourages predictions to transition smoothly and linearly between classes, shrinking input gradients and decision-boundary artifacts."
+			"definition": "An idealized spike of probability mass concentrated entirely at a single point, with zero density everywhere else.",
+			"why": null
+		},
+		"memorization": {
+			"term": "Memorization",
+			"abbr": null,
+			"definition": "Fitting every individual training example—even when labels are assigned completely at random—without learning a rule that transfers to unseen test points.",
+			"why": null
+		},
+		"adversarial": {
+			"term": "Adversarial example",
+			"abbr": null,
+			"definition": "An input slightly perturbed—often invisibly to a human—so that a neural network reverses its prediction with high confidence.",
+			"why": null
+		},
+		"dataaug": {
+			"term": "Data augmentation",
+			"abbr": null,
+			"definition": "Generating extra training inputs by applying transformations such as crops, flips, rotations, or noise to real examples while keeping their original labels.",
+			"why": "Traditional augmentations require domain knowledge and never blend examples across different classes."
+		},
+		"convexcomb": {
+			"term": "Convex combination",
+			"abbr": null,
+			"definition": "A linear blend lambda * a + (1 - lambda) * b where the scalar weight lambda lies between 0 and 1, keeping the result on the straight line segment between a and b.",
+			"why": null
+		},
+		"onehot": {
+			"term": "One-hot encoding",
+			"abbr": null,
+			"definition": "Representing a class label among C categories as a C-dimensional vector with 1 at the true class index and 0 everywhere else.",
+			"why": null
 		},
 		"betadist": {
-			"term": "Symmetric Beta Distribution",
+			"term": "Beta distribution",
 			"abbr": null,
-			"definition": "Probability distribution on [0, 1] with density proportional to lambda^(alpha - 1) (1 - lambda)^(alpha - 1), tuned solely by alpha in (0, inf).",
-			"why": "Governs interpolation strength: alpha -> 0 recovers standard ERM, alpha = 1 gives Uniform(0, 1), and larger alpha favors 50/50 blends."
+			"definition": "A continuous probability distribution supported on the unit interval [0, 1], parameterized by two positive shape scalars.",
+			"why": "Symmetric Beta(alpha, alpha) controls how strongly mixup blends random pairs."
+		},
+		"dirichlet": {
+			"term": "Dirichlet distribution",
+			"abbr": null,
+			"definition": "The multivariate generalization of the Beta distribution, generating non-negative weights that sum to 1 across three or more components.",
+			"why": null
+		},
+		"crossentropy": {
+			"term": "Cross-entropy loss",
+			"abbr": null,
+			"definition": "A classification loss measuring the negative log-likelihood of the predicted probabilities weighted by the target distribution.",
+			"why": "Linear in the target vector, making mixed-target training equivalent to mixing two standard losses."
+		},
+		"occam": {
+			"term": "Occam's razor",
+			"abbr": null,
+			"definition": "The principle of preferring the simplest hypothesis consistent with the observed evidence.",
+			"why": null
+		},
+		"top1top5": {
+			"term": "Top-1 and Top-5 error",
+			"abbr": null,
+			"definition": "Classification error rates measuring how often the true label is not the model's single highest prediction (Top-1) or not among its five highest predictions (Top-5).",
+			"why": null
+		},
+		"weightdecay": {
+			"term": "Weight decay",
+			"abbr": null,
+			"definition": "An L2 penalty that shrinks neural network weights toward zero during optimization to curb overfitting.",
+			"why": null
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "A regularizer that randomly zeroes a fraction p of hidden activations during each training forward pass.",
+			"why": null
 		},
 		"fgsm": {
 			"term": "Fast Gradient Sign Method",
 			"abbr": "FGSM",
-			"definition": "An adversarial attack perturbing x by epsilon * sign(grad_x l(f(x), y)) in a single gradient step (or iteratively over T steps as I-FGSM).",
-			"why": "Evaluates local input-gradient magnitude and robustness; mixup models shrink ||grad_x l|| between training samples."
+			"definition": "A single-step adversarial attack that shifts every input feature by epsilon in the sign direction of the loss gradient with respect to the input.",
+			"why": null
 		},
-		"labelsmoothing": {
-			"term": "Label Smoothing",
+		"ifgsm": {
+			"term": "Iterative FGSM",
+			"abbr": "I-FGSM",
+			"definition": "A multi-step version of FGSM that takes several smaller gradient-sign steps while keeping total perturbation within epsilon.",
+			"why": null
+		},
+		"whitebox": {
+			"term": "White-box vs black-box attack",
 			"abbr": null,
-			"definition": "Replacing hard 0/1 target vectors with soft (1 - eps) on the true class and eps / (C - 1) on other classes.",
-			"why": "Compared directly against mixup in Table 5 ablations, where mixup outperforms fixed label smoothing by blending inputs too."
+			"definition": "In a white-box attack, the adversary computes gradients using the target model itself; in a black-box attack, perturbations crafted on a separate surrogate model are transferred to the target model.",
+			"why": null
+		},
+		"jacobian": {
+			"term": "Lipschitz constant",
+			"abbr": null,
+			"definition": "The smallest upper bound L on the ratio ||f(x') - f(x)|| / ||x' - x|| across pairs of inputs, measuring how fast a function can change.",
+			"why": "Smaller input gradients and Lipschitz constants make models smoother and less sensitive to perturbations."
+		},
+		"gan": {
+			"term": "Generative Adversarial Network",
+			"abbr": "GAN",
+			"definition": "A two-network game where a generator turns random noise into synthetic samples and a discriminator tries to distinguish real data from generated fakes.",
+			"why": null
+		},
+		"bce": {
+			"term": "Binary cross-entropy",
+			"abbr": null,
+			"definition": "The two-class special case of cross-entropy loss comparing a scalar probability prediction against a target in [0, 1].",
+			"why": null
+		},
+		"ablation": {
+			"term": "Ablation study",
+			"abbr": null,
+			"definition": "Controlled experiments that disable, alter, or replace one design piece at a time to isolate what actually drives performance.",
+			"why": null
+		},
+		"smote": {
+			"term": "SMOTE",
+			"abbr": "Synthetic Minority Over-sampling Technique",
+			"definition": "A method that creates synthetic minority-class samples by interpolating between k-nearest neighbors within the same class without altering labels.",
+			"why": null
+		},
+		"labelsmooth": {
+			"term": "Label smoothing",
+			"abbr": null,
+			"definition": "Replacing hard one-hot targets with slightly softened probabilities that reserve small mass epsilon for incorrect classes regardless of the input.",
+			"why": null
+		},
+		"sobolev": {
+			"term": "Sobolev training",
+			"abbr": null,
+			"definition": "Training neural networks to match not only target values but also target derivatives with respect to inputs.",
+			"why": null
+		},
+		"wgangp": {
+			"term": "WGAN-GP",
+			"abbr": "Wasserstein GAN with Gradient Penalty",
+			"definition": "A GAN training method that penalizes the gradient norm of the critic on straight-line interpolations between real and generated points.",
+			"why": null
+		},
+		"spectrogram": {
+			"term": "Spectrogram",
+			"abbr": null,
+			"definition": "A two-dimensional time-frequency image representing how audio energy across frequencies evolves over time.",
+			"why": null
 		}
 	},
 	"symbols": {
-		"rdelta": {
-			"name": "Empirical risk",
-			"tex": "R_{\\delta}(f)",
-			"meaning": "Average training loss of model f evaluated strictly at the n observed samples",
+		"R": {
+			"name": "R(f): expected risk",
+			"tex": "R",
+			"meaning": "True average loss of model f over the unknown joint data distribution P.",
 			"shape": "scalar",
-			"analogy": "Fitting only observed pins without checking bridges between them"
+			"analogy": "Your true exam score across every possible question in the world."
 		},
-		"rnu": {
-			"name": "Vicinal risk",
-			"tex": "R_{\\nu}(f)",
-			"meaning": "Expected loss evaluated over m virtual samples drawn from vicinal distribution nu",
+		"Rdelta": {
+			"name": "R_delta(f): empirical risk",
+			"tex": "R_{\\delta}",
+			"meaning": "Average loss of model f computed only over the n observed training examples.",
 			"shape": "scalar",
-			"analogy": "Training on smeared clouds and bridges spanning observed points"
+			"analogy": "Your score strictly on the practice sheet you memorized."
 		},
-		"xtilde": {
-			"name": "Mixed input example",
-			"tex": "\\tilde{x}",
-			"meaning": "Convex linear combination of two randomly chosen training inputs x_i and x_j",
-			"shape": "same as x",
-			"analogy": "Double-exposure transparency blending two training instances"
+		"Rnu": {
+			"name": "R_nu(f): empirical vicinal risk",
+			"tex": "R_{\\nu}",
+			"meaning": "Average loss of model f evaluated over m virtual examples drawn from vicinity nu.",
+			"shape": "scalar",
+			"analogy": "Your score on perturbed practice problems spanning the neighborhood of the original sheet."
 		},
-		"ytilde": {
-			"name": "Mixed target vector",
-			"tex": "\\tilde{y}",
-			"meaning": "Convex linear combination of the corresponding target label vectors y_i and y_j",
-			"shape": "(C,)",
-			"analogy": "Soft probability blend matching the input mixing weight"
+		"f": {
+			"name": "f: neural network model",
+			"tex": "f",
+			"meaning": "Learned prediction function mapping an input feature vector x to class scores or probabilities.",
+			"shape": "function R^d -> R^C",
+			"analogy": "The student learning to map inputs to answers."
 		},
-		"lam": {
-			"name": "Mixing coefficient",
-			"tex": "\\lambda",
-			"meaning": "Scalar weight sampled from Beta(alpha, alpha) in [0, 1] weighting example i vs j",
-			"shape": "scalar in [0, 1]",
-			"analogy": "Cross-fader slider position between sample i and sample j"
+		"ftilde": {
+			"name": "f_tilde: expected mixup prediction",
+			"tex": "\\tilde{f}",
+			"meaning": "Average prediction E_{x', lambda}[f_hat(lambda x + (1 - lambda) x')] of a trained mixup model.",
+			"shape": "function R^d -> R^C",
+			"analogy": "The smoothed prediction surface produced after averaging over random pairings."
+		},
+		"ell": {
+			"name": "l: loss function",
+			"tex": "\\ell",
+			"meaning": "Per-example penalty comparing model prediction f(x) against target y, such as cross-entropy.",
+			"shape": "scalar function",
+			"analogy": "The grading rubric scoring each answer."
+		},
+		"P": {
+			"name": "P: true data distribution",
+			"tex": "P",
+			"meaning": "Unknown underlying probability distribution generating inputs and labels.",
+			"shape": "joint distribution",
+			"analogy": "The hidden rulebook of the real world."
+		},
+		"Pnu": {
+			"name": "P_nu: vicinal distribution",
+			"tex": "P_{\\nu}",
+			"meaning": "Mixture of vicinity densities centered at each training pair in the dataset.",
+			"shape": "probability density",
+			"analogy": "A cloud of synthetic examples draped around the real points."
+		},
+		"nu": {
+			"name": "nu: vicinity density",
+			"tex": "\\nu",
+			"meaning": "Conditional distribution placing virtual pairs near a given real pair (x_i, y_i).",
+			"shape": "conditional density",
+			"analogy": "The rule for generating realistic variations around one example."
+		},
+		"mu": {
+			"name": "mu: mixup vicinity",
+			"tex": "\\mu",
+			"meaning": "Specific vicinal density that interpolates linearly between (x_i, y_i) and every partner (x_j, y_j).",
+			"shape": "conditional density",
+			"analogy": "Drawing straight bridges connecting every training example to every other."
+		},
+		"n": {
+			"name": "n: training set size",
+			"tex": "n",
+			"meaning": "Total number of real examples in the training dataset.",
+			"shape": "scalar (integer)",
+			"analogy": "How many real flashcards sit in the deck."
+		},
+		"m": {
+			"name": "m: virtual sample count",
+			"tex": "m",
+			"meaning": "Number of virtual examples sampled from the vicinal distribution to compute R_nu.",
+			"shape": "scalar (integer)",
+			"analogy": "How many synthetic flashcards you draw during training."
+		},
+		"x": {
+			"name": "x: input vector",
+			"tex": "x",
+			"meaning": "Raw input features such as an image tensor, spectrogram, or tabular row.",
+			"shape": "vector or tensor",
+			"analogy": "A single question fed into the model."
+		},
+		"y": {
+			"name": "y: target vector",
+			"tex": "y",
+			"meaning": "Ground-truth target vector associated with input x.",
+			"shape": "vector of length C",
+			"analogy": "The answer key entry for x."
 		},
 		"xi": {
-			"name": "First input sample",
+			"name": "x_i: first input sample",
 			"tex": "x_i",
-			"meaning": "Feature tensor of the i-th training example in the dataset or minibatch",
-			"shape": "(d,) or (C, H, W)",
-			"analogy": "Anchor training image or spectrogram i"
+			"meaning": "Raw input vector or tensor of the i-th training example.",
+			"shape": "same as x",
+			"analogy": "First photograph in a double exposure."
 		},
 		"xj": {
-			"name": "Partner input sample",
+			"name": "x_j: partner input sample",
 			"tex": "x_j",
-			"meaning": "Feature tensor of a randomly sampled partner example x_π(i) from the same minibatch",
-			"shape": "(d,) or (C, H, W)",
-			"analogy": "Randomly paired second example from the shuffled batch"
+			"meaning": "Raw input vector or tensor of a second randomly sampled training example j.",
+			"shape": "same as x",
+			"analogy": "Second photograph blended into the double exposure."
 		},
 		"yi": {
-			"name": "First target label",
+			"name": "y_i: first target vector",
 			"tex": "y_i",
-			"meaning": "One-hot label probability vector of training example i",
-			"shape": "(C,)",
-			"analogy": "Ground-truth distribution for sample i"
+			"meaning": "One-hot encoded label vector of training example i.",
+			"shape": "vector of length C",
+			"analogy": "Pure label of the first photograph."
 		},
 		"yj": {
-			"name": "Partner target label",
+			"name": "y_j: partner target vector",
 			"tex": "y_j",
-			"meaning": "One-hot label probability vector of the paired example j",
-			"shape": "(C,)",
-			"analogy": "Ground-truth distribution for partner sample j"
+			"meaning": "One-hot encoded label vector of partner training example j.",
+			"shape": "vector of length C",
+			"analogy": "Pure label of the second photograph."
 		},
-		"lmix": {
-			"name": "Linear mixed loss",
-			"tex": "\\mathcal{L}_{\\text{mix}}",
-			"meaning": "Weighted average of the loss with respect to y_a and y_b evaluated at the shared mixed input x_tilde",
-			"shape": "scalar",
-			"analogy": "Score how well the blended prediction honors both parent labels proportionally"
+		"xtilde": {
+			"name": "x_tilde: mixed input",
+			"tex": "\\tilde{x}",
+			"meaning": "Virtual input formed by the convex combination lambda * x_i + (1 - lambda) * x_j.",
+			"shape": "same as x",
+			"analogy": "The blended image sitting between x_i and x_j."
 		},
-		"lossfn": {
-			"name": "Base sample loss",
-			"tex": "\\ell",
-			"meaning": "Standard classification loss (e.g., cross-entropy) applied to model output f(x_tilde) and one target",
-			"shape": "scalar function",
-			"analogy": "Cross-entropy penalty against one parent label"
+		"ytilde": {
+			"name": "y_tilde: mixed target",
+			"tex": "\\tilde{y}",
+			"meaning": "Virtual soft label formed by the convex combination lambda * y_i + (1 - lambda) * y_j.",
+			"shape": "vector of length C",
+			"analogy": "The matching soft label blend, such as 70% cat and 30% dog."
+		},
+		"lam": {
+			"name": "lambda: mixing weight",
+			"tex": "\\lambda",
+			"meaning": "Scalar coefficient in [0, 1] drawn from Beta(alpha, alpha) controlling how much of example i vs j is kept.",
+			"shape": "scalar in [0, 1]",
+			"analogy": "A cross-fader knob sliding between track i and track j."
+		},
+		"alpha": {
+			"name": "alpha: Beta shape parameter",
+			"tex": "\\alpha",
+			"meaning": "Positive hyperparameter controlling interpolation strength; alpha -> 0 recovers ERM and larger alpha concentrates near 0.5.",
+			"shape": "positive scalar",
+			"analogy": "A dial deciding whether the cross-fader hugs the ends or stays near the middle."
+		},
+		"g": {
+			"name": "g: GAN generator",
+			"tex": "g",
+			"meaning": "Generator network mapping a random noise vector z to a synthetic data sample g(z).",
+			"shape": "function R^k -> R^d",
+			"analogy": "The counterfeiter crafting fake examples from noise."
+		},
+		"d": {
+			"name": "d: GAN discriminator",
+			"tex": "d",
+			"meaning": "Discriminator network estimating the mixing fraction lambda (probability of realness) of a mixed sample.",
+			"shape": "function R^d -> (0, 1)",
+			"analogy": "The art critic judging how real or fake a blended canvas looks."
+		},
+		"z": {
+			"name": "z: generator noise vector",
+			"tex": "z",
+			"meaning": "Random latent vector sampled from a prior distribution (2D Gaussian in Section 3.7).",
+			"shape": "vector of length k",
+			"analogy": "Random seed clay handed to the generator."
+		},
+		"eps": {
+			"name": "epsilon: label smoothing level",
+			"tex": "\\epsilon",
+			"meaning": "Total probability mass shifted away from the ground-truth class in standard label smoothing.",
+			"shape": "scalar in (0, 1)",
+			"analogy": "A fixed confidence tax applied to every hard label."
 		}
 	},
 	"equations": {
-		"erm-vs-vrm": {
+		"risks": {
 			"number": 1,
-			"caption": "Empirical risk on observed samples vs Vicinal risk on virtual examples",
-			"tex": "\\htmlClass{s-rdelta}{R_{\\delta}(f)} = \\frac{1}{n} \\sum_{i=1}^{n} \\htmlClass{s-lossfn}{\\ell}(f(\\htmlClass{s-xi}{x_i}), \\htmlClass{s-yi}{y_i}), \\qquad \\htmlClass{s-rnu}{R_{\\nu}(f)} = \\frac{1}{m} \\sum_{i=1}^{m} \\htmlClass{s-lossfn}{\\ell}(f(\\htmlClass{s-xtilde}{\\tilde{x}}_i), \\htmlClass{s-ytilde}{\\tilde{y}}_i)",
-			"plain": "R_delta(f) = (1/n) sum l(f(x_i), y_i), while R_nu(f) = (1/m) sum l(f(x_tilde_i), y_tilde_i)",
-			"symbols": ["rdelta", "lossfn", "xi", "yi", "rnu", "xtilde", "ytilde"],
-			"inPaper": "Equations (2) and (3), Section 2 (From Empirical Risk Minimization to mixup)."
+			"caption": "Expected risk versus empirical risk",
+			"tex": "\\htmlClass{s-R}{R}(\\htmlClass{s-f}{f}) = \\int \\htmlClass{s-ell}{\\ell}(\\htmlClass{s-f}{f}(\\htmlClass{s-x}{x}), \\htmlClass{s-y}{y})\\,\\mathrm{d}\\htmlClass{s-P}{P}(\\htmlClass{s-x}{x}, \\htmlClass{s-y}{y}), \\qquad \\htmlClass{s-Rdelta}{R_{\\delta}}(\\htmlClass{s-f}{f}) = \\frac{1}{\\htmlClass{s-n}{n}}\\sum_{i=1}^{\\htmlClass{s-n}{n}} \\htmlClass{s-ell}{\\ell}(\\htmlClass{s-f}{f}(\\htmlClass{s-xi}{x_i}), \\htmlClass{s-yi}{y_i})",
+			"plain": "True expected risk averages the loss over the unknown data distribution P, whereas empirical risk averages the loss strictly over the n observed training pairs.",
+			"symbols": ["R", "f", "ell", "x", "y", "P", "Rdelta", "n", "xi", "yi"],
+			"inPaper": "Equation (1) and its unnumbered precursor in Section 2. Replacing P with Dirac spikes at the n training points makes empirical risk easy to compute, but leaves predictions unconstrained everywhere else."
 		},
-		"mixup-rule": {
+		"vrm": {
 			"number": 2,
-			"caption": "mixup convex combination of paired inputs and labels with lambda ~ Beta(alpha, alpha)",
-			"tex": "\\htmlClass{s-xtilde}{\\tilde{x}} = \\htmlClass{s-lam}{\\lambda}\\,\\htmlClass{s-xi}{x_i} + (1 - \\htmlClass{s-lam}{\\lambda})\\,\\htmlClass{s-xj}{x_j}, \\qquad \\htmlClass{s-ytilde}{\\tilde{y}} = \\htmlClass{s-lam}{\\lambda}\\,\\htmlClass{s-yi}{y_i} + (1 - \\htmlClass{s-lam}{\\lambda})\\,\\htmlClass{s-yj}{y_j}",
-			"plain": "x_tilde = lambda * x_i + (1 - lambda) * x_j,  y_tilde = lambda * y_i + (1 - lambda) * y_j",
-			"symbols": ["xtilde", "lam", "xi", "xj", "ytilde", "yi", "yj"],
-			"inPaper": "Section 2 (mixup equations following the vicinal distribution mu(x_tilde, y_tilde | x_i, y_i))."
+			"caption": "Vicinal distribution and empirical vicinal risk",
+			"tex": "\\htmlClass{s-Pnu}{P_{\\nu}}(\\htmlClass{s-xtilde}{\\tilde{x}}, \\htmlClass{s-ytilde}{\\tilde{y}}) = \\frac{1}{\\htmlClass{s-n}{n}}\\sum_{i=1}^{\\htmlClass{s-n}{n}} \\htmlClass{s-nu}{\\nu}(\\htmlClass{s-xtilde}{\\tilde{x}}, \\htmlClass{s-ytilde}{\\tilde{y}} \\mid \\htmlClass{s-xi}{x_i}, \\htmlClass{s-yi}{y_i}), \\qquad \\htmlClass{s-Rnu}{R_{\\nu}}(\\htmlClass{s-f}{f}) = \\frac{1}{\\htmlClass{s-m}{m}}\\sum_{i=1}^{\\htmlClass{s-m}{m}} \\htmlClass{s-ell}{\\ell}(\\htmlClass{s-f}{f}(\\htmlClass{s-xtilde}{\\tilde{x}}_i), \\htmlClass{s-ytilde}{\\tilde{y}}_i)",
+			"plain": "Vicinal Risk Minimization replaces Dirac point masses with a neighborhood density nu around each training pair, then averages the loss over m virtual pairs sampled from it.",
+			"symbols": ["Pnu", "xtilde", "ytilde", "n", "nu", "xi", "yi", "Rnu", "f", "m", "ell"],
+			"inPaper": "Unnumbered VRM equations in Section 2, citing Chapelle et al. (2000). Classical VRM adds noise or crops around a single image while holding its label fixed."
 		},
-		"mixup-loss-linear": {
+		"mixupdist": {
 			"number": 3,
-			"caption": "Linear equivalence between soft-label loss and lambda-weighted pair losses",
-			"tex": "\\htmlClass{s-lmix}{\\mathcal{L}_{\\text{mix}}} = \\htmlClass{s-lam}{\\lambda}\\,\\htmlClass{s-lossfn}{\\ell}(f(\\htmlClass{s-xtilde}{\\tilde{x}}), \\htmlClass{s-yi}{y_i}) + (1 - \\htmlClass{s-lam}{\\lambda})\\,\\htmlClass{s-lossfn}{\\ell}(f(\\htmlClass{s-xtilde}{\\tilde{x}}), \\htmlClass{s-yj}{y_j})",
-			"plain": "L_mix = lambda * l(f(x_tilde), y_i) + (1 - lambda) * l(f(x_tilde), y_j)",
-			"symbols": ["lmix", "lam", "lossfn", "xtilde", "yi", "yj"],
-			"inPaper": "Standard PyTorch training identity for cross-entropy with linear one-hot targets y_tilde."
+			"caption": "The mixup vicinal distribution",
+			"tex": "\\htmlClass{s-mu}{\\mu}(\\htmlClass{s-xtilde}{\\tilde{x}}, \\htmlClass{s-ytilde}{\\tilde{y}} \\mid \\htmlClass{s-xi}{x_i}, \\htmlClass{s-yi}{y_i}) = \\frac{1}{\\htmlClass{s-n}{n}}\\sum_{j=1}^{\\htmlClass{s-n}{n}} \\mathbb{E}_{\\htmlClass{s-lam}{\\lambda}}\\!\\left[\\delta\\big(\\htmlClass{s-xtilde}{\\tilde{x}} = \\htmlClass{s-lam}{\\lambda}\\htmlClass{s-xi}{x_i} + (1 - \\htmlClass{s-lam}{\\lambda})\\htmlClass{s-xj}{x_j},\\; \\htmlClass{s-ytilde}{\\tilde{y}} = \\htmlClass{s-lam}{\\lambda}\\htmlClass{s-yi}{y_i} + (1 - \\htmlClass{s-lam}{\\lambda})\\htmlClass{s-yj}{y_j}\\big)\\right]",
+			"plain": "For each training example i, the mixup vicinity averages over every partner j in the dataset and every random weight lambda, placing virtual samples along the straight segments connecting pairs.",
+			"symbols": ["mu", "xtilde", "ytilde", "xi", "yi", "n", "lam", "xj", "yj"],
+			"inPaper": "The central definition of Section 2. Unlike Gaussian noise, this vicinity reaches across different classes and scales seamlessly to images, audio, and tables."
+		},
+		"mixuprule": {
+			"number": 4,
+			"caption": "Sampling virtual mixup pairs",
+			"tex": "\\begin{aligned}\\htmlClass{s-xtilde}{\\tilde{x}} &= \\htmlClass{s-lam}{\\lambda}\\,\\htmlClass{s-xi}{x_i} + (1 - \\htmlClass{s-lam}{\\lambda})\\,\\htmlClass{s-xj}{x_j}, \\\\ \\htmlClass{s-ytilde}{\\tilde{y}} &= \\htmlClass{s-lam}{\\lambda}\\,\\htmlClass{s-yi}{y_i} + (1 - \\htmlClass{s-lam}{\\lambda})\\,\\htmlClass{s-yj}{y_j}, \\qquad \\htmlClass{s-lam}{\\lambda} \\sim \\mathrm{Beta}(\\htmlClass{s-alpha}{\\alpha}, \\htmlClass{s-alpha}{\\alpha})\\end{aligned}",
+			"plain": "Draw two examples and a weight lambda from Beta(alpha, alpha), then blend both inputs and one-hot labels with the exact same lambda and 1 - lambda.",
+			"symbols": ["xtilde", "lam", "xi", "xj", "ytilde", "yi", "yj", "alpha"],
+			"inPaper": "Appears in both Section 1 (Contribution) and Section 2. This is the entire algorithm you implement in Exercises 1 and 2."
+		},
+		"betapdf": {
+			"number": 5,
+			"caption": "Shape of the symmetric Beta density",
+			"tex": "p(\\htmlClass{s-lam}{\\lambda};\\, \\htmlClass{s-alpha}{\\alpha}) \\propto \\htmlClass{s-lam}{\\lambda}^{\\htmlClass{s-alpha}{\\alpha} - 1}(1 - \\htmlClass{s-lam}{\\lambda})^{\\htmlClass{s-alpha}{\\alpha} - 1}, \\qquad \\htmlClass{s-lam}{\\lambda} \\in (0, 1),\\quad \\htmlClass{s-alpha}{\\alpha} \\in (0, \\infty)",
+			"plain": "The probability density of lambda depends symmetrically on lambda and 1 - lambda raised to the power alpha - 1.",
+			"symbols": ["lam", "alpha"],
+			"inPaper": "Background formula for the Beta(alpha, alpha) distribution referenced in Section 2; the paper states lambda ~ Beta(alpha, alpha) without writing out its density. It shows why alpha < 1 favors endpoints near 0 and 1 while alpha > 1 peaks at 0.5."
+		},
+		"mixuploss": {
+			"number": 6,
+			"caption": "Linearity of cross-entropy loss under mixed targets",
+			"tex": "\\htmlClass{s-ell}{\\ell}(\\htmlClass{s-f}{f}(\\htmlClass{s-xtilde}{\\tilde{x}}), \\htmlClass{s-ytilde}{\\tilde{y}}) = \\htmlClass{s-lam}{\\lambda}\\,\\htmlClass{s-ell}{\\ell}(\\htmlClass{s-f}{f}(\\htmlClass{s-xtilde}{\\tilde{x}}), \\htmlClass{s-yi}{y_i}) + (1 - \\htmlClass{s-lam}{\\lambda})\\,\\htmlClass{s-ell}{\\ell}(\\htmlClass{s-f}{f}(\\htmlClass{s-xtilde}{\\tilde{x}}), \\htmlClass{s-yj}{y_j})",
+			"plain": "For cross-entropy, computing the loss against the blended target y_tilde is identical to taking the lambda-weighted average of the losses against y_i and y_j.",
+			"symbols": ["ell", "f", "xtilde", "ytilde", "lam", "yi", "yj"],
+			"inPaper": "Standard training identity derived from the paper's one-hot cross-entropy setup (and implemented directly in Exercise 3); the paper writes the left-hand side l(net(x), y) in Figure 1a, while common PyTorch code uses the right-hand side so integer class indices work without forming one-hot vectors."
+		},
+		"mixupgan": {
+			"number": 7,
+			"caption": "The mixup GAN objective",
+			"tex": "\\max_{\\htmlClass{s-g}{g}} \\min_{\\htmlClass{s-d}{d}} \\mathbb{E}_{\\htmlClass{s-x}{x}, \\htmlClass{s-z}{z}, \\htmlClass{s-lam}{\\lambda}}\\!\\left[\\htmlClass{s-ell}{\\ell}\\Big(\\htmlClass{s-d}{d}\\big(\\htmlClass{s-lam}{\\lambda}\\htmlClass{s-x}{x} + (1 - \\htmlClass{s-lam}{\\lambda})\\htmlClass{s-g}{g}(\\htmlClass{s-z}{z})\\big),\\; \\htmlClass{s-lam}{\\lambda}\\Big)\\right]",
+			"plain": "Train the discriminator to predict the mixing ratio lambda on blends of real samples x and generated samples g(z), while the generator tries to raise the discriminator's error.",
+			"symbols": ["g", "d", "x", "z", "lam", "ell"],
+			"inPaper": "Unnumbered equation in Section 3.7 (Stabilization of GANs). Smoothly interpolating real and fake points prevents the discriminator from saturating and cutting off generator gradients."
+		},
+		"labelsmooth": {
+			"number": 8,
+			"caption": "Fixed label smoothing targets (10-class baseline)",
+			"tex": "\\htmlClass{s-ytilde}{\\tilde{y}}_c = \\begin{cases} 1 - \\frac{9\\htmlClass{s-eps}{\\epsilon}}{10} & c = y_{\\text{true}} \\\\ \\frac{\\htmlClass{s-eps}{\\epsilon}}{10} & c \\neq y_{\\text{true}} \\end{cases}",
+			"plain": "For 10-class CIFAR-10, label smoothing reserves epsilon / 10 probability for each of the 9 wrong classes and 1 - 9 * epsilon / 10 for the true class, regardless of the input.",
+			"symbols": ["ytilde", "eps"],
+			"inPaper": "Written inline in Section 3.8 (Ablation Studies), adapting Szegedy et al. (2016) to CIFAR-10 so Table 5 can isolate whether soft labels alone match mixup."
+		},
+		"lipbound": {
+			"number": 9,
+			"caption": "Expected Lipschitz complexity upper bound",
+			"tex": "\\hat{\\mathrm{Lip}}(\\htmlClass{s-ftilde}{\\tilde{f}}) = \\sup_{\\htmlClass{s-x}{x}, \\htmlClass{s-x}{x}'} \\frac{\\|\\htmlClass{s-ftilde}{\\tilde{f}}(\\htmlClass{s-x}{x}') - \\htmlClass{s-ftilde}{\\tilde{f}}(\\htmlClass{s-x}{x})\\|}{\\|\\htmlClass{s-x}{x}' - \\htmlClass{s-x}{x}\\|} \\le \\mathbb{E}[\\htmlClass{s-lam}{\\lambda}] \\cdot \\hat{\\mathrm{Lip}}(\\htmlClass{s-f}{f})",
+			"plain": "When a mixup model achieves zero error on mixed points, the Lipschitz constant of its averaged prediction f_tilde over training points is bounded by E[lambda] times the target function's Lipschitz constant.",
+			"symbols": ["ftilde", "x", "lam", "f"],
+			"inPaper": "Derived in the paper's supplementary proof note (proof.tex), not in the main text. It explains mathematically why interpolating both inputs and labels caps the steepness of the learned function."
 		}
 	},
 	"sections": [
 		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Deep networks often memorize training data and break on tiny input perturbations. This paper proposes mixup, training on linear blends of random example pairs and their labels to enforce smooth linear behavior between classes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Large deep neural networks achieve high accuracy, yet exhibit two stubborn failure modes: {{memorization}} of training sets and extreme sensitivity to {{adversarial|adversarial examples}}."
+				},
+				{
+					"type": "p",
+					"text": "Zhang, Cisse, Dauphin, and Lopez-Paz propose mixup, a simple learning principle that trains a neural network on {{convexcomb|convex combinations}} of pairs of examples and their labels."
+				},
+				{
+					"type": "p",
+					"text": "By doing so, mixup regularizes the network to favor simple linear transitions in-between training examples. The abstract puts forward four empirical claims tested across the paper:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Better generalization: mixup improves test and validation accuracy of state-of-the-art architectures across ImageNet-2012, CIFAR-10, CIFAR-100, Google commands speech, and six UCI tabular datasets.",
+						"Resistance to label noise: mixup sharply reduces the memorization of randomly corrupted training labels.",
+						"Adversarial robustness: mixup increases robustness against white-box and black-box adversarial attacks without slowing down training.",
+						"Generative stability: applying mixup to the discriminator stabilizes the training of {{gan|generative adversarial networks}}."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Instead of letting a network draw wild, jagged boundaries across the empty space between training points, mixup stretches straight-line bridges between pairs of examples and tells the model to transition smoothly along every bridge."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: why Empirical Risk Minimization breaks down",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Modern deep networks grow alongside dataset size, violating classical theory for Empirical Risk Minimization. Traditional data augmentation fixes this locally using expert rules, whereas mixup works across classes with no domain knowledge.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Most successful neural networks in vision, speech, and reinforcement learning share two traits. First, they minimize average training error—the {{erm|Empirical Risk Minimization (ERM)}} principle."
+				},
+				{
+					"type": "p",
+					"text": "Second, their parameter counts scale linearly with dataset size. The authors highlight three landmark systems to show this scaling:"
+				},
+				{
+					"type": "table",
+					"caption": "Parameter-to-example scaling cited in Section 1",
+					"head": [
+						"Model / Reference",
+						"Dataset",
+						"Training size",
+						"Parameters",
+						"Params per example"
+					],
+					"rows": [
+						["Springenberg et al. (2014)", "CIFAR-10", "50,000 images", "1,000,000", "20"],
+						[
+							"Simonyan & Zisserman (2014)",
+							"ImageNet-2012",
+							"1,000,000 images",
+							"100,000,000",
+							"100"
+						],
+						[
+							"Chelba et al. (2013)",
+							"One Billion Word",
+							"1,000,000,000 words",
+							"20,000,000,000",
+							"20"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Classical learning theory by Vapnik and Chervonenkis guarantees ERM convergence only when model capacity—measured by parameter count or {{vc|VC-complexity}}—does not grow with the number of training examples."
+				},
+				{
+					"type": "p",
+					"text": "When capacity scales with data, ERM exhibits two pathologies. It allows networks to memorize training sets even with strong regularization or random labels, and it lets predictions jump wildly on {{adversarial|adversarial examples}} sitting just outside the training distribution."
+				},
+				{
+					"type": "p",
+					"text": "The standard remedy is {{dataaug|data augmentation}}, formalized by Chapelle et al. as {{vrm|Vicinal Risk Minimization (VRM)}}. Human experts define a neighborhood around each training point and draw virtual examples from it—such as horizontal flips, small rotations, and mild scalings for images."
+				},
+				{
+					"type": "p",
+					"text": "Yet classic data augmentation has two limits: it depends heavily on dataset-specific expert knowledge, and it assumes every neighbor keeps the exact same class label without modeling how predictions should behave between distinct classes."
+				},
+				{
+					"type": "p",
+					"text": "To overcome both limits, the authors introduce mixup: a data-agnostic routine that constructs virtual examples $(\\tilde{x}, \\tilde{y})$ by taking identical linear blends of two random training inputs $x_i, x_j$ and their {{onehot|one-hot}} labels $y_i, y_j$ with $\\lambda \\in [0, 1]$."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Because mixup assumes only that linear blends of raw features should map to linear blends of targets, it takes just a few lines of code and applies equally to images, audio spectrograms, and tabular vectors."
+				}
+			]
+		},
+		{
 			"id": "erm-to-vrm",
-			"title": "Why Empirical Risk Minimization Memorizes Data",
-			"paragraphs": [
-				"Standard supervised training minimizes expected loss under the empirical distribution P_delta(x, y) = (1/n) sum_i delta(x = x_i, y = y_i), which places infinitely sharp probability spikes exclusively on the n training pairs. Outside those exact training coordinates, {{erm}} says nothing about how f(x) should behave.",
-				"As a consequence, overparameterized convolutional nets easily achieve zero training error even on completely corrupted or random labels while predicting with high confidence and erratic decision boundaries on slightly shifted inputs or adversarial perturbations.",
-				"Chapelle et al.'s {{vrm}} (VRM) replaces Dirac spikes with a smoother vicinal density nu(x_tilde, y_tilde | x_i, y_i). Classical VRM—like Gaussian pixel noise or random crops—stays trapped within the original label y_i and relies heavily on domain-specific vision priors.",
-				"Zhang, Cisse, Dauphin, and Lopez-Paz ask what happens if we adopt a completely domain-agnostic vicinal prior that regularizes model behavior linearly between distinct examples across classes."
-			],
-			"equation": "erm-vs-vrm",
-			"callout": "ERM pins model behavior strictly at isolated training points; VRM shapes the empty space around and between them."
+			"title": "From Empirical Risk Minimization to mixup",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "ERM places sharp probability spikes only on training points. VRM widens each spike into a neighborhood, and mixup defines a universal neighborhood by linearly blending random pairs of examples and labels.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In supervised learning, we seek a function $f \\in \\mathcal{F}$ linking inputs $X$ and targets $Y$ drawn from an unknown joint distribution $P(X, Y)$. Ideally we would minimize the expected risk $R(f)$ under $P$."
+				},
+				{
+					"type": "p",
+					"text": "Because $P$ is unknown, ERM approximates $P$ from a finite dataset $\\mathcal{D} = \\{(x_i, y_i)\\}_{i=1}^n$ using the empirical distribution $P_\\delta(x, y) = \\frac{1}{n}\\sum_{i=1}^n \\delta(x = x_i, y = y_i)$, where $\\delta$ is a {{dirac|Dirac delta}} spike centered at $(x_i, y_i)$. Integrating against $P_\\delta$ yields the empirical risk:"
+				},
+				{
+					"type": "eq",
+					"id": "risks"
+				},
+				{
+					"type": "p",
+					"text": "Minimizing $R_\\delta(f)$ monitors $f$ solely at those $n$ isolated points. When parameters rival $n$, a network can trivially reach zero empirical risk by memorizing the dataset, leaving predictions unconstrained anywhere outside $\\mathcal{D}$."
+				},
+				{
+					"type": "p",
+					"text": "{{vrm|Vicinal Risk Minimization (VRM)}} replaces the Dirac spikes with a smoother vicinity distribution $\\nu(\\tilde{x}, \\tilde{y} \\mid x_i, y_i)$ describing how likely virtual pair $(\\tilde{x}, \\tilde{y})$ is near $(x_i, y_i)$. Sampling $m$ virtual pairs $\\mathcal{D}_\\nu$ defines the empirical vicinal risk:"
+				},
+				{
+					"type": "eq",
+					"id": "vrm"
+				},
+				{
+					"type": "p",
+					"text": "Chapelle et al. originally studied Gaussian vicinities $\\nu(\\tilde{x}, \\tilde{y} \\mid x_i, y_i) = \\mathcal{N}(\\tilde{x} - x_i, \\sigma^2)\\delta(\\tilde{y} = y_i)$, which adds Gaussian noise to inputs while freezing the label at $y_i$."
+				},
+				{
+					"type": "p",
+					"text": "Mixup proposes a very different, generic vicinal distribution $\\mu$ that connects every training example $i$ to every other training example $j$:"
+				},
+				{
+					"type": "eq",
+					"id": "mixupdist"
+				},
+				{
+					"type": "p",
+					"text": "Sampling from $\\mu$ produces a virtual input $\\tilde{x}$ and a virtual target $\\tilde{y}$ using the same scalar mixing coefficient $\\lambda$ drawn from a symmetric {{betadist|Beta distribution}}:"
+				},
+				{
+					"type": "eq",
+					"id": "mixuprule"
+				},
+				{
+					"type": "p",
+					"text": "The single hyperparameter $\\alpha \\in (0, \\infty)$ governs interpolation strength. To see how $\\alpha$ shapes the weights $\\lambda$, recall the symmetric Beta probability density (the paper states $\\lambda \\sim \\mathrm{Beta}(\\alpha, \\alpha)$ directly without printing this formula):"
+				},
+				{
+					"type": "eq",
+					"id": "betapdf"
+				},
+				{
+					"type": "table",
+					"caption": "How alpha shapes Beta(alpha, alpha) (mean is always 0.50; standard deviation verified numerically)",
+					"head": [
+						"alpha",
+						"Distribution shape",
+						"Std. dev. of lambda",
+						"Typical virtual examples"
+					],
+					"rows": [
+						["-> 0", "Collapses onto {0, 1}", "0.500", "Recovers standard ERM (no mixing)"],
+						[
+							"0.2",
+							"U-shaped, peaks near 0 and 1",
+							"0.423",
+							"Mostly slight blends (used on ImageNet)"
+						],
+						["0.4", "Milder U-shape", "0.373", "Moderate blends (used on ResNeXt-101)"],
+						[
+							"1.0",
+							"Flat Uniform(0, 1)",
+							"0.289",
+							"All blend ratios equally likely (used on CIFAR)"
+						],
+						[
+							"8.0",
+							"Bell-shaped around 0.5",
+							"0.121",
+							"Strong mixing near midpoints (corrupted labels)"
+						],
+						[
+							"32.0",
+							"Tightly peaked around 0.5",
+							"0.062",
+							"Near 50/50 averages (heavy label noise)"
+						]
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: PyTorch implementation and toy classification demo",
+					"text": "Left (1a): seven lines of PyTorch loop over two paired loaders, sample lam from Beta(alpha, alpha), form x = lam*x1 + (1-lam)*x2 and y = lam*y1 + (1-lam)*y2, and backpropagate loss(net(x), y). Right (1b): on a 2D binary toy dataset (green Class 0 vs orange Class 1), mixup with alpha = 1 produces smooth, linearly shaded probability contours p(y=1|x) transitioning steadily between classes."
+				},
+				{
+					"type": "p",
+					"text": "The authors test three implementation choices right in Section 2. First, combining three or more examples via a {{dirichlet|Dirichlet distribution}} adds compute cost with no accuracy gain over pairs."
+				},
+				{
+					"type": "p",
+					"text": "Second, instead of maintaining two separate data loaders, loading a single minibatch and mixing it with a random permutation $\\pi$ of itself works equally well while halving I/O. Exercises 1 and 2 implement this exact single-batch formulation: $\\tilde{x} = \\lambda x_i + (1 - \\lambda) x_{\\pi(i)}$ and $\\tilde{y} = \\lambda y_i + (1 - \\lambda) y_{\\pi(i)}$ with one shared scalar $\\lambda$ per minibatch."
+				},
+				{
+					"type": "p",
+					"text": "Third, mixing only examples sharing the same class fails to deliver mixup's accuracy gains; cross-class interpolation is essential. When training with {{crossentropy|cross-entropy loss}}, evaluating the loss on the soft target $\\tilde{y}$ is algebraically identical to weighting the two individual class losses:"
+				},
+				{
+					"type": "eq",
+					"id": "mixuploss"
+				},
+				{
+					"type": "example",
+					"title": "Worked mixup pair: inputs, soft targets, and loss equivalence",
+					"steps": [
+						"Take two 3-feature inputs x_i = (1.0, 0.2, 0.0) from class 0 with y_i = (1, 0, 0) and x_j = (0.0, 0.8, 1.0) from class 1 with y_j = (0, 1, 0), and draw lambda = 0.7.",
+						"Mixed input (Exercise 1): x_tilde = 0.7 * (1.0, 0.2, 0.0) + 0.3 * (0.0, 0.8, 1.0) = (0.70, 0.38, 0.30).",
+						"Mixed target (Exercise 2): y_tilde = 0.7 * (1, 0, 0) + 0.3 * (0, 1, 0) = (0.70, 0.30, 0.00). Notice entries are non-negative and sum to 1.",
+						"Suppose the network predicts softmax probabilities p = (0.6, 0.3, 0.1) for x_tilde. Cross-entropy against y_tilde is -(0.7*ln(0.6) + 0.3*ln(0.3) + 0.0*ln(0.1)) = 0.7188.",
+						"Separately, CE(p, y_i) = -ln(0.6) = 0.5108 and CE(p, y_j) = -ln(0.3) = 1.2040. Mixing the losses (Exercise 3): 0.7 * 0.5108 + 0.3 * 1.2040 = 0.7188—identical, using only one forward pass on x_tilde."
+					]
+				},
+				{
+					"type": "p",
+					"text": "What is mixup actually doing? From the perspective of {{occam|Occam's razor}}, linear interpolation between examples is one of the simplest possible behaviors, suppressing wild oscillations in empty regions."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: Model behavior in-between CIFAR-10 training samples",
+					"text": "Two panels compare identical CIFAR-10 networks trained with ERM vs mixup, evaluated at interpolated points x = lam*x_i + (1-lam)*x_j. Left (2a): percentage of 'misses' where the predicted class is neither y_i nor y_j; mixup stays much lower across lambda in [0, 1]. Right (2b): L2 norm of the input gradient of the model; mixup has substantially smaller gradient norms between training examples."
+				}
+			]
 		},
 		{
-			"id": "mixup-vicinal-rule",
-			"title": "The mixup Vicinal Distribution and Design Choices",
-			"paragraphs": [
-				"The {{mixup}} rule constructs virtual examples via mu(x_tilde, y_tilde | x_i, y_i) = (1/n) sum_j E_lambda[delta(x_tilde = lambda x_i + (1 - lambda) x_j, y_tilde = lambda y_i + (1 - lambda) y_j)], drawing mixing weight lambda from the {{betadist}} Beta(alpha, alpha) for alpha in (0, inf).",
-				"As alpha approaches 0, Beta(alpha, alpha) collapses onto {0, 1}, recovering ordinary ERM unchanged. As alpha increases toward 1 (Uniform(0, 1)) and beyond, mixed samples concentrate closer to 50/50 midpoints between training pairs.",
-				"The authors test three design variations empirically and report clear rules of thumb. First, mixing within a single randomly shuffled minibatch (using x_{pi(i)} from a random permutation pi) performs identically to maintaining two separate data loaders with virtually zero overhead.",
-				"Second, mixing three or more points with a Dirichlet distribution yields no accuracy advantage over pairwise mixing while slowing computation. Third, mixing only examples from the same class eliminates mixup's accuracy gains—cross-class linear interpolation is essential."
-			],
-			"equation": "mixup-rule",
-			"callout": "Shuffling one minibatch once and mixing pairs (i, pi(i)) works as well as independent dual-batch sampling, whereas mixing >= 3 points or restricting to same-class pairs loses the benefit."
+			"id": "experiments",
+			"title": "Experiments: overview of benchmarks and robustness tests",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The authors test mixup across seven suites—ImageNet, CIFAR, Google commands speech, corrupted labels, adversarial attacks, UCI tables, and GANs—plus an ablation study.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 3 evaluates every claim from the abstract across diverse domains, model families, and failure modes. Subsections 3.1 through 3.7 test generalization, noise resistance, adversarial robustness, and generative stability, while Section 3.8 dissects every design choice."
+				}
+			]
 		},
 		{
-			"id": "loss-linearity",
-			"title": "Loss Equivalence and Decision-Boundary Geometry",
-			"paragraphs": [
-				"Notice a useful implementation identity when training with cross-entropy loss. Since cross-entropy -sum_c y_tilde_c log p_c is linear in the target vector y_tilde = lambda y_i + (1 - lambda) y_j, evaluating loss against y_tilde gives the exact same value and gradient as computing lambda * l(f(x_tilde), y_i) + (1 - lambda) * l(f(x_tilde), y_j).",
-				"Geometrically (illustrated in Figure 2 of the paper on a 2D toy classification problem and CIFAR-10), ERM exhibits pockets of confident misses directly along straight line segments connecting samples of opposite classes, accompanied by large input gradient norms ||grad_x l|| near training points.",
-				"Training under mixup pulls predictions smoothly from class A to class B along every linear chord, eliminating sudden confidence flips in between and shrinking input gradient norms everywhere—a property directly responsible for both better generalization and adversarial robustness."
-			],
-			"equation": "mixup-loss-linear",
-			"callout": "Mixup requires only ~3 lines of tensor arithmetic per minibatch and reduces to ERM cleanly whenever alpha -> 0 or lambda in {0, 1}."
+			"id": "imagenet",
+			"title": "ImageNet-2012 classification",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "On 1.3 million ImageNet images, mixup with small alpha between 0.2 and 0.4 lowers error across ResNet and ResNeXt models, especially for larger architectures and longer 200-epoch schedules.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "ImageNet-2012 contains 1.3 million training images and 50,000 validation images across 1,000 classes. Training uses standard scale/aspect-ratio distortions, random crops, and horizontal flips; validation tests only the $224 \\times 224$ central crop."
+				},
+				{
+					"type": "p",
+					"text": "Models are trained in Caffe2 using data-parallel distributed SGD with minibatch size 1,024. The learning rate warms up linearly from 0.1 to 0.4 over the first 5 epochs, then divides by 10 after epochs 30, 60, and 80 (90-epoch runs) or after epochs 60, 120, and 180 (200-epoch runs)."
+				},
+				{
+					"type": "table",
+					"caption": "Table 1: Validation Top-1 and Top-5 errors (%) on ImageNet-2012",
+					"head": ["Model", "Method", "Epochs", "Top-1 Error", "Top-5 Error"],
+					"rows": [
+						["ResNet-50", "ERM (Goyal et al.)", "90", "23.5", "–"],
+						["ResNet-50", "mixup (alpha = 0.2)", "90", "23.3", "6.6"],
+						["ResNet-101", "ERM (Goyal et al.)", "90", "22.1", "–"],
+						["ResNet-101", "mixup (alpha = 0.2)", "90", "21.5", "5.6"],
+						["ResNeXt-101 32*4d", "ERM (Xie et al.)", "100", "21.2", "–"],
+						["ResNeXt-101 32*4d", "ERM", "90", "21.2", "5.6"],
+						["ResNeXt-101 32*4d", "mixup (alpha = 0.4)", "90", "20.7", "5.3"],
+						["ResNeXt-101 64*4d", "ERM (Xie et al.)", "100", "20.4", "5.3"],
+						["ResNeXt-101 64*4d", "mixup (alpha = 0.4)", "90", "19.8", "4.9"],
+						["ResNet-50", "ERM", "200", "23.6", "7.0"],
+						["ResNet-50", "mixup (alpha = 0.2)", "200", "22.1", "6.1"],
+						["ResNet-101", "ERM", "200", "22.0", "6.1"],
+						["ResNet-101", "mixup (alpha = 0.2)", "200", "20.8", "5.4"],
+						["ResNeXt-101 32*4d", "ERM", "200", "21.3", "5.9"],
+						["ResNeXt-101 32*4d", "mixup (alpha = 0.4)", "200", "20.1", "5.0"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "On ImageNet, $\\alpha \\in [0.1, 0.4]$ improves {{top1top5|Top-1 and Top-5 error}} over ERM, whereas large $\\alpha$ causes underfitting because 1,000-way classification struggles when most images are heavily blended."
+				},
+				{
+					"type": "p",
+					"text": "Two clear patterns emerge. Higher-capacity models benefit more at 90 epochs (ResNet-101 and ResNeXt-101 drop 0.5 to 0.6 percentage points vs 0.2 for ResNet-50), and longer 200-epoch training keeps improving mixup while ERM stalls."
+				},
+				{
+					"type": "example",
+					"title": "Why longer training helps mixup but not ERM",
+					"steps": [
+						"ResNet-50 with ERM moves from 23.5% Top-1 error at 90 epochs (the Goyal et al. reference number) to 23.6% at 200 epochs—essentially no gain.",
+						"ResNet-50 with mixup (alpha = 0.2) drops from 23.3% at 90 epochs to 22.1% at 200 epochs—a 1.5 percentage-point improvement over 200-epoch ERM (6.4% relative error reduction).",
+						"Similarly, ResNeXt-101 32*4d with mixup drops from 20.7% (90 epochs) to 20.1% (200 epochs), beating 200-epoch ERM (21.3%) by 1.2 points."
+					]
+				}
+			]
 		},
 		{
-			"id": "worked-example",
-			"title": "Worked Numeric Trace: Mixing a Batch Pair and Its Loss",
-			"paragraphs": [
-				"Take a 2-sample batch with scalar-vector inputs x_0 = [2.0, 0.0], x_1 = [0.0, 4.0], one-hot 2-class labels y_0 = [1.0, 0.0], y_1 = [0.0, 1.0], permutation pi = [1, 0], and Beta draw lambda = 0.75 for sample 0.",
-				"Computing x_tilde_0 = 0.75 * [2.0, 0.0] + 0.25 * [0.0, 4.0] yields [1.5, 1.0], and the mixed soft label becomes y_tilde_0 = 0.75 * [1.0, 0.0] + 0.25 * [0.0, 1.0] = [0.75, 0.25]. Sample 1 pairs with x_0 via permutation pi(1) = 0.",
-				"Suppose the network outputs log-probabilities corresponding to cross-entropy losses loss_a = 0.40 against true target y_0 and loss_b = 1.60 against partner target y_1 on input x_tilde_0. The mixed loss evaluates identically as 0.75 * 0.40 + 0.25 * 1.60 = 0.30 + 0.40 = 0.70."
-			],
-			"equation": null,
-			"callout": "Both labels retain nonzero target mass whenever 0 < lambda < 1, penalizing overconfident predictions on blended inputs."
+			"id": "cifar",
+			"title": "CIFAR-10 and CIFAR-100",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "With alpha = 1 (uniform mixing) and no dropout, mixup lowers test errors by 1.0 to 4.5 percentage points across PreAct ResNet-18, WideResNet-28-10, and DenseNet-BC-190.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "On CIFAR-10 and CIFAR-100, the authors test PreAct ResNet-18, WideResNet-28-10, and DenseNet-BC-190 (growth rate 40). Every run uses a single NVIDIA Tesla P100 GPU in PyTorch for 200 epochs with minibatch size 128, {{weightdecay|weight decay}} $10^{-4}$, and no dropout."
+				},
+				{
+					"type": "p",
+					"text": "Here they fix $\\alpha = 1$, making $\\lambda \\sim \\mathrm{Uniform}(0, 1)$. Learning rates begin at 0.1 and divide by 10 at epochs 100 and 150 (or 60, 120, and 180 for WideResNet)."
+				},
+				{
+					"type": "table",
+					"caption": "Figure 3a: Test errors (%) on CIFAR-10 and CIFAR-100",
+					"head": ["Dataset", "Model", "ERM Test Error", "mixup (alpha = 1) Test Error"],
+					"rows": [
+						["CIFAR-10", "PreAct ResNet-18", "5.6", "4.2"],
+						["CIFAR-10", "WideResNet-28-10", "3.8", "2.7"],
+						["CIFAR-10", "DenseNet-BC-190", "3.7", "2.7"],
+						["CIFAR-100", "PreAct ResNet-18", "25.6", "21.1"],
+						["CIFAR-100", "WideResNet-28-10", "19.4", "17.5"],
+						["CIFAR-100", "DenseNet-BC-190", "19.0", "16.8"]
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3b: Test error evolution on CIFAR-10",
+					"text": "Training curves comparing the best ERM and mixup models over 200 epochs show that mixup converges at essentially the same speed as ERM while settling at a noticeably lower final test error."
+				},
+				{
+					"type": "p",
+					"text": "Notice the consistent gains: on CIFAR-10, PreAct ResNet-18 drops from 5.6% to 4.2% (a 25.0% relative error reduction), and WideResNet-28-10 drops from 3.8% to 2.7% (28.9% relative reduction). On CIFAR-100, PreAct ResNet-18 improves by 4.5 points from 25.6% to 21.1%."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The original DenseNet-BC-190 paper trained for 300 epochs with learning-rate drops at epochs 150 and 225, whereas this benchmark uses 200 epochs for every model—explaining why the ERM baseline here (3.7% and 19.0%) differs slightly from Huang et al."
+				}
+			]
 		},
 		{
-			"id": "imagenet-cifar-speech",
-			"title": "Results: ImageNet-2012, CIFAR-10/100, and Speech",
-			"paragraphs": [
-				"On ImageNet-2012 (Caffe2, batch size 1024, LR warmed 0.1 to 0.4 over 5 epochs then divided by 10 at epochs 30, 60, 80 for 90-epoch runs or 60, 120, 180 for 200-epoch runs, evaluated on central 224x224 crops), mixup with alpha in [0.1, 0.4] consistently improves Top-1 and Top-5 error. At 90 epochs, ResNet-50 improves from 23.5% to 23.3%, ResNet-101 from 22.1% to 21.5%, ResNeXt-101 32*4d from 21.2% to 20.7% (Top-5: 5.6% to 5.3%), and ResNeXt-101 64*4d from 20.4% to 19.8% (Top-5: 5.3% to 4.9%).",
-				"Because mixup acts as strong regularization, longer 200-epoch ImageNet schedules amplify gains even further without overfitting: ResNet-50 Top-1 drops from 23.6% to 22.1% (Top-5: 7.0% to 6.1%), ResNet-101 drops from 22.0% to 20.8% (Top-5: 6.1% to 5.4%), and ResNeXt-101 32*4d drops from 21.3% to 20.1% (Top-5: 5.9% to 5.0%). Note small models underfit if alpha is set too high (alpha = 0.4 hurts ResNet-50 slightly at 90 epochs, whereas alpha = 0.2 helps).",
-				"On CIFAR-10 and CIFAR-100 (PyTorch, batch 128, 200 epochs, LR 0.1, weight decay 1e-4, no dropout, alpha = 1.0), CIFAR-10 error falls for PreAct ResNet-18 (5.6% to 4.2%), WideResNet-28-10 (3.8% to 2.7%), and DenseNet-BC-190 (3.7% to 2.7%); CIFAR-100 drops respectively from 25.6% to 21.1%, 19.4% to 17.5%, and 19.0% to 16.8%. On Google speech commands (65k utterances, 30 classes, 160x101 spectrograms, Adam LR 3e-3, 5-epoch warmup, batch 100), VGG-11 test error improves from 4.6% (ERM) to 3.8% (alpha = 0.1) and 3.4% (alpha = 0.2), whereas low-capacity LeNet worsens from 10.3% to 10.8% / 11.3%."
-			],
-			"equation": null,
-			"callout": "Mixup shines on high-capacity models trained longer, turning ERM's late-epoch memorization into continued test-accuracy gains."
+			"id": "speech",
+			"title": "Speech data: Google commands",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Mixing normalized audio spectrograms lowers VGG-11 test error from 4.6% to 3.4% on 30 spoken commands, while small-capacity LeNet slightly underfits.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To test beyond images, Section 3.3 evaluates the Google commands dataset: 65,000 roughly one-second utterances across 30 spoken command classes (such as yes, no, down, and left) from thousands of speakers."
+				},
+				{
+					"type": "p",
+					"text": "Audio waveforms sampled at 16 kHz are converted into normalized {{spectrogram|spectrograms}} and zero-padded to $160 \\times 101$. Mixup is applied directly to the spectrograms right before feeding them into the network."
+				},
+				{
+					"type": "p",
+					"text": "Models train for 30 epochs with minibatches of 100 using Adam (initial learning rate $3 \\times 10^{-3}$, divided by 10 every 10 epochs). Mixup runs begin with a 5-epoch warm-up on unmixed data to speed initial convergence."
+				},
+				{
+					"type": "table",
+					"caption": "Figure 4: Classification errors (%) on the Google commands dataset",
+					"head": ["Model", "Method", "Validation Error", "Test Error"],
+					"rows": [
+						["LeNet", "ERM", "9.8", "10.3"],
+						["LeNet", "mixup (alpha = 0.1)", "10.1", "10.8"],
+						["LeNet", "mixup (alpha = 0.2)", "10.2", "11.3"],
+						["VGG-11", "ERM", "5.0", "4.6"],
+						["VGG-11", "mixup (alpha = 0.1)", "4.0", "3.8"],
+						["VGG-11", "mixup (alpha = 0.2)", "3.9", "3.4"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "On the larger VGG-11 architecture, mixup ($\\alpha = 0.2$) cuts test error from 4.6% to 3.4% (a 26.1% relative reduction). On the tiny LeNet, however, mixup slightly increases error—reinforcing the pattern that higher-capacity models profit most from mixup regularization."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A minor text quirk in Section 3.3 describes comparing 'a LeNet and a VGG-11 architecture, each of them composed by two convolutional and two fully-connected layers.' Two conv plus two FC layers matches LeNet, whereas standard VGG-11 has 8 convolutional and 3 fully-connected layers."
+				}
+			]
 		},
 		{
-			"id": "robustness-gan-tabular",
-			"title": "Label Noise, Adversarial Attacks, Tabular Data, and GANs",
-			"paragraphs": [
-				"Under random label corruption on CIFAR-10 with PreAct ResNet-18 (Table 2, reporting best / last epoch test error), ERM memorizes noisy labels severely. At 20% noise ERM scores 12.7% / 16.6% vs mixup (alpha = 8) at 5.9% / 6.4%; at 50% noise ERM collapses to 18.8% / 44.6% vs mixup (alpha = 32) 11.3% / 12.7% and mixup+dropout (alpha = 8, p = 0.3) 10.9% / 10.9%; at 80% noise ERM degrades to 36.5% / 73.9% vs 25.3% / 30.9% (mixup) and 24.0% / 24.8% (mixup+dropout).",
-				"Against adversarial examples on ImageNet ResNet-101 (Table 3, L-inf perturbation eps = 4, one-step {{fgsm}} and 10-step I-FGSM), mixup cuts white-box FGSM Top-1 error from 90.7% down to 75.2% (a 2.7x jump in surviving Top-1 accuracy, from 9.3% to 24.8%) and Top-5 error from 63.1% to 49.1%. Under black-box transfer attacks from an independent ResNet-101, Top-1 error drops from 57.0% to 46.0% (FGSM) and 57.3% to 40.9% (I-FGSM).",
-				"Mixup generalizes beyond perception to tabular and generative models. Across six UCI datasets using a 2-hidden-layer 128-unit ReLU MLP (batch 16, 10 epochs, Table 4), mixup lowers error on five tasks—Abalone (74.0% to 73.6%), Arcene (57.6% to 48.0%), Arrhythmia (56.6% to 46.3%), Iris (21.3% to 17.3%), Phishing (16.3% to 15.2%)—while tying on Htru2 (2.0%). Stabilizing GAN discriminators via max_g min_d E[l(d(lambda x + (1 - lambda) g(z)), lambda)] smooths discriminator gradients and prevents mode collapse on two Gaussian rings."
-			],
-			"equation": null,
-			"callout": "Linearly blending examples and labels across training distributions fights three classical ERM pathologies at once: label memorization, gradient spikes against FGSM, and vanishing/exploding discriminator gradients in GANs."
+			"id": "corrupted-labels",
+			"title": "Memorization of corrupted labels",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "When 20% to 80% of CIFAR-10 labels are replaced with random noise, ERM memorizes the wrong labels and collapses on the test set, whereas strong mixup—especially combined with dropout—resists memorization.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Following Zhang et al. (2017), the authors corrupt 20%, 50%, or 80% of CIFAR-10 training labels with random noise while keeping test labels intact. Because memorizing a random blend involving another image is far harder than memorizing one fixed pair, increasing $\\alpha$ should block {{memorization}}."
+				},
+				{
+					"type": "p",
+					"text": "Using PreAct ResNet-18, they compare ERM, ERM + {{dropout|dropout}} ($p \\in \\{0.5, 0.7, 0.8, 0.9\\}$), mixup ($\\alpha \\in \\{1, 2, 8, 32\\}$), and mixup + dropout ($\\alpha \\in \\{1, 2, 4, 8\\}$, $p \\in \\{0.3, 0.5, 0.7\\}$). They log both best and final test error over 200 epochs, plus final training error separately on clean and corrupted samples."
+				},
+				{
+					"type": "table",
+					"caption": "Table 2: Corrupted-label CIFAR-10 test and training errors (%)",
+					"head": [
+						"Corruption",
+						"Method",
+						"Best Test",
+						"Last Test",
+						"Real Train",
+						"Corrupted Train"
+					],
+					"rows": [
+						["20%", "ERM", "12.7", "16.6", "0.05", "0.28"],
+						["20%", "ERM + dropout (p = 0.7)", "8.8", "10.4", "5.26", "83.55"],
+						["20%", "mixup (alpha = 8)", "5.9", "6.4", "2.27", "86.32"],
+						["20%", "mixup + dropout (alpha = 4, p = 0.1)", "6.2", "6.2", "1.92", "85.02"],
+						["50%", "ERM", "18.8", "44.6", "0.26", "0.64"],
+						["50%", "ERM + dropout (p = 0.8)", "14.1", "15.5", "12.71", "86.98"],
+						["50%", "mixup (alpha = 32)", "11.3", "12.7", "5.84", "85.71"],
+						["50%", "mixup + dropout (alpha = 8, p = 0.3)", "10.9", "10.9", "7.56", "87.90"],
+						["80%", "ERM", "36.5", "73.9", "0.62", "0.83"],
+						["80%", "ERM + dropout (p = 0.8)", "30.9", "35.1", "29.84", "86.37"],
+						["80%", "mixup (alpha = 32)", "25.3", "30.9", "18.92", "85.44"],
+						["80%", "mixup + dropout (alpha = 8, p = 0.3)", "24.0", "24.8", "19.70", "87.67"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "As the learning rate decays below 0.01, ERM memorizes almost every corrupted label (reaching 0.28% to 0.83% corrupted training error), causing test error at 80% noise to soar from 36.5% to 73.9%."
+				},
+				{
+					"type": "p",
+					"text": "Heavy mixup ($\\alpha = 8$ or $32$) keeps corrupted training error above 85% while learning real examples much better than dropout alone. Combining mixup and dropout performs best overall, showing the two regularizers complement each other."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Note a small discrepancy in the paper: the prose of Section 3.4 specifies dropout probabilities p in {0.3, 0.5, 0.7} for mixup + dropout, yet Table 2 lists p = 0.1 for the 20% corruption row (alpha = 4, p = 0.1)."
+				}
+			]
 		},
 		{
-			"id": "ablations-and-limits",
-			"title": "Table 5 Ablations and Practical Boundaries",
-			"paragraphs": [
-				"Table 5 on CIFAR-10 (PreAct ResNet-18 at two weight decays, 1e-4 / 5e-4) rules out simpler explanations for mixup's gains. Full across-class random-pair mixup (AC+RP) reaches 4.24% / 4.68% error, beating k-nearest-neighbor mixing (AC+KNN: 4.98% / 5.26%), mixing hidden activations at layers 1 through 5 (4.44% to 5.95%), mixing inputs without mixing labels (5.17% / 5.72%), fixed {{labelsmoothing}} (5.25% / 5.34%), Gaussian input noise (5.53% / 7.16%), and ERM (5.53% / 5.18%).",
-				"Crucially, mixup requires both input interpolation and target interpolation together—mixing images without soft targets or softening targets without mixing inputs recovers barely a third of the improvement.",
-				"Two practical limitations warrant care: under-capacity networks (such as small LeNets on audio spectrograms) can underfit if alpha is too aggressive, so small alpha in [0.1, 0.4] suits constrained models; additionally, mixup assumes linear blending is meaningful in raw input space, which inspired follow-up variants like CutMix (spatial patch pasting) and Manifold Mixup for tasks where alpha-blended pixels look artificial."
-			],
-			"equation": null,
-			"callout": "Keep alpha small (0.1 to 0.4) when model capacity is tight or datasets are large like ImageNet, and raise alpha (>= 1.0) when capacity is large or labels are noisy."
+			"id": "adversarial",
+			"title": "Robustness to adversarial examples",
+			"ref": "§3.5",
+			"depth": 2,
+			"simple": "Because mixup shrinks input gradients between training samples, ImageNet ResNet-101 models trained with mixup are far more resilient to single-step FGSM and black-box attacks at zero extra runtime cost.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{adversarial|Adversarial examples}} add tiny perturbations—crafted by ascending the gradient of the loss with respect to the input—to fool ERM networks. Prior defenses such as Jacobian penalties or adversarial training add heavy computational overhead."
+				},
+				{
+					"type": "p",
+					"text": "Mixup penalizes input gradient norms implicitly along the lines connecting training points (as shown in Figure 2b) with negligible cost. To test this, the authors evaluate three ImageNet-2012 ResNet-101 models: two trained with ERM and one with mixup."
+				},
+				{
+					"type": "p",
+					"text": "Attacks use {{fgsm|FGSM}} and 10-step {{ifgsm|I-FGSM}} with maximum per-pixel perturbation $\\epsilon = 4$ under both {{whitebox|white-box and black-box}} settings (black-box examples are generated from the second ERM model)."
+				},
+				{
+					"type": "table",
+					"caption": "Table 3: ImageNet ResNet-101 classification errors (%) under adversarial attacks (epsilon = 4)",
+					"head": ["Setting", "Metric", "Method", "FGSM Error", "I-FGSM Error"],
+					"rows": [
+						["White-box", "Top-1", "ERM", "90.7", "99.9"],
+						["White-box", "Top-1", "mixup", "75.2", "99.6"],
+						["White-box", "Top-5", "ERM", "63.1", "93.4"],
+						["White-box", "Top-5", "mixup", "49.1", "95.8"],
+						["Black-box", "Top-1", "ERM", "57.0", "57.3"],
+						["Black-box", "Top-1", "mixup", "46.0", "40.9"],
+						["Black-box", "Top-5", "ERM", "24.8", "18.1"],
+						["Black-box", "Top-5", "mixup", "17.4", "11.8"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Mixup substantially improves FGSM white-box error (75.2% vs 90.7% Top-1) and both FGSM and I-FGSM black-box errors (46.0% vs 57.0%, and 40.9% vs 57.3%). However, like ERM, mixup remains vulnerable to strong white-box iterative I-FGSM attacks (99.6% Top-1 error, and 95.8% vs 93.4% Top-5 error)."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper describes mixup as '2.7 times more robust' on white-box FGSM, '1.25 times' on black-box FGSM, and 'about 40% more robust' on black-box I-FGSM. The paper words these claims in terms of Top-1 error, but the quoted ratios are reproduced by comparing Top-1 accuracies (100 - error): 24.8% / 9.3% = 2.67x, 54.0% / 43.0% = 1.26x, and 59.1% / 42.7% = 1.38x (+38.4%)."
+				}
+			]
+		},
+		{
+			"id": "uci-tabular",
+			"title": "Tabular data on UCI benchmarks",
+			"ref": "§3.6",
+			"depth": 2,
+			"simple": "On six tabular classification datasets from UCI, mixup improves average test error on four datasets and matches ERM on the remaining two.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To verify that mixup works on non-perceptual data without spatial structure, Section 3.6 tests six classification datasets from the UCI repository using two-hidden-layer MLPs with 128 ReLU units per layer."
+				},
+				{
+					"type": "p",
+					"text": "Each model trains for 10 epochs with minibatches of size 16 using Adam with default hyperparameters. Mixup improves test error on four of the six datasets and never hurts performance compared to ERM."
+				},
+				{
+					"type": "table",
+					"caption": "Table 4: Classification test errors (%) on six UCI tabular datasets",
+					"head": ["Dataset", "ERM Error", "mixup Error", "Outcome"],
+					"rows": [
+						["Abalone", "74.0", "73.6", "mixup lower (-0.4)"],
+						["Arcene", "57.6", "48.0", "mixup lower (-9.6)"],
+						["Arrhythmia", "56.6", "46.3", "mixup lower (-10.3)"],
+						["Htru2", "2.0", "2.0", "Tie"],
+						["Iris", "21.3", "17.3", "mixup lower (-4.0)"],
+						["Phishing", "16.3", "15.2", "mixup lower (-1.1)"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Notice a tiny prose-vs-table mismatch: the text says mixup improves error on 'four out of the six' datasets, while Table 4 actually shows lower numbers for mixup on five datasets (Abalone, Arcene, Arrhythmia, Iris, Phishing) and a tie on Htru2—only three (Arcene, Arrhythmia, Iris) are bolded in the original LaTeX table."
+				}
+			]
+		},
+		{
+			"id": "gan-stabilization",
+			"title": "Stabilization of Generative Adversarial Networks",
+			"ref": "§3.7",
+			"depth": 2,
+			"simple": "Training a GAN discriminator to predict the mixing ratio lambda on blends of real and generated samples keeps its gradients smooth, preventing collapse on toy distributions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Standard {{gan|GANs}} pit a generator $g(z)$ against a discriminator $d(x)$ via $\\max_g \\min_d \\mathbb{E}_{x,z}[\\ell(d(x), 1) + \\ell(d(g(z)), 0)]$, where $\\ell$ is {{bce|binary cross-entropy}}. In practice, when $d$ separates real and fake points too sharply, its gradients vanish and the generator stops learning."
+				},
+				{
+					"type": "p",
+					"text": "Mixup stabilizes GAN training by acting as a gradient regularizer on the discriminator. Instead of feeding pure real or pure fake inputs with 1/0 labels, the discriminator evaluates convex blends of real $x$ and fake $g(z)$ with soft target $\\lambda$:"
+				},
+				{
+					"type": "eq",
+					"id": "mixupgan"
+				},
+				{
+					"type": "example",
+					"title": "Why target lambda prevents vanishing discriminator gradients",
+					"steps": [
+						"At lambda = 1, the input is pure real data x and target is 1.0; at lambda = 0, the input is pure generated data g(z) and target is 0.0.",
+						"At lambda = 0.5, the discriminator sees the exact midpoint 0.5*x + 0.5*g(z) and must output 0.5 instead of jumping abruptly from 0 to 1.",
+						"Because d is trained to ramp linearly from 0 to 1 along the segment connecting g(z) to x, the generator always receives a non-zero slope pointing toward real data."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Both generator and discriminator have three hidden layers of 512 ReLU units, taking 2D Gaussian noise $z$. They train for 20,000 minibatches of size 128 using default Adam, with five discriminator steps per generator update."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 5: GAN stabilization on 2D grid and ring distributions",
+					"text": "Snapshots at iterations 10, 100, 1,000, 10,000, and 20,000 compare ERM GAN (alpha = 0.0) against mixup GAN (alpha = 0.2) on 2D grid and ring targets. The paper presents these snapshots as showing the stabilizing effect of mixup on GAN training for the two toy datasets."
+				}
+			]
+		},
+		{
+			"id": "ablations",
+			"title": "Ablation studies: dissecting every design choice",
+			"ref": "§3.8",
+			"depth": 2,
+			"simple": "Systematic CIFAR-10 ablations prove that mixup needs all three ingredients—raw-input mixing, cross-class random pairing, and coupled label mixing—to achieve its full regularization gain.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "An {{ablation|ablation study}} on CIFAR-10 with PreAct ResNet-18 isolates each piece of mixup. Every variant is tested under two {{weightdecay|weight decay}} settings: $10^{-4}$ (best for mixup) and $5 \\times 10^{-4}$ (best for ERM), reporting median test error of the last 10 epochs."
+				},
+				{
+					"type": "p",
+					"text": "Variants compare: all-class (AC) vs same-class (SC) pairing; random pairs (RP) vs 200-nearest neighbors (KNN); raw inputs vs latent feature maps (Layers 1–5); and coupled mixed targets vs nearest-input hard targets, Gaussian noise, or fixed {{labelsmooth|label smoothing}}:"
+				},
+				{
+					"type": "eq",
+					"id": "labelsmooth"
+				},
+				{
+					"type": "table",
+					"caption": "Table 5: CIFAR-10 ablation results (median test error % of last 10 epochs)",
+					"head": ["Method", "Specification", "Mod. Input", "Mod. Target", "WD 1e-4", "WD 5e-4"],
+					"rows": [
+						["ERM", "Baseline", "No", "No", "5.53", "5.18"],
+						["mixup", "AC + RP", "Yes", "Yes", "4.24", "4.68"],
+						["mixup", "AC + KNN (k = 200)", "Yes", "Yes", "4.98", "5.26"],
+						["Latent mix (AC + RP)", "Layer 1", "Yes", "Yes", "4.44", "4.51"],
+						["Latent mix (AC + RP)", "Layer 2", "Yes", "Yes", "4.56", "4.61"],
+						["Latent mix (AC + RP)", "Layer 3", "Yes", "Yes", "5.39", "5.55"],
+						["Latent mix (AC + RP)", "Layer 4", "Yes", "Yes", "5.95", "5.43"],
+						["Latent mix (AC + RP)", "Layer 5", "Yes", "Yes", "5.39", "5.15"],
+						["Mix inputs only", "SC + KNN (SMOTE)", "Yes", "No", "5.45", "5.52"],
+						["Mix inputs only", "AC + KNN", "Yes", "No", "5.43", "5.48"],
+						["Mix inputs only", "SC + RP", "Yes", "No", "5.23", "5.55"],
+						["Mix inputs only", "AC + RP", "Yes", "No", "5.17", "5.72"],
+						["Label smoothing", "epsilon = 0.05", "No", "Yes", "5.25", "5.02"],
+						["Label smoothing", "epsilon = 0.1", "No", "Yes", "5.33", "5.17"],
+						["Label smoothing", "epsilon = 0.2", "No", "Yes", "5.34", "5.06"],
+						["Mix inputs + label smooth", "AC + RP, eps = 0.05", "Yes", "Yes", "5.02", "5.40"],
+						["Mix inputs + label smooth", "AC + RP, eps = 0.1", "Yes", "Yes", "5.08", "5.09"],
+						["Mix inputs + label smooth", "AC + RP, eps = 0.2", "Yes", "Yes", "4.98", "5.06"],
+						["Mix inputs + label smooth", "AC + RP, eps = 0.4", "Yes", "Yes", "5.25", "5.39"],
+						["Add Gaussian noise", "sigma = 0.05", "Yes", "No", "5.53", "5.04"],
+						["Add Gaussian noise", "sigma = 0.1", "Yes", "No", "6.41", "5.86"],
+						["Add Gaussian noise", "sigma = 0.2", "Yes", "No", "7.16", "7.24"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Label smoothing values vs mixup targets on CIFAR-10",
+					"steps": [
+						"For C = 10 classes with epsilon = 0.1, Equation (8) sets each of the 9 wrong classes to 0.1 / 10 = 0.01 and the true class to 1 - 0.9 / 10 = 0.91 (summing to 0.91 + 9 * 0.01 = 1.00).",
+						"Even when combined with mixed inputs (AC + RP), fixed label smoothing reaches at best 4.98% error, far behind full mixup's 4.24%.",
+						"Why? Fixed smoothing ignores which two classes were blended and in what proportion, whereas mixup couples the exact target probability lambda to the exact image blend."
+					]
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Input space vs deeper layers: at weight decay 1e-4, interpolating raw inputs (4.24%) beats latent Layers 1–5, and the advantage of the larger weight decay (5e-4) grows when interpolating in higher layers, which the paper reads as a weaker regularizing effect.",
+						"Random pairs vs nearest neighbors: mixing random pairs across all classes (AC + RP, 4.24%) beats restricting pairs to 200 nearest neighbors (AC + KNN, 4.98%).",
+						"Input-only vs coupled labels: {{smote|SMOTE}} (SC + KNN, 5.45%) and AC + RP without label mixing (5.17%) barely beat or trail ERM (5.18%).",
+						"Built-in regularization: ERM and label smoothing improve with higher weight decay (5e-4), as does Gaussian noise except at sigma = 0.2, whereas mixup peaks at low weight decay (1e-4)—confirming mixup already provides strong regularization."
+					]
+				}
+			]
+		},
+		{
+			"id": "related-work",
+			"title": "Related work: augmentations, soft labels, and derivatives",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Mixup bridges nearest-neighbor oversampling, label smoothing, and derivative-penalizing regularizers while fixing the blind spots of each.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Conventional {{dataaug|data augmentation}} injects domain-specific invariances—crops, flips, rotations, and random erasing in vision, or noise injection in speech—requiring human engineering for every new modality."
+				},
+				{
+					"type": "p",
+					"text": "Two prior lines interpolate examples directly: {{smote|SMOTE}} (Chawla et al., 2002) oversamples rare classes via same-class nearest-neighbor interpolation, and DeVries & Taylor (2017) interpolate and extrapolate same-class nearest neighbors in feature space. Neither alters labels or bridges distinct classes."
+				},
+				{
+					"type": "p",
+					"text": "Conversely, {{labelsmooth|label smoothing}} (Szegedy et al., 2016) and confidence penalties (Pereyra et al., 2017) soften softmax targets independently of input features, preventing overconfident logits without controlling predictions between samples."
+				},
+				{
+					"type": "p",
+					"text": "Mixup unifies both ideas by coupling input interpolation with target interpolation. By constraining derivatives along segments between points, it also relates closely to {{sobolev|Sobolev training}} and {{wgangp|WGAN-GP}}."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "Discussion: capacity, bias-variance trade-off, and open questions",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Increasing alpha reduces the train-test generalization gap while raising real-data training error; higher-capacity networks absorb strong mixing better and gain the largest boost.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Across every experiment, one consistent trade-off appears: raising $\\alpha$ increases training error on unmixed real examples while shrinking the gap between training and test error, confirming that mixup controls effective model complexity."
+				},
+				{
+					"type": "p",
+					"text": "Yet the exact sweet spot remains empirical and capacity-dependent. On CIFAR-10, networks still achieve very low real training error even as $\\alpha \\to \\infty$ (training solely on 50/50 averages of pairs), whereas on ImageNet-2012, large $\\alpha$ drives real training error up sharply."
+				},
+				{
+					"type": "p",
+					"text": "Based on ImageNet and Google commands comparisons, the authors conjecture that higher-capacity models tolerate larger $\\alpha$ with less underfitting, unlocking greater accuracy gains from mixup."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Regression and structured prediction: extending mixup to scalar regression is direct, whereas pixel-level structured tasks like semantic segmentation are less obvious.",
+						"Beyond supervised learning: linear interpolation between states or latent codes could benefit unsupervised, semi-supervised, and reinforcement learning.",
+						"Feature-label extrapolation: moving beyond convex combinations inside [0, 1] might further stabilize behavior far outside the training manifold."
+					]
+				}
+			]
+		},
+		{
+			"id": "lipschitz-bound",
+			"title": "Appendix: Lipschitz complexity bound for mixup",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "Under zero mixup training error, the expected mixup predictor's Lipschitz constant is upper-bounded by E[lambda] times the target function's Lipschitz constant.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "While the main manuscript keeps theory intuitive, the authors' supplementary proof note (proof.tex) derives a clean complexity bound using the empirical {{jacobian|Lipschitz constant}} $\\hat{\\mathrm{Lip}}(f) = \\sup_{x, x' \\in \\mathcal{D}} \\frac{\\|f(x') - f(x)\\|}{\\|x' - x\\|}$."
+				},
+				{
+					"type": "p",
+					"text": "Define the expected mixup predictor $\\tilde{f}(x) = \\mathbb{E}_{x', \\lambda}[\\hat{f}(\\lambda x + (1 - \\lambda) x')]$ and assume the trained network $\\hat{f}$ achieves zero training error on all mixed pairs, so $\\hat{f}(\\lambda x + (1 - \\lambda) x') = \\lambda f(x) + (1 - \\lambda) f(x')$:"
+				},
+				{
+					"type": "eq",
+					"id": "lipbound"
+				},
+				{
+					"type": "example",
+					"title": "Walking through the four-line proof step by step",
+					"steps": [
+						"Start with ||f_tilde(x') - f_tilde(x)|| / ||x' - x||, expanding f_tilde as the expectation over partner x'' and weight lambda.",
+						"Invoke zero mixup error: f_hat(lambda x' + (1-lambda) x'') - f_hat(lambda x + (1-lambda) x'') becomes lambda f(x') + (1-lambda) f(x'') - lambda f(x) - (1-lambda) f(x'').",
+						"The (1-lambda) f(x'') terms cancel identically, leaving ||E_lambda[lambda (f(x') - f(x))]|| / ||x' - x||.",
+						"Pulling the positive scalar E[lambda] outside the norm and supremum gives Lip_hat(f_tilde) <= E[lambda] * Lip_hat(f)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The cancellation happens only because mixup specifies the target value along every interpolated line; Gaussian noise or shrinking inputs toward a constant does not yield this bound. Note that for symmetric Beta(alpha, alpha), E[lambda] = 0.5 for every alpha > 0, and the equality relies on the zero-mixup-error idealization."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one mixup training step, tensor by tensor",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Walk through a complete mixup minibatch update with exact tensor shapes, tying together input blending, target blending, and mixed cross-entropy loss.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Consider a minibatch of $B$ images of shape $(B, C_{\\text{in}}, H, W)$ and integer labels for $K$ classes during one training iteration:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Sample a random permutation perm of indices {0, ..., B - 1} and draw one scalar lam ~ Beta(alpha, alpha) in [0, 1].",
+						"Blend inputs (Exercise 1): x_tilde = lam * x + (1 - lam) * x[perm], keeping shape (B, C_in, H, W).",
+						"Convert labels to one-hot vectors y of shape (B, K) and blend targets (Exercise 2): y_tilde = lam * y + (1 - lam) * y[perm], shape (B, K) with each row summing to 1.",
+						"Run a single forward pass logits = net(x_tilde) of shape (B, K).",
+						"Compute the cross-entropy loss (Exercise 3): either directly against soft targets y_tilde, or identically as lam * CE(logits, y_a) + (1 - lam) * CE(logits, y_b).",
+						"Backpropagate gradients and step the optimizer—identical in runtime to ERM."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "With zero new layers and a single forward pass, those six steps turn standard ERM into a cross-class linear regularizer—ready for you to implement step by step across the three coding exercises."
+				}
+			]
 		}
 	]
 }

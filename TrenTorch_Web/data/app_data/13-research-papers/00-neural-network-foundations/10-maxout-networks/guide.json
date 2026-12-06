@@ -1,259 +1,1098 @@
 {
-	"readMinutes": 12,
+	"readMinutes": 36,
 	"level": "Intermediate",
-	"summary": "Introduces maxout units that compute the maximum over k affine linear sub-units, enabling arbitrary convex piecewise-linear activations, proving two maxout units are universal approximators, and eliminating ReLU unit death under heavy dropout.",
-	"problem": "Dropout approximates exponential model averaging cheaply, yet its theoretical geometric-mean derivation holds cleanly only for linear models; meanwhile, standard saturating activations (tanh) distort model-averaging linearity and ReLU units frequently collapse to zero under dropout, killing gradient flow in deep networks.",
-	"idea": "Define each hidden unit as the maximum across k learnable affine hyperplanes (maxout), multiplying dropout masks strictly before the linear projections, so every model instance behaves linearly across active sub-regions and avoids permanent zero saturation.",
-	"result": "Achieves state-of-the-art classification error at publication on permutation-invariant MNIST (0.94%), convolutional MNIST (0.45%), CIFAR-10 (11.68% unaugmented, 9.35% augmented), CIFAR-100 (38.57%), and SVHN (2.47%), while utilizing 2,398 of 2,400 filters where dropout-ReLU leaves up to 39.2% of filters dead.",
+	"summary": "Maxout networks replace fixed nonlinearities with a learnable unit returning the maximum of k linear pieces, co-designed with dropout for better optimization and model averaging.",
+	"problem": "Dropout favors large updates and local linearity for its weight-halving shortcut, yet tanh distorts averaging and ReLU units frequently saturate at zero under dropout.",
+	"idea": "Output the maximum of k learned affine pieces per hidden unit, apply dropout masks strictly before the linear projection, and subtract convex units to fit any continuous function.",
+	"result": "Sets state-of-the-art test error at publication on permutation-invariant MNIST (0.94%), convolutional MNIST (0.45%), CIFAR-10 (11.68%; 9.35% / 9.38% augmented), CIFAR-100 (38.57%), and SVHN (2.47%).",
 	"prerequisites": [
 		{
-			"id": "dropout-model-averaging",
-			"title": "Dropout as stochastic sub-network bagging",
-			"revision": "Dropout randomly zeroes input and hidden units during training with independent Bernoulli masks and scales weights at inference to approximate averaging an exponential ensemble of sub-networks. For a single softmax layer, weight halving computes the exact geometric mean of all 2^n sub-models.",
-			"context": "Goodfellow et al. explicitly co-design the maxout activation to make multi-layer networks behave nearly linearly on active sub-regions so dropout's geometric-mean model averaging holds much more faithfully.",
-			"sectionId": "dropout-model-avg"
+			"id": "dropout-averaging",
+			"title": "Dropout and weight-scaled inference",
+			"revision": "Dropout zeroes random input and hidden units during training with a binary mask, then scales weights at test time to approximate averaging all sub-models.",
+			"context": "Goodfellow et al. co-design maxout so multi-layer nets stay locally linear across dropout masks and benefit from dropout's bagging regime.",
+			"sectionId": "review-of-dropout"
 		},
 		{
-			"id": "piecewise-linear-activations",
-			"title": "ReLU and piecewise linear functions",
-			"revision": "A rectified linear unit (ReLU) computes max(z, 0), splicing two half-spaces at zero to give linear gradients when active and zero gradient when clamped. However, large negative biases or weight updates can trap units in the zero region permanently.",
-			"context": "Maxout generalizes ReLU from max(w^T x + b, 0) to the maximum of k unconstrained linear pieces, showing ReLU is just the k = 2 special case with one branch pinned to zero.",
-			"sectionId": "relu-as-special-case"
+			"id": "piecewise-linear",
+			"title": "Rectified linear units and piecewise-linear activations",
+			"revision": "ReLU computes max(0, z), passing positive inputs linearly and clamping negative inputs and their gradients to zero.",
+			"context": "Maxout generalizes ReLU from max(w^T x + b, 0) to k learned affine pieces, revealing ReLU as k = 2 with one branch pinned to zero.",
+			"sectionId": "description-of-maxout"
 		},
 		{
-			"id": "cross-channel-pooling",
-			"title": "Channel-axis reduction in convolutional layers",
-			"revision": "Standard CNN pooling downsamples features across spatial neighborhoods (H, W), whereas cross-channel operations combine or select across feature map channels at each pixel coordinate. Cross-channel max pooling groups k feature maps per output channel and emits their maximum.",
-			"context": "Convolutional maxout applies k parallel spatial filters per output feature map and takes the channel-wise maximum at every spatial position (i, j) before any spatial max pooling.",
-			"sectionId": "maxout-definition"
+			"id": "convex-functions",
+			"title": "Convex functions and pointwise maxima",
+			"revision": "A convex function lies on or below any chord between two points on its graph. The pointwise maximum of affine hyperplanes is always convex and piecewise-linear.",
+			"context": "Each maxout unit learns a convex piecewise-linear function, and Section 4 proves the difference of two units approximates any continuous function.",
+			"sectionId": "universal-approximator"
+		},
+		{
+			"id": "conv-pooling",
+			"title": "Convolutional feature maps and cross-channel pooling",
+			"revision": "Spatial pooling downsamples height and width inside each feature map, whereas cross-channel pooling reduces across channels at each pixel.",
+			"context": "Convolutional maxout computes k affine feature maps per output channel and takes the channel-wise maximum at each pixel before spatial pooling.",
+			"sectionId": "description-of-maxout"
 		}
 	],
 	"glossary": {
-		"maxout": {
-			"term": "Maxout Unit",
+		"dropout": {
+			"term": "Dropout",
 			"abbr": null,
-			"definition": "A neural unit outputting the maximum over k affine projections z_{ij} = x^T W_{...ij} + b_{ij}.",
-			"why": "Learns task-specific convex piecewise-linear activation shapes rather than relying on a fixed nonlinearity like tanh or ReLU."
+			"definition": "A training technique that randomly masks out input and hidden units on each example presentation, then scales weights at test time to approximate averaging all sub-models.",
+			"why": "Maxout is explicitly designed as a companion activation to make dropout both optimize better and average sub-models more accurately."
+		},
+		"bagging": {
+			"term": "Bagging",
+			"abbr": "Bootstrap Aggregating",
+			"definition": "Training many separate models on different subsets of the training data and averaging their predictions at test time.",
+			"why": "Dropout resembles bagging with parameter sharing, provided each large update fits one sub-model well on the current input."
 		},
 		"geomean": {
-			"term": "Geometric Mean Model Averaging",
+			"term": "Geometric mean",
 			"abbr": null,
-			"definition": "Taking the product of sub-model predicted probabilities raised to equal fractional exponents, then renormalizing.",
-			"why": "Under linear activations, dropout's weight-halving rule at test time reproduces this exponential ensemble mean."
+			"definition": "The N-th root of the product of N positive numbers; for probability distributions, the product of sub-model probabilities raised to equal exponents and renormalized.",
+			"why": "Dividing weights by 2 at test time computes the exact renormalized geometric mean of all dropout sub-models in linear and softmax-regression models."
 		},
-		"convexfunc": {
-			"term": "Convex Function",
+		"maxout": {
+			"term": "Maxout unit",
 			"abbr": null,
-			"definition": "A function f where f(t a + (1 - t) b) <= t f(a) + (1 - t) f(b) for all t in [0, 1], guaranteed whenever f is a pointwise maximum of affine functions.",
-			"why": "Every maxout unit learns a continuous convex piecewise-linear function of its input vector."
+			"definition": "A hidden unit that computes the maximum of k learned affine projections of its input, without a fixed elementwise nonlinearity after the linear layer.",
+			"why": "Learns its own convex piecewise-linear activation shape and avoids zero-clamped saturation."
 		},
-		"dyingrelu": {
-			"term": "Saturated / Dead Rectifier Unit",
+		"affine": {
+			"term": "Affine function",
 			"abbr": null,
-			"definition": "A ReLU neuron whose pre-activation stays negative on almost all inputs, clamping output and gradient to zero.",
-			"why": "Goodfellow et al. observe ReLU clamping rates jump from under 5% in SGD to 60% under dropout, motivating maxout's nonzero linear pieces."
+			"definition": "A linear transformation plus a constant bias offset, written x^T w + b.",
+			"why": "Each of the k competing pieces inside a maxout unit is an affine function of the layer's input."
+		},
+		"crosschannel": {
+			"term": "Cross-channel pooling",
+			"abbr": null,
+			"definition": "Pooling across groups of channels at the same spatial location in a convolutional feature tensor, rather than across neighboring pixels.",
+			"why": "How convolutional maxout networks build each output feature map from k affine feature maps."
+		},
+		"convex": {
+			"term": "Convex function",
+			"abbr": null,
+			"definition": "A bowl-shaped function whose chord between any two points never dips below the graph; any maximum of affine functions is convex.",
+			"why": "Every maxout unit approximates an arbitrary convex function, and differences of two convex functions can represent non-convex shapes."
+		},
+		"pwl": {
+			"term": "Piecewise-linear function",
+			"abbr": "PWL",
+			"definition": "A continuous function composed of flat affine regions joined along linear boundaries.",
+			"why": "Maxout units are convex PWL functions, and continuous PWL functions are dense in the space of continuous functions."
+		},
+		"relu": {
+			"term": "Rectified linear unit",
+			"abbr": "ReLU",
+			"definition": "An activation function defined as max(0, z), passing positive values linearly and clamping negative values to zero.",
+			"why": "ReLU is a special case of maxout with k = 2 and one piece fixed at zero, and serves as the paper's main baseline in optimization comparisons."
+		},
+		"saturation": {
+			"term": "Saturation (dead unit)",
+			"abbr": null,
+			"definition": "When a hidden unit is trapped in a flat region of its activation function (such as 0 for ReLU), sending zero gradient back to its weights.",
+			"why": "Dropout pushes ReLU saturation from under 5% up to 60%, leaving many filters unused, whereas maxout has no constant 0 branch."
 		},
 		"maxnorm": {
-			"term": "Max-Norm Constraint",
+			"term": "Max-norm constraint",
 			"abbr": null,
-			"definition": "Rescaling each hidden unit's weight vector whenever its L2 norm exceeds a threshold c during optimization.",
-			"why": "Prevents weights from growing unbounded under aggressive learning rates and dropout noise."
+			"definition": "Regularization that rescales a unit's weight vector whenever its Euclidean norm exceeds a chosen upper bound.",
+			"why": "Used alongside dropout in all benchmark experiments to keep weights bounded under large learning rates."
+		},
+		"gcn": {
+			"term": "Global contrast normalization",
+			"abbr": "GCN",
+			"definition": "Subtracting the mean pixel intensity and dividing by the standard deviation across each individual image.",
+			"why": "Applied before ZCA whitening on CIFAR-10 and CIFAR-100."
 		},
 		"zca": {
-			"term": "Zero-Phase Component Analysis Whitening",
-			"abbr": "ZCA",
-			"definition": "Decorrelating image pixels by the inverse square root of the covariance matrix rotated back to pixel orientation.",
-			"why": "Used with global contrast normalization on CIFAR-10 and CIFAR-100 across all maxout experiments."
+			"term": "ZCA whitening",
+			"abbr": "Zero-Phase Component Analysis",
+			"definition": "A linear whitening transform that decorrelates image pixels while keeping them aligned with the original spatial pixel axes.",
+			"why": "Used with global contrast normalization to preprocess CIFAR-10 and CIFAR-100."
+		},
+		"lcn": {
+			"term": "Local contrast normalization",
+			"abbr": "LCN",
+			"definition": "Normalizing each pixel by the mean and standard deviation of its local spatial neighborhood.",
+			"why": "Used to preprocess SVHN images, matching the baseline pipeline of Zeiler and Fergus."
 		},
 		"kldiv": {
-			"term": "Kullback-Leibler Divergence",
-			"abbr": "KL",
-			"definition": "Asymmetric discrepancy measure sum_y P(y) log(P(y) / Q(y)) between target distribution P and approximation Q.",
-			"why": "Used in Section 7 to measure how closely the single-pass weight-scaled dropout net matches Monte Carlo sub-model geometric means."
+			"term": "KL divergence",
+			"abbr": "Kullback-Leibler divergence",
+			"definition": "A measure of how one probability distribution P differs from an approximating distribution Q, equal to zero only when they are identical.",
+			"why": "Used in Section 7 to measure how closely weight-halving matches the geometric mean of sampled dropout sub-models."
+		},
+		"sgd": {
+			"term": "Stochastic gradient descent",
+			"abbr": "SGD",
+			"definition": "Updating model parameters in the opposite direction of the loss gradient estimated on mini-batches of training examples.",
+			"why": "Plain SGD prefers small smooth steps, whereas dropout prefers large momentum-driven steps."
+		},
+		"dbm": {
+			"term": "Deep Boltzmann Machine",
+			"abbr": "DBM",
+			"definition": "An undirected probabilistic graphical model with multiple hidden layers trained with unsupervised pretraining.",
+			"why": "The only methods beating maxout on permutation-invariant MNIST used generative input modeling like DBMs or manifold regularizers."
 		}
 	},
 	"symbols": {
-		"hi": {
-			"name": "Maxout unit output",
-			"tex": "h_i(x)",
-			"meaning": "Scalar activation emitted by the i-th maxout unit given input vector x",
-			"shape": "(m,)",
-			"analogy": "Highest score among k competing linear detectors in group i"
+		"mu": {
+			"name": "mu: dropout mask",
+			"tex": "\\mu",
+			"meaning": "Binary mask vector selecting which input and hidden variables remain active in a sub-model.",
+			"shape": "binary vector matching v and h",
+			"analogy": "A stencil hiding random neurons on one training step."
 		},
-		"zij": {
-			"name": "Sub-unit pre-activation",
-			"tex": "z_{ij}",
-			"meaning": "Affine projection of input x onto the j-th linear piece of maxout unit i",
-			"shape": "(m, k)",
-			"analogy": "Candidate linear response before taking the max"
+		"Mset": {
+			"name": "M: set of masks",
+			"tex": "\\mathcal{M}",
+			"meaning": "The finite set of all valid binary dropout masks over input and hidden units.",
+			"shape": "set of binary masks",
+			"analogy": "The entire ensemble of sub-models sharing weights."
 		},
-		"xvec": {
-			"name": "Layer input vector",
+		"v": {
+			"name": "v: network input",
+			"tex": "v",
+			"meaning": "Input vector fed into the network (raw pixels or features).",
+			"shape": "vector of length d or n",
+			"analogy": "The raw image entering the model."
+		},
+		"Wmat": {
+			"name": "W: softmax weights",
+			"tex": "W",
+			"meaning": "Weight matrix of a single-layer softmax regression model.",
+			"shape": "matrix, d × C",
+			"analogy": "Scoring weights for each output class."
+		},
+		"bvec": {
+			"name": "b: softmax bias",
+			"tex": "b",
+			"meaning": "Class bias vector added to logits before softmax.",
+			"shape": "vector of length C",
+			"analogy": "Baseline score per class."
+		},
+		"x": {
+			"name": "x: layer input",
 			"tex": "x",
-			"meaning": "d-dimensional real input or previous layer activation vector (dropout mask applied prior to projection)",
-			"shape": "(d,)",
-			"analogy": "Feature representation entering the maxout layer"
+			"meaning": "Input vector to a maxout layer (either v or a previous hidden layer's activations), already masked by dropout.",
+			"shape": "vector in R^d",
+			"analogy": "The features entering the maxout unit."
 		},
-		"wten": {
-			"name": "Maxout weight tensor",
+		"Wten": {
+			"name": "W_...ij: piece weights",
 			"tex": "W_{\\cdots ij}",
-			"meaning": "d-dimensional weight column connecting input x to piece j of output unit i inside tensor W in R^{d x m x k}",
-			"shape": "(d, m, k)",
-			"analogy": "k linear hyperplanes packed per output feature"
+			"meaning": "Weight column inside tensor W in R^{d × m × k} connecting input x to piece j of maxout unit i.",
+			"shape": "vector in R^d (slice of d × m × k)",
+			"analogy": "One candidate hyperplane detector inside unit i."
 		},
 		"bij": {
-			"name": "Sub-unit bias",
+			"name": "b_ij: piece bias",
 			"tex": "b_{ij}",
-			"meaning": "Scalar bias offset for the j-th linear piece of maxout unit i",
-			"shape": "(m, k)",
-			"analogy": "Intercept height of hyperplane j"
+			"meaning": "Scalar bias offset for piece j of maxout unit i inside b in R^{m × k}.",
+			"shape": "scalar (entry of m × k)",
+			"analogy": "Vertical shift of hyperplane j."
+		},
+		"zij": {
+			"name": "z_ij: piece pre-activation",
+			"tex": "z_{ij}",
+			"meaning": "Affine score of piece j in maxout unit i before taking the maximum.",
+			"shape": "scalar (entry of m × k)",
+			"analogy": "One candidate linear response."
+		},
+		"hi": {
+			"name": "h_i(x): maxout unit output",
+			"tex": "h_i(x)",
+			"meaning": "Output activation of maxout unit i, equal to the largest of its k affine pieces.",
+			"shape": "scalar (entry of R^m)",
+			"analogy": "The winning score among k competitors."
+		},
+		"k": {
+			"name": "k: pool size (pieces per unit)",
+			"tex": "k",
+			"meaning": "Number of affine linear pieces pooled by each maxout unit.",
+			"shape": "positive integer",
+			"analogy": "How many linear faces form one activation curve."
 		},
 		"jstar": {
-			"name": "Winning piece index",
+			"name": "j*(i): winning piece index",
 			"tex": "j^*(i)",
-			"meaning": "Index in {1, ..., k} attaining the maximum pre-activation for unit i, routing the backward gradient",
-			"shape": "(m,)",
-			"analogy": "Which affine piece wins control at this input point"
+			"meaning": "Index of the affine piece attaining the maximum value in unit i for a given input.",
+			"shape": "integer index in [1, k] (or 0..k−1 in code)",
+			"analogy": "Which competitor won the race and gets the gradient."
+		},
+		"u": {
+			"name": "u: scalar pre-activation",
+			"tex": "u",
+			"meaning": "Single real-valued projection w^T x + b used to show standard activations as 1D special cases.",
+			"shape": "scalar",
+			"analogy": "A 1D coordinate along one line."
 		},
 		"gv": {
-			"name": "Universal difference function",
+			"name": "g(v): difference of maxout units",
 			"tex": "g(v)",
-			"meaning": "Difference of two convex piecewise-linear maxout units approximating any continuous function h(v)",
+			"meaning": "Continuous piecewise-linear function expressed by subtracting two maxout units.",
 			"shape": "scalar",
-			"analogy": "Subtracting two convex roofs builds any continuous terrain"
+			"analogy": "Any terrain built by subtracting two convex roofs."
 		},
 		"h1v": {
-			"name": "First maxout unit",
+			"name": "h_1(v): first maxout unit",
 			"tex": "h_1(v)",
-			"meaning": "Scalar maxout unit with k affine pieces forming the positive convex component",
+			"meaning": "First convex piecewise-linear maxout unit with k affine pieces.",
 			"shape": "scalar",
-			"analogy": "Upper convex envelope approximating positive curvature"
+			"analogy": "Positive convex envelope."
 		},
 		"h2v": {
-			"name": "Second maxout unit",
+			"name": "h_2(v): second maxout unit",
 			"tex": "h_2(v)",
-			"meaning": "Scalar maxout unit with k affine pieces subtracted to express concave bends",
+			"meaning": "Second convex piecewise-linear maxout unit subtracted from h_1(v).",
 			"shape": "scalar",
-			"analogy": "Subtracted convex envelope carving valleys"
+			"analogy": "Subtracted convex envelope creating concave bends."
+		},
+		"fv": {
+			"name": "f(v): target continuous function",
+			"tex": "f(v)",
+			"meaning": "Arbitrary continuous function on a compact domain C in R^n to be approximated.",
+			"shape": "scalar",
+			"analogy": "Any continuous curve or surface we want to fit."
+		},
+		"eps": {
+			"name": "epsilon: approximation tolerance",
+			"tex": "\\epsilon",
+			"meaning": "Arbitrary positive error bound guaranteed by Stone-Weierstrass approximation.",
+			"shape": "positive scalar",
+			"analogy": "How closely g(v) must match f(v) everywhere on C."
+		},
+		"Pdist": {
+			"name": "P: reference distribution",
+			"tex": "P",
+			"meaning": "Class probability distribution produced by taking the geometric mean of sampled dropout sub-models (or the reference distribution in KL).",
+			"shape": "probability vector over classes",
+			"analogy": "The true ensemble prediction."
+		},
+		"Qdist": {
+			"name": "Q: approximating distribution",
+			"tex": "Q",
+			"meaning": "Class probability distribution predicted by the fast weight-halving pass.",
+			"shape": "probability vector over classes",
+			"analogy": "The single-pass shortcut prediction."
 		}
 	},
 	"equations": {
-		"maxout-forward": {
+		"dropout-geom": {
 			"number": 1,
-			"caption": "Maxout hidden unit maximizing over k affine pre-activations",
-			"tex": "\\htmlClass{s-hi}{h_i(x)} = \\max_{j \\in [1, k]} \\htmlClass{s-zij}{z_{ij}}, \\qquad \\htmlClass{s-zij}{z_{ij}} = \\htmlClass{s-xvec}{x}^{\\top} \\htmlClass{s-wten}{W_{\\cdots ij}} + \\htmlClass{s-bij}{b_{ij}}",
-			"plain": "h_i(x) = max_{j in [1..k]} z_{ij}, where z_{ij} = x^T W_{...ij} + b_{ij}",
-			"symbols": ["hi", "zij", "xvec", "wten", "bij"],
-			"inPaper": "Section 3 (Description of Maxout), Equations for z_{ij} and h_i(x)."
+			"caption": "Exact geometric mean of dropout sub-models for softmax regression",
+			"tex": "\\mathrm{renorm}\\!\\left(\\left(\\prod_{\\htmlClass{s-mu}{\\mu} \\in \\htmlClass{s-Mset}{\\mathcal{M}}} p(y \\mid \\htmlClass{s-v}{v} ; \\theta, \\htmlClass{s-mu}{\\mu})\\right)^{\\!1/|\\htmlClass{s-Mset}{\\mathcal{M}}|}\\right) = \\mathrm{softmax}\\!\\left(\\frac{\\htmlClass{s-v}{v}^{\\top} \\htmlClass{s-Wmat}{W}}{2} + \\htmlClass{s-bvec}{b}\\right)",
+			"plain": "Renormalizing the geometric mean of all dropout sub-models of a single softmax layer equals running the full layer with weights divided by 2.",
+			"symbols": ["mu", "Mset", "v", "Wmat", "bvec"],
+			"inPaper": "Section 2 states the weight-halving result for single-layer softmax regression with 50% input dropout and unmasked bias; writing out the product form makes clear why log-linearity makes the equality exact."
+		},
+		"maxout-preact": {
+			"number": 2,
+			"caption": "Affine pre-activations inside a maxout layer",
+			"tex": "\\htmlClass{s-zij}{z_{ij}} = \\htmlClass{s-x}{x}^{\\top} \\htmlClass{s-Wten}{W_{\\cdots ij}} + \\htmlClass{s-bij}{b_{ij}}",
+			"plain": "Each piece j of maxout unit i computes a dot product between the masked input x and its weight vector plus a bias.",
+			"symbols": ["zij", "x", "Wten", "bij"],
+			"inPaper": "Section 3 introduces this affine piece definition for input x in R^d, weight tensor W in R^{d × m × k}, and bias matrix b in R^{m × k}."
+		},
+		"maxout-unit": {
+			"number": 3,
+			"caption": "Maxout hidden unit activation",
+			"tex": "\\htmlClass{s-hi}{h_i(x)} = \\max_{j \\in [1, \\htmlClass{s-k}{k}]} \\htmlClass{s-zij}{z_{ij}}",
+			"plain": "Maxout unit i outputs the single largest value among its k affine pieces.",
+			"symbols": ["hi", "k", "zij"],
+			"inPaper": "Section 3 defines the maxout unit this way: instead of applying a fixed nonlinearity to one pre-activation, the layer pools across k competing affine pieces."
 		},
 		"maxout-argmax": {
-			"number": 2,
-			"caption": "Piecewise routing index governing ReLU equivalence and backward gradient flow",
-			"tex": "\\htmlClass{s-jstar}{j^*(i)} = \\operatorname*{argmax}_{j \\in [1, k]} \\htmlClass{s-zij}{z_{ij}}",
-			"plain": "j*(i) = argmax_{j in [1..k]} z_{ij}",
-			"symbols": ["jstar", "zij"],
-			"inPaper": "Implicit subgradient selector in backpropagation through maxout (Section 3 & Section 8)."
+			"number": 4,
+			"caption": "Winning piece index routing the backward gradient",
+			"tex": "\\htmlClass{s-jstar}{j^*(i)} = \\arg\\max_{j \\in [1, \\htmlClass{s-k}{k}]} \\htmlClass{s-zij}{z_{ij}}",
+			"plain": "The index j*(i) picks whichever piece achieved the maximum for unit i, determining both the local linear map and which weights receive gradient.",
+			"symbols": ["jstar", "k", "zij"],
+			"inPaper": "Implicit in Section 3 and analyzed in Sections 7 and 8: backpropagation routes the entire gradient of unit i exclusively into piece j*(i)."
 		},
-		"universal-diff": {
-			"number": 3,
-			"caption": "Difference of two maxout units gives universal piecewise-linear approximation",
+		"relu-special": {
+			"number": 5,
+			"caption": "ReLU as a two-piece maxout special case",
+			"tex": "\\mathrm{ReLU}(\\htmlClass{s-u}{u}) = \\max(1 \\cdot \\htmlClass{s-u}{u} + 0,\\ 0 \\cdot \\htmlClass{s-u}{u} + 0) = \\max(\\htmlClass{s-u}{u}, 0)",
+			"plain": "A rectified linear unit is simply a k = 2 maxout unit with one free linear piece and one piece fixed identically to zero.",
+			"symbols": ["u"],
+			"inPaper": "Illustrated in Figure 1 (Section 3) and used in Section 8 to isolate why removing that constant zero transforms dropout optimization."
+		},
+		"pwl-diff": {
+			"number": 6,
+			"caption": "Continuous piecewise-linear function as a difference of two maxout units",
 			"tex": "\\htmlClass{s-gv}{g(v)} = \\htmlClass{s-h1v}{h_1(v)} - \\htmlClass{s-h2v}{h_2(v)}",
-			"plain": "g(v) = h_1(v) - h_2(v)",
+			"plain": "Any continuous piecewise-linear function g(v) can be written as the difference between two convex piecewise-linear maxout units h_1(v) and h_2(v).",
 			"symbols": ["gv", "h1v", "h2v"],
-			"inPaper": "Theorem 4.3, Section 4 (Maxout is a Universal Approximator)."
+			"inPaper": "Proposition 1 in Section 4 (from Theorem 2.1 of Wang, 2004): downstream weights of +1 and −1 combine two convex maxout units into arbitrary non-convex piecewise-linear shapes."
+		},
+		"stone-approx": {
+			"number": 7,
+			"caption": "Uniform approximation by piecewise-linear functions",
+			"tex": "\\forall \\htmlClass{s-v}{v} \\in C, \\qquad \\left|\\htmlClass{s-fv}{f(v)} - \\htmlClass{s-gv}{g(v)}\\right| < \\htmlClass{s-eps}{\\epsilon}",
+			"plain": "For any continuous function f on a compact domain C and any tolerance epsilon greater than zero, there exists a continuous piecewise-linear function g within epsilon of f everywhere on C.",
+			"symbols": ["v", "fv", "gv", "eps"],
+			"inPaper": "Proposition 2 in Section 4 (Stone-Weierstrass approximation theorem), which combined with Proposition 1 proves Theorem 4.3: two maxout units suffice for universal approximation."
+		},
+		"kl-div": {
+			"number": 8,
+			"caption": "KL divergence between two discrete distributions",
+			"tex": "D_{\\mathrm{KL}}(\\htmlClass{s-Pdist}{P} \\,\\|\\, \\htmlClass{s-Qdist}{Q}) = \\sum_{y} \\htmlClass{s-Pdist}{P}(y) \\log\\frac{\\htmlClass{s-Pdist}{P}(y)}{\\htmlClass{s-Qdist}{Q}(y)}",
+			"plain": "KL divergence sums the log probability ratio across classes weighted by P, equaling zero only when Q matches P exactly.",
+			"symbols": ["Pdist", "Qdist"],
+			"inPaper": "Section 7 (Figure 8) plots KL divergence between the weight-halving prediction and the geometric mean of sampled sub-models without writing the formula; we show it here for completeness."
 		}
 	},
 	"sections": [
 		{
-			"id": "dropout-model-avg",
-			"title": "Dropout's Hidden Requirement: Near-Linear Activations",
-			"paragraphs": [
-				"Training with {{geomean}} approximation via dropout samples a binary mask mu over input and hidden nodes each step, computes only the active sub-model, and averages exponentially many parameter-sharing networks using one deterministic forward pass with halved weights at test time.",
-				"Goodfellow, Warde-Farley, Mirza, Courville, and Bengio examine precisely when that single test-time weight-scaling pass truly reproduces the geometric mean over sub-models. For a single softmax layer without hidden units, the identity exp(v^T W / 2 + b) / Z = sqrt(prod_{mu} exp((mu * v)^T W + b)) holds exact algebraically.",
-				"Extending that property to deep networks works cleanly if every unit remains linear along the support of typical inputs, because linear transformations distribute across expectation and dropout averaging. Traditional sigmoids and tanh units bend continually everywhere, breaking the averaging identity and hindering fast SGD updates.",
-				"Maxout was designed hand-in-hand with dropout: within each local neighborhood of input space, only one affine piece dominates, turning the active sub-network locally linear so dropout's fast test-time inference closely approximates bagging over sub-networks."
-			],
-			"equation": null,
-			"callout": "Empirical KL divergence tests in Section 7 confirm that weight-scaled test predictions match Monte Carlo geometric means far more accurately in maxout nets than in tanh nets."
+			"id": "abstract",
+			"title": "Abstract: co-designing a model for dropout",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Instead of treating dropout as a generic add-on for existing neural nets, this paper invents maxout—a unit that takes the maximum of several linear pieces—specifically to make dropout optimize better and average sub-models more accurately.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Most neural network papers take an existing architecture and add {{dropout}} at the end for a modest boost. Goodfellow, Warde-Farley, Mirza, Courville, and Bengio flip that workflow around and ask how to design a model specifically to leverage dropout."
+				},
+				{
+					"type": "p",
+					"text": "They introduce the {{maxout}} model, named for two reasons: its output is the maximum of a set of linear inputs, and it is built to be a natural companion to dropout."
+				},
+				{
+					"type": "p",
+					"text": "The abstract makes four concrete claims, each backed up later in the paper:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Better optimization under dropout: maxout avoids gradient traps that stall standard networks when dropout takes large parameter steps.",
+						"More accurate approximate model averaging: maxout makes dropout's fast weight-scaling shortcut at test time much closer to true ensemble averaging.",
+						"Empirical verification of both mechanisms: direct experiments confirm that maxout preserves filter usage, depth scaling, and geometric-mean accuracy.",
+						"State-of-the-art accuracy on four benchmark datasets: MNIST, CIFAR-10, CIFAR-100, and SVHN."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Every design choice in maxout serves two goals at once: keep models locally linear so dropout averages them cleanly, and remove constant zero traps so gradients keep flowing."
+				}
+			]
 		},
 		{
-			"id": "maxout-definition",
-			"title": "Architecture of a Maxout Layer and CNN Form",
-			"paragraphs": [
-				"Given input x in R^d (which may come from raw pixels or the previous layer's activation vector), a {{maxout}} layer of width m with pool size k first computes m * k affine linear scores z_{ij} = x^T W_{...ij} + b_{ij}, stored conceptually in a 3D weight tensor W of shape (d, m, k). Reshaping outputs to (N, m, k) and taking max over the final axis of size k emits h_i(x) in R^m.",
-				"In a convolutional maxout layer, each of the m output feature maps owns a group of k standard spatial conv channels. After convolving each filter independently across (H, W), cross-channel max pooling selects the maximum over the k channels at every spatial coordinate (r, c), preceding any spatial downsampling.",
-				"Crucially, dropout masks are never applied between z_{ij} and the max operator; instead, dropout multiplies the input x strictly before the matrix multiply W. Applying dropout inside the max pool would spuriously suppress candidate hyperplanes and alter the effective activation shape randomly per forward pass.",
-				"Each unit computes the maximum of k hyperplanes, guaranteeing every h_i(x) is a {{convexfunc}} piecewise-linear mapping of x with up to k linear facets."
-			],
-			"equation": "maxout-forward",
-			"callout": "A fully connected maxout layer simply multiplies by a (d, m * k) matrix, reshapes to (N, m, k), and takes the maximum across the k pieces; dropout always precedes the multiply."
+			"id": "introduction",
+			"title": "Introduction: why dropout needs its own architecture",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Ordinary gradient descent takes tiny smooth steps for one model, while dropout takes large steps across different sub-models; designing directly for that regime beats bolting dropout onto curved or clamping activations.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Dropout (Hinton et al., 2012) offers a cheap way to train an exponential ensemble of parameter-sharing networks and approximately average their predictions. It improved results from audio classification to large-scale object recognition (Krizhevsky et al., 2012)."
+				},
+				{
+					"type": "p",
+					"text": "Yet dropout had mostly been viewed as a generic plug-in tool rather than something to design around. Even more surprisingly, nobody had yet checked empirically whether dropout actually performs model averaging inside deep architectures (a paper footnote notes that Srivastava, 2013 independently ran similar experiments between submission and publication)."
+				},
+				{
+					"type": "p",
+					"text": "The authors argue that training with dropout operates in a fundamentally different regime from ordinary {{sgd|stochastic gradient descent}}."
+				},
+				{
+					"type": "example",
+					"title": "Ordinary SGD vs. dropout's bagging regime",
+					"steps": [
+						"Ordinary SGD wants one model to make steady, smooth progress using relatively small steps.",
+						"Dropout wants each update to take a relatively large step in parameter space so that a randomly masked sub-model gets a meaningful update on the current mini-batch.",
+						"At that larger step scale, training starts to resemble bagging under shared parameters—different sub-models adapting rapidly to different slices of the data."
+					]
+				},
+				{
+					"type": "p",
+					"text": "A second bottleneck is that dropout's test-time averaging rule is only an approximation once networks have hidden layers. Explicitly minimizing that approximation error, while keeping optimization healthy under large noisy updates, is the motivation for maxout."
+				}
+			]
 		},
 		{
-			"id": "relu-as-special-case",
-			"title": "ReLU as Special Case and Gradient Routing",
-			"paragraphs": [
-				"Notice how classical rectifiers fit directly inside maxout: setting k = 2 with piece 1 parameterized by weights (w, b) and piece 2 pinned identically to zero weights and zero bias yields max(w^T x + b, 0), recovering standard ReLU exactly. Absolute value |w^T x + b| is likewise k = 2 with (+w, +b) and (-w, -b), and even smooth quadratic curves can be approximated arbitrarily closely as k grows.",
-				"Unlike ReLU, which produces sparse zero activations, maxout activations are dense because one of the k affine pieces almost always exceeds zero or stays non-constant. What becomes sparse instead is the gradient path selected by $j^*(i)$, which routes dL / dz_{i,j*(i)} solely back through whichever sub-unit j*(i) won the maximum.",
-				"Because no piece is permanently clamped at a dead zero constant, even when all z_{ij} take negative values for an input, whichever linear piece is least negative still owns a nonzero gradient vector W_{...ij*} that shifts weights away from saturation during backpropagation."
-			],
-			"equation": "maxout-argmax",
-			"callout": "Maxout trades sparse activations for sparse weight gradients across k adaptive pieces, eliminating permanent zero-gradient traps."
+			"id": "review-of-dropout",
+			"title": "Review of dropout: bagging and the geometric mean",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Dropout trains exponentially many masked sub-networks for one step each and approximates their geometric mean at test time by halving the weights—an identity that is exact only for linear or single-layer softmax models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Consider a deterministic feedforward network predicting $y$ from input vector $v$ through hidden layers $\\mathbf{h} = \\{h^{(1)}, \\dots, h^{(L)}\\}$. Dropout defines an ensemble over every subset of variables in $v$ and $\\mathbf{h}$."
+				},
+				{
+					"type": "p",
+					"text": "All sub-models share one parameter vector $\\theta$, forming a family $p(y \\mid v; \\theta, \\mu)$ indexed by a binary mask $\\mu \\in \\mathcal{M}$. For standard architectures like MLPs, applying mask $\\mu$ means multiplying $v$ and $\\mathbf{h}$ elementwise by $\\mu$."
+				},
+				{
+					"type": "p",
+					"text": "On each training example we sample a fresh mask $\\mu$ and step along the gradient of $\\log p(y \\mid v; \\theta, \\mu)$. Like {{bagging}}, different sub-models see different examples, except each sub-model gets only one gradient step and shares weights with all others—which is why updates must be large enough to meaningfully fit the current example."
+				},
+				{
+					"type": "p",
+					"text": "At test time, standard bagging averages predictions with the arithmetic mean, which is intractable over exponentially many masks. Instead, dropout uses the renormalized {{geomean|geometric mean}}, because for a single-layer softmax model $p(y \\mid v; \\theta) = \\mathrm{softmax}(v^{\\top} W + b)$ it collapses to one forward pass:"
+				},
+				{
+					"type": "eq",
+					"id": "dropout-geom"
+				},
+				{
+					"type": "p",
+					"text": "The paper states this weight-halving rule assuming independent $0.5$ drop masks on $v$ and an unmasked bias $b$, without writing out the short derivation. Why does it work? Because $\\log p$ is linear in the masked input $\\mu \\odot v$, averaging the log-probabilities over all masks simply replaces $\\mu$ with its expectation $\\frac{1}{2}$, turning $v^{\\top} W$ into $\\frac{1}{2} v^{\\top} W$ before renormalization."
+				},
+				{
+					"type": "example",
+					"title": "Exact geometric mean vs. weight halving (2 inputs, 4 masks)",
+					"steps": [
+						"Take input v = (2, 4), identity weight matrix W = I_2, and bias b = (0, 0) for two classes.",
+						"With uniform 50% dropout on v, the four masks (0,0), (1,0), (0,1), (1,1) give class probabilities (0.5000, 0.5000), (0.8808, 0.1192), (0.0180, 0.9820), and (0.1192, 0.8808).",
+						"Multiply class probabilities across the 4 masks, take the 4th root, and normalize: (0.268941, 0.731059).",
+						"Now skip sampling and run one pass with halved weights v^T (W/2) + b = (1, 2): softmax(1, 2) = (0.268941, 0.731059) — identical to all six digits!",
+						"By contrast, the arithmetic mean of the four sub-models is (0.379497, 0.620503), a different distribution."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Earlier dropout papers applied the exact same divide-by-2 shortcut to deep MLPs. In deep nonlinear networks, however, that shortcut is only an approximation whose accuracy had never been characterized."
+				}
+			]
+		},
+		{
+			"id": "description-of-maxout",
+			"title": "Description of maxout: learnable convex activations",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "A maxout unit computes k learned linear functions of its masked input and outputs the largest one, learning its own convex piecewise-linear activation shape rather than relying on a fixed curve.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A maxout network is a standard feedforward architecture (MLP or CNN) whose hidden layers use the {{maxout}} activation. Given a layer input $x \\in \\mathbb{R}^d$ (either raw input $v$ or a previous hidden layer), the layer computes $m \\cdot k$ {{affine}} scores:"
+				},
+				{
+					"type": "eq",
+					"id": "maxout-preact"
+				},
+				{
+					"type": "p",
+					"text": "Here $W \\in \\mathbb{R}^{d \\times m \\times k}$ and $b \\in \\mathbb{R}^{m \\times k}$ are learned parameters. Each of the $m$ output units then takes the maximum across its $k$ competing pieces:"
+				},
+				{
+					"type": "eq",
+					"id": "maxout-unit"
+				},
+				{
+					"type": "p",
+					"text": "In code (such as Exercise 1), you do not need a custom 3D loop. Pack all $m \\cdot k$ pieces into a single linear projection to shape $(N, m \\cdot k)$, reshape to $(N, m, k)$ so each unit's $k$ pieces sit together, and call max over the last axis."
+				},
+				{
+					"type": "p",
+					"text": "In a convolutional network, a maxout feature map applies {{crosschannel|cross-channel pooling}}: it computes $k$ spatial affine feature maps per output channel and takes the maximum across those $k$ channels at every spatial pixel, prior to any spatial max pooling."
+				},
+				{
+					"type": "example",
+					"title": "Convolutional maxout shape trace",
+					"steps": [
+						"Suppose a conv layer outputs 48 spatial feature maps of size 32 × 32, using pool size k = 3.",
+						"Reshape the channels into (16, 3) across each pixel: (N, 16, 3, 32, 32).",
+						"Take the maximum across axis 2 (the k = 3 channel group) to get 16 maxout feature maps: (N, 16, 32, 32).",
+						"Then apply 2 × 2 spatial max pooling to obtain (N, 16, 16, 16)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "When training with dropout, multiply the input $x$ elementwise by the dropout mask immediately BEFORE multiplying by $W$. Never drop individual pre-activations $z_{ij}$ inside the $\\max$ pool, because dropping pieces inside the pool randomly mutates the activation function itself."
+				},
+				{
+					"type": "p",
+					"text": "For any given input $x$, one piece achieves the maximum in each unit (ignoring zero-probability ties). Recording that winning index (computed in Exercise 2) explains both the unit's local linearity and its backward pass:"
+				},
+				{
+					"type": "eq",
+					"id": "maxout-argmax"
+				},
+				{
+					"type": "p",
+					"text": "During backpropagation, the gradient coming into $h_i(x)$ flows exclusively into the winning piece $j^*(i)$, while the other $k - 1$ pieces get zero gradient on that example. Notice that in NumPy or PyTorch, 0-based indexing gives $j^*(i) \\in [0, k - 1]$."
+				},
+				{
+					"type": "example",
+					"title": "Worked trace: maxout forward and argmax (d = 2, m = 2, k = 3)",
+					"steps": [
+						"Take input x = (1.0, −2.0) and zero biases b = 0.",
+						"Unit 0 has piece weight rows (1.5, −0.5), (−1.0, 0.0), and (0.4, −0.2), producing pre-activations z_0 = (2.5, −1.0, 0.8).",
+						"Unit 1 has piece weight rows (0.2, 0.3), (0.5, 0.3), and (−0.5, 0.1), producing pre-activations z_1 = (−0.4, −0.1, −0.7).",
+						"Taking max along axis k gives output h(x) = (2.5, −0.1) and 0-based winning indices j*(0) = 0, j*(1) = 1.",
+						"Notice unit 1: even though all three pieces are negative, piece 1 (−0.1) still wins and routes nonzero gradient back to weights (0.5, 0.3)."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Geometrically, the pointwise maximum of $k$ affine hyperplanes is always a {{convex}} {{pwl|piecewise-linear}} function. Because the hyperplanes are learned, maxout learns both the network weights and each unit's activation shape."
+				},
+				{
+					"type": "p",
+					"text": "In particular, standard {{relu|ReLU}} is just a $k = 2$ maxout unit with one piece free and the other fixed at zero (implemented in Exercise 3):"
+				},
+				{
+					"type": "eq",
+					"id": "relu-special"
+				},
+				{
+					"type": "p",
+					"text": "Choosing $k = 2$ with pieces $(+u, -u)$ gives the absolute value $|u| = \\max(u, -u)$. Choosing more pieces lets a maxout unit approximate smooth convex curves like $u^2$ arbitrarily well."
+				},
+				{
+					"type": "example",
+					"title": "Approximating u^2 on [−1, 1] with k = 3 tangent pieces",
+					"steps": [
+						"The tangent line to u^2 at u = a is 2au − a^2. Using tangents at a = −1, 0, and +1 gives three pieces: −2u − 1, 0, and 2u − 1.",
+						"At u = −1: max(1, 0, −3) = 1.00 (exact match to (−1)^2).",
+						"At u = −0.5: max(0, 0, −2) = 0.00 (vs 0.25, error 0.25).",
+						"At u = 0: max(−1, 0, −1) = 0.00; at u = +1: max(−3, 0, 1) = 1.00.",
+						"Adding two more tangents at a = ±0.5 (pieces −u − 0.25 and u − 0.25) raises k to 5 and cuts the worst error on [−1, 1] from 0.25 down to 0.0625."
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: Maxout implementing ReLU, absolute value, and approximating quadratic",
+					"text": "Three 2D plots for a 1D input. Left: two lines—one flat at zero and one sloping upward—produce a ReLU kink. Middle: two opposite slopes (+u and −u) meet at the origin to form |u|. Right: four tangent linear pieces form a convex envelope approximating a smooth parabola."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: Histogram of maxout activations",
+					"text": "A smooth, roughly bell-shaped distribution of maxout hidden-unit values spanning both negative and positive numbers rather than spiking at zero, showing that maxout representations are not sparse."
+				},
+				{
+					"type": "p",
+					"text": "The paper highlights how drastically maxout breaks with activation-function dogma:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Dense activations: unit outputs are not sparse (Figure 2), although gradients are sparse across pieces and dropout induces sparsity during training.",
+						"Unbounded above almost everywhere: saturation on one side is a measure-zero event, and units are not forced to be bounded below either.",
+						"Locally linear almost everywhere: instead of curved sigmoids or $\\tanh$, every piece is flat."
+					]
+				}
+			]
 		},
 		{
 			"id": "universal-approximator",
-			"title": "Theorem 4.3: Universal Approximation with Just Two Units",
-			"paragraphs": [
-				"Even though a single maxout unit can represent only convex functions, downstream linear weights carry both positive and negative signs. Section 4 proves mathematically that taking the difference g(v) = h_1(v) - h_2(v) between just two maxout units with sufficiently large pool size k can approximate any continuous function on a compact domain C in R^n arbitrarily well.",
-				"The proof combines Proposition 4.1 (every continuous piecewise-linear function splits into a difference of two convex piecewise-linear functions g_1 - g_2, where each convex piece is a finite maximum over affine functions) with Proposition 4.2 (continuous piecewise-linear functions are dense in C(C) by the Stone-Weierstrass lattice theorem).",
-				"Consequently, a maxout MLP with at least two hidden units per layer and a weighted output projection is a universal function approximator without needing smooth sigmoids or infinitely many hidden units—increasing k refines piecewise resolution directly inside each unit."
-			],
-			"equation": "universal-diff",
-			"callout": "Any continuous non-convex function decomposes into g(v) = h_1(v) - h_2(v): two maxout units of flexible k already suffice for universal approximation."
+			"title": "Maxout is a universal approximator",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Even though one maxout unit can only be convex, subtracting two maxout units with enough linear pieces can approximate any continuous function on a compact domain.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A single maxout unit can only represent convex functions, which might sound limiting. Yet an output layer can weight hidden units with both positive and negative signs, so a network with just two maxout hidden units can approximate any continuous function $f(v)$ on a compact domain $C \\subset \\mathbb{R}^n$, provided each unit can use arbitrarily many affine pieces $k$."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3: Universal approximation via two maxout units",
+					"text": "A small MLP diagram: input v feeds two maxout units h_1 (pooling z_1 pieces) and h_2 (pooling z_2 pieces), whose outputs combine with weights +1 and −1 into g = h_1 − h_2. Because h_1 and h_2 can approximate any two convex functions, their difference g can approximate any continuous function."
+				},
+				{
+					"type": "p",
+					"text": "The proof rests on two propositions. First, citing Theorem 2.1 of Wang (2004), any continuous {{pwl|piecewise-linear}} function $g(v)$ with $k$ locally affine regions on $\\mathbb{R}^n$ can be written as a difference of two convex piecewise-linear functions:"
+				},
+				{
+					"type": "eq",
+					"id": "pwl-diff"
+				},
+				{
+					"type": "p",
+					"text": "Second, by the Stone-Weierstrass approximation theorem, continuous piecewise-linear functions can approximate any continuous function on a compact domain $C$ arbitrarily closely:"
+				},
+				{
+					"type": "eq",
+					"id": "stone-approx"
+				},
+				{
+					"type": "p",
+					"text": "Combining these two facts proves the paper's Universal Approximator Theorem. Pick $g$ within $\\epsilon$ of $f$ on $C$ via Proposition 2, express $g = h_1 - h_2$ via Proposition 1, and realize $h_1$ and $h_2$ as two maxout units with sufficiently large $k$ ($k \\to \\infty$ as $\\epsilon \\to 0$)."
+				},
+				{
+					"type": "example",
+					"title": "Building a non-convex hat function from two convex maxout units",
+					"steps": [
+						"Target non-convex function: g(v) = max(0, 1 − |v|), a triangular bump peaking at 1 when v = 0 and dropping to 0 for |v| ≥ 1.",
+						"Set unit 1 (k = 3): h_1(v) = max(v, −v, 1) = max(|v|, 1). Set unit 2 (k = 2): h_2(v) = max(v, −v) = |v|.",
+						"Check v = 0: h_1(0) = 1, h_2(0) = 0, so h_1 − h_2 = 1.0.",
+						"Check v = ±0.5: h_1(±0.5) = 1, h_2(±0.5) = 0.5, so h_1 − h_2 = 0.5.",
+						"Check v = ±2: h_1(±2) = 2, h_2(±2) = 2, so h_1 − h_2 = 0.0 — matching g(v) = max(0, 1 − |v|) everywhere!"
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 4: Learned MNIST filters inside maxout units",
+					"text": "A grid of 28 × 28 greyscale stroke filters learned by a maxout MLP with dropout on MNIST. Each row shows the k filters pooled into a single maxout unit, often appearing as shifted or slightly rotated versions of the same stroke detector."
+				}
+			]
 		},
 		{
-			"id": "worked-example",
-			"title": "Worked Numeric Trace: Forward, Argmax, ReLU Encoding",
-			"paragraphs": [
-				"Suppose input x = [1.0, -2.0], output width m = 2, and piece count k = 3. The 6 affine rows for W are grouped into 2 sets of 3: unit 0 produces pre-activations z_0 = [2.5, -1.0, 0.8] and unit 1 produces z_1 = [-0.4, -0.1, -0.7].",
-				"Taking max along axis k yields h(x) = [2.5, -0.1] and winning argmax indices j*(0) = 0, j*(1) = 1. Notice unit 1 stays active with a linear slope along piece 1 even though all three of its pre-activations are negative—whereas a ReLU at -0.1 would clamp to 0 and erase its gradient.",
-				"During backpropagation, an upstream gradient [d_0, d_1] flows exclusively into W_{..., 0, 0} weighted by d_0 x and W_{..., 1, 1} weighted by d_1 x, leaving the four losing pieces untouched for this sample. Finally, reproducing ReLU on scalar v simply stacks weights [1.0, 0.0] and biases [0.0, 0.0] with k = 2 to evaluate max(1 * v + 0, 0 * v + 0) = max(v, 0)."
-			],
-			"equation": null,
-			"callout": "Even all-negative maxout units keep live gradients through their winning piece j*(i), preventing permanent collapse."
+			"id": "benchmark-results",
+			"title": "Benchmark results: overview and training protocol",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Maxout with dropout set new state-of-the-art error rates on all four benchmark datasets using momentum SGD, max-norm weight constraints, and careful validation-to-full-set retraining, with zero unsupervised pretraining.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates maxout + dropout on four image classification benchmarks (five evaluation categories total, since MNIST has both permutation-invariant and general categories) and sets a new state of the art on every one."
+				},
+				{
+					"type": "p",
+					"text": "Every experiment uses {{sgd|SGD}} with momentum, {{dropout}}, and a {{maxnorm|max-norm constraint}} on each unit's weight vector (Srebro and Shraibman, 2005), with no unsupervised pretraining."
+				},
+				{
+					"type": "p",
+					"text": "Because test sets are small or competition benchmarks expect using all labeled training data, the authors tune hyperparameters on a held-out validation split and then use dataset-specific rules for folding that validation split back in (detailed in each subsection below)."
+				}
+			]
 		},
 		{
-			"id": "filter-efficiency-and-saturation",
-			"title": "Why Dropout Kills ReLUs While Maxout Uses 2,398 / 2,400 Filters",
-			"paragraphs": [
-				"Section 8 probes optimization directly to explain maxout's gains over standard ReLU + dropout. First, Section 6's Figure 6 parameter-matched comparison on CIFAR-10 shows plain rectifiers require roughly k times as many filters and parameters to approach maxout when cross-channel pooling is absent.",
-				"On a challenging 2-layer convolutional SVHN stress test with k = 2 and only 16 kernels, rectifiers stall at 7.3% error versus 5.1% for maxout. Even starker, on deep narrow MLPs on MNIST (80 units per layer, k = 5), test error with ReLUs spikes catastrophically once depth reaches 6 or 7 layers while maxout continues training smoothly across deeper stacks.",
-				"Tracking {{dyingrelu}} rates in a convolutional net shows why: under plain SGD, fewer than 5% of rectifier activations clamp at zero, whereas under dropout that saturation jumps to 60%. On CIFAR-10, adding a constant zero candidate inside maxout cross-channel pools leaves 17.6% of layer-2 filters never firing on the validation set (worsening error from 1.04% to over 1.2% on MNIST and 39.2% unused filters in one variant), while unconstrained maxout kept 2,398 out of 2,400 filters actively winning at least once—with 1.4x higher unit output variance and 3.4x higher layer-1 gradient variance across dropout masks."
-			],
-			"equation": null,
-			"callout": "Including a constant zero branch during dropout lets noise push weights permanently below zero; keeping all k pieces learnable keeps 99.9% of filters alive."
+			"id": "mnist",
+			"title": "MNIST: permutation-invariant and convolutional",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "On raw MNIST digits, a two-layer maxout MLP hits 0.94% test error (best without generative pretraining) and a three-layer convolutional maxout network hits 0.45% (new non-augmented record).",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "MNIST contains $28 \\times 28$ greyscale images of handwritten digits 0–9, split into 60,000 training and 10,000 test examples, used with no preprocessing."
+				},
+				{
+					"type": "p",
+					"text": "In the permutation-invariant category, models may not exploit 2D pixel geometry. The authors train two densely connected maxout layers followed by softmax—matching Hinton et al. (2012) except for replacing the activation with maxout—regularized by dropout and max-norm constraints."
+				},
+				{
+					"type": "p",
+					"text": "Hyperparameters are tuned on the last 10,000 training examples. To use all 60,000 examples without overfitting, they record the training log-likelihood on the first 50,000 examples at best validation error, then keep training on all 60,000 until the validation fold's log-likelihood reaches that recorded value, yielding 0.94% test error."
+				},
+				{
+					"type": "table",
+					"caption": "Table 1: Permutation-invariant MNIST test misclassification rates",
+					"head": ["Method", "Test error"],
+					"rows": [
+						["Rectifier MLP + dropout (Srivastava, 2013)", "1.05%"],
+						["DBM (Salakhutdinov & Hinton, 2009)", "0.95%"],
+						["Maxout MLP + dropout (this paper)", "0.94%"],
+						["MP-DBM (Goodfellow et al., 2012)", "0.91%"],
+						["Deep Convex Network (Yu & Deng, 2011)", "0.83%"],
+						["Manifold Tangent Classifier (Dauphin et al., 2011)", "0.81%"],
+						["DBM + dropout (Hinton et al., 2012)", "0.79%"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Only methods regularized by modeling the input distribution (such as {{dbm|DBMs}} or manifold tangent classifiers) beat the 0.94% maxout MLP."
+				},
+				{
+					"type": "p",
+					"text": "When 2D structure is permitted (without data augmentation), a 3-layer convolutional maxout network with spatial max pooling on top of each maxout layer followed by a dense softmax layer achieves 0.45% test error, setting a new non-augmented record."
+				},
+				{
+					"type": "table",
+					"caption": "Table 2: General MNIST test error (excluding data augmentation)",
+					"head": ["Method", "Test error"],
+					"rows": [
+						["2-layer CNN + 2-layer NN (Jarrett et al., 2009)", "0.53%"],
+						["Stochastic pooling (Zeiler & Fergus, 2013)", "0.47%"],
+						["Conv. maxout + dropout (this paper)", "0.45%"]
+					]
+				}
+			]
 		},
 		{
-			"id": "benchmarks-and-setup",
-			"title": "Benchmarks: MNIST, CIFAR-10, CIFAR-100, and SVHN",
-			"paragraphs": [
-				"Every benchmark uses SGD with momentum, {{maxnorm}} column regularization, and dropout without unsupervised pretraining, validating hyperparameters on a held-out split before retraining on the full training set to match the training-set log-likelihood threshold reached when validation stopped improving.",
-				"On permutation-invariant MNIST (2 maxout layers, 50k train / 10k val), maxout achieves 0.94% test error—beating rectifier + dropout (1.05%) and prior Dropout + DBM/MLP records without pretraining. A 3-layer convolutional maxout net with spatial max pooling hits 0.45% test error on MNIST.",
-				"On CIFAR-10 preprocessed with global contrast normalization and {{zca}} whitening (3 conv maxout + 1 FC maxout + softmax), unaugmented test error drops from prior 14.98% down to 11.68% (13.2% before retraining on the 10k validation fold, with Figure 5 showing dropout cuts validation error by over 25%). Adding translation and horizontal flip augmentation reaches 9.35% (9.38% reported in Table 3).",
-				"On CIFAR-100 (same pipeline, k increased slightly), maxout sets 38.57% test error (41.48% prior to validation retrain). On SVHN (73,257 training + 531,131 extra images preprocessed with local contrast normalization, evaluated on 26,032 test digits), maxout improves error to 2.47%, setting new state-of-the-art records across all five benchmarks at publication."
-			],
-			"equation": null,
-			"callout": "Maxout beat every prior supervised method on MNIST, CIFAR-10, CIFAR-100, and SVHN in 2013 solely by matching piecewise-linear activations to dropout."
+			"id": "cifar-10",
+			"title": "CIFAR-10",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "With global contrast normalization and ZCA whitening, a three-layer convolutional plus one-layer dense maxout network drops CIFAR-10 error by over 2 points to 11.68% (and 9.35% / 9.38% with augmentation).",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "CIFAR-10 consists of $32 \\times 32$ color images across 10 classes (50,000 train, 10,000 test), preprocessed with {{gcn|global contrast normalization}} and {{zca|ZCA whitening}}."
+				},
+				{
+					"type": "p",
+					"text": "Unlike MNIST, continuing training on CIFAR-10 to match likelihood is impractical because the final learning rate is tiny and validation error is still high. Instead, the authors retrain from scratch on all 50,000 images and stop when the new training log-likelihood matches the cross-validated run's training log-likelihood."
+				},
+				{
+					"type": "p",
+					"text": "Their best model—three convolutional maxout layers, one fully connected maxout layer, and a softmax layer—reaches 11.68% test error (13.2% even without retraining on the validation fold), beating the prior 14.98% record by over two percentage points."
+				},
+				{
+					"type": "p",
+					"text": "Adding translations and horizontal reflections pushes test error down to 9.35% in the text (or 9.38% in Table 3); with augmentation, retrain likelihood never catches the validation run's likelihood, so they retrain for the same number of epochs."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Inconsistency in the paper: the body text of §5.2 reports 9.35% error with data augmentation, whereas Table 3 prints 9.38%. Both beat the prior augmented state of the art (9.50%)."
+				},
+				{
+					"type": "table",
+					"caption": "Table 3: CIFAR-10 test misclassification rates",
+					"head": ["Method", "Test error"],
+					"rows": [
+						["Stochastic pooling (Zeiler & Fergus, 2013)", "15.13%"],
+						["CNN + Spearmint (Snoek et al., 2012)", "14.98%"],
+						["Conv. maxout + dropout (this paper)", "11.68%"],
+						["CNN + Spearmint + data augmentation", "9.50%"],
+						["Conv. maxout + dropout + data augmentation", "9.38%"]
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 5: Dropout's effect on CIFAR-10 maxout validation error",
+					"text": "Training curves comparing a maxout network on CIFAR-10 with and without dropout. Adding dropout cuts validation error by more than 25%."
+				}
+			]
 		},
 		{
-			"id": "legacy-and-tradeoffs",
-			"title": "Tradeoffs and Evolution Into Modern MLPs",
-			"paragraphs": [
-				"The main cost of maxout is a k-fold multiplier in weights and MACs per output channel: outputting m channels requires storing and multiplying m * k filters before discarding (k - 1) / k of the values at the max step. Typical experiments choose small k = 2 to 5.",
-				"Later architectures retained maxout's core insight—piecewise linear channel gating without dead ReLUs—with lower overhead through Leaky ReLU, PReLU, ELU, GELU, and Swish/SwiGLU, while Highway/Residual connections solved deep gradient propagation directly without multiplying filter count by k.",
-				"Even so, maxout remains foundational in theoretical deep learning because its convex-piecewise formulation cleanly connects deep ReLU networks to tropical geometry, linear regions counting, and modern gated linear units (GLUs) in Transformer feed-forward blocks."
-			],
-			"equation": null,
-			"callout": "Whenever a modern Transformer swaps fixed ReLU for SwiGLU or GeGLU channel-wise multiplication, it echoes maxout's strategy of parameterizing activation shape across multiple parallel projections."
+			"id": "cifar-100",
+			"title": "CIFAR-100",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "Transferring CIFAR-10 hyperparameters directly to 100-class CIFAR-100 without tuning still yields 38.57% test error, nearly four percentage points ahead of the previous best.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "CIFAR-100 shares CIFAR-10's $32 \\times 32$ color format and 50,000/10,000 split, but spreads examples across 100 classes—leaving only one tenth as many labeled training images per class."
+				},
+				{
+					"type": "p",
+					"text": "Due to time limits, the authors did not run an extensive hyperparameter search on CIFAR-100 and simply reused the settings tuned for CIFAR-10. Even so, test error drops to 38.57% after retraining on the full training set (and 41.48% without training on the validation split), beating prior methods by nearly four points."
+				},
+				{
+					"type": "table",
+					"caption": "Table 4: CIFAR-100 test misclassification rates",
+					"head": ["Method", "Test error"],
+					"rows": [
+						["Learned pooling (Malinowski & Fritz, 2013)", "43.71%"],
+						["Stochastic pooling (Zeiler & Fergus, 2013)", "42.51%"],
+						["Conv. maxout + dropout (this paper)", "38.57%"]
+					]
+				}
+			]
+		},
+		{
+			"id": "svhn",
+			"title": "Street View House Numbers (SVHN)",
+			"ref": "§5.4",
+			"depth": 2,
+			"simple": "On 32 × 32 Google Street View digits preprocessed with local contrast normalization, a three-conv plus one-dense maxout network reaches 2.47% test error.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "SVHN format 2 consists of $32 \\times 32$ color house-number crops where the goal is to classify the center digit while ignoring flanking digits. There are 73,257 training digits, 26,032 test digits, and 531,131 slightly easier extra training digits."
+				},
+				{
+					"type": "p",
+					"text": "Following Sermanet et al. (2012), the validation set takes 400 examples per class from the training set and 200 per class from the extra set (6,000 validation images total), using all remaining train and extra images for training. Unlike MNIST and CIFAR, they do not train on the validation set at all, and apply {{lcn|local contrast normalization}} exactly like Zeiler and Fergus (2013)."
+				},
+				{
+					"type": "p",
+					"text": "Using three convolutional maxout layers, one dense maxout layer, and a softmax layer, maxout sets a new state of the art at 2.47% test error."
+				},
+				{
+					"type": "table",
+					"caption": "Table 5: SVHN test misclassification rates",
+					"head": ["Method", "Test error"],
+					"rows": [
+						["Sermanet et al. (2012)", "4.90%"],
+						["Stochastic pooling (Zeiler & Fergus, 2013)", "2.80%"],
+						["Rectifiers + dropout (Srivastava, 2013)", "2.78%"],
+						["Rectifiers + dropout + synthetic translation", "2.68%"],
+						["Conv. maxout + dropout (this paper)", "2.47%"]
+					]
+				}
+			]
+		},
+		{
+			"id": "comparison-to-rectifiers",
+			"title": "Comparison to rectifiers: controlling for preprocessing and size",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "Controlled CIFAR-10 cross-validation across four size-matched architectures shows that maxout genuinely outperforms ReLUs: rectifiers gain little from cross-channel pooling and need roughly k times as many units and parameters to catch up.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A fair skeptic might ask whether maxout's wins came from ZCA preprocessing or bigger models rather than the maxout activation itself. On MNIST there was no preprocessing and on SVHN preprocessing matched prior work, leaving CIFAR-10 as the crucial controlled testbed."
+				},
+				{
+					"type": "p",
+					"text": "The authors cross-validated 10 random momentum, learning-rate, and dropout-seed schedules across four architectures on CIFAR-10, stopping each run after 100 epochs without validation improvement:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Medium-sized maxout network (outputting $m$ units per layer from $m \\cdot k$ filters).",
+						"Rectifier network with cross-channel pooling, matching the maxout network's exact parameter count and output unit count.",
+						"Rectifier network without cross-channel pooling, matching only the output unit count $m$ (thus using fewer parameters).",
+						"Rectifier network without cross-channel pooling, expanded to $k \\cdot m$ output units (roughly $k\\times$ more parameters, memory, and runtime)."
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 6: Controlled CIFAR-10 validation curves across four architectures",
+					"text": "Four families of validation-error curves on CIFAR-10. Maxout clearly achieves the lowest validation error. Pooled rectifiers and same-unit unpooled rectifiers lag noticeably behind, while only the unpooled rectifier expanded by k× in units and parameters approaches maxout."
+				},
+				{
+					"type": "p",
+					"text": "While improved preprocessing and model size did help rectifiers beat the older state of the art, maxout still beat every rectifier variant clearly. Crucially, rectifier accuracy tracks output unit count (getting little benefit from cross-channel pooling), whereas maxout accuracy tracks filter count."
+				},
+				{
+					"type": "example",
+					"title": "Why expanding unpooled ReLUs by k inflates downstream layers",
+					"steps": [
+						"Suppose layer 1 takes d_in = 64 features and layer 2 maps to 10 classes, with k = 4 and m = 128 maxout units.",
+						"Maxout (and pooled ReLU): layer 1 has 64 × 128 × 4 = 32,768 weights (+ 512 biases), outputs 128 units, and layer 2 has 128 × 10 = 1,280 weights (+ 10 biases): 34,570 parameters total.",
+						"Unpooled ReLU with m = 128: layer 1 has 64 × 128 = 8,192 weights (+ 128 biases) and layer 2 has 1,280 weights (+ 10): 9,610 parameters total.",
+						"Unpooled ReLU with k·m = 512 units: layer 1 has 64 × 512 = 32,768 weights (+ 512), AND layer 2 now receives 512 inputs instead of 128, multiplying layer 2 weights by 4× to 5,120 (38,410 total; for a 512-wide hidden layer 2, weights jump even more sharply)."
+					]
+				}
+			]
+		},
+		{
+			"id": "model-averaging",
+			"title": "Model averaging: why dropout loves local linearity",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Dropout's weight-halving shortcut remains exact in multi-layer networks that stay locally linear across dropout masks, which is why maxout matches sampled geometric means much more closely than curved tanh units.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Now the paper turns from benchmarking to mechanism, starting with model averaging. Extending Hinton and colleagues' single-layer observation, Goodfellow and co-authors note that weight halving stays exact even across multiple linear layers."
+				},
+				{
+					"type": "p",
+					"text": "Although multiplying several linear matrices has no greater representational power than one matrix, it changes the inductive bias—and more importantly, it implies dropout performs exact model averaging in any deep network that behaves linearly across the perturbations caused by different dropout masks."
+				},
+				{
+					"type": "p",
+					"text": "Why would maxout stay locally linear across masks? Because dropout forces every sub-model to predict the right label, training encourages each maxout unit to keep roughly the same activation regardless of which inputs are dropped—meaning the identity of the winning piece $j^*(i)$ changes rarely as the mask varies."
+				},
+				{
+					"type": "p",
+					"text": "By contrast, traditional activations like $\\tanh$ and sigmoid curve everywhere, breaking the geometric-mean identity."
+				},
+				{
+					"type": "example",
+					"title": "Curvature breaks weight-halving: linear vs. tanh",
+					"steps": [
+						"Suppose a scalar hidden pre-activation receives input v = 2.0 with a single 50% dropout mask in {0, 1}, so masked inputs are 0 and 2.",
+						"For a locally linear piece h(x) = x: average output across masks is (0 + 2) / 2 = 1.0, matching the halved-weight pass h(2 / 2) = 1.0 exactly.",
+						"For h(x) = tanh(x): tanh(0) = 0 and tanh(2) = 0.9640, so the mask average is 0.4820, whereas the halved-weight pass gives tanh(1) = 0.7616 — a 58% overestimate!"
+					]
+				},
+				{
+					"type": "p",
+					"text": "To test this in real deep networks, they compared the best dropout-trained MNIST maxout model against a dropout-trained $\\tanh$ network by sampling $M$ random dropout masks, taking the geometric mean of their predicted distributions $P$, and comparing it to the fast weight-halving prediction $Q$ via test error and {{kldiv|KL divergence}}:"
+				},
+				{
+					"type": "eq",
+					"id": "kl-div"
+				},
+				{
+					"type": "example",
+					"title": "Reading KL divergence values",
+					"steps": [
+						"Take a two-class target distribution P = (0.70, 0.30).",
+						"A close approximation Q_1 = (0.68, 0.32) gives D_KL(P || Q_1) = 0.70·ln(0.70/0.68) + 0.30·ln(0.30/0.32) ≈ 0.0009.",
+						"A poor approximation Q_2 = (0.50, 0.50) gives D_KL(P || Q_2) ≈ 0.0823, roughly 90 times larger."
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 7: Test error of sampled geometric means vs. weight halving on MNIST",
+					"text": "As the number of sampled sub-models increases along the horizontal axis, the test error of their geometric mean steadily approaches the horizontal line of the single weight-halved pass. The paper notes that the correspondence is clearer for maxout, and that the weight-halved prediction still obtains the best test error."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 8: KL divergence between sampled geometric mean and weight halving",
+					"text": "KL divergence between the weight-halved prediction and the geometric mean of sampled sub-models drops monotonically as sample count grows, and sits consistently lower for maxout units than for tanh units—showing dropout really approximates geometric-mean model averaging in deep maxout nets."
+				}
+			]
+		},
+		{
+			"id": "optimization",
+			"title": "Optimization: why dropping the constant zero matters",
+			"ref": "§8",
+			"depth": 1,
+			"simple": "Cross-channel pooled ReLUs are just maxout with an extra constant 0 in the pool—so they share maxout's local linearity—yet removing that constant 0 makes dropout optimization far easier.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Sharp readers will notice that Section 7's local-linearity argument applies equally well to {{relu|rectified linear units}} and cross-channel max-pooled ReLUs. Why then did maxout beat pooled rectifiers so handily in Section 6?"
+				},
+				{
+					"type": "p",
+					"text": "The only difference between maxout and cross-channel max pooling over ReLUs is whether a constant $0$ is included inside the $\\max$: $\\max(0, z_{i1}, \\dots, z_{ik})$ versus $\\max(z_{i1}, \\dots, z_{ik})$."
+				},
+				{
+					"type": "p",
+					"text": "That seemingly tiny difference transforms optimization under dropout. On MNIST, the paper's best maxout MLP achieves 1.04% validation error; adding a constant $0$ into each pool pushes validation error above 1.2%."
+				}
+			]
+		},
+		{
+			"id": "optimization-experiments",
+			"title": "Optimization experiments: small models and deep narrow stacks",
+			"ref": "§8.1",
+			"depth": 2,
+			"simple": "Stress-testing training error on a tiny SVHN CNN and on deep narrow MNIST MLPs shows that pooled rectifiers stall or collapse around layer 6 or 7, while maxout keeps optimizing cleanly.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To prove the gain is genuine optimization (fitting the training set) rather than just regularization, the authors ran two stress tests comparing maxout against cross-channel pooled rectifiers under dropout."
+				},
+				{
+					"type": "table",
+					"caption": "Optimization stress tests: maxout vs. cross-channel pooled rectifiers",
+					"head": ["Stress test", "Pooled rectifiers", "Maxout"],
+					"rows": [
+						[
+							"Small CNN on ~600k SVHN (2 conv layers, k=2, 16 kernels)",
+							"Stuck at 7.3% train error",
+							"Reaches 5.1% train error"
+						],
+						[
+							"Deep narrow MNIST MLPs (80 units/layer, k=5)",
+							"Degrades noticeably at 6 layers, dramatically at 7",
+							"Degrades gracefully with depth"
+						]
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 9: Depth scaling of narrow 80-unit MLPs on MNIST",
+					"text": "Error curves as depth increases for narrow MNIST MLPs (80 units per layer, k = 5) trained with dropout. Maxout degrades smoothly as layers are added, whereas cross-channel pooled rectifiers spike sharply at depth 6 and 7."
+				}
+			]
+		},
+		{
+			"id": "saturation",
+			"title": "Saturation: dead rectifiers under dropout",
+			"ref": "§8.2",
+			"depth": 2,
+			"simple": "Dropout's large noisy updates push 60% of ReLU activations to zero—where zero gradient traps filters permanently—whereas maxout units have no constant zero and keep 2,398 of 2,400 filters active.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Why does dropout hurt rectifiers so much more than plain SGD does? Under small-step SGD, rectifier units saturate at $0$ less than 5% of the time; under dropout's large noisy steps, saturation climbs from near zero at initialization up to 60%."
+				},
+				{
+					"type": "p",
+					"text": "Once the constant $0$ wins inside $\\max(0, z)$, its derivative with respect to all weights is zero, blocking gradient flow so the unit struggles to escape. By contrast, even if a maxout unit outputs a negative value or passes through $0$, that value comes from a learned linear piece $z_{ij^*}$ whose gradient $x$ is nonzero, allowing training to steer negative pieces back up."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 10: Sign-switching rates under dropout training",
+					"text": "Transition rates over training epochs: rectifier units switch from positive to zero noticeably more often than from zero back to positive, accumulating dead zeros. Maxout units flip between positive and negative values at roughly equal rates in both directions."
+				},
+				{
+					"type": "p",
+					"text": "To measure wasted capacity directly, they trained two 2-hidden-layer MNIST MLPs with 1,200 filters per layer pooled in groups of $k = 5$ (240 units per layer, 2,400 filters total). Including a constant $0$ in the pool left 17.6% and 39.2% of filters unused (the constant 0 was usually the maximum instead), whereas maxout actively used 2,398 out of 2,400 filters (99.92%)."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Paper typo in §8.2: the LaTeX source states '17.6% of the filters in the second layer and 39.2% of the filters in the second layer', repeating 'second layer' twice when reporting the two layers of the 2-hidden-layer MLP (about 211 and 470 filters out of 1,200 respectively). It also omits a period before 'Units that take on negative activations...'."
+				}
+			]
+		},
+		{
+			"id": "lower-layer-gradients",
+			"title": "Lower layer gradients and bagging",
+			"ref": "§8.3",
+			"depth": 2,
+			"simple": "Maxout preserves mask-dependent gradient diversity all the way down to layer 1—with 3.4× higher gradient variance than rectifiers—so lower layers still receive bagging-style training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For dropout to act like {{bagging}} rather than plain SGD, the gradient on a fixed training batch must change substantially when the dropout mask changes. If the gradient barely depends on the mask, dropout collapses toward ordinary SGD."
+				},
+				{
+					"type": "p",
+					"text": "Monitoring gradient variance across random dropout masks on fixed data in two MNIST MLPs confirms this hypothesis. Compared to pooled rectifiers, maxout's gradient variance is $1.4\\times$ larger on output-layer weights and $3.4\\times$ larger on first-layer weights."
+				},
+				{
+					"type": "p",
+					"text": "Combined with the depth experiment in Section 8.1, this shows that zero-{{saturation|saturated}} rectifiers choke off mask-dependent signal on its way down, leaving lower layers to behave like regular SGD while maxout delivers rich bagging updates all the way to the bottom."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion: co-designing architectures for model averaging",
+			"ref": "§9",
+			"depth": 1,
+			"simple": "Maxout pairs universal approximation and clean geometric-mean averaging with dead-unit-free optimization under dropout, motivating future architectures built explicitly for approximate model averaging.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes by tying together its theoretical and empirical findings: maxout is a simple activation co-designed with dropout, proven to be a universal approximator with two units, and empirically shown to improve both deep geometric-mean model averaging (over $\\tanh$) and optimization (over pooled rectifiers)."
+				},
+				{
+					"type": "p",
+					"text": "Note that the conclusion refers to state-of-the-art performance on five benchmark tasks while the abstract says four datasets (MNIST, CIFAR-10, CIFAR-100, SVHN); the fifth task is presumably the second MNIST setting (permutation-invariant versus convolutional), though the paper does not say so."
+				},
+				{
+					"type": "p",
+					"text": "The authors close with a broader lesson: rather than treating model-averaging approximations as post-hoc regularizers, future models should be explicitly designed to cooperate with inexpensive model-averaging techniques."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Trade-off and legacy (general context, not from the paper): maxout multiplies linear weights and compute by k per unit, so later architectures often kept maxout's non-zero gradient insight at lower parameter cost via Leaky ReLU, PReLU, and GELU, or reused multi-branch linear gating in modern Transformer GLU blocks."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one maxout layer forward and backward, step by step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "A complete pass through a maxout layer—from input dropout masking and linear projection through reshaping, max/argmax pooling, and sparse piece-level backpropagation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the complete execution of a maxout layer for a mini-batch of $N$ inputs of dimension $d$, output width $m$, and pool size $k$:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Apply the binary dropout mask $\\mu$ elementwise to input $x$ of shape $(N, d)$ BEFORE any weight multiplication (at test time, skip masking and halve weights).",
+						"Project $x$ through all $m \\cdot k$ affine pieces in one matrix multiply plus bias: $z = x W + b$, giving shape $(N, m \\cdot k)$ (in row-weight layouts like Exercise 1, $W$ has $m \\cdot k$ rows).",
+						"Reshape $z$ to $(N, m, k)$ so each output unit's $k$ adjacent pieces sit along the last axis.",
+						"Take the maximum across the last axis (axis = −1) to produce output $h(x)$ of shape $(N, m)$; in a CNN, pool across $k$ spatial feature maps per channel at each $(r, c)$ pixel before spatial pooling.",
+						"Record the winning index $j^*(i) = \\arg\\max_{j} z_{ij}$ along the last axis (axis = −1), giving integer indices in $[0, k-1]$ of shape $(N, m)$.",
+						"During backpropagation, route each unit's incoming gradient strictly through its winning piece $j^*(i)$—leaving the other $k-1$ pieces untouched on that example while never clamping to a constant zero.",
+						"Repeat across layers, keeping each sub-network locally linear across dropout masks so test-time weight halving closely matches geometric-mean bagging."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The three coding exercises map directly to this pipeline: Exercise 1 builds steps 2–4 (maxout_forward), Exercise 2 isolates step 5 (maxout_argmax), and Exercise 3 verifies that stacking x and an all-zero array along a new last axis with max recovers ReLU exactly."
+				}
+			]
 		}
 	]
 }
