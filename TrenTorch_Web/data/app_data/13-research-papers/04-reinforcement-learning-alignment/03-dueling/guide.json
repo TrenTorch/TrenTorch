@@ -1,164 +1,888 @@
 {
-	"readMinutes": 15,
-	"level": "Intermediate",
-	"summary": "Splitting the Q-network into a state-value stream and an advantage stream lets it learn which states matter without learning every action.",
-	"problem": "Many states do not need a precise value for every action.",
-	"idea": "Output V(s) and A(s,a) separately and combine them with the mean advantage subtracted.",
-	"result": "Faster learning and better Atari scores, especially with many similar actions.",
+	"readMinutes": 28,
+	"level": "Advanced",
+	"summary": "The dueling network splits a Q-network into a state-value stream and an action-advantage stream, so the value of a state is learned from every action, and it improves Atari results on top of Double DQN and prioritised replay.",
+	"problem": "Deep Q-networks learn a separate value for every action, even in states where the choice of action hardly matters, and they learn the shared state value only slowly.",
+	"idea": "Use two streams on top of the same convolutional features, one for the state value V and one for the advantage A, then combine them with the mean of the advantages subtracted to keep the decomposition unique.",
+	"result": "Over 57 games with 30 no-op starts, prioritised dueling reaches a median of 172.1 percent of human performance, against 123.7 percent for the prioritised single-stream baseline.",
 	"prerequisites": [
 		{
-			"id": "qv",
-			"title": "Q, V and advantage",
-			"revision": "V(s) is the value of a state, Q(s,a) the value of an action in it. The advantage A = Q - V says how much better one action is than average."
+			"id": "qlearning",
+			"title": "Q-learning and Q-functions",
+			"revision": "A Q-function gives the expected return after taking an action in a state. Q-learning learns it by moving estimates toward a one-step target.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
 			"id": "dqn",
-			"title": "Deep Q-networks",
-			"revision": "A network maps a state to one Q-value per action and is trained on bootstrapped targets."
+			"title": "Deep Q-Network (DQN)",
+			"revision": "DQN is a convolutional Q-network trained with experience replay and a target network. The paper keeps its convolutional front end and replaces the single output stream.",
+			"context": null,
+			"sectionId": "dqn-background"
 		},
 		{
-			"id": "shared",
-			"title": "Shared layers and heads",
-			"revision": "Early layers can be shared while later layers (heads) specialise. Each head gets its own gradient signal."
+			"id": "ddqn",
+			"title": "Double DQN",
+			"revision": "Double DQN uses the online network to choose the next action and the target network to value it. The paper trains its dueling network with this target, which is equation 5 in this guide.",
+			"context": null,
+			"sectionId": "ddqn-background"
+		},
+		{
+			"id": "advantage",
+			"title": "Advantage function",
+			"revision": "The advantage of an action is its Q-value minus the state's value. It tells you how much better an action is than the average action in that state.",
+			"context": null,
+			"sectionId": "dueling-arch"
 		}
 	],
 	"glossary": {
-		"qvalue": {
-			"term": "Q-value",
+		"dueling": {
+			"term": "Dueling network",
 			"abbr": null,
-			"definition": "The expected return from taking a given action in a given state and acting well afterwards.",
-			"why": null
+			"definition": "A Q-network with two output streams, one for state value and one for advantages, that are combined into action values.",
+			"why": "The architecture this paper proposes."
 		},
-		"valuefn": {
-			"term": "Value function",
+		"vfun": {
+			"term": "State-value function",
 			"abbr": null,
-			"definition": "The expected return from a state if the agent keeps following its policy.",
-			"why": "Learned by the other stream and shared across all actions."
+			"definition": "The expected return from a state when following a policy, averaged over the actions it takes.",
+			"why": "The quantity the value stream learns."
 		},
-		"advantage": {
-			"term": "Advantage",
+		"advfun": {
+			"term": "Advantage function",
+			"abbr": "Advantage",
+			"definition": "The Q-value of an action minus the state value. It is zero on average over the policy's actions.",
+			"why": "The quantity the advantage stream learns."
+		},
+		"qfun": {
+			"term": "Action-value function",
 			"abbr": null,
-			"definition": "How much better an action is than the average action in that state.",
-			"why": "Learned by its own output stream."
-		},
-		"cnn": {
-			"term": "Convolutional network",
-			"abbr": "CNN",
-			"definition": "A network that slides small filters over an image, well suited to reading pixels.",
-			"why": null
-		},
-		"bootstrap": {
-			"term": "Bootstrapping",
-			"abbr": null,
-			"definition": "Building a target from your own current estimate of a later state instead of waiting for the real outcome.",
-			"why": null
-		},
-		"replay": {
-			"term": "Experience replay",
-			"abbr": null,
-			"definition": "A memory of past transitions from which random mini-batches are drawn, breaking the order of the data.",
-			"why": null
-		},
-		"stream": {
-			"term": "Stream",
-			"abbr": null,
-			"definition": "A separate branch of the network that ends in its own output.",
-			"why": null
+			"definition": "The expected return after taking a specific action in a state.",
+			"why": "The output the agent uses to pick actions."
 		},
 		"ident": {
 			"term": "Identifiability",
 			"abbr": null,
-			"definition": "Whether the pieces of a model can be told apart from the data alone. Here V and A cannot be separated without a constraint.",
-			"why": "Why the mean advantage is subtracted."
+			"definition": "Whether a pair of learned quantities can be recovered uniquely from their sum. Here V and A can trade a constant.",
+			"why": "The problem the mean-subtraction fixes."
+		},
+		"aggregation": {
+			"term": "Aggregating module",
+			"abbr": null,
+			"definition": "The fixed layer that combines the two streams into one Q-value per action.",
+			"why": "Equation 8 is the module the paper uses."
+		},
+		"saliency": {
+			"term": "Saliency map",
+			"abbr": null,
+			"definition": "A picture of how strongly each input pixel affects an output, computed from the gradient of that output.",
+			"why": "Used to show what each stream looks at."
+		},
+		"prioritized": {
+			"term": "Prioritised experience replay",
+			"abbr": null,
+			"definition": "A replay memory that samples transitions with large TD error more often than others.",
+			"why": "Added to the dueling network in the final experiment."
+		},
+		"rankbased": {
+			"term": "Rank-based prioritisation",
+			"abbr": null,
+			"definition": "Prioritised sampling by the rank of each transition's TD error rather than its raw size.",
+			"why": "The variant the paper picked."
+		},
+		"expsarsa": {
+			"term": "Expected SARSA",
+			"abbr": null,
+			"definition": "A TD method whose target averages the next-state values over the policy instead of sampling one next action.",
+			"why": "The update used in the corridor experiment."
+		},
+		"corridor": {
+			"term": "Corridor environment",
+			"abbr": null,
+			"definition": "A small grid of three connected corridors with two reward states, used to test value estimates exactly.",
+			"why": "The paper's policy-evaluation test bed."
+		},
+		"noop": {
+			"term": "No-op action",
+			"abbr": null,
+			"definition": "An action that does nothing in the game. The paper adds these to the corridor to make more actions.",
+			"why": "Also used as up to 30 random starting moves in Atari."
+		},
+		"humanstarts": {
+			"term": "Human starts",
+			"abbr": null,
+			"definition": "Evaluation episodes that start from points taken from a human expert's play.",
+			"why": "The harder robustness test."
+		},
+		"improve": {
+			"term": "Relative improvement",
+			"abbr": null,
+			"definition": "The score difference from a baseline, divided by the larger of the human and baseline scores minus random.",
+			"why": "The paper's per-game comparison measure."
+		},
+		"gradclip": {
+			"term": "Gradient clipping",
+			"abbr": null,
+			"definition": "Rescaling the gradient so its norm does not exceed a threshold.",
+			"why": "Set to 10 for every new agent."
+		},
+		"ddqn_alg": {
+			"term": "Double DQN",
+			"abbr": null,
+			"definition": "DQN with the target changed so that the online network chooses the action and the target network values it.",
+			"why": "The training algorithm used throughout."
+		},
+		"atari": {
+			"term": "Arcade Learning Environment",
+			"abbr": "ALE",
+			"definition": "An emulator that runs 57 Atari 2600 games for agents to learn from pixels and scores.",
+			"why": "The benchmark for the main results."
+		},
+		"sota": {
+			"term": "State of the art",
+			"abbr": null,
+			"definition": "The best published result on a benchmark at the time.",
+			"why": "The paper claims new state-of-the-art results."
 		}
 	},
 	"symbols": {
-		"q": {
-			"name": "Q-value",
-			"tex": "Q(s,a)",
-			"meaning": "Value of action a in state s.",
-			"shape": "scalar per action",
-			"analogy": "Score of each move."
+		"Q": {
+			"name": "Q: action value",
+			"tex": "Q",
+			"meaning": "The value of taking an action in a state, from the dueling network's output.",
+			"shape": "scalar per (s, a)",
+			"analogy": "The score you expect from a move."
 		},
-		"v": {
-			"name": "State value",
-			"tex": "V(s)",
-			"meaning": "How good the situation is, whatever you do.",
-			"shape": "scalar",
-			"analogy": "How good the position is."
+		"V": {
+			"name": "V: state value",
+			"tex": "V",
+			"meaning": "The value of a state, from the value stream.",
+			"shape": "scalar per s",
+			"analogy": "How good the position is, whatever you do next."
 		},
-		"a": {
-			"name": "Advantage",
-			"tex": "A(s,a)",
-			"meaning": "Extra value of action a over the typical one.",
-			"shape": "scalar per action",
-			"analogy": "How much this move beats the average move."
+		"Adv": {
+			"name": "A: advantage",
+			"tex": "A",
+			"meaning": "How much better an action is than the average in that state, from the advantage stream.",
+			"shape": "one per action",
+			"analogy": "How much a move beats the average move."
 		},
-		"n": {
-			"name": "Number of actions",
-			"tex": "|\\mathcal{A}|",
-			"meaning": "How many actions are available.",
-			"shape": "integer",
-			"analogy": "Menu size."
-		},
-		"th": {
-			"name": "Shared weights",
-			"tex": "\\theta",
-			"meaning": "Convolutional layers feeding both streams.",
+		"alphaP": {
+			"name": "α: advantage-stream weights",
+			"tex": "\\alpha",
+			"meaning": "The parameters of the advantage stream.",
 			"shape": "vector",
-			"analogy": "Shared eyes."
+			"analogy": "The settings of the advantage branch."
+		},
+		"betaP": {
+			"name": "β: value-stream weights",
+			"tex": "\\beta",
+			"meaning": "The parameters of the value stream.",
+			"shape": "vector",
+			"analogy": "The settings of the value branch."
+		},
+		"theta": {
+			"name": "θ: shared weights",
+			"tex": "\\theta",
+			"meaning": "The parameters of the shared convolutional layers.",
+			"shape": "vector",
+			"analogy": "The shared front end that both branches read."
+		},
+		"thetaminus": {
+			"name": "θ⁻: target weights",
+			"tex": "\\theta^-",
+			"meaning": "The target network's parameters, copied every N steps.",
+			"shape": "vector",
+			"analogy": "A frozen snapshot used for the target."
+		},
+		"y": {
+			"name": "y: DQN target",
+			"tex": "y",
+			"meaning": "The target value used by DQN.",
+			"shape": "scalar",
+			"analogy": "The DQN answer you aim at."
+		},
+		"yd": {
+			"name": "y^DDQN: Double DQN target",
+			"tex": "y^{DDQN}",
+			"meaning": "The Double DQN target.",
+			"shape": "scalar",
+			"analogy": "The Double DQN answer you aim at."
+		},
+		"L": {
+			"name": "L: loss",
+			"tex": "L",
+			"meaning": "The squared error that is minimised.",
+			"shape": "scalar",
+			"analogy": "How wrong the guess is, squared."
+		},
+		"r": {
+			"name": "r: reward",
+			"tex": "r",
+			"meaning": "The reward after a step.",
+			"shape": "scalar",
+			"analogy": "The points just earned."
+		},
+		"gamma": {
+			"name": "γ: discount",
+			"tex": "\\gamma",
+			"meaning": "The discount factor on future rewards.",
+			"shape": "scalar in [0, 1]",
+			"analogy": "How much the future counts."
 		}
 	},
 	"equations": {
-		"duel": {
+		"qv": {
 			"number": 1,
-			"caption": "Dueling aggregation",
-			"tex": "\\htmlClass{s-q}{Q(s,a)}=\\htmlClass{s-v}{V(s)}+\\Big(\\htmlClass{s-a}{A(s,a)}-\\frac{1}{\\htmlClass{s-n}{|\\mathcal{A}|}}\\sum_{a'}A(s,a')\\Big)",
-			"plain": "The Q-value is the state value plus each action's advantage measured against the average advantage.",
-			"symbols": ["q", "v", "a", "n"],
-			"inPaper": "Without the subtraction, V and A could trade a constant back and forth and the split would mean nothing. Centering the advantage pins V down as the average-action value, and the paper found it more stable than subtracting the maximum."
+			"caption": "Action value and state value of a policy",
+			"tex": "\\htmlClass{s-Q}{Q}^{\\pi}(s,a) = \\mathbb{E}\\big[R_t \\mid s_t = s,\\, a_t = a,\\, \\pi\\big], \\qquad \\htmlClass{s-V}{V}^{\\pi}(s) = \\mathbb{E}_{a\\sim\\pi(s)}\\big[\\htmlClass{s-Q}{Q}^{\\pi}(s,a)\\big]",
+			"plain": "The action value is the expected return after an action. The state value averages the action values over the policy.",
+			"symbols": ["Q", "V"],
+			"inPaper": "Defines the two quantities the paper separates. The advantage in the next equation is built from them."
+		},
+		"adv": {
+			"number": 2,
+			"caption": "Advantage function",
+			"tex": "\\htmlClass{s-Adv}{A}^{\\pi}(s,a) = \\htmlClass{s-Q}{Q}^{\\pi}(s,a) - \\htmlClass{s-V}{V}^{\\pi}(s)",
+			"plain": "The advantage is the action value minus the state value.",
+			"symbols": ["Adv", "Q", "V"],
+			"inPaper": "Relative measure of each action. The paper notes that its average under the policy is zero."
+		},
+		"bell": {
+			"number": 3,
+			"caption": "Bellman optimality for Q*",
+			"tex": "\\htmlClass{s-Q}{Q^*}(s,a) = \\mathbb{E}_{s'}\\Big[\\htmlClass{s-r}{r} + \\htmlClass{s-gamma}{\\gamma} \\max_{a'} \\htmlClass{s-Q}{Q^*}(s',a') \\,\\Big|\\, s,a\\Big]",
+			"plain": "The best value of an action is the reward plus the discounted best value of the next state, on average.",
+			"symbols": ["Q", "r", "gamma"],
+			"inPaper": "The optimal-value identity that DQN's target approximates. The paper restates it as background for the DQN loss."
+		},
+		"loss": {
+			"number": 4,
+			"caption": "DQN loss",
+			"tex": "\\htmlClass{s-L}{L}_i(\\htmlClass{s-theta}{\\theta}_i) = \\mathbb{E}\\Big[\\big(\\htmlClass{s-y}{y}_i - \\htmlClass{s-Q}{Q}(s,a;\\htmlClass{s-theta}{\\theta}_i)\\big)^2\\Big], \\qquad \\htmlClass{s-y}{y}_i = \\htmlClass{s-r}{r} + \\htmlClass{s-gamma}{\\gamma} \\max_{a'} \\htmlClass{s-Q}{Q}(s',a';\\htmlClass{s-thetaminus}{\\theta^-})",
+			"plain": "The network is trained to match a target built from the reward and the frozen target network.",
+			"symbols": ["L", "theta", "y", "Q", "r", "gamma", "thetaminus"],
+			"inPaper": "The DQN loss the paper starts from. The dueling network only changes the function Q, not this loss."
+		},
+		"ddqn": {
+			"number": 5,
+			"caption": "Double DQN target",
+			"tex": "\\htmlClass{s-yd}{y^{\\text{DDQN}}_i} = \\htmlClass{s-r}{r} + \\htmlClass{s-gamma}{\\gamma}\\, \\htmlClass{s-Q}{Q}\\big(s',\\, \\argmax_{a'} \\htmlClass{s-Q}{Q}(s',a';\\htmlClass{s-theta}{\\theta}_i);\\, \\htmlClass{s-thetaminus}{\\theta^-}\\big)",
+			"plain": "The online network picks the next action, and the frozen network gives it a value.",
+			"symbols": ["yd", "r", "gamma", "Q", "theta", "thetaminus"],
+			"inPaper": "The training target of the paper's experiments. The paper says it is the only change to the target, and the dueling network is used with it."
+		},
+		"combo1": {
+			"number": 6,
+			"caption": "Naive aggregation (not used)",
+			"tex": "\\htmlClass{s-Q}{Q}(s,a;\\htmlClass{s-theta}{\\theta},\\htmlClass{s-alphaP}{\\alpha},\\htmlClass{s-betaP}{\\beta}) = \\htmlClass{s-V}{V}(s;\\htmlClass{s-theta}{\\theta},\\htmlClass{s-betaP}{\\beta}) + \\htmlClass{s-Adv}{A}(s,a;\\htmlClass{s-theta}{\\theta},\\htmlClass{s-alphaP}{\\alpha})",
+			"plain": "Add the value and the advantage directly to get the action value.",
+			"symbols": ["Q", "alphaP", "betaP", "theta", "V", "Adv"],
+			"inPaper": "The obvious way to combine the streams. The paper shows it is not identifiable, and that it performs poorly in practice."
+		},
+		"combo3": {
+			"number": 7,
+			"caption": "Max-subtracted aggregation",
+			"tex": "\\htmlClass{s-Q}{Q}(s,a;\\htmlClass{s-theta}{\\theta},\\htmlClass{s-alphaP}{\\alpha},\\htmlClass{s-betaP}{\\beta}) = \\htmlClass{s-V}{V}(s;\\htmlClass{s-theta}{\\theta},\\htmlClass{s-betaP}{\\beta}) + \\Big(\\htmlClass{s-Adv}{A}(s,a;\\htmlClass{s-theta}{\\theta},\\htmlClass{s-alphaP}{\\alpha}) - \\max_{a'} \\htmlClass{s-Adv}{A}(s,a';\\htmlClass{s-theta}{\\theta},\\htmlClass{s-alphaP}{\\alpha})\\Big)",
+			"plain": "Subtract the largest advantage, so the best action's value equals V exactly.",
+			"symbols": ["Q", "alphaP", "betaP", "theta", "V", "Adv"],
+			"inPaper": "Makes the decomposition unique. The paper reports a softmax variant gave similar results, but it uses the mean version in equation 8."
+		},
+		"combo2": {
+			"number": 8,
+			"caption": "Mean-subtracted aggregation (used)",
+			"tex": "\\htmlClass{s-Q}{Q}(s,a;\\htmlClass{s-theta}{\\theta},\\htmlClass{s-alphaP}{\\alpha},\\htmlClass{s-betaP}{\\beta}) = \\htmlClass{s-V}{V}(s;\\htmlClass{s-theta}{\\theta},\\htmlClass{s-betaP}{\\beta}) + \\Big(\\htmlClass{s-Adv}{A}(s,a;\\htmlClass{s-theta}{\\theta},\\htmlClass{s-alphaP}{\\alpha}) - \\frac{1}{|\\mathcal{A}|}\\sum_{a'} \\htmlClass{s-Adv}{A}(s,a';\\htmlClass{s-theta}{\\theta},\\htmlClass{s-alphaP}{\\alpha})\\Big)",
+			"plain": "Subtract the average advantage instead of the largest one.",
+			"symbols": ["Q", "alphaP", "betaP", "theta", "V", "Adv"],
+			"inPaper": "The aggregation used in every experiment in the paper. It is part of the network, not a separate step, so training needs only backpropagation."
+		},
+		"ptarget": {
+			"number": 9,
+			"caption": "Policy-evaluation target",
+			"tex": "\\htmlClass{s-y}{y}_i = \\htmlClass{s-r}{r} + \\htmlClass{s-gamma}{\\gamma}\\, \\mathbb{E}_{a'\\sim\\pi(s')}\\big[\\htmlClass{s-Q}{Q}(s',a';\\htmlClass{s-theta}{\\theta}_i)\\big]",
+			"plain": "For a fixed policy, the target averages the next action values over the policy's choices.",
+			"symbols": ["y", "r", "gamma", "Q", "theta"],
+			"inPaper": "The target in the corridor experiment. The paper notes that it matches Expected SARSA, and that the behaviour policy is not changed."
+		},
+		"metric": {
+			"number": 10,
+			"caption": "Relative improvement over a baseline",
+			"tex": "\\text{improvement} = \\frac{\\text{Score}_{\\text{agent}} - \\text{Score}_{\\text{baseline}}}{\\max\\{\\text{Score}_{\\text{human}},\\, \\text{Score}_{\\text{baseline}}\\} - \\text{Score}_{\\text{random}}}",
+			"plain": "How much better the agent is than the baseline, scaled by the gap between the better of human and baseline and random.",
+			"symbols": [],
+			"inPaper": "The paper's per-game metric. Taking the larger of human and baseline stops small changes looking large when both players are poor."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"In many states the choice of action barely matters, yet a standard {{qvalue|Q-network}} must learn a separate value for each action.",
-				"The authors want a design that can learn the worth of a state without trying every action in it."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The dueling network learns a state value and an action advantage separately, and this improves deep reinforcement learning on Atari.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The paper proposes a Q-network with two streams, one for the state value and one for the advantage.",
+						"The two streams share convolutional features and are combined into action values.",
+						"The architecture is model-free and can be used with existing algorithms such as DDQN and SARSA.",
+						"It improves results on the Atari suite and holds the state of the art when combined with prioritised replay."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The claim is about the shape of the network, not a new learning rule. Any method that trains a Q-network can use it."
+				}
+			]
 		},
 		{
-			"id": "idea",
-			"title": "Two streams, one output",
-			"paragraphs": [
-				"After shared {{cnn|convolutional}} layers the network splits into two {{stream|streams}}: one estimates the {{valuefn|state value}}, the other the {{advantage}} of each action.",
-				"Every update to the value stream improves the estimate for all actions at once, so learning is more efficient."
-			],
-			"equation": null,
-			"callout": null
+			"id": "introduction",
+			"title": "1. Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Dueling networks suit tasks where many actions do not change much, because one shared value can serve all of them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Deep learning has improved scalability in many fields, and reinforcement learning has used deep networks for control. Most of that work changed the algorithm or reused standard networks such as convolutional networks and LSTMs."
+				},
+				{
+					"type": "p",
+					"text": "The paper changes the network. Its dueling architecture keeps the same inputs and outputs as a Q-network, so it can replace the single stream in existing algorithms."
+				},
+				{
+					"type": "p",
+					"text": "The intuition comes from saliency maps on Enduro. The value stream looks at the road and the score, while the advantage stream only looks at the input when a car is immediately in front. In many states, the choice of action barely matters."
+				},
+				{
+					"type": "p",
+					"text": "The experiments test two things: whether the dueling network finds the correct action faster when redundant actions are added, and whether it improves Atari results over single-stream baselines. The paper reports that it does on both, and that combining it with {{prioritized|prioritised replay}} gives the new state of the art."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Read Figure 1 as the key picture: the same convolutional stack, then two heads, then one aggregation layer that outputs one number per action."
+				}
+			]
 		},
 		{
-			"id": "method",
-			"title": "Combining the streams",
-			"paragraphs": [
-				"Adding the two outputs directly is ambiguous, an issue of {{ident|identifiability}}. The fix is to subtract the average advantage, shown below.",
-				"The result is still an ordinary Q-vector, so any Q-learning method, including {{replay}} and {{bootstrap|bootstrapped}} targets, works unchanged."
-			],
-			"equation": "duel",
-			"callout": null
+			"id": "related-work",
+			"title": "1.1 Related work",
+			"ref": "§1.1",
+			"depth": 2,
+			"simple": "Separate value and advantage functions go back to Baird, and the paper says its architecture is decoupled from the algorithm, unlike advantage updating.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The idea of separate value and advantage functions goes back to advantage updating, which decomposes the Bellman residual into a value update and an advantage update. The paper says advantage updating converged faster than Q-learning in simple continuous-time problems, but was tied to its own algorithm."
+				},
+				{
+					"type": "p",
+					"text": "The dueling network represents $V(s)$ and $A(s,a)$ inside one deep model, and it combines them to output $Q(s,a)$. Because the architecture is decoupled from the learning rule, it can be used with many model-free algorithms."
+				},
+				{
+					"type": "p",
+					"text": "Advantage functions also appear in policy gradients, where they reduce variance. The paper cites recent work that estimates advantages online for that purpose."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Experiments and takeaways",
-			"paragraphs": [
-				"On a 57-game Atari benchmark the dueling network beat the standard architecture, with the largest gains when there are many actions. It also combined well with prioritised replay and double Q-learning.",
-				"The takeaway is that a small architectural change that matches the structure of the problem can give a solid gain."
-			],
-			"equation": null,
-			"callout": null
+			"id": "background",
+			"title": "2. Background",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Background defines the returns, the Q and V functions, the advantage, and the Bellman equation that the paper builds on.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The agent sees a stack of recent frames as its state and chooses one action from a discrete set. It earns a reward after each step, and its discounted return is the sum of future rewards."
+				},
+				{
+					"type": "p",
+					"text": "For a policy $\\pi$, the paper defines the action value $Q$ and the state value $V$ as in equation 1. The optimal action value satisfies a Bellman equation, equation 3."
+				},
+				{
+					"type": "eq",
+					"id": "qv"
+				},
+				{
+					"type": "eq",
+					"id": "adv"
+				},
+				{
+					"type": "eq",
+					"id": "bell"
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of V as how good the situation is, and A as how much a specific move improves on the average move in that situation."
+				}
+			]
+		},
+		{
+			"id": "dqn-background",
+			"title": "2.1 Deep Q-networks",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "DQN trains a Q-network with a loss built from a target network, and uses experience replay to break correlations between samples.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A deep Q-network is trained to minimise the loss in equation 4, whose target uses a separate target network with weights $\\theta^-$. The paper notes that freezing this target network was a key innovation in the earlier DQN work, and that it stabilises learning."
+				},
+				{
+					"type": "p",
+					"text": "The paper calls the process model-free because states and rewards come from the environment, and off-policy because they come from a behaviour policy that differs from the one being learned."
+				},
+				{
+					"type": "p",
+					"text": "Experience replay stores transitions and trains on uniform random minibatches. The paper says it re-uses each experience in many updates and reduces the variance of updates by breaking correlations."
+				},
+				{
+					"type": "eq",
+					"id": "loss"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's background presents the target network as part of DQN from the earlier Nature paper. The 2013 DQN version did not have one, so check which DQN you mean when you compare."
+				}
+			]
+		},
+		{
+			"id": "ddqn-background",
+			"title": "2.2 Double DQN",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Double DQN fixes the overestimation from the max by letting one network choose the action and the other value it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The max in DQN's target uses the same values to choose and to evaluate an action, which can make the target optimistic. The paper uses the improved Double DQN target to avoid this."
+				},
+				{
+					"type": "p",
+					"text": "Equation 5 is that target. The paper says DDQN is the same as DQN except for the target, and that its pseudo-code is in the appendix."
+				},
+				{
+					"type": "eq",
+					"id": "ddqn"
+				},
+				{
+					"type": "example",
+					"title": "A target by hand (ours)",
+					"steps": [
+						"Reward 1, gamma 0.99. The online network's best action has an estimated value of 2.5 when the target network values it at 1.9.",
+						"DQN would take the target network's own maximum, which can be higher.",
+						"Double DQN gives the target 1 + 0.99 × 1.9 = 2.881."
+					]
+				}
+			]
+		},
+		{
+			"id": "prior-replay",
+			"title": "2.3 Prioritized replay",
+			"ref": "§2.3",
+			"depth": 2,
+			"simple": "Prioritised replay samples transitions with large TD error more often, and the paper shows the dueling network helps this baseline too.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper builds on prioritised experience replay, which increases the chance that a transition with high expected learning progress is replayed. The proxy used is the absolute TD error. The paper says this gave faster learning and better final policies than uniform replay."
+				},
+				{
+					"type": "p",
+					"text": "The paper picks the easier rank-based variant to implement. It shows that dueling improves both the uniform and the prioritised baselines, so the two ideas are complementary."
+				}
+			]
+		},
+		{
+			"id": "dueling-arch",
+			"title": "3. The dueling network architecture",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The dueling network has a shared convolutional base, a value stream and an advantage stream, and an aggregation layer that combines them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The insight is that for many states it is unnecessary to estimate the value of each action. In Enduro, the choice between left and right matters only when a collision is imminent. Yet bootstrapping methods need accurate state values in every state."
+				},
+				{
+					"type": "p",
+					"text": "The lower layers are the convolutional layers of DQN. Instead of one fully connected sequence, the network uses two streams: one outputs a scalar $V(s)$ and the other outputs one value per action. The two are combined to give $Q$."
+				},
+				{
+					"type": "p",
+					"text": "Since the output is still a Q-function, the network can be trained with DDQN, SARSA or other algorithms, and it can use any improvement to them, such as better replay or exploration."
+				},
+				{
+					"type": "eq",
+					"id": "combo1"
+				},
+				{
+					"type": "p",
+					"text": "Equation 6 looks natural, but it is not identifiable. Adding a constant to V and subtracting it from every advantage leaves Q unchanged, so V and A cannot be recovered from Q. The paper says this lack of identifiability shows up as poor practical performance."
+				},
+				{
+					"type": "eq",
+					"id": "combo3"
+				},
+				{
+					"type": "p",
+					"text": "Forcing the advantage of the chosen action to be zero (equation 7) fixes the problem, because the best action's value then equals V. The paper also notes that the max makes the optimisation less stable, since the advantages must track changes in the best action."
+				},
+				{
+					"type": "eq",
+					"id": "combo2"
+				},
+				{
+					"type": "p",
+					"text": "Equation 8 subtracts the mean advantage instead. The paper says this loses the exact meaning of V and A, which are off by a constant, but it is more stable, since the advantages only need to change as fast as their mean. It is the module used in all the experiments."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Subtracting the mean keeps the ranking of the actions, so greedy and epsilon-greedy choices are the same as before. Only the scale and offset of the streams change."
+				}
+			]
+		},
+		{
+			"id": "identifiability",
+			"title": "Identifiability and the choice of aggregation",
+			"ref": "§3",
+			"depth": 2,
+			"simple": "Shifting a constant between the streams changes nothing in Q, which is why the paper forces the advantage to have zero mean or zero maximum.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Take three example advantages 1, -0.5, 0.5 and a value 5 (ours). The mean advantage is 0.333. With equation 8 the action values are 5.667, 4.167 and 5.167, and their mean is 5, which equals V."
+				},
+				{
+					"type": "example",
+					"title": "Shifting V and A by the same constant (ours)",
+					"steps": [
+						"Start with V = 5 and advantages 1, −0.5, 0.5.",
+						"Add 2 to V and subtract 2 from each advantage: V becomes 7 and the advantages become −1, −2.5, −1.5.",
+						"Each action value is still 6, 4.5 and 5.5 under the naive rule, so Q cannot tell the two splits apart."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text says equation 8 loses the original meaning of V and A, since they are off by a constant. Do not read the stream outputs as exact values."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "4. Experiments",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The experiments test the dueling network on a policy-evaluation task and then on 57 Atari games with DDQN, gradient clipping and 30 no-op starts.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper starts with a simple policy-evaluation task, where the exact values can be computed, and then moves to large-scale Atari experiments. The Atari runs use one algorithm and one set of hyperparameters across all games."
+				},
+				{
+					"type": "p",
+					"text": "Each new agent uses gradient clipping, because the paper found that clipping accounted for most of the gain of the retrained single-stream baseline."
+				}
+			]
+		},
+		{
+			"id": "policy-eval",
+			"title": "4.1 Policy evaluation",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "On a corridor with exact values, the dueling network converges better than a single-stream network, and the gap grows with the number of actions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses temporal-difference learning without eligibility traces to fit Q under a fixed behaviour policy. The target averages over the policy's next actions, as in equation 9, which the paper says is the same as Expected SARSA. The behaviour policy is not changed."
+				},
+				{
+					"type": "eq",
+					"id": "ptarget"
+				},
+				{
+					"type": "p",
+					"text": "The corridor has three connected corridors. Two vertical sections have 10 states each and the horizontal section has 50. The agent starts in the bottom left and must reach the top right to get the largest reward. There are five base actions, and no-op actions are added to make 10 and 20 action variants."
+				},
+				{
+					"type": "p",
+					"text": "The single-stream network is a three-layer MLP with 50 units per hidden layer. The dueling network shares the first 50-unit layer, then branches into two two-layer streams of 25 units each. Epsilon is 0.001."
+				},
+				{
+					"type": "p",
+					"text": "With 5 actions both architectures converge at about the same speed. With more actions the dueling network does better, which the paper explains by the shared value stream learning a value that many similar actions can use."
+				},
+				{
+					"type": "figure",
+					"caption": "Corridor environment and squared error (caption)",
+					"text": "The figure shows the corridor, with the start marked, and log-log plots of squared error for 5, 10 and 20 actions. The dueling network (Duel) consistently beats the single-stream network (Single), and the gap grows with the number of actions."
+				}
+			]
+		},
+		{
+			"id": "atari",
+			"title": "4.2 General Atari game playing",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Atari uses three convolutional layers, two streams of 512 units, gradient clipping at 10, and scores measured as a percentage of the baseline gap.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The benchmark has 57 games. The paper follows the DDQN setup of the earlier work and trains the dueling network with DDQN. The architecture has three convolution layers, followed by a 512-unit fully connected layer in each stream. The value stream has one output, and the advantage stream has one output per valid action."
+				},
+				{
+					"type": "p",
+					"text": "The convolutions have 32 filters of size 8 with stride 4, 64 of size 4 with stride 2, and 64 of size 3 with stride 1. Each stream has a 512-unit layer. The number of actions ranges from 3 to 18."
+				},
+				{
+					"type": "p",
+					"text": "The paper rescales the gradient entering the last convolutional layer by $1/\\sqrt{2}$, since both streams send gradient to it. It also clips the gradient norm to 10, which is not standard in deep RL but is common in recurrent networks."
+				},
+				{
+					"type": "p",
+					"text": "To isolate the architecture, the paper retrains a single-stream DDQN with the same clipping, and uses 1024 units in its first fully connected layer so that the two networks have roughly the same number of parameters. This baseline is called Single Clip."
+				},
+				{
+					"type": "example",
+					"title": "Architecture shape check (ours, assuming the usual 84 × 84 DQN input)",
+					"steps": [
+						"Input 84 × 84 is reduced by the first layer to 20 × 20.",
+						"The second layer reduces that to 9 × 9, and the third to 7 × 7 with 64 filters.",
+						"The flattened output is 7 × 7 × 64 = 3,136 numbers before the streams."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper measures improvement with equation 10, which takes the difference from the baseline and divides by the larger of human and baseline score, minus random. The paper says this stops tiny changes looking large when neither player does well."
+				},
+				{
+					"type": "eq",
+					"id": "metric"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The learning rate was changed for the dueling runs. The text says it was chosen slightly lower, and that this was not done for double DQN. That is a difference in tuning that a fair comparison needs to note."
+				}
+			]
+		},
+		{
+			"id": "results-noops",
+			"title": "Results with 30 no-op starts",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "The dueling agent beats the retrained and original single-stream baselines on mean and median scores over 57 games.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses up to 30 no-op actions at the start of each episode to vary the start. Under this metric the dueling network (Duel Clip) does substantially better than Single Clip, and considerably better than the original single-stream baseline (Single)."
+				},
+				{
+					"type": "table",
+					"caption": "Mean and median percentage of human performance, 57 games (paper Table 1, selected rows)",
+					"head": [
+						"Agent",
+						"30 no-ops mean",
+						"30 no-ops median",
+						"Human starts mean",
+						"Human starts median"
+					],
+					"rows": [
+						["Prioritised dueling (Prior. Duel Clip)", "591.9", "172.1", "567.0", "115.3"],
+						["Prioritised single (Prior. Single)", "434.6", "123.7", "386.7", "112.9"],
+						["Dueling (Duel Clip)", "373.1", "151.5", "343.8", "117.1"],
+						["Single Clip", "341.2", "132.6", "302.8", "114.1"],
+						["Single", "307.3", "117.8", "332.9", "110.9"],
+						["Nature DQN", "227.9", "79.1", "219.6", "68.5"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Differences from the table (ours)",
+					"steps": [
+						"Median under 30 no-ops: Duel Clip 151.5 against Single Clip 132.6, a gap of 18.9 points.",
+						"Mean under 30 no-ops: Prior. Duel Clip 591.9 against Duel Clip 373.1, a gap of 218.8 points.",
+						"The paper's text reports Duel Clip better than Single Clip on 43 of 57 games (75.4 percent) and better than Single on 46 of 57 (80.7 percent)."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says gradient clipping gave most of the gain of Single Clip over Single, so clipping is included in every new approach. It also reports that the dueling agent reaches human-level performance on 42 of 57 games."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The prioritised rows used a learning rate of 6.25 × 10⁻⁵ and clipping norm 10, after rough re-tuning on a subset of 9 games. Those 9 games are part of the 57, so the prioritised numbers include a small selection effect."
+				}
+			]
+		},
+		{
+			"id": "human-starts",
+			"title": "Robustness to human starts",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "With human starts, the dueling agent beats the single baseline on 40 of 57 games, and the medians are close.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A deterministic game with one start can be solved by memorising actions. The paper uses 100 starting points per game sampled from a human expert's trajectory. Each episode runs for up to 108,000 frames, and only rewards after the starting point count."
+				},
+				{
+					"type": "p",
+					"text": "Under this metric the dueling agent still outperforms the single-stream variants. The paper reports it beats the Single baseline on 70.2 percent of games (40 of 57), and that on the 30 games with 18 actions it is better 83.3 percent of the time (25 of 30)."
+				},
+				{
+					"type": "p",
+					"text": "The numbers are in the table above. The dueling and prioritised dueling agents keep their lead on the mean. On the median the gaps are small, about 2 to 3 points."
+				}
+			]
+		},
+		{
+			"id": "prioritized-results",
+			"title": "Combining with prioritized replay",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Adding dueling to prioritised DDQN gives the largest gains, with the new prioritised dueling agent beating both the prioritised baseline and the dueling agent alone.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper treats prioritised replay as an orthogonal improvement. It uses the prioritised DDQN baseline (Prior. Single) and replaces uniform sampling with rank-based prioritisation, keeping the priority exponent at 0.7 and annealing the importance-sampling exponent from 0.5 to 1."
+				},
+				{
+					"type": "p",
+					"text": "Prioritisation and gradient clipping interact, since high-error transitions give larger gradients. The paper re-tuned the learning rate and clipping norm on 9 games to avoid bad interactions, and settled on learning rate 6.25 × 10⁻⁵ and norm 10."
+				},
+				{
+					"type": "p",
+					"text": "With 30 no-ops the prioritised dueling agent reaches a mean of 591.9 percent and a median of 172.1 percent. The paper compares it with the prioritised baseline in a per-game figure, described by its caption."
+				},
+				{
+					"type": "figure",
+					"caption": "Improvements of dueling over prioritised DDQN (caption)",
+					"text": "The figure shows, for each game, the improvement of the prioritised dueling architecture over the prioritised DDQN baseline, using the metric in equation 10. The paper says the gain is significant on the majority of games."
+				}
+			]
+		},
+		{
+			"id": "saliency",
+			"title": "Saliency maps",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Saliency maps show that the value stream attends to the road and score, and the advantage stream attends only to cars that are about to collide.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To see what each stream uses, the paper computes saliency maps as the absolute gradient of the value stream, and of the advantage stream at its chosen action, with respect to the input frames."
+				},
+				{
+					"type": "p",
+					"text": "On Enduro, the value stream attends to the road and the horizon, where cars appear, and to the score. The advantage stream pays attention when cars are immediately in front, so as to avoid collisions."
+				},
+				{
+					"type": "p",
+					"text": "The figure is described from its caption and the text. The paper reads the maps as evidence that the value stream learns the general state and the advantage stream learns action-specific detail."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "5. Discussion",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The advantage of the dueling network comes from faster value learning, since the value stream is updated on every step, not only for the action taken.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Every update of Q in the dueling network also updates the value stream, whereas a single-stream network only updates the value of the action taken. The paper argues that this allocates more resources to V, which matters because temporal-difference methods need accurate state values."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives an example from Seaquest. After training with DDQN, the average action gap between the best and second-best action is about 0.04, while the average state value is about 15 (both as quoted by the paper). Small noise can then reorder actions and make a nearly greedy policy switch abruptly."
+				},
+				{
+					"type": "p",
+					"text": "The dueling architecture is robust to these effects, since the advantage stream has its own scale."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A small gap between actions and a large value means the value stream should be precise, and the advantage stream should be allowed to be coarse."
+				}
+			]
+		},
+		{
+			"id": "conclusions",
+			"title": "6. Conclusions",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper concludes that decoupling value and advantage in deep Q-networks, with shared features, gives large gains on Atari.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper introduced a new architecture that decouples value and advantage while sharing feature learning. Combined with algorithmic improvements, it gives large gains on Atari, and the authors report new state-of-the-art results."
+				},
+				{
+					"type": "p",
+					"text": "The paper's claims rest on the 57-game table and the corridor experiment. The most important comparisons are between architectures trained with the same procedure, which the Single Clip baseline was designed to provide."
+				}
+			]
+		},
+		{
+			"id": "appendix",
+			"title": "Appendix: Double DQN algorithm",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "The appendix gives the pseudo-code of the training loop, with the target and the replacement of the target network written out.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix lists the Double DQN loop. It keeps a replay buffer of size N_r, samples minibatches of size N_b, and computes for each sample a target that uses the online network for the argmax and the target network for the value."
+				},
+				{
+					"type": "p",
+					"text": "The target is the reward when the next state is terminal, and the reward plus gamma times the target network's value of the online argmax otherwise. The loss is the squared error to the prediction, and the target network is replaced every N steps."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you implement this, the target uses theta for the argmax and theta minus for the value. If the argmax also uses theta minus, you get plain DQN's target back and the bias returns."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one dueling forward pass",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One dueling forward pass runs the shared convolutions, splits into two streams, and combines them with the mean-subtracted advantage.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Stack the last frames and run the shared convolutional layers to get features.",
+						"Run the value stream to get one scalar V.",
+						"Run the advantage stream to get one advantage per action.",
+						"Subtract the mean advantage across actions (equation 8).",
+						"Add V to each centred advantage to get one Q-value per action.",
+						"Pick the action with the largest Q for acting, or use equation 5 for the target during training."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "When acting, only the advantage stream needs evaluating, because the value V is shared by all actions and subtracting the mean does not change their order."
+				}
+			]
 		}
 	]
 }

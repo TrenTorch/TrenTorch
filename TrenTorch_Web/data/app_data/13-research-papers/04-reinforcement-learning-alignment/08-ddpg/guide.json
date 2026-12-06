@@ -1,226 +1,747 @@
 {
-	"readMinutes": 16,
+	"readMinutes": 23,
 	"level": "Advanced",
-	"summary": "A deterministic actor and a Q-critic, each with a slowly updated target copy, learn continuous control off-policy from replayed data.",
-	"problem": "Q-learning needs a max over actions, which is impractical when actions are continuous.",
-	"idea": "Learn an actor that outputs the best action directly and train it through the critic.",
-	"result": "Solved more than twenty simulated physics tasks, some directly from pixels.",
+	"summary": "DDPG adapts DQN's replay buffer and target networks to a deterministic actor-critic, so that a policy can be learned for continuous actions with the same settings across more than twenty physics tasks.",
+	"problem": "DQN needs an argmax over actions at each step, which is too slow in continuous action spaces, and discretising the actions grows exponentially with the number of joints.",
+	"idea": "Learn a deterministic actor that outputs actions directly, a critic that scores state-action pairs, and train both with a replay buffer, slowly moving target networks and batch normalisation, with noise added for exploration.",
+	"result": "With the same hyperparameters, DDPG learns good policies on most of its tasks from joint features, and in many cases from pixels, with some runs beating the iLQG planner that has full access to the dynamics.",
 	"prerequisites": [
 		{
-			"id": "dpg",
-			"title": "Deterministic policy",
-			"revision": "The actor maps a state straight to one action instead of a distribution. The critic tells it which way to move that action."
+			"id": "q",
+			"title": "Action-value function",
+			"revision": "The action value is the expected return after taking an action in a state and then following a policy. Q-learning estimates it for the best policy.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
 			"id": "dqn",
-			"title": "DQN tricks",
-			"revision": "A replay memory and a target network make bootstrapped Q-learning stable with neural networks."
+			"title": "Deep Q-Network",
+			"revision": "DQN trains a deep network to estimate action values with a replay buffer and a target network. It handles discrete actions only, because it needs the best action at every step.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
-			"id": "explore",
-			"title": "Exploration noise",
-			"revision": "A deterministic actor never tries anything new on its own, so noise is added to its action during training."
+			"id": "pg",
+			"title": "Policy gradient",
+			"revision": "A policy gradient method moves the policy parameters to increase the expected return. The DPG paper showed that the gradient of a deterministic policy can be written with the critic's action gradient.",
+			"context": null,
+			"sectionId": "algorithm"
+		},
+		{
+			"id": "bn",
+			"title": "Batch normalisation",
+			"revision": "Batch normalisation rescales each input dimension across a minibatch to unit mean and variance. It also keeps running statistics for use when the network is evaluated alone.",
+			"context": null,
+			"sectionId": "algorithm"
 		}
 	],
 	"glossary": {
-		"qlearning": {
-			"term": "Q-learning",
-			"abbr": null,
-			"definition": "Learn Q-values by pushing each estimate toward the reward plus the best next estimate.",
-			"why": null
+		"ddpg": {
+			"term": "Deep deterministic policy gradient",
+			"abbr": "DDPG",
+			"definition": "An actor-critic method that learns a deterministic policy for continuous actions using replay, target networks and batch normalisation.",
+			"why": "The method this paper proposes."
 		},
-		"actorcritic": {
-			"term": "Actor-critic",
-			"abbr": null,
-			"definition": "Two parts trained together: an actor that picks actions and a critic that estimates values to guide it.",
-			"why": null
+		"dpg": {
+			"term": "Deterministic policy gradient",
+			"abbr": "DPG",
+			"definition": "A policy gradient for deterministic policies, which uses the gradient of the critic with respect to the action.",
+			"why": "The base algorithm that DDPG extends."
 		},
-		"qvalue": {
-			"term": "Q-value",
+		"actor": {
+			"term": "Actor",
 			"abbr": null,
-			"definition": "The expected return from taking a given action in a given state and acting well afterwards.",
-			"why": null
+			"definition": "The part of an actor-critic method that chooses actions.",
+			"why": "The actor is the policy mu."
 		},
-		"continuous": {
-			"term": "Continuous action",
+		"critic": {
+			"term": "Critic",
 			"abbr": null,
-			"definition": "An action that is a real number, such as a torque, rather than one choice from a short list.",
-			"why": "The reason the max over actions cannot be enumerated."
+			"definition": "The part of an actor-critic method that scores state-action pairs.",
+			"why": "The critic is the action-value function Q."
 		},
 		"replay": {
-			"term": "Experience replay",
+			"term": "Replay buffer",
 			"abbr": null,
-			"definition": "A memory of past transitions from which random mini-batches are drawn, breaking the order of the data.",
-			"why": null
+			"definition": "A finite cache of past transitions from which random minibatches are drawn.",
+			"why": "Breaks the correlation between consecutive samples."
 		},
-		"targetnet": {
+		"target": {
 			"term": "Target network",
 			"abbr": null,
-			"definition": "A slowly changing copy of the network used only to compute training targets, so the targets do not shift on every step.",
-			"why": "Both actor and critic get one."
+			"definition": "A copy of a network that is updated slowly to give stable targets.",
+			"why": "Used for both the actor and the critic here."
 		},
-		"offpolicy": {
-			"term": "Off-policy learning",
+		"softupdate": {
+			"term": "Soft target update",
 			"abbr": null,
-			"definition": "Learning from data that was collected by a different (older or exploratory) policy than the one being improved.",
-			"why": null
+			"definition": "Moving the target weights a small fraction towards the learned weights at each step.",
+			"why": "The rule in equation 6, with tau much less than one."
 		},
-		"bootstrap": {
-			"term": "Bootstrapping",
+		"bnorm": {
+			"term": "Batch normalisation",
+			"abbr": "BN",
+			"definition": "A layer that normalises activations using minibatch statistics during training.",
+			"why": "Used on the state input and the hidden layers."
+		},
+		"ou": {
+			"term": "Ornstein-Uhlenbeck process",
+			"abbr": "OU",
+			"definition": "A random process whose values are correlated over time, so the noise is smooth rather than jumpy.",
+			"why": "Gives temporally correlated exploration for physical systems with inertia."
+		},
+		"ilqg": {
+			"term": "iLQG",
+			"abbr": "iLQG",
+			"definition": "A planning method with full access to the dynamics and their derivatives.",
+			"why": "The baseline used to normalise scores."
+		},
+		"nfqca": {
+			"term": "NFQCA",
 			"abbr": null,
-			"definition": "Building a target from your own current estimate of a later state instead of waiting for the real outcome.",
-			"why": null
+			"definition": "A batch method using neural networks with the same update rules as DPG.",
+			"why": "The method that DDPG's minibatch version is equivalent to."
+		},
+		"mujoco": {
+			"term": "MuJoCo",
+			"abbr": null,
+			"definition": "A physics simulator for articulated bodies with contact dynamics.",
+			"why": "The engine for the tasks."
+		},
+		"torcs": {
+			"term": "TORCS",
+			"abbr": null,
+			"definition": "An open-source car racing simulator.",
+			"why": "Used for the driving experiment."
+		},
+		"pixels": {
+			"term": "Pixel input",
+			"abbr": null,
+			"definition": "Observations given as images rendered from the simulator.",
+			"why": "The high-dimensional version of each task."
+		},
+		"dqn": {
+			"term": "Deep Q-Network",
+			"abbr": null,
+			"definition": "A deep network that estimates action values for discrete actions, trained with a replay buffer and a target network.",
+			"why": "The method DDPG builds on."
 		},
 		"discount": {
 			"term": "Discount factor",
 			"abbr": null,
-			"definition": "A number just below 1 that shrinks future rewards, so near-term reward matters more.",
-			"why": null
+			"definition": "A number between zero and one that scales down rewards further in the future.",
+			"why": "Written gamma in the equations."
 		},
-		"policy": {
-			"term": "Policy",
+		"ret": {
+			"term": "Return",
 			"abbr": null,
-			"definition": "The agent's rule for choosing actions, usually a network that outputs action probabilities.",
-			"why": null
+			"definition": "The total discounted reward collected from a time onward.",
+			"why": "Equation 1 defines it."
 		},
-		"ou": {
-			"term": "Ornstein-Uhlenbeck noise",
-			"abbr": "OU noise",
-			"definition": "Random noise in which each value drifts back toward zero but is correlated with the previous one, so it moves smoothly.",
-			"why": "Used to explore physical control tasks."
-		},
-		"polyak": {
-			"term": "Soft update",
+		"minibatch": {
+			"term": "Minibatch",
 			"abbr": null,
-			"definition": "Move a copy of the weights only a small fraction of the way toward the live weights each step.",
-			"why": "How target networks are updated here."
+			"definition": "A small random batch of transitions used for one gradient update.",
+			"why": "Here 64 for low-dimensional and 16 for pixel input."
+		},
+		"bell": {
+			"term": "Bellman equation",
+			"abbr": null,
+			"definition": "A recursive rule that expresses a value as reward now plus the discounted value later.",
+			"why": "Equation 2 gives the deterministic-policy form."
+		},
+		"explore": {
+			"term": "Exploration noise",
+			"abbr": null,
+			"definition": "Random variation added to the actor's action so that the agent tries new actions.",
+			"why": "Here the noise is correlated over time."
 		}
 	},
 	"symbols": {
-		"y": {
-			"name": "Critic target",
-			"tex": "y_i",
-			"meaning": "Value the critic is trained toward.",
-			"shape": "scalar",
-			"analogy": "Grade to aim for."
+		"thetaQ": {
+			"name": "θ^Q: critic parameters",
+			"tex": "\\theta^{Q}",
+			"meaning": "The parameters of the action-value network.",
+			"shape": "vector",
+			"analogy": "The critic's settings."
 		},
-		"r": {
-			"name": "Reward",
-			"tex": "r_i",
-			"meaning": "Reward from the sampled transition.",
-			"shape": "scalar",
-			"analogy": "Points this step."
+		"thetamu": {
+			"name": "θ^μ: actor parameters",
+			"tex": "\\theta^{\\mu}",
+			"meaning": "The parameters of the deterministic actor.",
+			"shape": "vector",
+			"analogy": "The actor's settings."
 		},
-		"g": {
-			"name": "Discount factor",
+		"mu": {
+			"name": "μ: actor",
+			"tex": "\\mu",
+			"meaning": "The deterministic policy, mapping states to actions.",
+			"shape": "function of s",
+			"analogy": "The rule that picks one action."
+		},
+		"gamma": {
+			"name": "γ: discount",
 			"tex": "\\gamma",
-			"meaning": "Weight on the future.",
-			"shape": "scalar, 0 to 1",
-			"analogy": "Patience."
+			"meaning": "The discount on future rewards.",
+			"shape": "scalar in [0, 1]",
+			"analogy": "How much later rewards count."
 		},
-		"qp": {
-			"name": "Target critic",
-			"tex": "Q'",
-			"meaning": "Slow copy of the critic.",
-			"shape": "function",
-			"analogy": "Stable judge."
+		"Ret": {
+			"name": "R_t: return",
+			"tex": "R_t",
+			"meaning": "The discounted sum of rewards from time t.",
+			"shape": "scalar",
+			"analogy": "The total reward you collect."
 		},
-		"mp": {
-			"name": "Target actor",
-			"tex": "\\mu'",
-			"meaning": "Slow copy of the actor.",
-			"shape": "function",
-			"analogy": "Stable chooser."
-		},
-		"tp": {
-			"name": "Target weights",
-			"tex": "\\theta'",
-			"meaning": "Weights of a target network.",
-			"shape": "vector",
-			"analogy": "The slow copy."
-		},
-		"th": {
-			"name": "Live weights",
-			"tex": "\\theta",
-			"meaning": "Weights of the trained network.",
-			"shape": "vector",
-			"analogy": "The fast learner."
+		"y": {
+			"name": "y_t: target",
+			"tex": "y_t",
+			"meaning": "The bootstrapped target for the critic.",
+			"shape": "scalar",
+			"analogy": "What the critic should predict."
 		},
 		"tau": {
-			"name": "Update rate",
+			"name": "τ: update rate",
 			"tex": "\\tau",
-			"meaning": "Fraction of the live weights mixed in each step, much less than 1.",
-			"shape": "scalar, e.g. 0.001",
-			"analogy": "A pinch of change."
+			"meaning": "The fraction of the learned weights mixed into the target at each step.",
+			"shape": "scalar, much less than 1",
+			"analogy": "How quickly the target follows."
+		},
+		"N": {
+			"name": "N: noise",
+			"tex": "\\mathcal{N}",
+			"meaning": "The noise process added to the actor for exploration.",
+			"shape": "random process",
+			"analogy": "The jitter that makes exploration."
 		}
 	},
 	"equations": {
-		"ct": {
+		"ret": {
 			"number": 1,
-			"caption": "Critic target",
-			"tex": "\\htmlClass{s-y}{y_i}=\\htmlClass{s-r}{r_i}+\\htmlClass{s-g}{\\gamma}\\,\\htmlClass{s-qp}{Q'}\\big(s_{i+1},\\htmlClass{s-mp}{\\mu'}(s_{i+1})\\big)",
-			"plain": "Reward plus the discounted value the target critic gives to the action the target actor would take next.",
-			"symbols": ["y", "r", "g", "qp", "mp"],
-			"inPaper": "Instead of a max over actions, the target actor supplies the next action, which works for continuous controls. Both parts are slow copies, which keeps the target from chasing itself."
+			"caption": "Discounted return",
+			"tex": "\\htmlClass{s-Ret}{R_t} = \\sum_{i=t}^{T} \\htmlClass{s-gamma}{\\gamma}^{(i-t)}\\, r(s_i, a_i)",
+			"plain": "The return is the sum of rewards from time t, each discounted by gamma raised to the number of steps ahead.",
+			"symbols": ["Ret", "gamma"],
+			"inPaper": "The paper's definition in the background section. The reward is written as r of state and action."
+		},
+		"bell": {
+			"number": 2,
+			"caption": "Bellman equation for a deterministic policy",
+			"tex": "Q^{\\htmlClass{s-mu}{\\mu}}(s_t, a_t) = \\mathbb{E}_{r_t, s_{t+1}}\\Big[ r(s_t, a_t) + \\htmlClass{s-gamma}{\\gamma}\\, Q^{\\htmlClass{s-mu}{\\mu}}\\big(s_{t+1}, \\htmlClass{s-mu}{\\mu}(s_{t+1})\\big)\\Big]",
+			"plain": "The value of an action equals the reward now plus the discounted value of the next state when the deterministic policy acts.",
+			"symbols": ["mu", "gamma"],
+			"inPaper": "Because the policy is deterministic, the inner expectation over actions disappears, and the expectation depends only on the environment."
+		},
+		"loss": {
+			"number": 3,
+			"caption": "Critic loss",
+			"tex": "L(\\htmlClass{s-thetaQ}{\\theta^{Q}}) = \\mathbb{E}\\Big[\\big(Q(s_t, a_t \\mid \\htmlClass{s-thetaQ}{\\theta^{Q}}) - \\htmlClass{s-y}{y_t}\\big)^2\\Big]",
+			"plain": "The critic is trained to match its own prediction to the target, by minimising the mean squared error.",
+			"symbols": ["thetaQ", "y"],
+			"inPaper": "The loss the paper minimises. The paper notes that the target y is also a function of the critic's parameters, but this dependence is usually ignored."
+		},
+		"target": {
+			"number": 4,
+			"caption": "Critic target with target networks",
+			"tex": "\\htmlClass{s-y}{y_t} = r(s_t, a_t) + \\htmlClass{s-gamma}{\\gamma}\\, Q\\big(s_{t+1}, \\htmlClass{s-mu}{\\mu}(s_{t+1}) \\mid \\htmlClass{s-thetaQ}{\\theta^{Q}}\\big)",
+			"plain": "The target uses the next state's action from the policy and the critic's value at that action.",
+			"symbols": ["y", "gamma", "mu", "thetaQ"],
+			"inPaper": "In DDPG the target actor and target critic replace the online networks in this formula. The paper says both target networks are needed for stable targets."
+		},
+		"dpg": {
+			"number": 5,
+			"caption": "Deterministic policy gradient",
+			"tex": "\\nabla_{\\htmlClass{s-thetamu}{\\theta^{\\mu}}} J \\approx \\mathbb{E}_{s_t}\\Big[\\nabla_{a} Q(s, a \\mid \\htmlClass{s-thetaQ}{\\theta^{Q}})\\big|_{s = s_t,\\, a = \\htmlClass{s-mu}{\\mu}(s_t)}\\; \\nabla_{\\htmlClass{s-thetamu}{\\theta^{\\mu}}} \\htmlClass{s-mu}{\\mu}(s \\mid \\htmlClass{s-thetamu}{\\theta^{\\mu}})\\big|_{s = s_t}\\Big]",
+			"plain": "The actor moves in the direction that increases the critic's value of its own action.",
+			"symbols": ["thetamu", "thetaQ", "mu"],
+			"inPaper": "The paper cites Silver and colleagues for the proof that this is the policy gradient, and it ignores the discount in the state distribution, as is common in practice."
 		},
 		"soft": {
-			"number": 2,
+			"number": 6,
 			"caption": "Soft target update",
-			"tex": "\\htmlClass{s-tp}{\\theta'}\\leftarrow \\htmlClass{s-tau}{\\tau}\\,\\htmlClass{s-th}{\\theta}+(1-\\htmlClass{s-tau}{\\tau})\\,\\htmlClass{s-tp}{\\theta'}",
-			"plain": "Each target weight moves a tiny step toward the live weight.",
-			"symbols": ["tp", "tau", "th"],
-			"inPaper": "Unlike DQN's occasional hard copy, targets here change smoothly every step. This makes the learning problem look more like ordinary supervised regression and is a big reason training stays stable."
+			"tex": "\\htmlClass{s-thetaQ}{\\theta^{Q}}' \\leftarrow \\htmlClass{s-tau}{\\tau}\\, \\htmlClass{s-thetaQ}{\\theta^{Q}} + (1 - \\htmlClass{s-tau}{\\tau})\\, \\htmlClass{s-thetaQ}{\\theta^{Q}}'",
+			"plain": "Each target weight moves a small step of size tau towards the learned weight.",
+			"symbols": ["tau", "thetaQ"],
+			"inPaper": "The paper writes this for both the actor and the critic with tau much less than one. Using a small tau makes the target change slowly."
+		},
+		"explore": {
+			"number": 7,
+			"caption": "Exploration policy",
+			"tex": "\\mu'(s_t) = \\htmlClass{s-mu}{\\mu}(s_t \\mid \\htmlClass{s-thetamu}{\\theta^{\\mu}_t}) + \\htmlClass{s-N}{\\mathcal{N}}",
+			"plain": "The behaviour policy is the actor plus a noise term.",
+			"symbols": ["mu", "thetamu", "N"],
+			"inPaper": "The paper chooses the noise to suit the environment, and uses an Ornstein-Uhlenbeck process for physical tasks with inertia."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"{{qlearning}} chooses actions by taking a max over {{qvalue|Q-values}}, which is impractical for {{continuous|continuous actions}} such as torques.",
-				"Discretising the actions loses precision and explodes in size for robots with many joints."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "DDPG brings DQN's {{replay|replay buffer}} and {{target|target-network}} ideas to a deterministic {{actor|actor-critic}} method, and learns more than twenty physics tasks with one set of hyperparameters.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The paper adapts the ideas behind Deep Q-Learning to continuous action domains, with an {{actor|actor}}-{{critic|critic}} method based on the {{dpg|deterministic policy gradient}}.",
+						"With the same algorithm, architecture and hyperparameters, it solves more than 20 simulated physics tasks, including cartpole swing-up, dexterous manipulation, legged locomotion and car driving.",
+						"It finds policies competitive with a planner that has full access to the dynamics and their derivatives.",
+						"For many tasks it also learns policies directly from raw {{pixels|pixels}}."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The planner baseline has full access to the simulator's dynamics, so scores are not a comparison of equal information."
+				}
+			]
 		},
 		{
-			"id": "idea",
-			"title": "Actor and critic",
-			"paragraphs": [
-				"An {{actorcritic|actor}} outputs one action for each state and the critic scores state-action pairs. The actor is improved by following the critic's gradient with respect to the action.",
-				"Learning is {{offpolicy|off-policy}} from {{replay|replayed}} transitions, as in DQN."
-			],
-			"equation": null,
-			"callout": null
+			"id": "intro",
+			"title": "1. Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "DQN cannot handle continuous actions, discretising them explodes exponentially, and the paper adapts DQN's stabilisers to the deterministic policy gradient.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{dqn|DQN}} reached human-level play on many Atari games from pixels, but it only handles discrete, low-dimensional action spaces. Physical control tasks have continuous, high-dimensional actions, and DQN needs an iterative optimisation at every step to find the best action."
+				},
+				{
+					"type": "p",
+					"text": "Discretising actions looks like an easy fix, but the number of actions grows exponentially with the number of degrees of freedom. The paper's example is a seven degree of freedom arm with three values per joint, which gives 3 to the power 7, or 2187 actions. Discretising also throws away the structure of the action space."
+				},
+				{
+					"type": "p",
+					"text": "The paper builds on the {{dpg|deterministic policy gradient}}, and combines it with DQN's {{replay|replay buffer}} and {{target|target network}}, along with {{bnorm|batch normalisation}}. It argues that a naive actor-critic with neural networks is unstable on hard problems, and that these additions fix this."
+				},
+				{
+					"type": "p",
+					"text": "The paper tests a range of physical control problems with both low-dimensional observations and pixels, with the same hyperparameters and network structure throughout. It compares with a planner, {{ilqg|iLQG}}, and finds that {{ddpg|DDPG}} sometimes exceeds the planner, even when learning from pixels."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep the two sources of stability apart: replay and target networks come from DQN, and the deterministic {{actor|actor}} comes from the {{dpg|deterministic policy gradient}}. The paper combines them."
+				}
+			]
 		},
 		{
-			"id": "method",
-			"title": "Targets and updates",
-			"paragraphs": [
-				"The critic is trained on a {{bootstrap|bootstrapped}} target built from copies of both networks.",
-				"Those copies track the live networks by a {{polyak|soft update}} with a small rate."
-			],
-			"equation": "ct",
-			"callout": null
+			"id": "background",
+			"title": "2. Background",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The background sets out the Markov decision process, the {{ret|return}}, the Bellman equation for a deterministic policy, and the critic loss used by Q-learning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The agent observes a state, takes a real-valued action, and receives a reward. The {{ret|return}} is the discounted sum of future rewards, equation 1, with the {{discount|discount factor}} in the interval from zero to one."
+				},
+				{
+					"type": "eq",
+					"id": "ret"
+				},
+				{
+					"type": "p",
+					"text": "For a deterministic policy mu, the {{bell|Bellman equation}} has no inner expectation over actions, equation 2. The expectation then depends only on the environment, so the value can be learned from transitions generated by a different behaviour policy."
+				},
+				{
+					"type": "eq",
+					"id": "bell"
+				},
+				{
+					"type": "p",
+					"text": "Q-learning minimises a squared error between the current estimate and a target built with the greedy policy. With function approximation, the paper writes the {{critic|critic}} loss as in equation 3, with the target from equation 4."
+				},
+				{
+					"type": "eq",
+					"id": "loss"
+				},
+				{
+					"type": "eq",
+					"id": "target"
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that y also depends on the critic's parameters, and that this dependence is usually ignored in practice. The original DQN work introduced a {{replay|replay buffer}} and a separate {{target|target network}}, and DDPG uses both."
+				}
+			]
 		},
 		{
-			"id": "soft",
-			"title": "Soft target update",
-			"paragraphs": [
-				"The slow copies make the target change gradually, avoiding the oscillations of hard copies."
-			],
-			"equation": "soft",
-			"callout": "To explore, the actor's output gets {{ou|OU noise}} added during training."
+			"id": "algorithm",
+			"title": "3. Algorithm",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "DDPG learns a deterministic actor and a critic, with soft target updates, and explores by adding noise to the actor.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Q-learning cannot be applied directly to continuous actions, because finding the greedy action requires optimising at every step. Instead the paper uses an {{actor|actor}}, a deterministic map from states to actions, and a {{critic|critic}} that learns the action value."
+				},
+				{
+					"type": "p",
+					"text": "The actor is updated with the deterministic policy gradient in equation 5. The gradient of the critic with respect to the action, evaluated at the actor's action, is multiplied by the gradient of the actor with respect to its parameters."
+				},
+				{
+					"type": "eq",
+					"id": "dpg"
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that {{nfqca|NFQCA}} uses the same update rules but relies on batch learning for stability, which is intractable for large networks. A {{minibatch|minibatch}} version that does not reset the policy at each update is equivalent to the original DPG, and this is the version the paper compares against."
+				},
+				{
+					"type": "p",
+					"text": "The target networks are copies of the actor and critic. Their weights track the learned networks slowly, through a {{softupdate|soft update}} as in equation 6. The paper says this makes the targets change slowly and moves value learning closer to supervised learning."
+				},
+				{
+					"type": "eq",
+					"id": "soft"
+				},
+				{
+					"type": "example",
+					"title": "One soft update by hand (ours)",
+					"steps": [
+						"Take tau equal to 0.001, a target weight of 1.0 and a learned weight of 3.0.",
+						"The new target is 0.001 times 3.0 plus 0.999 times 1.0, which is 0.003 plus 0.999, giving 1.002.",
+						"The target moves only a tiny step towards the learned weight, which is the slow tracking the paper describes."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Exploration treats the behaviour policy as the actor plus noise, equation 7. The paper adds {{explore|exploration noise}} from an {{ou|Ornstein-Uhlenbeck}} process, which gives temporally correlated noise, because physical systems with inertia respond badly to independent jitter."
+				},
+				{
+					"type": "eq",
+					"id": "explore"
+				},
+				{
+					"type": "p",
+					"text": "The paper's algorithm initialises the critic and actor, copies them into target networks, and creates a {{replay|replay buffer}}. For each episode it resets the noise process. For each step it selects a noisy action, stores the transition, samples a minibatch, updates the critic to minimise its loss, updates the actor with the sampled gradient, and soft-updates both targets."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The critic learns to score actions, and the actor learns to move towards actions the critic scores higher. Replay and slow targets keep that loop from chasing its own tail."
+				}
+			]
+		},
+		{
+			"id": "replay",
+			"title": "3.1 Replay buffer and minibatches",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The replay buffer stores transitions from exploration, and each update samples a minibatch uniformly from it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Each transition is the tuple of state, action, reward and next state, stored in a {{replay|replay buffer}}. The buffer is a finite cache, and when it is full the oldest samples are discarded."
+				},
+				{
+					"type": "p",
+					"text": "At each timestep the actor and critic are updated by sampling a {{minibatch|minibatch}} uniformly from the buffer. The paper gives two reasons for this. Samples generated by sequential exploration are not independent, which most optimisers assume, and learning in minibatches makes efficient use of hardware."
+				},
+				{
+					"type": "p",
+					"text": "Because DDPG is off-policy, the buffer can be large, so updates draw on a set of transitions that are less correlated than consecutive steps would be."
+				},
+				{
+					"type": "example",
+					"title": "Why sampling helps (ours)",
+					"steps": [
+						"Suppose a robot arm spends 100 steps swinging left before it swings right.",
+						"A batch of the last 100 steps would only show left swings, so the critic would learn about one part of the state space.",
+						"Sampling 64 transitions at random from a buffer of a million draws from both kinds of motion."
+					]
+				}
+			]
+		},
+		{
+			"id": "bn",
+			"title": "3.2 Batch normalisation",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Batch normalisation lets one set of settings work across tasks whose inputs have very different units and ranges.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Physical tasks mix units, such as joint angles, velocities and positions. One approach is to scale features by hand for each environment. The paper instead uses {{bnorm|batch normalisation}}, which normalises each dimension across a minibatch to unit mean and variance, and keeps a running average of the statistics for use when the network runs alone during exploration or evaluation."
+				},
+				{
+					"type": "p",
+					"text": "In the low-dimensional case the paper applies {{bnorm|batch normalisation}} to the state input, to every layer of the actor, and to every layer of the critic before the action is added. The paper says this lets it learn across many tasks without manually keeping units within a set range."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper reports batch normalisation for the low-dimensional networks. The pixel networks are described separately in the supplementary material, so do not assume the same placement there."
+				}
+			]
 		},
 		{
 			"id": "results",
-			"title": "Experiments and takeaways",
-			"paragraphs": [
-				"With one set of hyper-parameters the method solved over twenty simulated tasks, including walking and car driving, with some learned directly from pixels.",
-				"The takeaway is that DQN's stabilising tricks carry over to continuous actions when paired with a deterministic actor."
-			],
-			"equation": null,
-			"callout": null
+			"title": "4. Results",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "DDPG reaches competitive scores across tasks from both low-dimensional state and pixels, and both target networks and batch normalisation are needed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates each task in two forms: a low-dimensional state description, such as joint angles and positions, and a high-dimensional rendering. The policy is evaluated periodically during training without {{explore|exploration noise}}, and the reported scores are averaged over 5 replicas."
+				},
+				{
+					"type": "p",
+					"text": "Scores are normalised so that a uniform random policy scores 0 and {{ilqg|iLQG}} scores 1. The paper says that in some replicas DDPG exceeds {{ilqg|iLQG}}, even from pixels. The performance curves show that target networks are crucial: learning without a {{target|target network}}, as in the original DPG work, is very poor in many environments."
+				}
+			]
+		},
+		{
+			"id": "env",
+			"title": "4.1 Environments and inputs",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "The tasks run in a {{mujoco|MuJoCo}} simulator, with reward functions that give feedback at every step, and pixel inputs use action repeats.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The tasks include cartpole swing-up, a reaching task, gripper, puck hitting (canada), monoped balancing and locomotion such as cheetah and walker2d. The paper says every task gets rewards at every step, including a small action cost."
+				},
+				{
+					"type": "p",
+					"text": "For static goals, such as pendulum swing-up and reaching, the reward is a smoothly varying function of distance to the goal, with a bonus inside a small radius. For grasping, the reward encourages moving towards the payload and then moving the payload to the target. For locomotion, it rewards forward movement and penalises hard impacts, to encourage smooth gaits rather than hopping."
+				},
+				{
+					"type": "p",
+					"text": "The paper adds a negative reward and early termination for falls, decided by simple height and torso-angle thresholds in the case of walker2d."
+				},
+				{
+					"type": "p",
+					"text": "To make pixel problems approximately fully observable, the paper uses action repeats, as in DQN. For each agent step the simulator runs 3 steps, repeating the action and rendering each time. The observation then has 9 feature maps, the RGB of each of the 3 renderings, so the agent can infer velocities from differences between frames. Frames are downsampled to 64 by 64 pixels and scaled to the interval from 0 to 1."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that some pixel tasks learn as quickly as the low-dimensional versions, possibly because the action repeats make the problem simpler."
+				}
+			]
+		},
+		{
+			"id": "table",
+			"title": "4.2 Results table",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "The results table gives the average and best of 5 runs for three input settings, with scores normalised except for Torcs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports performance after training for at most 2.5 million steps. For each environment there are average and best values for low-dimensional DDPG, pixel DDPG, and a control: the original DPG algorithm with a replay buffer and batch normalisation, but without target networks. All scores except {{torcs|Torcs}} are normalised, and Torcs is the raw reward."
+				},
+				{
+					"type": "table",
+					"caption": "Results on selected environments (paper Table, excerpt; Torcs is raw reward)",
+					"head": [
+						"Environment",
+						"Low-dim avg",
+						"Low-dim best",
+						"Pixel avg",
+						"Pixel best",
+						"Control avg",
+						"Control best"
+					],
+					"rows": [
+						["blockworld1", "1.156", "1.511", "0.466", "1.299", "-0.080", "1.260"],
+						["cartpole", "0.844", "1.115", "0.482", "1.138", "0.244", "0.755"],
+						["cheetah", "0.903", "1.206", "0.457", "0.792", "-0.008", "0.425"],
+						["fixedReacher", "0.849", "1.021", "0.693", "0.981", "0.259", "0.927"],
+						["gripper", "0.655", "0.972", "0.406", "0.790", "0.461", "0.816"],
+						["hopper", "0.676", "0.936", "0.112", "0.924", "0.078", "0.917"],
+						["walker2d", "0.705", "1.573", "0.944", "1.476", "0.393", "1.397"],
+						["torcs (raw)", "-393.385", "1840.036", "-401.911", "1876.284", "-911.034", "1961.600"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Reading the table (ours)",
+					"steps": [
+						"Cartpole: the low-dim average is 0.844, the pixel average 0.482 and the control average 0.244, so the ordering is low-dim, then pixels, then control.",
+						"Gripper: the low-dim average minus the control average is 0.655 minus 0.461, a gap of 0.194.",
+						"Walker2d: the best low-dim run scores 1.573, above the planner's score of 1, while the low-dim average of 0.705 is below it."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Averages hide replicas that fail, and the best value is a single lucky run. The Torcs row shows a negative average alongside a large best score, which is exactly this kind of spread."
+				}
+			]
+		},
+		{
+			"id": "values",
+			"title": "4.3 Learned value estimates",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "In simple tasks the critic's estimates match observed returns, while in harder tasks they are less accurate but the policies still work.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Q-learning is prone to over-estimating values, a point the paper cites to double Q-learning. The paper therefore compares the values estimated by the critic after training with the true returns seen on test episodes, over 5 replicas."
+				},
+				{
+					"type": "p",
+					"text": "In simple tasks the estimated returns are accurate and show no systematic bias. For harder tasks the estimates are worse, but DDPG can still learn good policies. The paper says the estimates are noisy but do not appear to be systematically biased."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "A critic that is wrong in absolute value can still rank actions correctly. The policy only needs the ranking to point uphill."
+				}
+			]
+		},
+		{
+			"id": "hyper",
+			"title": "4.4 Hyperparameters and networks",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "The supplementary settings use Adam, a discount of 0.99, a soft-update rate of 0.001, and two network sizes for low-dimensional and pixel inputs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses Adam with a learning rate of 10 to the minus 4 for the actor and 10 to the minus 3 for the critic. The critic has L2 weight decay of 10 to the minus 2, the discount is 0.99 and the soft-update rate is 0.001. Hidden layers use the rectified non-linearity, and the actor's output layer is a tanh that bounds the actions."
+				},
+				{
+					"type": "p",
+					"text": "The low-dimensional networks have two hidden layers of 400 and 300 units, about 130,000 parameters. Actions enter the critic only from the second hidden layer. The pixel networks use three convolutional layers with 32 filters each and no pooling, followed by two fully connected layers of 200 units, about 430,000 parameters."
+				},
+				{
+					"type": "p",
+					"text": "The final layers start with very small uniform weights around zero, so the initial policy and value outputs are near zero. Minibatches have 64 transitions for low-dimensional problems and 16 for pixels, and the replay buffer holds up to a million transitions."
+				},
+				{
+					"type": "p",
+					"text": "The exploration noise is an {{ou|Ornstein-Uhlenbeck}} process with theta 0.15 and sigma 0.2. The paper describes it as modelling the velocity of a Brownian particle with friction, which gives values correlated over time and centred around zero."
+				},
+				{
+					"type": "example",
+					"title": "Counting the parameters (ours)",
+					"steps": [
+						"The low-dimensional critic takes the state and an action, so its first layer sees the state dimension plus one action dimension.",
+						"The paper's total of about 130,000 parameters is for the whole low-dimensional network, not one layer, so the hidden layers dominate the count.",
+						"The pixel network is larger mainly because of the convolutional stack and the 200-unit layers that follow it."
+					]
+				}
+			]
+		},
+		{
+			"id": "planner",
+			"title": "4.5 The iLQG planner",
+			"ref": "§4.5",
+			"depth": 2,
+			"simple": "The planner is a model-predictive controller that re-optimises trajectories at each step, and it has access to the true dynamics.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The baseline planner uses {{ilqg|iLQG}} as a model-predictive controller. At every time step it runs one iteration of trajectory optimisation starting from the true state, with a planning horizon between 250 milliseconds and 600 milliseconds that recedes as the simulation unfolds."
+				},
+				{
+					"type": "p",
+					"text": "Each iteration starts from a rollout of the previous policy, uses repeated simulations to approximate linear dynamics and quadratic costs along the trajectory, and integrates a value function backwards. A derivative-free line search then integrates the dynamics forward to choose the best action sequence. The paper stores that sequence to warm-start the next iteration, executes the first action and repeats."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The planner needs the dynamics and their derivatives. DDPG does not, which is why it is impressive that it reaches comparable scores, but it also means the two sides have unequal information."
+				}
+			]
+		},
+		{
+			"id": "torcs",
+			"title": "4.6 Torcs",
+			"ref": "§4.6",
+			"depth": 2,
+			"simple": "Torcs, a racing simulator, uses the same architecture and hyperparameters, with a different noise process, and some replicas learn to complete a lap.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper includes {{torcs|Torcs}}, a racing game in which the actions are acceleration, braking and steering. It uses an identical network architecture and learning hyperparameters to the physics tasks, but alters the noise process because the time scales are very different."
+				},
+				{
+					"type": "p",
+					"text": "The reward gives a positive amount at each step for the car's velocity projected along the track direction, and a penalty of minus 1 for collisions. An episode ends if no progress is made along the track for 500 frames."
+				},
+				{
+					"type": "p",
+					"text": "On both low-dimensional and {{pixels|pixel input}}, some replicas learned reasonable policies that complete a circuit around the track, while other replicas failed to learn a sensible policy."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "5. Discussion",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "DDPG is simple: an actor, a critic and the stabilisers from DQN, with few moving parts to scale to larger networks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper stresses simplicity. DDPG needs only a straightforward actor-critic architecture and learning algorithm with very few moving parts, which the authors say makes it easy to implement and to scale to harder problems and larger networks."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that its approach is off-policy, so exploration can be treated separately from learning. The {{replay|replay buffer}} can be large, and the {{target|target networks}} keep the critic's targets stable."
+				},
+				{
+					"type": "p",
+					"text": "The paper also points to sample efficiency. All its experiments used substantially fewer steps of experience than DQN needed for Atari. Nearly all problems were solved within 2.5 million steps, usually far fewer, which the paper says is a factor of 20 fewer steps than DQN needs for good Atari solutions."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "5.1 Limits",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "Non-linear function approximation removes convergence guarantees, so the paper's results are empirical, and the planner comparison has unequal information.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "As with most reinforcement learning, the use of non-linear function approximators removes any convergence guarantee. The paper's experiments show stable learning across environments without modifications between them, but that is an empirical result."
+				},
+				{
+					"type": "p",
+					"text": "The paper also suggests that, given more simulation time, DDPG may solve even harder problems than those it considered. This is a hypothesis, not a result in the paper."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Scores are normalised to a planner that has full access to the dynamics, and the best-of-5 values are optimistic. Read the averages next to the best values."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one DDPG step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One DDPG step selects a noisy action, stores the transition, updates the critic on a minibatch, updates the actor, and soft-updates both target networks.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Select an action with the {{actor|actor}} plus exploration noise, then store the transition in the {{replay|replay buffer}}.",
+						"Sample a {{minibatch|minibatch}} and compute the targets with the target actor and target critic.",
+						"Update the critic to reduce the squared error to those targets.",
+						"Update the actor with the deterministic policy gradient through the critic.",
+						"Soft-update both target networks towards the learned networks."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The actor never searches for the best action. It learns to output one, and the critic tells it which way to move."
+				}
+			]
 		}
 	]
 }
