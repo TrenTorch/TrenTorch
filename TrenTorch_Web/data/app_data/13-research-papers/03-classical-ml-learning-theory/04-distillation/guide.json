@@ -1,236 +1,1050 @@
 {
-	"readMinutes": 16,
+	"readMinutes": 32,
 	"level": "Intermediate",
-	"summary": "A small student network is trained to copy the softened probabilities of a large teacher, picking up knowledge hidden in the wrong-answer scores.",
-	"problem": "Big models and ensembles are accurate but too heavy to deploy.",
-	"idea": "Train a small model on the teacher's temperature-softened outputs.",
-	"result": "A small net recovers most of the teacher's accuracy, including on classes it never saw labelled.",
+	"summary": "Distillation trains a small neural network to match the soft output probabilities of a large ensemble or model, so the small model keeps much of the large model's accuracy at a fraction of the cost.",
+	"problem": "Ensembles of neural networks are accurate, but they are too slow and too costly to run for every user, while the same models are cheap enough to train in parallel.",
+	"idea": "Raise the softmax temperature so the big model shows how it ranks wrong answers, then train a small model to match those soft targets, usually mixed with the true labels.",
+	"result": "On MNIST a distilled 800-unit network makes 74 test errors, against 146 for the same network trained normally. On a speech acoustic model a distilled single model matches a 10-model ensemble, with a word error rate of 10.7 percent for both.",
 	"prerequisites": [
 		{
-			"id": "softmax",
-			"title": "Softmax",
-			"revision": "Softmax turns a vector of scores into probabilities that sum to 1. Bigger scores get bigger probabilities."
+			"id": "softmax_pre",
+			"title": "Softmax and probabilities",
+			"revision": "A softmax turns a list of scores into probabilities that add up to one. Larger scores receive larger shares of the total.",
+			"context": null,
+			"sectionId": "distillation-method"
 		},
 		{
-			"id": "xent",
+			"id": "xent_pre",
 			"title": "Cross-entropy loss",
-			"revision": "It measures how far predicted probabilities are from a target distribution. It is lowest when they match."
+			"revision": "Cross-entropy measures how far a predicted distribution is from a target distribution. It is small when the two match closely.",
+			"context": null,
+			"sectionId": "distillation-method"
 		},
 		{
-			"id": "logits",
-			"title": "Logits",
-			"revision": "The raw scores a network produces before softmax. Their differences set the probabilities."
-		},
-		{
-			"id": "ensemble",
+			"id": "ens_pre",
 			"title": "Ensembles",
-			"revision": "Averaging several models usually beats one, but costs more at inference time."
+			"revision": "An ensemble averages the predictions of several models, which often reduces errors. The cost is that every member model must run at test time.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "reg_pre",
+			"title": "Regularisation and dropout",
+			"revision": "Regularisation makes a model less likely to memorise its training data. Dropout is one method, which randomly switches off hidden units during training.",
+			"context": null,
+			"sectionId": "introduction"
 		}
 	],
 	"glossary": {
 		"ensemble": {
-			"term": "Ensemble",
+			"term": "ensemble",
 			"abbr": null,
-			"definition": "Several models whose predictions are averaged. More accurate than one model but slower and larger.",
-			"why": null
-		},
-		"teacher": {
-			"term": "Teacher",
-			"abbr": null,
-			"definition": "The large, accurate model or ensemble whose behaviour is copied.",
-			"why": null
-		},
-		"student": {
-			"term": "Student",
-			"abbr": null,
-			"definition": "The small model trained to reproduce the teacher.",
-			"why": null
-		},
-		"temp": {
-			"term": "Temperature",
-			"abbr": null,
-			"definition": "A number that divides the logits before softmax. Higher values flatten the probabilities.",
-			"why": "The knob that reveals the teacher's hidden detail."
-		},
-		"soft": {
-			"term": "Soft targets",
-			"abbr": null,
-			"definition": "The teacher's full probability vector, as opposed to a single correct label.",
-			"why": null
-		},
-		"hard": {
-			"term": "Hard label",
-			"abbr": null,
-			"definition": "The one correct class for an example, written as a one-hot vector.",
-			"why": null
-		},
-		"dark": {
-			"term": "Dark knowledge",
-			"abbr": null,
-			"definition": "The information in the small probabilities of wrong classes, such as a 2 looking a bit like a 3.",
-			"why": null
-		},
-		"logit": {
-			"term": "Logit",
-			"abbr": null,
-			"definition": "A raw score a network gives each class before softmax.",
-			"why": null
+			"definition": "A group of models whose predictions are averaged or combined to make one prediction.",
+			"why": "The large cumbersome model the paper wants to compress into one small model."
 		},
 		"softmax": {
-			"term": "Softmax",
+			"term": "softmax",
 			"abbr": null,
-			"definition": "A function that turns scores into probabilities that sum to 1.",
-			"why": null
+			"definition": "A function that turns a list of scores into positive numbers that add up to 1, with larger scores getting larger shares.",
+			"why": "The output layer whose temperature the paper changes."
 		},
-		"xent": {
-			"term": "Cross-entropy",
+		"logit": {
+			"term": "logit",
 			"abbr": null,
-			"definition": "A loss that is small when predicted probabilities match the target distribution.",
-			"why": null
+			"definition": "The raw score a network gives each class before the softmax turns it into a probability.",
+			"why": "Caruana and colleagues matched these raw scores directly, and the paper shows that this is a special case of distillation."
+		},
+		"temperature": {
+			"term": "temperature",
+			"abbr": null,
+			"definition": "A number that divides every logit before the softmax. A high temperature makes the output softer and more even.",
+			"why": "It controls how much information about the wrong answers the soft targets show."
+		},
+		"soft_targets": {
+			"term": "soft targets",
+			"abbr": null,
+			"definition": "Probability targets spread over many classes, produced by a softmax with a high temperature.",
+			"why": "They carry the relative probabilities of wrong answers, which a single correct label cannot."
+		},
+		"hard_targets": {
+			"term": "hard targets",
+			"abbr": null,
+			"definition": "Targets where the correct class has probability 1 and every other class has probability 0.",
+			"why": "The true labels are used as hard targets in an extra term of the objective."
+		},
+		"cross_entropy": {
+			"term": "cross-entropy",
+			"abbr": null,
+			"definition": "A loss that is small when the predicted probabilities match the target probabilities.",
+			"why": "The paper uses cross-entropy for both the soft-target term and the hard-label term."
+		},
+		"distillation": {
+			"term": "distillation",
+			"abbr": null,
+			"definition": "Training a small model to match the output distribution of a larger model, instead of only the true labels.",
+			"why": "The method this paper names and studies."
+		},
+		"dropout": {
+			"term": "dropout",
+			"abbr": null,
+			"definition": "Randomly switching off hidden units during training, so that the network acts like a mix of many smaller networks that share weights.",
+			"why": "The paper uses dropout to regularise the large cumbersome model."
 		},
 		"mnist": {
 			"term": "MNIST",
-			"abbr": "Modified National Institute of Standards and Technology",
-			"definition": "70,000 small images of handwritten digits, a classic benchmark.",
-			"why": "Used to show the student learning an unseen digit."
+			"abbr": null,
+			"definition": "A standard dataset of handwritten digits from 0 to 9, with 60,000 training images and a common test set of 10,000 images.",
+			"why": "The first experiment, which is cheap enough to repeat many times."
+		},
+		"wer": {
+			"term": "word error rate",
+			"abbr": "WER",
+			"definition": "The share of words a speech system gets wrong after aligning its output with a reference transcript.",
+			"why": "It is the final measure in the speech experiment."
+		},
+		"hmm_state": {
+			"term": "HMM state",
+			"abbr": null,
+			"definition": "One of the hidden states of a hidden Markov model. In speech recognition each short audio frame is labelled with one HMM state.",
+			"why": "The acoustic model has 14,000 HMM targets as its labels."
+		},
+		"acoustic_model": {
+			"term": "acoustic model",
+			"abbr": null,
+			"definition": "The part of a speech system that maps short windows of audio to probabilities over sound units.",
+			"why": "The model the paper improves for a commercial voice search system."
+		},
+		"frame_accuracy": {
+			"term": "frame accuracy",
+			"abbr": null,
+			"definition": "The share of audio frames for which the model gives the correct HMM state.",
+			"why": "The paper reports it next to word error rate, because it is the training objective."
 		},
 		"specialist": {
-			"term": "Specialist model",
+			"term": "specialist model",
 			"abbr": null,
-			"definition": "A model trained on a confusable subset of classes to complement a generalist.",
-			"why": null
+			"definition": "A model trained on data that is enriched in a small confusable subset of classes, with all other classes merged into one dustbin class.",
+			"why": "The second idea of the paper, used on the JFT dataset."
+		},
+		"generalist": {
+			"term": "generalist model",
+			"abbr": null,
+			"definition": "A model trained on all the classes and all the data. Specialists are built on top of it.",
+			"why": "It decides which specialists to use and handles the classes that have no specialist."
+		},
+		"dustbin": {
+			"term": "dustbin class",
+			"abbr": null,
+			"definition": "A single catch-all class that stands for every class a specialist does not focus on.",
+			"why": "It keeps the specialist's softmax small."
+		},
+		"moe": {
+			"term": "mixture of experts",
+			"abbr": "MoE",
+			"definition": "A model in which a gating network chooses how much each expert contributes to each input.",
+			"why": "The paper compares specialists with this older idea."
+		},
+		"kl": {
+			"term": "KL divergence",
+			"abbr": "KL",
+			"definition": "A measure of how different one probability distribution is from another. It is zero only when they are equal.",
+			"why": "The paper combines the generalist and the specialists with KL divergences."
+		},
+		"entropy": {
+			"term": "entropy",
+			"abbr": null,
+			"definition": "A measure of how spread out a probability distribution is. Soft targets with high entropy carry more information per case.",
+			"why": "The paper says high-entropy soft targets give more information per case than hard targets."
+		},
+		"kmeans": {
+			"term": "K-means clustering",
+			"abbr": "K-means",
+			"definition": "An algorithm that splits data points into k groups by repeatedly moving each point to its nearest group centre.",
+			"why": "The paper clusters the columns of a covariance matrix with an online version of it."
+		},
+		"covariance": {
+			"term": "covariance matrix",
+			"abbr": null,
+			"definition": "A table whose entry (i, j) says how much two quantities vary together across many examples.",
+			"why": "The paper uses the covariance of the generalist's predictions to group confusable classes."
 		}
 	},
 	"symbols": {
-		"q": {
-			"name": "Soft probability",
-			"tex": "q_i",
-			"meaning": "Probability for class i after softmax with temperature.",
-			"shape": "scalar, 0 to 1",
-			"analogy": "A confidence score for class i."
-		},
-		"z": {
-			"name": "Logit",
+		"zi": {
+			"name": "z_i: logit",
 			"tex": "z_i",
-			"meaning": "Raw score for class i.",
+			"meaning": "The raw score of class i.",
 			"shape": "scalar",
-			"analogy": "The unnormalised vote."
+			"analogy": "A raw vote count for one candidate."
 		},
-		"T": {
-			"name": "Temperature",
+		"qi": {
+			"name": "q_i: softened probability",
+			"tex": "q_i",
+			"meaning": "The probability of class i after the softmax with temperature T.",
+			"shape": "scalar",
+			"analogy": "The share of the vote for one candidate."
+		},
+		"Tt": {
+			"name": "T: temperature",
 			"tex": "T",
-			"meaning": "Softening factor. T = 1 is the normal softmax.",
-			"shape": "scalar, at least 1",
-			"analogy": "A dimmer that blurs the scores."
-		},
-		"L": {
-			"name": "Total loss",
-			"tex": "\\mathcal{L}",
-			"meaning": "Weighted sum of soft and hard losses.",
+			"meaning": "The softmax temperature. The paper uses T equal to 1 for normal use and higher values for distillation.",
 			"shape": "scalar",
-			"analogy": "The student's report card."
+			"analogy": "A dial for how soft the votes look."
 		},
-		"al": {
-			"name": "Mix weight",
-			"tex": "\\alpha",
-			"meaning": "Share given to the soft-target term.",
-			"shape": "scalar, 0 to 1",
-			"analogy": "How much to listen to the teacher."
+		"pi": {
+			"name": "p_i: teacher soft target",
+			"tex": "p_i",
+			"meaning": "The soft target for class i, computed from the cumbersome model's logits.",
+			"shape": "scalar",
+			"analogy": "The teacher's share of the vote."
 		},
-		"ps": {
-			"name": "Student soft output",
-			"tex": "p^{s}_T",
-			"meaning": "Student probabilities at temperature T.",
-			"shape": "vector, length C",
-			"analogy": "The student's softened answer."
+		"vi": {
+			"name": "v_i: teacher logit",
+			"tex": "v_i",
+			"meaning": "The cumbersome model's logit for class i.",
+			"shape": "scalar",
+			"analogy": "The teacher's raw vote count."
 		},
-		"pt": {
-			"name": "Teacher soft output",
-			"tex": "p^{t}_T",
-			"meaning": "Teacher probabilities at temperature T.",
-			"shape": "vector, length C",
-			"analogy": "The teacher's softened answer."
+		"Cc": {
+			"name": "C: cross-entropy cost",
+			"tex": "C",
+			"meaning": "The cost the distilled model is trained to lower.",
+			"shape": "scalar",
+			"analogy": "The score the small model tries to lower."
 		},
-		"y": {
-			"name": "Hard label",
-			"tex": "y",
-			"meaning": "Correct class as a one-hot vector.",
-			"shape": "vector, length C",
-			"analogy": "The answer key."
+		"Nn": {
+			"name": "N: number of classes",
+			"tex": "N",
+			"meaning": "The number of logits in the vector, used in the high-temperature approximation.",
+			"shape": "integer",
+			"analogy": "The number of candidates on the ballot."
 		},
-		"p1": {
-			"name": "Student normal output",
-			"tex": "p^{s}_1",
-			"meaning": "Student probabilities at temperature 1.",
-			"shape": "vector, length C",
-			"analogy": "The student's everyday answer."
+		"theta": {
+			"name": "theta: parameters",
+			"tex": "\\theta",
+			"meaning": "The parameters of the acoustic model. The paper writes them in bold.",
+			"shape": "vector",
+			"analogy": "The settings of the machine that the training adjusts."
+		},
+		"ht": {
+			"name": "h_t: HMM target",
+			"tex": "h_t",
+			"meaning": "The correct HMM state at time t, from a forced alignment.",
+			"shape": "scalar",
+			"analogy": "The correct label for one audio frame."
+		},
+		"st": {
+			"name": "s_t: acoustic observation",
+			"tex": "s_t",
+			"meaning": "The acoustic input at time t, a window of 26 filterbank frames.",
+			"shape": "vector",
+			"analogy": "One short window of sound."
+		},
+		"Pg": {
+			"name": "p^g: generalist distribution",
+			"tex": "p^g",
+			"meaning": "The probability distribution of the generalist model over all classes.",
+			"shape": "vector",
+			"analogy": "The generalist's full opinion."
+		},
+		"Pm": {
+			"name": "p^m: specialist distribution",
+			"tex": "p^m",
+			"meaning": "The probability distribution of specialist m over its own classes plus its dustbin.",
+			"shape": "vector",
+			"analogy": "One specialist's opinion."
+		},
+		"Qd": {
+			"name": "q: full distribution",
+			"tex": "q",
+			"meaning": "The combined distribution over all classes that the inference step looks for. The paper writes it in bold.",
+			"shape": "vector",
+			"analogy": "The agreed final opinion."
+		},
+		"Ak": {
+			"name": "A_k: active specialists",
+			"tex": "A_k",
+			"meaning": "The set of specialists whose classes overlap the generalist's top class.",
+			"shape": "set",
+			"analogy": "The experts called in for this case."
 		}
 	},
 	"equations": {
-		"sm": {
+		"soft": {
 			"number": 1,
 			"caption": "Softmax with temperature",
-			"tex": "\\htmlClass{s-q}{q_i}=\\frac{\\exp(\\htmlClass{s-z}{z_i}/\\htmlClass{s-T}{T})}{\\sum_j\\exp(\\htmlClass{s-z}{z_j}/\\htmlClass{s-T}{T})}",
-			"plain": "Divide every score by a temperature before normalising, so a larger temperature gives a flatter distribution.",
-			"symbols": ["q", "z", "T"],
-			"inPaper": "At normal temperature the teacher is nearly certain, which hides its sense of which wrong classes are close. Raising the temperature exposes those relative sizes so the student can learn from them."
+			"tex": "\\htmlClass{s-qi}{q_i} = \\frac{\\exp(\\htmlClass{s-zi}{z_i}/\\htmlClass{s-Tt}{T})}{\\sum_{j} \\exp(z_j/\\htmlClass{s-Tt}{T})}",
+			"plain": "Each score is divided by the temperature, then turned into a share of the total.",
+			"symbols": ["qi", "zi", "Tt"],
+			"inPaper": "The paper's equation 1. At T equal to 1 this is the ordinary softmax, and a higher T gives a softer spread of probabilities."
 		},
-		"loss": {
+		"grad": {
 			"number": 2,
-			"caption": "Distillation loss",
-			"tex": "\\htmlClass{s-L}{\\mathcal{L}}=\\htmlClass{s-al}{\\alpha}\\,\\htmlClass{s-T}{T}^2\\,H(\\htmlClass{s-pt}{p^{t}_T},\\htmlClass{s-ps}{p^{s}_T})+(1-\\htmlClass{s-al}{\\alpha})\\,H(\\htmlClass{s-y}{y},\\htmlClass{s-p1}{p^{s}_1})",
-			"plain": "Match the teacher at high temperature and the true label at normal temperature, and blend the two.",
-			"symbols": ["L", "al", "T", "pt", "ps", "y", "p1"],
-			"inPaper": "Soft-target gradients shrink by about 1/T squared, so that term is multiplied by T squared to keep both parts balanced. Here H is cross-entropy; the paper found a small weight on the hard-label term works best."
+			"caption": "Gradient with respect to the distilled logits",
+			"tex": "\\frac{\\partial \\htmlClass{s-Cc}{C}}{\\partial \\htmlClass{s-zi}{z_i}} = \\frac{1}{\\htmlClass{s-Tt}{T}}\\left(\\htmlClass{s-qi}{q_i} - \\htmlClass{s-pi}{p_i}\\right)",
+			"plain": "The learning signal for each logit is the gap between the student's soft probability and the teacher's soft probability, scaled by the temperature.",
+			"symbols": ["Cc", "zi", "Tt", "qi", "pi"],
+			"inPaper": "The first step of the paper's argument that matching logits is a special case of distillation. The paper writes the teacher's probabilities as p_i and the student's as q_i."
+		},
+		"approx": {
+			"number": 3,
+			"caption": "High-temperature approximation of the gradient",
+			"tex": "\\frac{\\partial \\htmlClass{s-Cc}{C}}{\\partial \\htmlClass{s-zi}{z_i}} \\approx \\frac{1}{\\htmlClass{s-Tt}{T}}\\left(\\frac{1 + \\htmlClass{s-zi}{z_i}/\\htmlClass{s-Tt}{T}}{\\htmlClass{s-Nn}{N} + \\sum_j z_j/\\htmlClass{s-Tt}{T}} - \\frac{1 + \\htmlClass{s-vi}{v_i}/\\htmlClass{s-Tt}{T}}{\\htmlClass{s-Nn}{N} + \\sum_j v_j/\\htmlClass{s-Tt}{T}}\\right)",
+			"plain": "When the temperature is large compared with the logits, the gradient can be written with simpler terms.",
+			"symbols": ["Cc", "zi", "Tt", "Nn", "vi"],
+			"inPaper": "The paper's approximation when the temperature is high compared with the size of the logits. The paper's equation is written with the same symbols; the sums over j run over all classes."
+		},
+		"nice": {
+			"number": 4,
+			"caption": "Logit matching in the high-temperature limit",
+			"tex": "\\frac{\\partial \\htmlClass{s-Cc}{C}}{\\partial \\htmlClass{s-zi}{z_i}} \\approx \\frac{1}{\\htmlClass{s-Nn}{N}\\,\\htmlClass{s-Tt}{T}^2}\\left(\\htmlClass{s-zi}{z_i} - \\htmlClass{s-vi}{v_i}\\right)",
+			"plain": "At high temperature, the training signal is the same as matching the two sets of raw scores with a squared difference.",
+			"symbols": ["Cc", "zi", "Nn", "Tt", "vi"],
+			"inPaper": "The paper's result under the assumption that the logits are zero-meaned for each transfer case. It shows that logit matching is a special case of distillation."
+		},
+		"argmax": {
+			"number": 5,
+			"caption": "Acoustic model training objective",
+			"tex": "\\htmlClass{s-theta}{\\theta} = \\arg\\max_{\\htmlClass{s-theta}{\\theta'}} P(\\htmlClass{s-ht}{h_t} \\mid \\htmlClass{s-st}{s_t};\\htmlClass{s-theta}{\\theta'})",
+			"plain": "The training picks the settings that give the highest probability to the correct sound unit for each audio frame.",
+			"symbols": ["theta", "ht", "st"],
+			"inPaper": "The baseline speech objective in the paper. The paper writes the trial parameters in bold theta; here they are written theta prime. It is the frame-by-frame cross-entropy training that the paper's baseline uses."
+		},
+		"kl": {
+			"number": 6,
+			"caption": "Inference over the generalist and the active specialists",
+			"tex": "\\mathrm{KL}(\\htmlClass{s-Pg}{p^g}, \\htmlClass{s-Qd}{q}) + \\sum_{m \\in \\htmlClass{s-Ak}{A_k}} \\mathrm{KL}(\\htmlClass{s-Pm}{p^m}, \\htmlClass{s-Qd}{q})",
+			"plain": "The final answer is the distribution that is closest, in total, to the generalist and to every specialist that is active for the image.",
+			"symbols": ["Pg", "Qd", "Ak", "Pm"],
+			"inPaper": "The paper's objective for combining the models at test time. The paper says it has no general closed form, and the solution is optimised with gradient descent for each image."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Deploying big models",
-			"paragraphs": [
-				"An {{ensemble}} or a huge net predicts well but is expensive to serve. The aim is to compress it into one small model without losing most of the accuracy."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper compresses an ensemble into one model, by training the single model on the ensemble's soft outputs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract starts with a simple fact: averaging many models usually improves performance, but predicting with a whole {{ensemble|ensemble}} is cumbersome and may be too costly to deploy to many users."
+				},
+				{
+					"type": "p",
+					"text": "It credits Caruana and collaborators with showing that the knowledge of an {{ensemble|ensemble}} can be compressed into a single model. The paper develops that approach further with a different technique."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Surprising results on {{mnist|MNIST}}.",
+						"A significant improvement of a heavily used commercial {{acoustic_model|acoustic model}}, by distilling an {{ensemble|ensemble}} of models into a single model.",
+						"A new kind of ensemble made of one or more full models and many specialist models. The paper says these specialists can be trained rapidly and in parallel, unlike a {{moe|mixture of experts}}."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A mental model (ours): a student learns more from a teacher's graded answers, which show which wrong answers are close, than from bare right answers."
+				}
+			]
 		},
 		{
-			"id": "knowledge",
-			"title": "What a teacher knows",
-			"paragraphs": [
-				"A trained {{teacher}} assigns tiny but meaningful probabilities to wrong classes. That {{dark|dark knowledge}} says how classes relate, and a {{hard|hard label}} throws it away.",
-				"The {{student}} is trained to match the teacher's {{soft|soft targets}} instead."
-			],
-			"equation": null,
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: the larva and the adult",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Training needs very big models and lots of computation, but deployment needs small and fast ones, so the paper moves knowledge from one to the other.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The introduction uses an analogy with insects. A larva is built for feeding, and an adult for travelling and reproducing. In machine learning we usually use the same kind of model for training and for deployment, even though their needs differ."
+				},
+				{
+					"type": "p",
+					"text": "Training can use huge computation and does not need to run in real time. Deployment needs low latency and little compute. So the paper suggests training a very cumbersome model, such as an ensemble or one large model with strong {{dropout|dropout}}, and then distilling it into a small model for deployment."
+				},
+				{
+					"type": "p",
+					"text": "The paper points out that we tend to identify the knowledge of a model with its parameter values. That makes it hard to see how the form of a model can change while its knowledge stays the same. A more abstract view is that knowledge is a learned mapping from input vectors to output vectors."
+				},
+				{
+					"type": "p",
+					"text": "The key observation is that a cumbersome model that discriminates between many classes gives probabilities to all the wrong answers. Even when these are small, some are much larger than others. An image of a BMW, for example, is more likely to be mistaken for a garbage truck than for a carrot, and that information says how the model generalises."
+				},
+				{
+					"type": "p",
+					"text": "The paper calls the transfer of this information {{distillation|distillation}}. The small model is trained on {{soft_targets|soft targets}} from the cumbersome model. The transfer data can be the original training set, which the paper found works well, especially if a small term also asks the small model to predict the true labels."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper shows the transfer works on {{mnist|MNIST}} and on one speech system. It does not prove the claim in general, and it says that the small model usually cannot match the {{soft_targets|soft targets}} exactly."
+				}
+			]
 		},
 		{
-			"id": "temperature",
-			"title": "Softening with temperature",
-			"paragraphs": [
-				"Dividing the {{logit|logits}} by a {{temp|temperature}} before {{softmax}} flattens the probabilities so the small ones become visible."
-			],
-			"equation": "sm",
-			"callout": null
+			"id": "distillation-method",
+			"title": "Distillation: soft targets and temperature",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Distillation uses a softmax with a high temperature to make soft targets, and a weighted pair of losses, with a scaling factor that keeps the two parts in balance.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Neural networks usually produce class probabilities with a {{softmax|softmax}} output layer. The {{softmax|softmax}} turns the {{logit|logit}} of each class into a probability by comparing it with the other logits."
+				},
+				{
+					"type": "eq",
+					"id": "soft"
+				},
+				{
+					"type": "p",
+					"text": "Here $T$ is a {{temperature|temperature}} that is normally set to 1. A higher value gives a softer distribution over the classes, in which the wrong answers keep more of the probability."
+				},
+				{
+					"type": "p",
+					"text": "In the simplest form of {{distillation|distillation}}, the cumbersome model produces {{soft_targets|soft targets}} on a transfer set, using a high {{temperature|temperature}} in its softmax. The small model is trained to match those targets at the same high {{temperature|temperature}}. After training, the small model is used at temperature 1."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Worked example (ours): take three logits z equal to 2, 1 and 0. At temperature 1 the softmax gives about 0.665, 0.245 and 0.090. At temperature 20 it gives about 0.350, 0.333 and 0.317. The high temperature keeps the same ranking but removes most of the gap between classes."
+				},
+				{
+					"type": "example",
+					"title": "Temperature by hand (ours, script-checked)",
+					"steps": [
+						"At T equal to 1 the top class has about 0.665 and the last class has about 0.090, a ratio of 7.39.",
+						"At T equal to 20 the top class has about 0.350 and the last class has about 0.317, a ratio of 1.11.",
+						"The ranking of the classes does not change, but the ratio that the small model must learn becomes close to 1. That is why the soft targets carry the relative size of the wrong answers in a form that a {{cross_entropy|cross-entropy}} loss can see."
+					]
+				},
+				{
+					"type": "p",
+					"text": "When correct labels are known for some or all of the transfer set, the method can be improved. The paper found that a better way than changing the soft targets with the labels is a weighted average of two objective functions."
+				},
+				{
+					"type": "p",
+					"text": "The first objective is the cross-{{entropy|entropy}} with the soft targets, computed with the same high temperature in the distilled model's softmax. The second objective is the {{cross_entropy|cross-entropy}} with the correct labels, computed on the same logits at temperature 1."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that the best results came from giving the second objective a considerably lower weight. Because the gradients from soft targets scale as 1 over $T$ squared, the soft-target term is multiplied by $T$ squared. This keeps the balance between hard and soft targets roughly the same when the temperature is changed during experiments."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Common bug (ours): if you forget the factor $T$ squared, the soft-target term becomes very small at high temperature and the hard labels take over. Check the scale of the two losses before you tune the weight."
+				}
+			]
 		},
 		{
-			"id": "loss",
-			"title": "The training objective",
-			"paragraphs": [
-				"The student minimises a blend of {{xent|cross-entropy}} against the teacher at high temperature and against the true label at temperature 1."
-			],
-			"equation": "loss",
-			"callout": null
+			"id": "logit-matching",
+			"title": "Matching logits is a special case of distillation",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "At high temperature, the distillation gradient becomes the gradient of a squared difference between logits, which is the earlier Caruana method.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Each case in the transfer set gives a cross-{{entropy|entropy}} gradient with respect to each {{logit|logit}} $z_i$ of the distilled model. If the cumbersome model has logits $v_i$, its soft targets $p_i$ are computed at the same temperature $T$, and the gradient has the form below."
+				},
+				{
+					"type": "eq",
+					"id": "grad"
+				},
+				{
+					"type": "p",
+					"text": "If the temperature is high compared with the size of the logits, the paper approximates this gradient with simpler terms. The sums run over all $N$ classes."
+				},
+				{
+					"type": "eq",
+					"id": "approx"
+				},
+				{
+					"type": "p",
+					"text": "If we now assume that the logits have been zero-meaned separately for each transfer case, so that the logits sum to zero, the approximation simplifies to a single term."
+				},
+				{
+					"type": "eq",
+					"id": "nice"
+				},
+				{
+					"type": "p",
+					"text": "So in the high-temperature limit, distillation is equivalent to minimising one half of the squared difference between the logits, provided the logits are zero-meaned for each case. This is the method that Caruana and collaborators used."
+				},
+				{
+					"type": "p",
+					"text": "At lower temperatures the distillation pays much less attention to logits that are much more negative than the average. The paper says this may help, because very negative logits are almost unconstrained by the cost used to train the cumbersome model, so they could be noisy. The very negative logits may also carry useful knowledge, so which effect wins is an empirical question."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that when the distilled model is much too small to capture all the knowledge of the cumbersome model, intermediate temperatures work best. The paper reads this as a sign that ignoring the large negative logits can be helpful."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's derivation needs the zero-mean assumption. It says so in the text, but the high-temperature result is not the same as the general method at low temperature. Treat equation 4 as a limit, not as a rule for every setting."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Experiments",
-			"paragraphs": [
-				"On {{mnist}}, a student told nothing about the digit 3 still classified most 3s correctly after matching a teacher's soft outputs. A speech recogniser distilled from an ensemble kept most of the ensemble's gain.",
-				"The paper also proposes {{specialist}} models for confusable classes, trained alongside a generalist."
-			],
-			"equation": null,
-			"callout": "Soft targets act as a rich training signal, which is why students can learn from less data."
+			"id": "mnist",
+			"title": "Preliminary experiments on MNIST",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "A large regularised network teaches a small network through soft targets, and the small network beats the same network trained on hard labels alone.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To see how well distillation works, the paper trained one large neural network with two hidden layers of 1200 rectified linear units, on all 60,000 training cases. The net used {{dropout|dropout}} and weight constraints, and the input images were jittered by up to two pixels in any direction."
+				},
+				{
+					"type": "p",
+					"text": "Dropout can be viewed as training an exponentially large ensemble of models that share weights. So the large net acts as a cumbersome model that is itself a kind of ensemble."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares three networks. Their test errors are in the table below."
+				},
+				{
+					"type": "table",
+					"caption": "Test errors on MNIST, from the paper's text",
+					"head": ["Network", "Training signal", "Test errors", "Error rate (ours)"],
+					"rows": [
+						["Large net, 1200 units per layer", "Hard labels, dropout, jitter", "67", "0.67%"],
+						["Small net, 800 units per layer", "Hard labels, no regularisation", "146", "1.46%"],
+						[
+							"Small net, 800 units per layer",
+							"Soft targets from the large net at temperature 20",
+							"74",
+							"0.74%"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The error rates in the last column are ours, computed with the usual test set of 10,000 images. The paper does not state the test set size in the text, so the rates are an assumption on our side."
+				},
+				{
+					"type": "p",
+					"text": "The paper's main point is that soft targets transfer much knowledge, including how to generalise from translated training data, even though the transfer set does not contain any translations."
+				},
+				{
+					"type": "p",
+					"text": "When the distilled net had 300 or more units in each hidden layer, all temperatures above 8 gave similar results. When the net was reduced to 30 units per layer, temperatures in the range 2.5 to 4 worked significantly better than higher or lower temperatures."
+				},
+				{
+					"type": "example",
+					"title": "Error rates by hand (ours)",
+					"steps": [
+						"The large net makes 67 errors out of 10,000, an error rate of 0.67 percent.",
+						"The same architecture trained on hard labels only makes 146 errors, a rate of 1.46 percent.",
+						"With soft targets it makes 74 errors, a rate of 0.74 percent, about half the error of the plain small net."
+					]
+				}
+			]
+		},
+		{
+			"id": "digit-three",
+			"title": "Transfer without the digit 3",
+			"ref": "§3 (paragraph)",
+			"depth": 2,
+			"simple": "The paper removes every 3 from the transfer set, and the distilled model still recognises most test 3s once a bias is corrected.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tried omitting all examples of the digit 3 from the transfer set. From the point of view of the distilled model, 3 is a digit it has never seen."
+				},
+				{
+					"type": "p",
+					"text": "Despite this, the distilled model makes 206 test errors, and 133 of them are on the 1010 threes in the test set. Most errors come from a learned bias for the class 3 that is much too low."
+				},
+				{
+					"type": "p",
+					"text": "If that bias is increased by 3.5, which the paper says optimises overall test performance, the distilled model makes 109 errors, and 14 of them are on 3s."
+				},
+				{
+					"type": "example",
+					"title": "Share of 3s correct after the bias change (ours)",
+					"steps": [
+						"There are 1010 threes in the test set and 14 of them are wrong after the bias change.",
+						"So 996 threes are correct, which is 98.6 percent.",
+						"The paper states this figure as 98.6 percent of the test threes, and our arithmetic agrees."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper repeats the test with a transfer set that contains only the 7s and 8s from the training set. Here the distilled model makes 47.3 percent test errors, and when the biases for 7 and 8 are reduced by 7.6 the error falls to 13.2 percent."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The bias values (3.5 and 7.6) are chosen by looking at test performance, as the paper says. So these results are optimistic, because they were tuned on the test set."
+				}
+			]
+		},
+		{
+			"id": "soft-regularizers",
+			"title": "Soft targets as regularizers",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "Soft targets let a model trained on a small part of the speech data recover most of the accuracy of a model trained on all of it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper claims that soft targets can carry information that could not be encoded in a single hard target. This section tests that claim on the speech {{acoustic_model|acoustic model}}, which has 85 million parameters."
+				},
+				{
+					"type": "p",
+					"text": "The paper trained the baseline model on only 3 percent of the training data, about 20 million examples. With {{hard_targets|hard targets}} the model overfits, and the paper used early stopping because accuracy drops sharply after reaching 44.5 percent."
+				},
+				{
+					"type": "p",
+					"text": "The same model trained on soft targets from the full-data model reached 57 percent, without early stopping. The paper says it converged to that value."
+				},
+				{
+					"type": "table",
+					"caption": "Speech frame accuracy with a small share of the training data (paper table)",
+					"head": ["System and training set", "Train frame accuracy", "Test frame accuracy"],
+					"rows": [
+						["Baseline, 100 percent of training set", "63.4%", "58.9%"],
+						["Baseline, 3 percent of training set", "67.3%", "44.5%"],
+						["Soft targets, 3 percent of training set", "65.4%", "57.0%"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "How much is recovered (ours)",
+					"steps": [
+						"The full-data baseline has 58.9 percent test accuracy.",
+						"The soft-target model trained on 3 percent of the data has 57.0 percent.",
+						"The gap is 1.9 points, which matches the paper's phrase about being about 2 percent shy."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper then moves to specialists. The specialists used on the JFT data collapsed all their non-specialist classes into one {{dustbin|dustbin class}}. If a specialist keeps a full softmax over all classes, the paper argues there may be a better way to prevent overfitting than early stopping."
+				},
+				{
+					"type": "p",
+					"text": "A specialist is trained on data that is highly enriched in its special classes, so its effective training set is much smaller and it tends to overfit. Making the specialist smaller does not solve this, because it then loses the helpful transfer from the other classes."
+				},
+				{
+					"type": "p",
+					"text": "The paper's experiment with 3 percent of the speech data suggests that if a specialist is initialised with the weights of the generalist and trained with soft targets for the non-special classes, it can keep nearly all of its knowledge about those classes. The soft targets for these classes come from the generalist."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says this specialist idea is one it is currently exploring. It is not tested in the paper, so treat it as an open idea and not a result."
+				}
+			]
+		},
+		{
+			"id": "speech",
+			"title": "Experiments on speech recognition",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "A deep acoustic model is distilled from a 10-model ensemble, and the single model gets almost the full ensemble gain in frame accuracy and word error rate.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests distillation on the acoustic model of a heavily used voice search system. The model maps a short window of the audio to a probability over HMM states. A decoder then finds the best path through the states, balancing the acoustic scores with a language model."
+				},
+				{
+					"type": "p",
+					"text": "The baseline is trained frame by frame. The paper minimises the cross-entropy between the net's predictions and the labels from a forced alignment with the correct words. Equation 5 writes this as choosing the parameters that give the highest probability to the correct state."
+				},
+				{
+					"type": "eq",
+					"id": "argmax"
+				},
+				{
+					"type": "p",
+					"text": "The architecture has 8 hidden layers with 2560 rectified linear units each, and a final softmax with 14,000 labels. The input is 26 frames of 40 Mel-scaled filterbank coefficients, with a 10 millisecond step between frames, and the net predicts the {{hmm_state|HMM state}} of the 21st frame."
+				},
+				{
+					"type": "p",
+					"text": "The total number of parameters is about 85 million. The paper calls this a slightly outdated version of the production model, and a very strong baseline. It was trained on about 2000 hours of spoken English, which gives about 700 million training examples."
+				},
+				{
+					"type": "p",
+					"text": "The baseline system reaches a {{frame_accuracy|frame accuracy}} of 58.9 percent and a {{wer|word error rate}} of 10.9 percent on the development set."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper uses {{frame_accuracy|frame accuracy}} as the training target, but {{wer|word error rate}} is the final goal. The paper notes that the mismatch between these two measures makes the ensemble gain smaller on word error rate."
+				}
+			]
+		},
+		{
+			"id": "speech-results",
+			"title": "Speech results",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "A distilled single model gets about 86 percent of the ensemble's frame-accuracy gain, and it matches the ensemble on word error rate.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trained 10 separate models with the same architecture and training procedure as the baseline. The models differ only in their random initial values, and the paper says this gives enough diversity for the averaged predictions to beat each single model."
+				},
+				{
+					"type": "p",
+					"text": "The paper tried adding diversity by varying the data each model sees, but found that this did not change the results much, so it used the simpler approach. For distillation it tried temperatures of 1, 2, 5 and 10, with a relative weight of 0.5 on the hard-target cross-entropy. The best temperature was 2."
+				},
+				{
+					"type": "table",
+					"caption": "Speech results on the development set (paper table)",
+					"head": ["System", "Test frame accuracy", "Word error rate"],
+					"rows": [
+						["Baseline", "58.9%", "10.9%"],
+						["10-model ensemble", "61.1%", "10.7%"],
+						["Distilled single model", "60.8%", "10.7%"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Share of the gain that is transferred (ours)",
+					"steps": [
+						"The ensemble gains 2.2 points of frame accuracy over the baseline.",
+						"The distilled model gains 1.9 points.",
+						"The transferred share is 86.4 percent, which matches the paper's statement that more than 80 percent is transferred.",
+						"On word error rate the ensemble and the distilled model both reach 10.7 percent, against 10.9 for the baseline."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper also compares with related work that matches the class probabilities of a larger acoustic model at temperature 1 on a large unlabelled dataset. The paper reports that the best of those distilled models reduced the error by 28 percent of the gap between the small and large models trained with hard labels."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The baseline is trained on hard labels, and the speech results use one development set. The word error rates are given to one decimal place, so a difference of 0.1 is small."
+				}
+			]
+		},
+		{
+			"id": "specialists",
+			"title": "Training ensembles of specialists on very big datasets",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Specialist models focus on confusable groups of classes, so an ensemble can be trained in parallel and at a much lower cost than full ensemble members.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Training an ensemble is a simple way to use parallel computation, and distillation answers the usual objection that an ensemble is too costly at test time. A second objection remains: if the models are large and the data is very large, the training computation for an ensemble is excessive, even when it is easy to parallelise."
+				},
+				{
+					"type": "p",
+					"text": "This section gives an example of such a dataset. It shows how specialist models, each focused on a different confusable subset of classes, can reduce the total computation needed to learn an ensemble."
+				},
+				{
+					"type": "p",
+					"text": "The main problem with specialists that focus on fine-grained distinctions is that they overfit easily. The paper says this overfitting may be prevented by using soft targets, as described in section 6."
+				}
+			]
+		},
+		{
+			"id": "jft",
+			"title": "The JFT dataset and the baseline network",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "JFT is a very large internal image dataset, and its baseline network took months of distributed training, so a faster way to improve it was needed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "JFT is an internal Google dataset with 100 million labelled images and 15,000 labels. When the paper was written, Google's baseline model for JFT was a deep convolutional network that had been trained for about six months with asynchronous stochastic gradient descent on a large number of cores."
+				},
+				{
+					"type": "p",
+					"text": "That training used two kinds of parallelism. Many replicas of the network ran on different sets of cores and processed different mini-batches, and a sharded parameter server sent back new parameter values. Each replica was also spread over several cores, with different subsets of the neurons on each core."
+				},
+				{
+					"type": "p",
+					"text": "Ensemble training would be a third kind of parallelism, wrapped around the other two, but only if many more cores were available. The paper says waiting several years for an ensemble was not an option, so a much faster way to improve the baseline was needed."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Ours: a big team can work on one hard job together, but adding more copies of the whole team takes far more time. Specialists are small helpers, each working on one hard corner of the problem."
+				}
+			]
+		},
+		{
+			"id": "specialist-models",
+			"title": "Specialist models",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "Each specialist starts from the generalist's weights, trains on a mix of its own confusable classes and random data, and then has its dustbin logit corrected.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "When the number of classes is very large, the paper suggests a cumbersome model made of one {{generalist|generalist model}} trained on all the data, plus many {{specialist|specialist model}} models. Each specialist is trained on data that is highly enriched in examples from a very confusable subset of the classes, such as different types of mushroom."
+				},
+				{
+					"type": "p",
+					"text": "A specialist's softmax can be made much smaller by combining all the classes it does not care about into a single {{dustbin|dustbin class}}."
+				},
+				{
+					"type": "p",
+					"text": "To reduce overfitting and share the work of learning low-level feature detectors, each specialist is initialised with the weights of the generalist. The weights are then modified by training with half the examples from the special subset and half sampled at random from the rest of the training set."
+				},
+				{
+					"type": "p",
+					"text": "After training, the paper corrects for the biased training set. It increases the {{logit|logit}} of the {{dustbin|dustbin class}} by the log of the proportion by which the specialist's classes were oversampled."
+				},
+				{
+					"type": "example",
+					"title": "Why the half-and-half mix matters (ours, not from the paper)",
+					"steps": [
+						"If a specialist saw only its own classes, it would learn to predict them far too often.",
+						"Mixing in random examples keeps the specialist close to the real distribution, so the feature detectors it learns still help with the other classes.",
+						"The dustbin correction then undoes the effect of the oversampling when the specialist is used at test time."
+					]
+				}
+			]
+		},
+		{
+			"id": "assigning",
+			"title": "Assigning classes to specialists",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "The classes that a generalist confuses are grouped with a clustering step on the covariance of its predictions, so no true labels are needed for the groups.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To group the classes for the specialists, the paper focuses on categories that the full network often confuses. It could have computed the confusion matrix from the true labels, but it chose a simpler approach that does not need the labels to build the clusters."
+				},
+				{
+					"type": "p",
+					"text": "The method applies a clustering algorithm to the {{covariance|covariance matrix}} of the generalist's predictions. A set of classes that are often predicted together becomes the target set for one specialist. The paper used an online version of {{kmeans|K-means}} on the columns of the {{covariance|covariance matrix}}."
+				},
+				{
+					"type": "table",
+					"caption": "Example classes from clusters (paper table, examples only)",
+					"head": ["Cluster", "Example classes listed in the paper"],
+					"rows": [
+						["JFT 1", "Tea party; Easter; Bridal shower; Baby shower; Easter Bunny"],
+						["JFT 2", "Bridge; Cable-stayed bridge; Suspension bridge; Viaduct; Chimney"],
+						["JFT 3", "Toyota Corolla E100; Opel Signum; Opel Astra; Mazda Familia"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says it tried several clustering algorithms and they gave similar results."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's table shows only the first few classes of each cluster, with dots. We cannot check the full clusters from the paper."
+				}
+			]
+		},
+		{
+			"id": "inference",
+			"title": "Performing inference with ensembles of specialists",
+			"ref": "§5.4",
+			"depth": 2,
+			"simple": "At test time the generalist picks the top class, the specialists that cover it are switched on, and a single distribution is found that agrees with all of them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper first asks how well ensembles containing specialists perform. There is always a generalist, so that classes with no specialist are still handled, and so that the system can decide which specialists to use."
+				},
+				{
+					"type": "p",
+					"text": "For top-one classification the paper uses two steps. In step 1, it takes the $n$ most probable classes according to the generalist. In the experiments $n$ is 1, so the set $k$ has one class."
+				},
+				{
+					"type": "p",
+					"text": "In step 2, it takes every specialist whose special subset of classes has a non-empty overlap with $k$. These specialists form the active set. The method then finds the full distribution that minimises the sum of {{kl|KL}} divergences to the generalist and to the active specialists."
+				},
+				{
+					"type": "eq",
+					"id": "kl"
+				},
+				{
+					"type": "p",
+					"text": "Each specialist's distribution covers its own classes plus its dustbin, so when the {{kl|KL divergence}} is computed the paper sums all probabilities of the full distribution that fall in the dustbin. The paper parameterises the full distribution with a softmax at temperature 1 and uses gradient descent on the logits. This optimisation is carried out for every image."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Ours: the generalist says roughly what the answer is, and each active specialist adds a more careful opinion about its own group. The final distribution is the compromise that is least far from all of them."
+				}
+			]
+		},
+		{
+			"id": "specialist-results",
+			"title": "Results with specialists",
+			"ref": "§5.5",
+			"depth": 2,
+			"simple": "Sixty-one specialists add about a point of top-one accuracy on JFT, and the gain grows when more specialists cover the same class.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Starting from the trained baseline network, the specialists train extremely fast, in a few days instead of many weeks for JFT. All the specialists are trained independently of each other."
+				},
+				{
+					"type": "table",
+					"caption": "Classification accuracy on the JFT development set (paper table)",
+					"head": ["System", "Conditional test accuracy", "Test accuracy"],
+					"rows": [
+						["Baseline", "43.1%", "25.0%"],
+						["Baseline plus 61 specialist models", "45.9%", "26.1%"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Relative gain (ours)",
+					"steps": [
+						"The gain in test accuracy is 26.1 minus 25.0, which is 1.1 points.",
+						"As a relative gain that is 4.4 percent, matching the paper's 4.4 percent."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper trained 61 specialist models, each with 300 classes plus the dustbin class. The sets of classes are not disjoint, so an image class can be covered by more than one specialist."
+				},
+				{
+					"type": "table",
+					"caption": "Top-one accuracy by number of specialists covering the correct class, JFT test set (paper table)",
+					"head": [
+						"Specialists covering",
+						"Test examples",
+						"Change in correct at top 1",
+						"Relative accuracy change"
+					],
+					"rows": [
+						["0", "350037", "0", "0.0%"],
+						["1", "141993", "+1421", "+3.4%"],
+						["2", "67161", "+1572", "+7.4%"],
+						["3", "38801", "+1124", "+8.8%"],
+						["4", "26298", "+835", "+10.5%"],
+						["5", "16474", "+561", "+11.1%"],
+						["6", "10682", "+362", "+11.3%"],
+						["7", "7376", "+232", "+12.8%"],
+						["8", "4703", "+182", "+13.6%"],
+						["9", "4706", "+208", "+16.6%"],
+						["10 or more", "9082", "+324", "+14.1%"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "What the histogram adds up to (ours)",
+					"steps": [
+						"The eleven rows sum to 677,313 test examples.",
+						"The change in correct answers sums to 6,821, which is 1.01 percent of the examples.",
+						"The paper's overall gain is 1.1 points (25.0 to 26.1). The two numbers are close but not identical, and the paper does not say which set the histogram uses."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper is encouraged by the general trend: accuracy improves more when more specialists cover a class. Because specialists are trained independently, this kind of ensemble is easy to parallelise."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The development-set caption of the first table and the test-set caption of the second table use different names for the set, and the text does not say whether they are the same data. The paper also reports the relative changes with one decimal place, and the row for 9 specialists is higher than the row for 10 or more, so the trend is not strictly monotone."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "Discussion",
+			"ref": "§8",
+			"depth": 1,
+			"simple": "The paper concludes that distillation can move most of an ensemble's gain into one network, and that specialists help very large models, though distilling the specialists back is not shown.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The discussion summarises the main results. Distillation transfers knowledge from an ensemble, or from a large highly regularised model, into a smaller model. On MNIST it works well even when the transfer set lacks any example of one or more classes."
+				},
+				{
+					"type": "p",
+					"text": "For the deep acoustic model, nearly all of the improvement from an ensemble can be distilled into a single network of the same size, which is far easier to deploy."
+				},
+				{
+					"type": "p",
+					"text": "For really big networks, training a full ensemble can be infeasible. The paper shows that a single very big net trained for a long time can be improved by learning many specialist nets, each of which discriminates between the classes of a confusable cluster."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says it has not yet shown that the knowledge in the specialists can be distilled back into the single large net. This is the main open problem that the paper leaves."
+				}
+			]
+		},
+		{
+			"id": "mixture-experts",
+			"title": "Relationship to mixtures of experts",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Specialists resemble a mixture of experts, but they are easier to train in parallel because the groups are fixed after a first generalist model is trained.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Specialists trained on subsets of the data resemble a {{moe|mixture of experts}}. A {{moe|mixture of experts}} uses a gating network to give each example a probability of going to each expert."
+				},
+				{
+					"type": "p",
+					"text": "In a mixture of experts the gating network and the experts learn together. The experts learn from the examples assigned to them, and the gating network learns which expert to use based on how well each expert does on each example."
+				},
+				{
+					"type": "p",
+					"text": "This works better than simply clustering the inputs and giving each cluster an expert. But the training is hard to parallelise, because the weighted training set for each expert keeps changing with all the other experts, and the gating network must compare experts on the same example. So mixtures of experts are rarely used on huge datasets with distinct subsets."
+				},
+				{
+					"type": "p",
+					"text": "Specialists are easier to parallelise. The paper first trains a generalist and uses its confusion matrix to define the subsets. After that the specialists can be trained entirely independently. At test time the generalist's predictions decide which specialists must run."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Ours: a mixture of experts is like a team where every member's job depends on the others, which makes it hard to build in parallel. Specialists are like a team where each member gets a fixed task list written by a first pass, so all of them can start at once."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: distilling one example, step by step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The whole method in order: make soft targets at a high temperature, train the small model on a weighted pair of losses, and optionally add specialists for confusable classes.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Train a cumbersome model, such as an ensemble of networks or one large regularised net.",
+						"Choose a temperature T, usually high, and compute soft targets p from the cumbersome model's logits on the transfer set.",
+						"Train the small model with a softmax at the same temperature T, and compute the cross-entropy with the soft targets. Multiply this term by T squared.",
+						"Add the cross-entropy with the true labels at temperature 1, with a small weight.",
+						"At high temperature, the soft-target gradient for each logit is about one over N T squared times the difference between the two logits.",
+						"At test time, use the small model at temperature 1.",
+						"For very large datasets, train a generalist, cluster the confusable classes, train specialists with a dustbin class, and combine their outputs with the KL objective of equation 6."
+					]
+				},
+				{
+					"type": "example",
+					"title": "One example end to end (ours, script-checked)",
+					"steps": [
+						"Logits z equal to 2, 1 and 0 give soft targets of about 0.350, 0.333, 0.317 at T equal to 20.",
+						"The same logits at T equal to 1 give about 0.665, 0.245, 0.090.",
+						"With zero-mean logits and N equal to 3 at T equal to 20, the approximate gradient for the first class is 0.000417."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Exercise idea (ours): implement the softmax with temperature in a few lines and check that the two rows above are reproduced. Then try the zero-mean gradient on your own logits."
+				}
+			]
 		}
 	]
 }

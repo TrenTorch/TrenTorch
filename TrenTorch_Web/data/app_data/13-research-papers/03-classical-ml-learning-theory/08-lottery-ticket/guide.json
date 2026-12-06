@@ -1,224 +1,676 @@
 {
-	"readMinutes": 16,
+	"readMinutes": 18,
 	"level": "Intermediate",
-	"summary": "Large networks contain small sparse subnetworks that, trained alone from their original initial weights, match the full network.",
-	"problem": "Pruned networks are small, but training them from scratch usually fails.",
-	"idea": "Prune by weight size, then rewind surviving weights to their initial values and retrain.",
-	"result": "Winning tickets at 10 to 20 percent of the size train as fast and as accurately as the full net.",
+	"summary": "The lottery ticket hypothesis says a dense network contains a sparse subnetwork that, reset to its original initialization, trains as well as the full network.",
+	"problem": "Pruning can cut a trained network by more than 90 percent, but pruned networks are hard to train from scratch.",
+	"idea": "Train, prune the smallest weights, then reset the survivors to their original initial values. Repeat in rounds, and the resulting winning tickets learn faster and reach similar accuracy.",
+	"result": "On MNIST's Lenet, a winning ticket with 21.1 percent of weights reaches minimum validation loss 38 percent earlier than the full network, and winning tickets are often 10 to 20 percent of the original size or less.",
 	"prerequisites": [
 		{
-			"id": "pruning",
-			"title": "Network pruning",
-			"revision": "Remove weights that matter little, often the smallest, to shrink a trained network. Accuracy is usually restored by fine-tuning."
+			"id": "prune_pre",
+			"title": "Pruning",
+			"revision": "Pruning removes weights from a trained network, usually the smallest ones. The result is smaller and cheaper to run.",
+			"context": null,
+			"sectionId": "introduction"
 		},
 		{
-			"id": "init",
+			"id": "init_pre",
 			"title": "Weight initialization",
-			"revision": "Weights start as random numbers. Different starts can lead to different training outcomes."
+			"revision": "Initialization sets the starting weights before training. Random starts affect how fast a network learns and where it ends.",
+			"context": null,
+			"sectionId": "winning-ticket"
 		},
 		{
-			"id": "mask",
-			"title": "Binary masks",
-			"revision": "A 0/1 array of the same shape as the weights. Multiplying switches weights off where the mask is 0."
+			"id": "val_pre",
+			"title": "Validation sets",
+			"revision": "A validation set is held-out data used to tune choices, such as when to stop training. It is kept apart from the test set.",
+			"context": null,
+			"sectionId": "lenet"
 		},
 		{
-			"id": "sgd",
-			"title": "Training with SGD",
-			"revision": "Weights are updated in small steps from batches of data. Training length and rate affect the result."
+			"id": "mask_pre",
+			"title": "Masks",
+			"revision": "A mask is a 0 or 1 value per weight. Multiplying the weights by the mask removes the masked ones from the network.",
+			"context": null,
+			"sectionId": "winning-ticket"
 		}
 	],
 	"glossary": {
-		"ticket": {
-			"term": "Winning ticket",
-			"abbr": null,
-			"definition": "A sparse subnetwork that, with its original initial weights, trains to full accuracy in at most as many steps.",
-			"why": "The paper's central object."
-		},
 		"lth": {
 			"term": "Lottery ticket hypothesis",
-			"abbr": null,
-			"definition": "The claim that a dense network contains a subnetwork whose initial weights make it trainable alone.",
-			"why": null
+			"abbr": "LTH",
+			"definition": "A dense network contains a subnetwork that, trained from its original initialization, matches the full network's accuracy in at most the same number of iterations.",
+			"why": "The paper's central claim."
 		},
-		"prune": {
-			"term": "Pruning",
+		"winticket": {
+			"term": "Winning ticket",
 			"abbr": null,
-			"definition": "Deleting weights, usually those with the smallest magnitude, to shrink a network.",
-			"why": null
+			"definition": "A pruned subnetwork together with the original initial weights of its surviving connections.",
+			"why": "The object the paper finds and tests."
 		},
 		"mask": {
-			"term": "Mask",
+			"term": "Pruning mask",
 			"abbr": null,
-			"definition": "A 0/1 array marking which weights are kept.",
-			"why": null
+			"definition": "A 0 or 1 value for each weight, saying whether the weight is kept.",
+			"why": "Defines which subnetwork is used."
 		},
-		"rewind": {
-			"term": "Rewinding",
+		"oneshot": {
+			"term": "One-shot pruning",
 			"abbr": null,
-			"definition": "Resetting the surviving weights to the values they had before any training.",
-			"why": "What makes a ticket winning."
+			"definition": "Training once, pruning a fraction of the weights, then resetting the rest.",
+			"why": "The first version of the algorithm, which the paper compares with iterative pruning."
 		},
-		"iter": {
+		"iterprune": {
 			"term": "Iterative pruning",
 			"abbr": null,
-			"definition": "Repeating train, prune and rewind several times, removing a small share each round.",
-			"why": null
+			"definition": "Repeating train, prune and reset over several rounds, each pruning a share of the surviving weights.",
+			"why": "The version the paper focuses on."
 		},
-		"sparse": {
+		"sparsity": {
 			"term": "Sparsity",
 			"abbr": null,
-			"definition": "The share of weights that are zero.",
-			"why": null
+			"definition": "The share of weights that are zero in a network.",
+			"why": "The paper reports sparsity as the share of weights remaining."
 		},
-		"init": {
-			"term": "Initialization",
+		"lenet": {
+			"term": "LeNet-300-100",
+			"abbr": "Lenet",
+			"definition": "A fully connected network with two hidden layers of 300 and 100 units, for MNIST.",
+			"why": "The MNIST architecture in the paper."
+		},
+		"cifar": {
+			"term": "CIFAR-10",
 			"abbr": null,
-			"definition": "The random values the weights have before training begins.",
-			"why": null
+			"definition": "A dataset of 50,000 training and 10,000 test images in 10 classes.",
+			"why": "The main convolutional dataset."
 		},
-		"late": {
-			"term": "Late resetting",
+		"valloss": {
+			"term": "Validation loss",
 			"abbr": null,
-			"definition": "Rewinding to weights from early in training rather than step zero, which helps deeper networks.",
-			"why": null
+			"definition": "The loss measured on held-out data that training does not use, used to choose when to stop.",
+			"why": "The paper uses its minimum as the early-stopping point."
 		},
-		"mnist": {
-			"term": "MNIST",
-			"abbr": "Modified National Institute of Standards and Technology",
-			"definition": "70,000 images of handwritten digits.",
-			"why": null
+		"earlystop": {
+			"term": "Early stopping",
+			"abbr": null,
+			"definition": "Stopping training when validation performance stops improving.",
+			"why": "The paper's proxy for how fast a network learns."
+		},
+		"adam": {
+			"term": "Adam",
+			"abbr": null,
+			"definition": "An optimizer that adapts step sizes using running averages of gradients.",
+			"why": "Used for Lenet and Conv networks in the paper."
+		},
+		"reinit": {
+			"term": "Random reinitialization",
+			"abbr": null,
+			"definition": "Drawing new random weights for a subnetwork, instead of resetting them to the original values.",
+			"why": "The control experiment that shows the initialization matters."
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "A method that randomly disables a share of units on each training step, which the paper links to training an ensemble of subnetworks.",
+			"why": "The paper discusses it as a related idea."
+		},
+		"resnet": {
+			"term": "ResNet-18",
+			"abbr": "ResNet",
+			"definition": "A deep residual network that the paper tests with pruning, where iterative pruning did not find winning tickets.",
+			"why": "A deeper architecture in the paper's limits."
+		},
+		"structured": {
+			"term": "Structured pruning",
+			"abbr": null,
+			"definition": "Pruning whole units, filters or channels, which gives networks that run faster on hardware.",
+			"why": "A direction the paper proposes for future work."
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": "ImageNet",
+			"definition": "A large image classification data set that the paper does not test on.",
+			"why": "The paper's stated limit on dataset size."
+		},
+		"ensemble": {
+			"term": "Ensemble",
+			"abbr": null,
+			"definition": "A set of models whose predictions are combined.",
+			"why": "The view of dropout the paper cites."
 		}
 	},
 	"symbols": {
-		"m": {
-			"name": "Mask",
+		"theta": {
+			"name": "θ: weights",
+			"tex": "\\theta",
+			"meaning": "The network's parameters.",
+			"shape": "vector of length |θ|",
+			"analogy": "The settings on every knob."
+		},
+		"mm": {
+			"name": "m: mask",
 			"tex": "m",
-			"meaning": "One 0/1 entry per weight, 1 to keep it.",
-			"shape": "vector, same size as weights",
-			"analogy": "Which seats stay filled."
+			"meaning": "A 0 or 1 value for each weight.",
+			"shape": "vector of length |θ|",
+			"analogy": "A stencil that hides some weights."
 		},
-		"th0": {
-			"name": "Initial weights",
-			"tex": "\\theta_0",
-			"meaning": "Weights before any training.",
-			"shape": "vector, length N",
-			"analogy": "The starting lottery draw."
-		},
-		"th": {
-			"name": "Trained weights",
-			"tex": "\\theta_T",
-			"meaning": "Weights after training the dense network.",
-			"shape": "vector, length N",
-			"analogy": "What training made of the draw."
-		},
-		"tau": {
-			"name": "Threshold",
-			"tex": "\\tau",
-			"meaning": "Magnitude below which weights are pruned.",
+		"pm": {
+			"name": "P_m: percent kept",
+			"tex": "P_m",
+			"meaning": "The percentage of weights kept by the mask.",
 			"shape": "scalar",
-			"analogy": "The cutoff."
+			"analogy": "The share of the network that survives."
 		},
-		"sub": {
-			"name": "Ticket",
-			"tex": "\\theta_0\\odot m",
-			"meaning": "Initial weights kept only where the mask is 1.",
-			"shape": "vector, length N",
-			"analogy": "The winning ticket."
-		},
-		"p": {
-			"name": "Prune rate",
-			"tex": "p",
-			"meaning": "Fraction of surviving weights removed per round.",
-			"shape": "scalar, 0 to 1",
-			"analogy": "How hard to cut each time."
-		},
-		"r": {
-			"name": "Rounds",
-			"tex": "k",
-			"meaning": "Number of pruning rounds.",
+		"jj": {
+			"name": "j: iterations",
+			"tex": "j",
+			"meaning": "The iteration at which validation loss is minimal.",
 			"shape": "integer",
-			"analogy": "How many cuts."
+			"analogy": "The point to stop training."
 		},
-		"rem": {
-			"name": "Remaining fraction",
-			"tex": "r_k",
-			"meaning": "Share of weights left after k rounds.",
-			"shape": "scalar, 0 to 1",
-			"analogy": "What is left of the net."
+		"ss": {
+			"name": "s: prune share",
+			"tex": "s",
+			"meaning": "The percent pruned in one round.",
+			"shape": "scalar",
+			"analogy": "How much to cut in each round."
 		}
 	},
 	"equations": {
-		"mk": {
-			"number": 1,
-			"caption": "Magnitude mask",
-			"tex": "\\htmlClass{s-m}{m}_i=\\mathbf{1}\\big[\\,|\\htmlClass{s-th}{\\theta_{T,i}}|\\ge\\htmlClass{s-tau}{\\tau}\\,\\big]",
-			"plain": "Keep a weight only if its trained size is at least the threshold.",
-			"symbols": ["m", "th", "tau"],
-			"inPaper": "After training, the smallest-magnitude weights are judged unimportant, and the threshold is set to remove a chosen fraction. The mask defines the candidate subnetwork."
-		},
-		"tk": {
+		"pm": {
 			"number": 2,
-			"caption": "Rewound subnetwork",
-			"tex": "\\htmlClass{s-sub}{\\theta_0\\odot m}",
-			"plain": "Reset the surviving weights to their original initial values and zero the rest.",
-			"symbols": ["sub"],
-			"inPaper": "The key finding is that the same mask with fresh random weights does not train well, while the original initialization does. The initial values and the structure both matter."
+			"caption": "Percent of weights kept",
+			"tex": "\\htmlClass{s-pm}{P_m} = \\frac{100\\,\\lVert \\htmlClass{s-mm}{m} \\rVert_0}{|\\htmlClass{s-theta}{\\theta}|}",
+			"plain": "The percent kept is the number of ones in the mask, divided by the total number of weights.",
+			"symbols": ["pm", "mm", "theta"],
+			"inPaper": "The paper's sparsity measure. For example, P_m equals 25 percent when 75 percent of the weights are pruned."
 		},
-		"fr": {
+		"hyp": {
+			"number": 1,
+			"caption": "Lottery ticket hypothesis as a condition",
+			"tex": "\\exists\\, \\htmlClass{s-mm}{m} \\;:\\; \\htmlClass{s-jj}{j'} \\le \\htmlClass{s-jj}{j}, \\quad a' \\ge a, \\quad \\lVert \\htmlClass{s-mm}{m} \\rVert_0 \\ll |\\htmlClass{s-theta}{\\theta}|",
+			"plain": "Some mask gives a subnetwork that trains no slower, reaches at least the same accuracy, and has far fewer weights.",
+			"symbols": ["mm", "jj", "theta"],
+			"inPaper": "The paper's formal statement. Here j is the early-stopping iteration of the full network and j' that of the subnetwork."
+		},
+		"iter": {
 			"number": 3,
-			"caption": "Remaining fraction",
-			"tex": "\\htmlClass{s-rem}{r_k}=(1-\\htmlClass{s-p}{p})^{\\htmlClass{s-r}{k}}",
-			"plain": "After k rounds each removing a share p, this fraction of weights remains.",
-			"symbols": ["rem", "p", "r"],
-			"inPaper": "Iterative pruning gets to very sparse networks gently. With p about 20 percent per round, a few rounds leave a small fraction, and winning tickets exist down to a few percent of the size."
+			"caption": "Mask update in iterative pruning",
+			"tex": "\\htmlClass{s-pm}{P_{m'}} = \\htmlClass{s-pm}{P_m} - \\htmlClass{s-ss}{s}",
+			"plain": "Each round removes a share s of the weights that survived the previous round.",
+			"symbols": ["pm", "ss"],
+			"inPaper": "From the paper's iterative algorithm (appendix). In the Lenet runs, s is 20 percent of the surviving weights."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Small nets that fail",
-			"paragraphs": [
-				"{{prune|Pruning}} can shrink a trained network by 90 percent, yet the small network trained from scratch usually does worse. The paper asks why."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: a sparse network that was lucky at the start",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Pruned networks are small but hard to train from scratch. The paper finds sparse subnetworks that train well when reset to their original initial values.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract says pruning can reduce parameter counts by over 90 percent without losing accuracy. Yet sparse architectures from pruning are hard to train from the start, which would otherwise make training cheaper too."
+				},
+				{
+					"type": "p",
+					"text": "The paper finds that a standard pruning technique uncovers subnetworks whose initializations made them capable of training. From this it states the {{lth|lottery ticket hypothesis}}: a dense, randomly initialized network contains subnetworks, called winning tickets, that reach comparable test accuracy when trained in isolation."
+				},
+				{
+					"type": "p",
+					"text": "The winning tickets are described as having won the initialization lottery. The paper says its winning tickets are less than 10 to 20 percent of the size of the networks tested, and that above that size they learn faster and reach higher accuracy."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A mental model (ours): imagine buying many lottery tickets. Most do nothing. A few happen to start with numbers that match, and those few are the ones worth keeping."
+				}
+			]
 		},
 		{
-			"id": "hyp",
-			"title": "The hypothesis",
-			"paragraphs": [
-				"The {{lth}} says a dense net holds a subnetwork, a {{ticket}}, that was lucky in its {{init|initialization}} and can train well alone."
-			],
-			"equation": null,
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: why not train the small network?",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "If a network can be cut down, the paper asks why we do not train the cut-down network from the start.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Pruning methods can reduce the parameter count of a network by more than 90 percent. That shrinks storage and can make inference more efficient. The paper asks why we then do not train the smaller architecture to make training efficient too."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that architectures found by pruning are harder to train from the start. Earlier authors, quoted in the paper, found that training a pruned model from scratch performs worse than retraining it."
+				},
+				{
+					"type": "p",
+					"text": "To see the difference, the paper randomly samples subnetworks of a fully connected network for MNIST and of convolutional networks for {{cifar|CIFAR-10}}. The sparser the random subnetwork, the slower it learns and the lower its eventual accuracy."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses the iteration of minimum {{valloss|validation loss}} as a proxy for how fast a network learns. This is the early-stopping point."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The random-sampling curves in the paper's Figure 1 are averages over ten trials, and the winning-ticket curves are averages over five. Read the gaps as averages, not single runs."
+				}
+			]
 		},
 		{
-			"id": "method",
-			"title": "Finding a ticket",
-			"paragraphs": [
-				"Train, build a {{mask}} by weight size, then {{rewind}} the survivors to their start values and retrain. {{iter|Iterative pruning}} repeats this."
-			],
-			"equation": "mk",
-			"callout": null
+			"id": "hypothesis",
+			"title": "The lottery ticket hypothesis",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "A winning ticket trains no slower and reaches the same accuracy as the full network, with far fewer weights.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The hypothesis states that a randomly initialized, dense network contains a subnetwork that, trained in isolation, can match the test accuracy of the original network within at most the same number of iterations."
+				},
+				{
+					"type": "p",
+					"text": "Formally, the paper writes the full network with initial parameters theta0 and a mask m with one entry per weight. The mask is applied to the initial weights. The hypothesis predicts that some mask gives a network with equal or fewer iterations, equal or higher accuracy, and far fewer weights."
+				},
+				{
+					"type": "eq",
+					"id": "hyp"
+				},
+				{
+					"type": "p",
+					"text": "The paper's measure of size is the percent of weights kept by the mask, given by equation 2."
+				},
+				{
+					"type": "eq",
+					"id": "pm"
+				},
+				{
+					"type": "p",
+					"text": "The paper says its winning tickets have won the initialization lottery: their surviving connections have starting weights that make training effective. When the {{winticket|winning ticket}}'s weights are reinitialized at random, it no longer matches the original network, so the initialization matters."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The hypothesis predicts that such masks exist. It does not say how to find them. The paper's algorithm is one way, and the paper says the search is sensitive to the learning rate in deeper networks."
+				}
+			]
 		},
 		{
-			"id": "apply",
-			"title": "Applying the mask",
-			"paragraphs": [
-				"The rewound subnetwork is the original initial weights multiplied by the mask. Random re-initialization of the same structure loses the effect."
-			],
-			"equation": "tk",
-			"callout": null
+			"id": "winning-ticket",
+			"title": "Identifying winning tickets",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "Train, prune the smallest weights, then reset the survivors to their original initial values.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The one-shot version has four steps. Randomly initialize the network to theta0. Train it for j iterations to reach theta_j. Prune p percent of the weights with the smallest magnitude, which creates a mask m. Reset the remaining weights to their values in theta0, which gives the winning ticket."
+				},
+				{
+					"type": "p",
+					"text": "The paper's central experiment is this reset. Each unpruned connection is set back to its original initial value, not to its trained value. The paper calls this the step that matters most."
+				},
+				{
+					"type": "p",
+					"text": "The paper focuses on {{iterprune|iterative pruning}} instead. It repeatedly trains, prunes and resets over several rounds, and each round prunes a share of the weights that survived the previous round. Its results show that iterative pruning finds winning tickets at smaller sizes than {{oneshot|one-shot pruning}}."
+				},
+				{
+					"type": "eq",
+					"id": "iter"
+				},
+				{
+					"type": "example",
+					"title": "Iterative pruning schedule (our arithmetic, 20 percent per round)",
+					"steps": [
+						"Start with P_m = 100 percent of the weights.",
+						"After round 1: 100 times 0.8 = 80.0 percent.",
+						"After round 2: 64.0 percent, after round 3: 51.2 percent.",
+						"After round 5: 32.8 percent. This is close to the 21 percent size of the {{lenet|Lenet}} winning ticket, which needed about seven rounds at this rate."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep the initial weights saved before training. Without them, the reset step cannot be done, and the experiment becomes a plain pruning run."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"On {{mnist}} fully connected nets and on CIFAR-10 convolutional nets, tickets with a few percent of the weights learned faster and matched or beat the full net.",
-				"Deeper nets needed {{late}}, and extreme {{sparse|sparsity}} eventually hurts."
-			],
-			"equation": "fr",
-			"callout": null
+			"id": "lenet",
+			"title": "MNIST: the Lenet winning ticket",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "On the MNIST Lenet, winning tickets learn faster than the full network until about 21 percent of weights remain.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses LeNet-300-100 on MNIST, a fully connected network with about 266,000 weights. It trains with {{adam|Adam}} and prunes 20 percent of the surviving weights per round."
+				},
+				{
+					"type": "p",
+					"text": "Winning tickets learn faster as the percent kept falls from 100 to about 21 percent. At 21 percent, {{earlystop|early stopping}} occurs about 38 percent earlier than for the original network. Below that level, learning slows, and at 3.6 percent the winning ticket is back to the original network's early-stopping speed."
+				},
+				{
+					"type": "p",
+					"text": "Test accuracy increases with pruning as well. The paper reports an improvement of more than 0.3 percentage points at 13.5 percent kept. After that, accuracy decreases, and it returns to the original level at 3.6 percent."
+				},
+				{
+					"type": "example",
+					"title": "Size of the Lenet winning ticket (our arithmetic)",
+					"steps": [
+						"Total weights: about 266,000.",
+						"Weights kept at 21.1 percent: about 56126.",
+						"The random-reinitialization control at the same size falls well behind the winning ticket, as the paper shows in its Figure 4."
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure: early-stopping iteration and test accuracy for Lenet",
+					"text": "The figure compares winning tickets against randomly reinitialized versions. Its caption describes the iteration and accuracy curves; the plotted points are not described further."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's numbers for Lenet come from averages over several trials. The text does not give spreads for the 0.3-point accuracy gain, so treat it as a small effect."
+				}
+			]
+		},
+		{
+			"id": "conv",
+			"title": "CIFAR-10: convolutional winning tickets",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "On the Conv-2, Conv-4 and Conv-6 networks, winning tickets train up to 3.5 times faster and gain more than 3 points of accuracy at their best sizes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests Conv-2, Conv-4 and Conv-6, which are scaled-down variants of VGG. They range from networks with less than one percent of their weights in convolutional layers, to networks with nearly two thirds in convolutional layers. Conv-2 has about 4.3 million weights, of which about 38,000 are convolutional."
+				},
+				{
+					"type": "p",
+					"text": "The pattern from Lenet repeats. As the network is pruned, it learns faster, and test accuracy rises before falling. The paper reports the best points for each network."
+				},
+				{
+					"type": "table",
+					"caption": "Table: best winning tickets for the convolutional networks (as reported)",
+					"head": [
+						"Network",
+						"Fastest early stop",
+						"At percent kept",
+						"Best accuracy gain",
+						"At percent kept"
+					],
+					"rows": [
+						["Conv-2", "3.5x", "8.8%", "3.4 points", "4.6%"],
+						["Conv-4", "3.5x", "9.2%", "3.5 points", "11.1%"],
+						["Conv-6", "2.5x", "15.1%", "3.3 points", "26.4%"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says that all three networks remain above their original average test accuracy when more than 2 percent of the weights are kept. The Conv-2 share of convolutional weights is about 0.88 percent of the total, by our arithmetic from the figure."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table reads best points from the paper's text. The paper's per-network curves are in its figures, and the best points were chosen after the runs. They should not be read as tuned settings."
+				}
+			]
+		},
+		{
+			"id": "training-details",
+			"title": "Learning rates and warmup",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Deeper networks need a warmup phase to find winning tickets at higher learning rates.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes that its pruning-based strategy is sensitive to the learning rate in deeper networks. It requires warmup to find winning tickets at higher learning rates."
+				},
+				{
+					"type": "p",
+					"text": "The paper's figures and appendix show that the winning-ticket pattern holds across several optimizers, including SGD with momentum and Adam, and with techniques such as {{dropout|dropout}}, weight decay, batch normalization and residual connections."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's appendix lists learning rates at which the pattern breaks down for some networks. Use the source's learning-rate discussion before reproducing a deep network."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "Discussion and limitations",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The lottery ticket results raise questions about how winning tickets are found and whether they scale to large networks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper discusses what its results mean. The winning tickets it finds are sparse, and the pruning used is unstructured, so the tickets are sparse masks over individual weights."
+				},
+				{
+					"type": "p",
+					"text": "The paper has a separate limitations section, which this guide does not summarise in full. Check it before extending the claims to larger networks."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper relates its results to pruning, to initialization, and to earlier work on training sparse networks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The related work situates the paper among pruning methods, which reduce networks after training, and among initialization studies. The paper's point is that the mask and the initialization together determine trainability."
+				}
+			]
+		},
+		{
+			"id": "conv-nets",
+			"title": "3. Winning tickets in convolutional networks",
+			"ref": "3. Winning Tickets in Convolutional Networks",
+			"depth": 1,
+			"simple": "The paper repeats the experiment on Conv-2, Conv-4 and Conv-6 networks trained on {{cifar|CIFAR-10}}, which have more convolution and larger parameter share.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper applies the {{lth|lottery ticket hypothesis}} to convolutional networks on CIFAR-10. These networks are scaled-down variants of the VGG family, with two, four or six convolution layers, then two fully connected layers, with max pooling after every two convolution layers."
+				},
+				{
+					"type": "p",
+					"text": "The networks range from near-fully-connected to traditional convolutional. The paper says less than 1 percent of the parameters are in convolution layers for Conv-2, and nearly two thirds are for Conv-6."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that the pattern from {{lenet|Lenet}} repeats, with {{earlystop|early-stopping}} time falling: as a network is pruned by {{iterprune|iterative pruning}}, it learns faster and its test accuracy rises. The results are more pronounced here. The paper gives these figures for winning tickets at their best pruning rates: they reach minimum {{valloss|validation loss}} up to 3.5 times faster for Conv-2 and Conv-4 and 2.5 times faster for Conv-6."
+				},
+				{
+					"type": "p",
+					"text": "The paper also gives the test accuracy gain at best for each {{winticket|winning ticket}} class: up to 3.4 percentage points for Conv-2, 3.5 for Conv-4 and 3.3 for Conv-6. All three remain above the original average accuracy when the percent kept is above 2 percent."
+				},
+				{
+					"type": "example",
+					"title": "Our arithmetic on the reported speedups (ours, not from the paper)",
+					"steps": [
+						"A speedup of 3.5 means a winning ticket reaches the same validation loss in 1 divided by 3.5 of the original iterations.",
+						"That is about 28.6 percent of the original number of iterations.",
+						"For the 2.5 speedup on Conv-6, the figure is 40 percent of the original iterations."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's speedups are at the best pruning rate for each network. Those rates are not the same across the three networks, so do not compare the numbers as one rule."
+				}
+			]
+		},
+		{
+			"id": "conv-random",
+			"title": "3. Random reinitialization on convolutional networks",
+			"ref": "3. Winning Tickets in Convolutional Networks",
+			"depth": 2,
+			"simple": "The paper's control with {{reinit|random reinitialization}} shows different behaviour for convolutional networks than for Lenet.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper repeats the {{reinit|random reinitialization}} control. Dashed lines show networks given new random weights, as an average of fifteen reinitializations. These networks take longer to learn as pruning continues."
+				},
+				{
+					"type": "p",
+					"text": "As with Lenet, test accuracy drops off more quickly for {{reinit|random reinitialization}}. Unlike Lenet, the paper says test accuracy at early-stopping time stays steady and even improves for Conv-2 and Conv-4 at moderate pruning. The paper reads this as evidence that the structure of a winning ticket alone can help at moderate {{sparsity|sparsity}}."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: two things are being tested. The mask carries structure, and the initial weights carry the lucky start. The control separates them, and the paper finds the mask helps on its own for these networks."
+				}
+			]
+		},
+		{
+			"id": "dropout",
+			"title": "3. Dropout and the ensemble view",
+			"ref": "3. Winning Tickets in Convolutional Networks",
+			"depth": 2,
+			"simple": "The paper relates winning tickets to {{dropout|dropout}}, which samples subnetworks during training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes that dropout improves accuracy by randomly disabling a share of units on each training step. Dropout can be read as training an {{ensemble|ensemble}} of all the subnetworks."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that, since the hypothesis suggests one of these subnetworks is a winning ticket, the link is natural to test. This guide does not give the paper's dropout experiment results, which are in its later text."
+				}
+			]
+		},
+		{
+			"id": "importance-init",
+			"title": "5. Discussion: why the initialization matters",
+			"ref": "5. Discussion",
+			"depth": 1,
+			"simple": "The paper asks why the original initialization matters, and it rules out one simple explanation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's discussion describes pruning as usually training the original network, removing connections, and fine-tuning. The initial training sets the weights of the pruned network so that it can learn in isolation. The paper asks whether similarly sparse networks can learn from the start."
+				},
+				{
+					"type": "p",
+					"text": "It finds that the architectures studied reliably contain such trainable subnetworks. When randomly reinitialized, a winning ticket learns more slowly and reaches lower test accuracy, so initialization matters."
+				},
+				{
+					"type": "p",
+					"text": "One explanation is that the initial weights are close to their final values, so the network is already nearly trained. The paper tests this in its appendix and finds the opposite: winning ticket weights move further than other weights."
+				},
+				{
+					"type": "p",
+					"text": "So the paper suggests the benefit of the initialization is tied to the {{adam|optimizer}}, the data set and the model, and may land in a region of the loss landscape that is easy to optimize."
+				},
+				{
+					"type": "p",
+					"text": "Our note: this is why the paper treats the result as a question for follow-up work. The mask and the initialization together appear to matter, and the paper does not claim to have explained the mechanism."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's appendix results are not transcribed here. Use the paper for the exact measurements."
+				}
+			]
+		},
+		{
+			"id": "limits-lt",
+			"title": "6. Limitations and future work",
+			"ref": "6. Limitations and Future Work",
+			"depth": 1,
+			"simple": "The paper lists its limits: small datasets, one pruning method, and expensive iterative pruning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper considers only vision classification on small datasets, MNIST and CIFAR-10, and it measures the {{sparsity|sparsity}} of each network as the percent of weights kept. It does not study {{imagenet|ImageNet}}, because {{iterprune|iterative pruning}} is expensive, requiring training a network 15 or more times in a row for several trials."
+				},
+				{
+					"type": "p",
+					"text": "Sparse pruning, which keeps a {{mask|mask}} and sets the rest to zero, is the paper's only method for finding winning tickets. A {{oneshot|one-shot}} variant is also in the paper. The paper notes that the resulting architectures are not optimized for modern hardware. It proposes studying {{structured|structured pruning}} and non-magnitude pruning in future work."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that on deeper networks, {{resnet|ResNet-18}} and VGG-19, iterative pruning does not find winning tickets at the same rates. The paper treats this as an open limit of the method, not as a refutation of the hypothesis."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's main limit is cost. Each round of pruning means training again, so this method cannot yet be applied cheaply to large models."
+				}
+			]
+		},
+		{
+			"id": "reading-ticket",
+			"title": "Checking a winning ticket, step by step (ours)",
+			"ref": "Winning Tickets",
+			"depth": 2,
+			"simple": "Our checklist applies the paper's test to a new network, so a reader can tell a real winning ticket from a lucky run.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This checklist is ours. It follows the paper's test: a winning ticket must learn at least as fast and reach at least the same accuracy as the full network, from its original initialization."
+				},
+				{
+					"type": "example",
+					"title": "Our procedure for one experiment",
+					"steps": [
+						"Train the full network and record the early-stopping iteration and the accuracy.",
+						"Prune the smallest weights, reset the survivors to their original values, and train the subnetwork.",
+						"Repeat the pruning in rounds, and record the iteration and accuracy at each sparsity level.",
+						"Run the random reinitialization control with the same mask, and compare its curve with the winning ticket curve.",
+						"Call the subnetwork a winning ticket only if the early-stopping iteration is no later and the accuracy is no lower than the full network."
+					]
+				},
+				{
+					"type": "p",
+					"text": "A common mistake (ours): reporting only the final accuracy. The paper compares the early-stopping iteration as well, because a ticket that matches accuracy but learns more slowly does not meet the hypothesis. It also compares training accuracy, so a ticket that generalizes better shows a smaller gap between training and test accuracy, as the paper reports for Conv networks."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Use several random seeds. The paper averages over several trials, because one run can be a lucky start."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: finding a winning ticket",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The steps of the iterative algorithm, in order.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the iterative version of the algorithm, following the paper's appendix."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Randomly initialize the network and save the initial weights theta0. Set the mask m to all ones.",
+						"Train the masked network for j iterations.",
+						"Prune s percent of the surviving weights with the smallest magnitude. Update the mask (equation 3).",
+						"Reset the surviving weights to their values in theta0. Keep the mask.",
+						"Repeat from step 2 until the desired sparsity is reached.",
+						"Check: train the final winning ticket from theta0, and compare its early-stopping iteration and accuracy with the full network."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's check is the key test. A ticket that only matches accuracy, but learns slower, does not meet the hypothesis."
+				}
+			]
 		}
 	]
 }
