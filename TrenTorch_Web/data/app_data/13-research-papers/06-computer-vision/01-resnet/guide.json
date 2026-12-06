@@ -1,164 +1,1069 @@
 {
-	"readMinutes": 20,
+	"readMinutes": 28,
 	"level": "Intermediate",
-	"summary": "Letting layers learn a correction to their input, via identity shortcuts, makes networks over 100 layers trainable.",
-	"problem": "Deeper plain networks got worse, even on training data.",
-	"idea": "Each block learns F(x) and outputs F(x) + x.",
-	"result": "152-layer nets won ImageNet 2015 with a lower error than VGG.",
+	"summary": "Letting layers learn a correction to their input, through identity shortcuts, makes networks over 100 layers trainable and won ImageNet 2015.",
+	"problem": "Plain networks that are deeper get worse, and the extra error shows up even on the training data, so the cause is optimisation rather than overfitting.",
+	"idea": "Each block learns a residual F(x) and outputs F(x) + x, so an identity shortcut costs no parameters and lets a block fall back to passing its input through.",
+	"result": "The 152-layer residual net reaches 3.57 percent top-5 error for the ImageNet ensemble on the test set, and the single 152-layer model has 4.49 percent top-5 error on the validation set.",
 	"prerequisites": [
 		{
 			"id": "cnn",
 			"title": "Convolutional networks",
-			"revision": "A convolution slides small learned filters over an image to detect patterns. Stacking layers builds from edges to objects."
+			"revision": "A convolution slides a small learned filter over an image to find a pattern. Stacking convolutions lets the network build from edges to whole objects.",
+			"context": null,
+			"sectionId": "introduction"
 		},
 		{
-			"id": "backprop",
-			"title": "Backpropagation & gradients",
-			"revision": "Gradients flow backwards through every layer to update weights. In very deep stacks they can shrink or blow up."
+			"id": "relu",
+			"title": "ReLU",
+			"revision": "ReLU keeps positive numbers and sets negative numbers to zero. It is the default nonlinearity in deep networks of this period.",
+			"context": null,
+			"sectionId": "identity-shortcuts"
 		},
 		{
-			"id": "imagenet",
-			"title": "Image classification",
-			"revision": "A classifier maps an image to one of many labels. ImageNet is the standard benchmark, scored by top-5 error."
+			"id": "vanish",
+			"title": "Vanishing gradients",
+			"revision": "Training updates each weight with a gradient, and the gradient is multiplied through every layer on its way back. When these multiplications shrink or grow the signal, the early layers stop learning.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "sgd",
+			"title": "Stochastic gradient descent",
+			"revision": "SGD updates the weights using the gradient of a small random batch. Momentum adds a running average of past steps to the update.",
+			"context": null,
+			"sectionId": "implementation"
 		}
 	],
 	"glossary": {
+		"cnn": {
+			"term": "Convolutional network",
+			"abbr": "CNN",
+			"definition": "A network whose layers slide small learned filters over an image, so that early layers detect edges and later layers detect bigger parts.",
+			"why": "Every model in the paper is a convolutional network."
+		},
+		"relu": {
+			"term": "ReLU",
+			"abbr": null,
+			"definition": "The function that returns the input when it is positive and zero otherwise.",
+			"why": "Used after the convolutions in every block."
+		},
+		"bn": {
+			"term": "Batch normalisation",
+			"abbr": "BN",
+			"definition": "A layer that rescales each channel using the mean and variance of the current mini-batch, then applies a learned scale and offset.",
+			"why": "The paper places one after every convolution."
+		},
+		"vanish": {
+			"term": "Vanishing and exploding gradients",
+			"abbr": null,
+			"definition": "In a deep chain of layers, the gradient signal can shrink towards zero or grow without limit as it moves back through the layers.",
+			"why": "The paper argues the degradation is not caused by this, once batch normalisation is used."
+		},
 		"degradation": {
 			"term": "Degradation problem",
 			"abbr": null,
-			"definition": "Adding layers to a plain network makes training error rise, even though extra layers could in principle copy a shallower net.",
-			"why": "The motivating puzzle of the paper."
+			"definition": "The observation that adding more layers to a plain network can raise the training error, not just the test error.",
+			"why": "This is the central problem the paper solves."
 		},
 		"residual": {
 			"term": "Residual function",
 			"abbr": null,
-			"definition": "What a block must add to its input, F(x) = H(x) − x, instead of the full desired output H(x).",
-			"why": null
-		},
-		"shortcut": {
-			"term": "Shortcut connection",
-			"abbr": null,
-			"definition": "A path that skips one or more layers and carries the input straight forward to be added to their output.",
-			"why": null
+			"definition": "The difference between the mapping we want and the input, written F(x) = H(x) - x.",
+			"why": "The layers in a block learn this difference instead of the full mapping."
 		},
 		"identity": {
 			"term": "Identity mapping",
 			"abbr": null,
-			"definition": "A function that returns its input unchanged.",
-			"why": "If the best layer is \"do nothing\", the block only has to push F toward zero."
+			"definition": "A map that returns its input unchanged.",
+			"why": "A shortcut with an identity mapping costs no extra parameters."
+		},
+		"projection": {
+			"term": "Projection shortcut",
+			"abbr": null,
+			"definition": "A shortcut that uses a learned linear map, here a 1 by 1 convolution, so that the shapes match before the addition.",
+			"why": "Used only where the number of channels or the size changes."
+		},
+		"sgd": {
+			"term": "Stochastic gradient descent",
+			"abbr": "SGD",
+			"definition": "An update rule that moves the weights against the gradient, computed on a small random batch of examples.",
+			"why": "Used to train every model in the paper."
+		},
+		"momentum": {
+			"term": "Momentum",
+			"abbr": null,
+			"definition": "An update rule that keeps a running average of past gradient steps so that updates move more smoothly.",
+			"why": "The paper uses a momentum of 0.9."
+		},
+		"wd": {
+			"term": "Weight decay",
+			"abbr": null,
+			"definition": "A penalty that pulls every weight a little towards zero at each update.",
+			"why": "The paper uses a value of 0.0001."
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": "ILSVRC",
+			"definition": "A large image dataset with 1000 object classes, used for the main benchmark of the paper.",
+			"why": "The 2012 classification task is the paper's main test."
+		},
+		"top1": {
+			"term": "Top-1 error",
+			"abbr": null,
+			"definition": "The fraction of test images where the single most likely class is wrong.",
+			"why": "Reported for each model in the tables."
+		},
+		"top5": {
+			"term": "Top-5 error",
+			"abbr": null,
+			"definition": "The fraction of test images where the correct class is not among the five most likely classes.",
+			"why": "The main headline number on ImageNet."
+		},
+		"flops": {
+			"term": "FLOPs",
+			"abbr": null,
+			"definition": "The number of floating-point multiply-add operations needed for one forward pass.",
+			"why": "The paper uses it to compare the cost of its models with VGG."
+		},
+		"cifar": {
+			"term": "CIFAR-10",
+			"abbr": null,
+			"definition": "A small dataset of 32 by 32 colour images in 10 classes, with 50k training and 10k test images.",
+			"why": "Used for the analysis of very deep networks."
+		},
+		"detection": {
+			"term": "Object detection",
+			"abbr": null,
+			"definition": "Finding the objects in an image and drawing a box around each one, with a class label.",
+			"why": "The paper tests its features on this task."
+		},
+		"faster": {
+			"term": "Faster R-CNN",
+			"abbr": "Faster Region-based CNN",
+			"definition": "A two-stage detector that uses a region proposal network to suggest boxes and then classifies them.",
+			"why": "The detection method the paper plugs its networks into."
+		},
+		"map": {
+			"term": "Mean average precision",
+			"abbr": "mAP",
+			"definition": "The average precision over all object classes, where precision is measured at a chosen box overlap.",
+			"why": "The score used for the detection tables."
+		},
+		"vgg": {
+			"term": "VGG network",
+			"abbr": null,
+			"definition": "An earlier very deep network of 3 by 3 convolutions, with 16 to 19 weight layers, from Simonyan and Zisserman.",
+			"why": "The paper's plain baselines copy its design style."
 		},
 		"bottleneck": {
 			"term": "Bottleneck block",
 			"abbr": null,
-			"definition": "A three-layer block that shrinks channels with a 1×1 convolution, does a 3×3 convolution, then expands again with a 1×1, saving computation.",
-			"why": null
+			"definition": "A residual block with three layers: a 1 by 1 layer that reduces the channels, a 3 by 3 layer, and a 1 by 1 layer that restores them.",
+			"why": "Used in the 50, 101 and 152-layer models."
 		},
-		"batchnorm": {
-			"term": "Batch normalization",
+		"ensemble": {
+			"term": "Ensemble",
 			"abbr": null,
-			"definition": "Rescales each layer's activations to a steady mean and spread across a batch, which keeps deep training stable.",
-			"why": null
+			"definition": "A set of separately trained models whose predictions are averaged.",
+			"why": "The 3.57 percent result is an ensemble of six models."
 		},
-		"vanish": {
-			"term": "Vanishing gradient",
+		"dropout": {
+			"term": "Dropout",
 			"abbr": null,
-			"definition": "Gradients become tiny as they travel back through many layers, so early layers barely learn.",
-			"why": "Batch normalization already tames this; degradation is a different, optimization problem."
+			"definition": "A regulariser that randomly switches off units during training.",
+			"why": "The paper does not use it."
 		},
-		"imagenet": {
-			"term": "ImageNet",
+		"proposal": {
+			"term": "Region proposal network",
 			"abbr": null,
-			"definition": "About 1.28 million training photos in 1,000 classes, the benchmark behind the ILSVRC challenge.",
-			"why": null
+			"definition": "A small network that proposes candidate boxes where an object might be.",
+			"why": "The paper's detection baseline uses one."
 		}
 	},
 	"symbols": {
 		"x": {
 			"name": "Block input",
-			"tex": "x",
-			"meaning": "Features entering the block, carried unchanged along the shortcut.",
-			"shape": "tensor, C × H × W",
-			"analogy": "The original draft."
-		},
-		"F": {
-			"name": "Residual branch",
-			"tex": "F(x, \\{W_i\\})",
-			"meaning": "What the stacked layers compute from x, a learned correction.",
-			"shape": "tensor, same as x",
-			"analogy": "The editor's red pen marks."
+			"tex": "\\htmlClass{s-x}{\\mathbf{x}}",
+			"meaning": "The input vector to a residual block.",
+			"shape": "vector",
+			"analogy": "The paperwork that arrives at a desk before a clerk works on it."
 		},
 		"y": {
 			"name": "Block output",
-			"tex": "y",
-			"meaning": "The input plus the learned correction.",
-			"shape": "tensor, same as x",
-			"analogy": "The revised draft."
+			"tex": "\\htmlClass{s-y}{\\mathbf{y}}",
+			"meaning": "The output vector of the block after the shortcut addition.",
+			"shape": "vector",
+			"analogy": "The finished form that leaves the desk."
+		},
+		"Fr": {
+			"name": "Residual function",
+			"tex": "\\htmlClass{s-Fr}{\\mathcal{F}}",
+			"meaning": "The learned residual mapping computed by the stacked layers.",
+			"shape": "function",
+			"analogy": "The corrections the clerk adds to the paperwork."
+		},
+		"H": {
+			"name": "Desired mapping",
+			"tex": "\\htmlClass{s-H}{\\mathcal{H}}",
+			"meaning": "The underlying mapping the stacked layers would fit without a shortcut.",
+			"shape": "function",
+			"analogy": "The full answer the clerk would have to produce from scratch."
+		},
+		"W1": {
+			"name": "First weight matrix",
+			"tex": "\\htmlClass{s-W1}{W_1}",
+			"meaning": "The weights of the first layer inside the residual function.",
+			"shape": "matrix",
+			"analogy": "The first set of dials inside the block."
+		},
+		"W2": {
+			"name": "Second weight matrix",
+			"tex": "\\htmlClass{s-W2}{W_2}",
+			"meaning": "The weights of the second layer inside the residual function.",
+			"shape": "matrix",
+			"analogy": "The second set of dials inside the block."
 		},
 		"Ws": {
-			"name": "Projection matrix",
-			"tex": "W_s",
-			"meaning": "A 1×1 convolution that matches the shortcut's channels when shapes differ.",
-			"shape": "matrix, C_out × C_in",
-			"analogy": "An adapter plug."
+			"name": "Shortcut projection",
+			"tex": "\\htmlClass{s-Ws}{W_s}",
+			"meaning": "A linear map that matches dimensions on the shortcut when they differ.",
+			"shape": "matrix",
+			"analogy": "A small adapter that fits one plug into another socket."
+		},
+		"sigma": {
+			"name": "ReLU",
+			"tex": "\\htmlClass{s-sigma}{\\sigma}",
+			"meaning": "The nonlinearity applied inside the residual function.",
+			"shape": "function",
+			"analogy": "A gate that only lets positive values through."
 		}
 	},
 	"equations": {
-		"res": {
-			"number": 1,
-			"caption": "Residual block",
-			"tex": "\\htmlClass{s-y}{y}=\\htmlClass{s-F}{\\mathcal{F}}(\\htmlClass{s-x}{x},\\{W_i\\})+\\htmlClass{s-x}{x}",
-			"plain": "The block outputs its input plus whatever correction the layers learn.",
-			"symbols": ["y", "F", "x"],
-			"inPaper": "If the ideal block is close to identity, the layers only need to drive F toward zero, which is far easier than fitting an identity from scratch. The shortcut costs no parameters, and gradients flow straight through it."
-		},
-		"proj": {
+		"identity": {
 			"number": 2,
-			"caption": "Projection shortcut",
-			"tex": "\\htmlClass{s-y}{y}=\\htmlClass{s-F}{\\mathcal{F}}(\\htmlClass{s-x}{x},\\{W_i\\})+\\htmlClass{s-Ws}{W_s}\\htmlClass{s-x}{x}",
-			"plain": "When input and output sizes differ, the shortcut first passes through a matrix that matches them.",
-			"symbols": ["y", "F", "x", "Ws"],
-			"inPaper": "At the points where the network doubles its channels and halves the map size, the shortcut cannot be a pure identity. A 1×1 projection (or zero padding) aligns shapes so the addition still works."
+			"caption": "Residual block with an identity shortcut",
+			"tex": "\\htmlClass{s-y}{\\mathbf{y}}= \\htmlClass{s-Fr}{\\mathcal{F}}(\\htmlClass{s-x}{\\mathbf{x}}, \\{W_{i}\\}) + \\htmlClass{s-x}{\\mathbf{x}}",
+			"plain": "The output is the learned correction added to the original input.",
+			"symbols": ["y", "Fr", "x"],
+			"inPaper": "This is the building block of the whole paper. The shortcut adds the input back, so the block only has to learn the correction."
+		},
+		"projection": {
+			"number": 4,
+			"caption": "Residual block with a projection shortcut",
+			"tex": "\\htmlClass{s-y}{\\mathbf{y}}= \\htmlClass{s-Fr}{\\mathcal{F}}(\\htmlClass{s-x}{\\mathbf{x}}, \\{W_{i}\\}) + \\htmlClass{s-Ws}{W_{s}}\\htmlClass{s-x}{\\mathbf{x}}",
+			"plain": "When the shapes differ, the input is first mapped by a learned matrix before the addition.",
+			"symbols": ["y", "Fr", "x", "Ws"],
+			"inPaper": "The paper uses this form only where the number of channels or the spatial size changes."
+		},
+		"residual": {
+			"number": 1,
+			"caption": "Residual target written as a difference",
+			"tex": "\\htmlClass{s-Fr}{\\mathcal{F}}(\\htmlClass{s-x}{\\mathbf{x}}) := \\htmlClass{s-H}{\\mathcal{H}}(\\htmlClass{s-x}{\\mathbf{x}}) - \\htmlClass{s-x}{\\mathbf{x}}",
+			"plain": "The stacked layers aim at the gap between the desired output and the input.",
+			"symbols": ["Fr", "H", "x"],
+			"inPaper": "The paper states this in its text rather than with a number. It is the reformulation that the whole method rests on."
+		},
+		"twolayer": {
+			"number": 3,
+			"caption": "Two-layer residual function",
+			"tex": "\\htmlClass{s-Fr}{\\mathcal{F}} = \\htmlClass{s-W2}{W_2}\\,\\htmlClass{s-sigma}{\\sigma}(\\htmlClass{s-W1}{W_1}\\htmlClass{s-x}{\\mathbf{x}})",
+			"plain": "A two-layer residual function applies a weight, a ReLU, and a second weight.",
+			"symbols": ["Fr", "W2", "sigma", "W1", "x"],
+			"inPaper": "This is the residual function of the basic block in Figure 2. The paper omits the biases for simplicity."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Deeper got worse",
-			"paragraphs": [
-				"Depth helps recognition, yet beyond a point plain stacks suffer the {{degradation}}: even training error climbs. This is not {{vanish|vanishing gradients}} nor overfitting.",
-				"A deeper net could copy a shallow one and set the extra layers to an {{identity}}, so a solver evidently struggles to find that solution."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Deeper networks are harder to train, and the paper shows a way to make networks of 152 layers train well.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors state that deeper neural networks are more difficult to train, and they propose a residual learning framework to ease this. They reformulate each group of layers as learning a residual function with reference to its input, rather than learning the full function directly."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The residual networks are tested on ImageNet with depths up to 152 layers, which the paper describes as 8 times deeper than VGG nets while still having lower complexity.",
+						"An ensemble of these networks reaches 3.57 percent top-5 error on the ImageNet test set.",
+						"On CIFAR-10 the authors train models with 100 layers and with 1000 layers.",
+						"On COCO object detection the same representations give a 28 percent relative improvement, which the paper credits to the extra depth."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The rest of the guide follows the paper's own order. Read the sections in order, and the ideas build on each other."
+				}
+			]
 		},
 		{
-			"id": "idea",
-			"title": "Learn the residual",
-			"paragraphs": [
-				"Instead of asking layers to fit the desired mapping directly, the authors have them fit a {{residual}} and add the input back through a {{shortcut}}. Pushing a correction to zero is easier than building an identity from nonlinear layers."
-			],
-			"equation": "res",
-			"callout": "The shortcut adds no parameters and almost no computation."
+			"id": "introduction",
+			"title": "Introduction: the degradation problem",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Stacking more layers makes a plain network worse, even on training data, so the paper asks whether better learning can be as easy as stacking.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Deep {{cnn|convolutional networks}} had led to a series of image classification breakthroughs. The paper notes that the leading ImageNet results all used very deep models, with depths from 16 to 30 layers."
+				},
+				{
+					"type": "p",
+					"text": "The first obstacle to deeper nets was the {{vanish|vanishing and exploding gradient}} problem. The paper says this was largely addressed by careful initialisation and by intermediate normalisation layers, which let networks of tens of layers start converging."
+				},
+				{
+					"type": "p",
+					"text": "When deeper networks began to converge, a new problem showed up. Accuracy saturated and then fell quickly as depth grew. The paper calls this the {{degradation|degradation problem}}, and it says the cause is not overfitting, because the training error goes up as well."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of a 56-layer net as a 20-layer net with extra layers on top. In principle the extra layers could just copy their input, so the deeper net should never do worse. The paper shows that plain solvers do not find that easy solution."
+				},
+				{
+					"type": "p",
+					"text": "The paper's key argument is that the deeper model can be built by construction. If the added layers are identity mappings and the rest are copied from a shallower model, the deeper model should have no higher training error. The optimiser, however, does not find such solutions for plain stacks."
+				},
+				{
+					"type": "p",
+					"text": "The paper addresses this with a deep residual learning framework. Instead of asking a few stacked layers to fit a desired mapping directly, it asks them to fit the residual, and it adds the input back through a shortcut."
+				},
+				{
+					"type": "p",
+					"text": "The introduction lists the paper's claims. Plain networks that get deeper have higher training error. Residual networks are easy to optimise and gain accuracy from depth. The 152-layer residual net is the deepest network the paper presents on ImageNet, and it still has lower complexity than VGG."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: training and test error on CIFAR-10 for 20-layer and 56-layer plain networks",
+					"text": "The caption says the deeper plain network has higher training error, and so higher test error. The paper says a similar picture appears on ImageNet in a later figure."
+				}
+			]
 		},
 		{
-			"id": "arch",
-			"title": "Building the networks",
-			"paragraphs": [
-				"Networks of 18 to 152 layers stack these blocks, with {{batchnorm}} after each convolution. The deepest use the {{bottleneck}} design to keep cost down.",
-				"When a block changes channel count, a $1\\times1$ projection adapts the shortcut; otherwise plain identity is used."
-			],
-			"equation": "proj",
-			"callout": null
+			"id": "related",
+			"title": "Related work",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Earlier work used residual-style ideas in shallow methods and in numerical solvers, and it used shortcut connections in neural networks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper groups related work into three threads. The first is residual representations in shallow vision methods. The second is shortcut connections in neural networks. The third is highway networks, which the paper compares with its own method."
+				},
+				{
+					"type": "p",
+					"text": "In image recognition, VLAD and the Fisher vector encode images through residuals with respect to a dictionary. For vector quantisation, encoding residual vectors is reported to be more effective than encoding the vectors themselves."
+				},
+				{
+					"type": "p",
+					"text": "In numerical methods, the multigrid method solves partial differential equations by splitting the problem into subproblems at several scales. Each subproblem handles the residual between a coarse scale and a fine scale."
+				},
+				{
+					"type": "p",
+					"text": "On shortcut connections, the paper cites earlier practice of adding a linear layer from the input to the output of a perceptron. It also mentions auxiliary classifiers attached to intermediate layers of some networks."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Learn the difference between the paper's shortcuts and highway networks. Highway shortcuts have gates with learned parameters. The paper's identity shortcuts have no parameters at all, and that matters for fair comparisons."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"On {{imagenet}}, deeper residual nets steadily beat shallower ones, reversing the degradation seen in plain nets. An ensemble won ILSVRC 2015, and the idea also carried to CIFAR-10 and to detection and segmentation.",
-				"Even a 1202-layer net trains on CIFAR-10, though it overfits slightly."
-			],
-			"equation": null,
-			"callout": "Almost every modern deep network keeps some form of skip connection."
+			"id": "residual-learning-section",
+			"title": "Deep residual learning: the method",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Each block learns a correction to its input and adds the input back, which is the whole idea of the paper.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section describes the method. It introduces the residual reformulation, the shortcut form, and the plain and residual architectures used in the experiments."
+				}
+			]
+		},
+		{
+			"id": "residual-learning",
+			"title": "Residual learning: fitting the difference",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The stacked layers learn the difference between the target and the input, which the paper argues is easier to learn.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Write the desired mapping as $\\mathcal{H}(x)$, the function that a few stacked layers should approximate. The paper asks those layers to fit a {{residual|residual function}} instead, which is $\\mathcal{F}(x) := \\mathcal{H}(x) - x$. The output is then $\\mathcal{F}(x) + x$."
+				},
+				{
+					"type": "eq",
+					"id": "residual"
+				},
+				{
+					"type": "p",
+					"text": "The paper says that if several nonlinear layers can approximate complicated functions, then they can also approximate the residual. The question is which form is easier to learn. The paper's hypothesis is that the residual form is easier."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives a simple argument. If an identity mapping were optimal, pushing the residual to zero is easier than fitting an identity with a stack of nonlinear layers. The reformulation is therefore a kind of preconditioning, which makes it easier to find a good solution."
+				},
+				{
+					"type": "example",
+					"title": "A residual target by hand",
+					"steps": [
+						"Let the input be x = (0.5, -1.0).",
+						"Suppose the desired output is H(x) = 1.2 times x, which is (0.6, -1.2).",
+						"The residual the block must learn is H(x) minus x, which is (0.1, -0.2).",
+						"If the block learns zero residual, its output is x itself, which is the identity mapping. The shortcut makes this the default behaviour.",
+						"The arithmetic was checked in the script that generates this guide."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "If the best answer is close to passing the input through, a block only has to learn small corrections. Small corrections are easy to find because the default is already close to right."
+				},
+				{
+					"type": "p",
+					"text": "The paper checks the hypothesis experimentally. It says the learned residuals in the trained networks are generally small, and that deeper residual networks have smaller layer responses than shallower ones."
+				}
+			]
+		},
+		{
+			"id": "identity-shortcuts",
+			"title": "Identity mapping by shortcuts",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "The shortcut adds the input to the output with no extra parameters, and a learned projection is used only when the shapes change.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper builds a block as a function F plus the input x. The first equation is the identity shortcut. The two layers inside the residual function use a {{relu|ReLU}}, and the paper adds a second ReLU after the addition."
+				},
+				{
+					"type": "eq",
+					"id": "identity"
+				},
+				{
+					"type": "p",
+					"text": "For the two-layer example, the residual function is a weight matrix, a ReLU, and a second weight matrix. The paper omits the biases to keep the notation simple."
+				},
+				{
+					"type": "eq",
+					"id": "twolayer"
+				},
+				{
+					"type": "p",
+					"text": "The {{identity|identity shortcut}} adds no parameters and no real computation, apart from the element-wise addition. This matters because the paper compares plain and residual networks with the same number of parameters, depth, width and cost."
+				},
+				{
+					"type": "p",
+					"text": "The dimensions of x and F must match for the addition in the first equation. When they do not, the paper uses a {{projection|projection shortcut}} with a linear map."
+				},
+				{
+					"type": "eq",
+					"id": "projection"
+				},
+				{
+					"type": "p",
+					"text": "The paper lists three ways to handle shortcuts across a change in size. Option A uses identity shortcuts with zero padding for the extra channels, so it has no parameters. Option B uses projections only where the size changes. Option C uses projections for every shortcut. The paper finds that all three beat the plain baseline, with B slightly better than A and C marginally better than B."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says the differences among A, B and C are small. Read the option letters carefully, because later models may use different choices and the table compares only these three."
+				}
+			]
+		},
+		{
+			"id": "architectures",
+			"title": "Network architectures: plain and residual",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "The plain baseline follows the design of VGG nets, and the residual version adds shortcuts every two or three layers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The plain baselines follow two design rules from {{vgg|VGG nets}}. For the same output size, the layers have the same number of filters. When the feature map size is halved, the number of filters is doubled, which keeps the cost per layer roughly constant. Downsampling is done by convolutions with a stride of 2."
+				},
+				{
+					"type": "p",
+					"text": "The network ends with global average pooling and a 1000-way fully connected layer with softmax. The paper's 34-layer plain network has 3.6 billion FLOPs, which the paper says is only about 18 percent of the 19.6 billion {{flops|FLOPs}} of VGG-19."
+				},
+				{
+					"type": "example",
+					"title": "The cost ratio by hand",
+					"steps": [
+						"The 34-layer baseline has 3.6 billion FLOPs.",
+						"VGG-19 has 19.6 billion FLOPs.",
+						"The ratio is 3.6 divided by 19.6, which is about 18.4 percent.",
+						"The paper rounds this to about 18 percent. The 152-layer model has 11.3 billion FLOPs, still below VGG-16 and VGG-19."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Each residual version inserts shortcut connections into the plain network, so it has the same depth, width and cost. Dotted shortcuts mark the places where the size changes."
+				},
+				{
+					"type": "p",
+					"text": "Table 1 lists the architectures for 18, 34, 50, 101 and 152 layers. The first column gives the output size of each stage, and the other columns list the blocks in each stage. Downsampling happens in the first block of stages conv3_x, conv4_x and conv5_x."
+				},
+				{
+					"type": "table",
+					"caption": "Table 1: architectures for ImageNet. Building blocks are in brackets, with the number of blocks stacked",
+					"head": [
+						"Stage",
+						"Output size",
+						"18-layer",
+						"34-layer",
+						"50-layer",
+						"101-layer",
+						"152-layer"
+					],
+					"rows": [
+						[
+							"conv1",
+							"112×112",
+							"7×7, 64, stride 2",
+							"7×7, 64, stride 2",
+							"7×7, 64, stride 2",
+							"7×7, 64, stride 2",
+							"7×7, 64, stride 2"
+						],
+						[
+							"conv2_x",
+							"56×56",
+							"3×3 max pool, stride 2",
+							"3×3 max pool, stride 2",
+							"3×3 max pool, stride 2",
+							"3×3 max pool, stride 2",
+							"3×3 max pool, stride 2"
+						],
+						[
+							"conv2_x (blocks)",
+							"56×56",
+							"[3×3, 64] × 2",
+							"[3×3, 64] × 3",
+							"[1×1, 64; 3×3, 64; 1×1, 256] × 3",
+							"[1×1, 64; 3×3, 64; 1×1, 256] × 3",
+							"[1×1, 64; 3×3, 64; 1×1, 256] × 3"
+						],
+						[
+							"conv3_x (blocks)",
+							"28×28",
+							"[3×3, 128] × 2",
+							"[3×3, 128] × 4",
+							"[1×1, 128; 3×3, 128; 1×1, 512] × 4",
+							"[1×1, 128; 3×3, 128; 1×1, 512] × 4",
+							"[1×1, 128; 3×3, 128; 1×1, 512] × 8"
+						],
+						[
+							"conv4_x (blocks)",
+							"14×14",
+							"[3×3, 256] × 2",
+							"[3×3, 256] × 6",
+							"[1×1, 256; 3×3, 256; 1×1, 1024] × 6",
+							"[1×1, 256; 3×3, 256; 1×1, 1024] × 23",
+							"[1×1, 256; 3×3, 256; 1×1, 1024] × 36"
+						],
+						[
+							"conv5_x (blocks)",
+							"7×7",
+							"[3×3, 512] × 2",
+							"[3×3, 512] × 3",
+							"[1×1, 512; 3×3, 512; 1×1, 2048] × 3",
+							"[1×1, 512; 3×3, 512; 1×1, 2048] × 3",
+							"[1×1, 512; 3×3, 512; 1×1, 2048] × 3"
+						],
+						[
+							"Head",
+							"1×1",
+							"average pool, 1000-d fc, softmax",
+							"average pool, 1000-d fc, softmax",
+							"average pool, 1000-d fc, softmax",
+							"average pool, 1000-d fc, softmax",
+							"average pool, 1000-d fc, softmax"
+						],
+						[
+							"FLOPs",
+							"–",
+							"1.8 billion",
+							"3.6 billion",
+							"3.8 billion",
+							"7.6 billion",
+							"11.3 billion"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The depth count is simple. Each stage contributes two or three layers per block, and the stem and the classifier add two more layers. The bottleneck designs have three layers per block, so a 50-layer network has 16 blocks."
+				},
+				{
+					"type": "example",
+					"title": "Counting the layers of a 50-layer net",
+					"steps": [
+						"The blocks are 3, 4, 6 and 3 in the four stages, which is 16 blocks.",
+						"Each bottleneck block has 3 layers, which gives 48 layers.",
+						"Add the stem convolution and the classifier, which gives 50 layers.",
+						"The same count gives 18 for the basic-block 18-layer net, and 152 for the 152-layer net."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The name of a ResNet is its weight-layer count. Projection shortcuts are not counted as weight layers in the paper's naming, which matters if you count parameters yourself."
+				},
+				{
+					"type": "p",
+					"text": "The {{bottleneck|bottleneck block}} uses a 1 by 1 layer to reduce the channels, a 3 by 3 layer, and a 1 by 1 layer to restore them. The paper says this keeps the cost similar to a two-layer block. It also says that a projection on the bottleneck shortcut would double the cost and model size, so the bottleneck uses identity shortcuts."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: a deeper residual function for ImageNet, shown as two blocks",
+					"text": "The caption contrasts a basic building block on 56 by 56 feature maps for ResNet-34 with a bottleneck block for ResNet-50, 101 and 152. The text gives the layer structure, so use the table as the reference."
+				}
+			]
+		},
+		{
+			"id": "implementation",
+			"title": "Implementation: how the models are trained",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "Standard ImageNet training recipe, with batch normalisation after each convolution and no dropout.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The ImageNet training follows the practice of earlier work. The shorter side of each image is randomly scaled to a value in 256 to 480. A 224 by 224 crop is taken at random from the image or its horizontal flip, with the mean pixel subtracted."
+				},
+				{
+					"type": "p",
+					"text": "{{bn|Batch normalisation}} is applied right after each convolution and before the activation. The weights are initialised as in the paper's earlier work, and all the plain and residual networks are trained from scratch."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"{{sgd|Stochastic gradient descent}} with a mini-batch of 256 images.",
+						"The learning rate starts at 0.1 and is divided by 10 when the error plateaus.",
+						"Training runs for up to 600 thousand iterations.",
+						"The {{wd|weight decay}} is 0.0001 and the {{momentum|momentum}} is 0.9.",
+						"No {{dropout|dropout}}, following the practice of the batch normalisation work."
+					]
+				},
+				{
+					"type": "p",
+					"text": "For testing, the paper first uses the standard 10-crop test. For its best results it uses a fully convolutional form and averages the scores over several scales, where the shorter side takes the values 224, 256, 384, 480 and 640."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The 10-crop test averages predictions over ten crops of each image: four corners, the centre, and their horizontal flips. Use the same crops when you compare with the paper's numbers."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The experiments test the degradation problem on ImageNet and CIFAR-10, then test the features for object detection.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The main test is the {{imagenet|ImageNet}} 2012 classification set, with 1000 classes, 1.28 million training images, and 50 thousand validation images. A final result is also reported on the 100 thousand test images, scored by the test server."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports {{top1|top-1}} and {{top5|top-5}} error rates. Top-1 error counts a mistake when the single best guess is wrong. Top-5 error counts a mistake when the correct class is not in the five best guesses."
+				}
+			]
+		},
+		{
+			"id": "imagenet-classification",
+			"title": "ImageNet classification",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "The plain 34-layer net is worse than the 18-layer net, and adding shortcuts reverses that and gives a large gain.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first experiment compares 18-layer and 34-layer plain networks. The deeper plain network has a higher validation error. The paper's training curves show that the 34-layer plain net also has higher training error, which is the degradation problem."
+				},
+				{
+					"type": "table",
+					"caption": "Table 2: top-1 error on ImageNet validation for plain and residual networks",
+					"head": ["Depth", "Plain", "ResNet"],
+					"rows": [
+						["18 layers", "27.94", "27.88"],
+						["34 layers", "28.54", "25.03"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that vanishing gradients are unlikely to be the cause here. The plain networks use {{bn|batch normalisation}}, which keeps the forward signals from vanishing, and the backward gradients also look healthy."
+				},
+				{
+					"type": "p",
+					"text": "The paper conjectures that deep plain nets may have exponentially low convergence rates. It says the reason is left for future study. The paper also reports that training three times longer still shows the degradation."
+				},
+				{
+					"type": "p",
+					"text": "The residual networks use identity shortcuts in these first comparisons, with zero padding for the extra channels. The 34-layer ResNet is 3.5 points better than the 34-layer plain net, which is a large gain at no extra parameter cost."
+				},
+				{
+					"type": "p",
+					"text": "The 18-layer plain and residual nets are close in accuracy. The 18-layer ResNet converges faster, which the paper takes as evidence that residual learning eases optimisation early in training."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text says the 34-layer ResNet beats the 18-layer ResNet by 2.8 points. The printed table gives 27.88 minus 25.03, which is 2.85. Use the table numbers if you need an exact figure."
+				},
+				{
+					"type": "p",
+					"text": "Table 3 compares the three shortcut options with the deeper models and with other published results on the validation set. The 152-layer ResNet reaches 21.43 percent top-1 and 5.71 percent top-5 error in the 10-crop test."
+				},
+				{
+					"type": "table",
+					"caption": "Table 3: 10-crop error rates on ImageNet validation",
+					"head": ["Model", "Top-1 error", "Top-5 error"],
+					"rows": [
+						["plain-34", "28.54", "10.02"],
+						["ResNet-34 A", "25.03", "7.76"],
+						["ResNet-34 B", "24.52", "7.46"],
+						["ResNet-34 C", "24.19", "7.40"],
+						["ResNet-50", "22.85", "6.71"],
+						["ResNet-101", "21.75", "6.05"],
+						["ResNet-152", "21.43", "5.71"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says options B and C are slightly better than A, and that the small differences show projection shortcuts are not the cause of the gain. The authors attribute the slight edge of B to the zero-padded dimensions in A, which get no residual learning."
+				},
+				{
+					"type": "p",
+					"text": "The 50-layer, 101-layer and 152-layer models use the bottleneck block. The paper says these deeper models are more accurate than the 34-layer model by considerable margins, and that no degradation appears at these depths."
+				},
+				{
+					"type": "p",
+					"text": "Table 4 lists the single-model results on the validation set. Table 5 lists the ensemble results on the test set, where the paper's six-model {{ensemble|ensemble}} reaches 3.57 percent top-5 error."
+				},
+				{
+					"type": "table",
+					"caption": "Table 4: single-model error rates on ImageNet validation",
+					"head": ["Method", "Top-1 error", "Top-5 error"],
+					"rows": [
+						["VGG (v5)", "24.4", "7.1"],
+						["PReLU-net", "21.59", "5.71"],
+						["BN-inception", "21.99", "5.81"],
+						["ResNet-34 B", "21.84", "5.71"],
+						["ResNet-34 C", "21.53", "5.60"],
+						["ResNet-50", "20.74", "5.25"],
+						["ResNet-101", "19.87", "4.60"],
+						["ResNet-152", "19.38", "4.49"]
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Table 5: ensemble top-5 error on the ImageNet test set",
+					"head": ["Method", "Top-5 error (test)"],
+					"rows": [
+						["VGG (ILSVRC 14)", "7.32"],
+						["GoogLeNet (ILSVRC 14)", "6.66"],
+						["PReLU-net", "4.94"],
+						["BN-inception", "4.82"],
+						["ResNet (ILSVRC 15)", "3.57"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Table 4 and Table 5 compare the paper's models with other entries at different times and under different tests. Treat the comparison as the paper's own claim, and check the test protocol before you copy it into another report."
+				}
+			]
+		},
+		{
+			"id": "cifar",
+			"title": "CIFAR-10 and analysis",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "On the smaller CIFAR-10 set, the authors train networks from 20 to 1202 layers and find that the very deep ones still train.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{cifar|CIFAR-10}} has 50 thousand training images and 10 thousand test images, each 32 by 32 pixels in 10 classes. The paper uses simple architectures here, because it cares about the behaviour of very deep networks rather than a state-of-the-art score."
+				},
+				{
+					"type": "p",
+					"text": "The input is the 32 by 32 image with its mean subtracted. The first layer is a 3 by 3 convolution. Then the network uses a stack of 6n layers of 3 by 3 convolutions on feature maps of sizes 32, 16 and 8, with 2n layers at each size. The filter counts are 16, 32 and 64."
+				},
+				{
+					"type": "p",
+					"text": "The layers of the network are counted as 6n plus two, with n blocks at each stage. With n equal to 3, 5, 7 and 9, the paper gets 20, 32, 44 and 56-layer networks. With n equal to 18 it gets 110 layers, and with n equal to 200 it gets 1202 layers."
+				},
+				{
+					"type": "example",
+					"title": "Layer counts for the CIFAR family",
+					"steps": [
+						"The depth formula is 6n + 2, with n blocks per stage in the paper's naming.",
+						"n = 3 gives 20 layers, n = 9 gives 56 layers, and n = 18 gives 110 layers.",
+						"n = 200 gives 1202 layers, which is the paper's aggressively deep model.",
+						"These counts were checked in the script that generates this guide."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The plain networks show the degradation again. The deeper plain nets have higher training error. The residual networks overcome this and gain accuracy with depth, as the paper's middle figure shows."
+				},
+				{
+					"type": "p",
+					"text": "The 1202-layer network reaches training error below 0.1 percent, and it shows no optimisation difficulty. Its test error, however, is worse than the 110-layer network, which the paper says is overfitting on this small dataset."
+				},
+				{
+					"type": "table",
+					"caption": "Table 6: classification error on the CIFAR-10 test set, with data augmentation",
+					"head": ["Method", "Layers", "Parameters", "Error (%)"],
+					"rows": [
+						["Maxout", "–", "–", "9.38"],
+						["NIN", "–", "–", "8.81"],
+						["DSN", "–", "–", "8.22"],
+						["FitNet", "19", "2.5M", "8.39"],
+						["Highway", "19", "2.3M", "7.54 (7.72 ± 0.16)"],
+						["Highway", "32", "1.25M", "8.80"],
+						["ResNet", "20", "0.27M", "8.75"],
+						["ResNet", "32", "0.46M", "7.51"],
+						["ResNet", "44", "0.66M", "7.17"],
+						["ResNet", "56", "0.85M", "6.97"],
+						["ResNet", "110", "1.7M", "6.43 (6.61 ± 0.16)"],
+						["ResNet", "1202", "19.4M", "7.93"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper explains that the 1202-layer model is probably larger than needed for this dataset. It notes that maxout and dropout are often used for stronger regularisation, and that it did not use them here, so that the optimisation effect stays in focus."
+				},
+				{
+					"type": "p",
+					"text": "The paper also measures the standard deviation of each 3 by 3 layer's response after batch normalisation. The residual networks have generally smaller responses than the plain counterparts, which supports the idea that residual functions tend to be close to zero."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Table 6 mixes numbers with and without the error spread. The brackets show best (mean plus or minus standard deviation) over five runs, which the paper reports for ResNet-110 and follows for the Highway network. Quote them with that label."
+				}
+			]
+		},
+		{
+			"id": "detection",
+			"title": "Object detection on PASCAL VOC and MS COCO",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "The same ResNet features, plugged into Faster R-CNN, beat the VGG-16 baseline on both PASCAL VOC and COCO.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests the features on {{detection|object detection}}. It uses {{faster|Faster R-CNN}} as the detector and changes only the feature network, from VGG-16 to ResNet-101. Each detector is trained on its own dataset."
+				},
+				{
+					"type": "table",
+					"caption": "Table 7: PASCAL VOC detection mAP, with the training set in the header",
+					"head": ["Method", "VOC 07 test (07+12 train)", "VOC 12 test (07++12 train)"],
+					"rows": [
+						["VGG-16", "73.2", "70.4"],
+						["ResNet-101", "76.4", "73.8"]
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Table 8: COCO detection on the validation set",
+					"head": ["Metric", "VGG-16", "ResNet-101"],
+					"rows": [
+						["mAP at IoU 0.5", "41.5", "48.4"],
+						["mAP at IoU 0.5 to 0.95", "21.2", "27.2"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "The COCO relative gain by hand",
+					"steps": [
+						"The VGG-16 score at the stricter metric is 21.2 and the ResNet-101 score is 27.2.",
+						"The absolute gain is 27.2 minus 21.2, which is 6.0 points.",
+						"The relative gain is 6.0 divided by 21.2, which is about 28.3 percent.",
+						"The abstract's 28 percent figure is this relative gain."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says that on PASCAL VOC the ResNet-101 detector improves the {{map|mAP}} by more than 3 points over the VGG-16 version. On COCO it reports a 6.9 point gain at the 0.5 threshold and a 28 percent relative gain at the stricter metric."
+				},
+				{
+					"type": "p",
+					"text": "The COCO dataset has 80 object classes. The paper uses 80 thousand images for training and 40 thousand for evaluation, following the standard split described in its appendix."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's 28 percent is a relative gain at the stricter metric. Do not read it as 28 points. The absolute gain at that metric is 6.0 points."
+				}
+			]
+		},
+		{
+			"id": "appendix-a",
+			"title": "Appendix A: object detection baselines",
+			"ref": "Appendix A",
+			"depth": 1,
+			"simple": "The detection system adapts the ResNet to Faster R-CNN by sharing the convolution layers and freezing the batch norm statistics.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's detection system is built on Faster R-CNN. Unlike VGG-16, the ResNet has no hidden fully connected layers, so the paper uses the idea of networks on convolutional feature maps. The shared convolution layers are those with a stride no greater than 16 pixels, which are conv1 through conv4_x."
+				},
+				{
+					"type": "p",
+					"text": "A {{proposal|region proposal network}} generates 300 proposals, and a Fast R-CNN network classifies them. RoI pooling is performed before conv5_1, and the conv5_x layers act as the head for each region. The final classification layer is replaced by two sibling layers, one for the class and one for the box."
+				},
+				{
+					"type": "p",
+					"text": "After pre-training, the batch normalisation statistics are computed on the ImageNet training set and then frozen during detection fine-tuning. The batch norm layers then act as fixed linear maps."
+				},
+				{
+					"type": "p",
+					"text": "For COCO the paper trains with an eight-GPU setup. The region proposal step uses a mini-batch of 8 images and the Fast R-CNN step uses 16 images. Both steps run for 240 thousand iterations at a learning rate of 0.001, then 80 thousand iterations at 0.0001."
+				}
+			]
+		},
+		{
+			"id": "appendix-b",
+			"title": "Appendix B: detection improvements for the competitions",
+			"ref": "Appendix B",
+			"depth": 1,
+			"simple": "A series of small changes on top of the detector lifts the COCO score further, and the paper credits deep features for the gains.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix reports the improvements made for the 2015 competitions. The paper says these improvements build on deep features and should benefit from residual learning."
+				},
+				{
+					"type": "table",
+					"caption": "Detection improvements on MS COCO with Faster R-CNN and ResNet-101 (appendix table)",
+					"head": [
+						"Setting",
+						"COCO val mAP at 0.5",
+						"COCO val mAP at 0.5 to 0.95",
+						"test-dev mAP at 0.5",
+						"test-dev mAP at 0.5 to 0.95"
+					],
+					"rows": [
+						["baseline ResNet-101", "48.4", "27.2", "–", "–"],
+						["plus box refinement", "49.9", "29.9", "–", "–"],
+						["plus context", "51.1", "30.0", "53.3", "32.2"],
+						["plus multi-scale testing", "53.8", "32.5", "55.7", "34.9"],
+						["ensemble", "–", "–", "59.0", "37.4"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's table mixes validation and test-dev numbers. Only compare rows within the same column group."
+				}
+			]
+		},
+		{
+			"id": "appendix-c",
+			"title": "Appendix C: ImageNet localisation",
+			"ref": "Appendix C",
+			"depth": 1,
+			"simple": "The localisation entry adds a per-class proposal network and a second stage, and the ensemble reaches 8.9 percent top-5 localisation error.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The localisation task requires classifying and localising the objects. The paper assumes that image-level classifiers first predict the class labels, and then the localisation algorithm predicts boxes for those classes."
+				},
+				{
+					"type": "p",
+					"text": "The localisation network is based on the region proposal network framework, with a per-class form. It ends with two sibling one by one convolutional layers, one for classification and one for box regression."
+				},
+				{
+					"type": "table",
+					"caption": "Localisation error on ImageNet, with the network and testing mode (appendix table)",
+					"head": [
+						"Localisation method",
+						"Network",
+						"Testing",
+						"Localisation error on ground-truth class"
+					],
+					"rows": [
+						["VGG (paper of Simonyan and Zisserman)", "VGG-16", "1-crop", "33.1"],
+						["RPN", "ResNet-101", "1-crop", "13.3"],
+						["RPN", "ResNet-101", "dense", "11.7"]
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Top-5 localisation error on predicted classes (appendix table)",
+					"head": [
+						"Localisation method",
+						"Localisation network",
+						"Classification network",
+						"Top-5 localisation error"
+					],
+					"rows": [
+						["RPN", "ResNet-101", "ResNet-101", "14.4"],
+						["RPN plus RCNN", "ResNet-101", "ResNet-101", "10.6"],
+						["RPN plus RCNN", "ensemble", "ensemble", "8.9"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's final localisation entry uses an ensemble and dense multi-scale testing. The paper gives these numbers without details of the second stage, so treat the second-stage description as a summary."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one residual block, step by step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One basic block and one bottleneck block, in the order the data flows through them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the forward pass of one basic residual block in the paper's 18 and 34-layer nets, with the shapes at each step for a stage on 56 by 56 feature maps with 64 channels."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Take the input x, a tensor of shape 56 by 56 by 64.",
+						"Apply the first 3 by 3 convolution with 64 filters, then batch normalisation, then ReLU. The shape stays 56 by 56 by 64.",
+						"Apply the second 3 by 3 convolution with 64 filters, then batch normalisation. This gives the residual F(x), with the same shape.",
+						"Add the input x element by element to F(x). This is the identity shortcut, and it adds no parameters.",
+						"Apply the second ReLU to the sum. The result is the block output y with shape 56 by 56 by 64.",
+						"When the shape changes, use the projection shortcut in the addition step. The paper uses a 1 by 1 convolution with the block's stride."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Parameter count of one 3 by 3 layer (ours)",
+					"steps": [
+						"A 3 by 3 convolution from 64 channels to 64 channels has 3 times 3 times 64 times 64 weights.",
+						"That is 36864 weights, not counting biases.",
+						"A bottleneck block on 256 channels uses 1 by 1 convolutions and a 3 by 3 convolution with 64 channels, which is 69632 weights in total.",
+						"A plain two-layer block on 256 channels with 3 by 3 convolutions has about 1.18 million weights, so the bottleneck is much cheaper.",
+						"These counts are our arithmetic, not numbers from the paper."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The whole network is a stack of blocks that each add a correction to a running signal. The shortcut keeps the signal alive, and the blocks only refine it. If you can explain why a zero residual gives the identity, you have the central idea."
+				}
+			]
 		}
 	]
 }

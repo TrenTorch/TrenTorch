@@ -1,177 +1,980 @@
 {
-	"readMinutes": 16,
-	"level": "Beginner",
-	"summary": "A tiny block that rescales each feature channel using global context improves almost any CNN for little extra cost.",
-	"problem": "Convolutions treat all channels equally and ignore global context.",
-	"idea": "Squeeze each channel to a number, learn a gate, rescale the channel.",
-	"result": "Won ILSVRC 2017 with 2.25% top-5 error.",
+	"readMinutes": 25,
+	"level": "Intermediate",
+	"summary": "A Squeeze-and-Excitation block learns a weight for each channel of a feature map, from a summary of the whole image. It adds a small gating step that works with almost any convolutional network.",
+	"problem": "Convolutions combine spatial and channel information, but each filter sees only a small local region. Most earlier work improved spatial encodings, and the channel relationships were less explored.",
+	"idea": "Squeeze each channel to one number with global average pooling. Excite with two small fully connected layers and a sigmoid gate that outputs a weight per channel. Multiply each channel by its weight, so useful channels are emphasised.",
+	"result": "SE blocks improve several classification networks on ImageNet with a small cost, and the paper reports first place in the ILSVRC 2017 classification competition with an ensemble of SENets.",
 	"prerequisites": [
 		{
-			"id": "channels",
-			"title": "Feature channels",
-			"revision": "Each channel of a conv layer is one detector's map across the image."
+			"id": "conv",
+			"title": "Convolutional networks",
+			"revision": "A convolutional network stacks filter layers that produce feature maps with many channels. Each filter sees only a small local window.",
+			"context": null,
+			"sectionId": "intro"
 		},
 		{
-			"id": "mlp",
-			"title": "Small MLP & sigmoid",
-			"revision": "Two dense layers with a nonlinearity between; a sigmoid squeezes outputs into 0 to 1."
+			"id": "pool",
+			"title": "Pooling",
+			"revision": "Pooling summarises a region of a feature map. Global average pooling summarises the whole map for each channel.",
+			"context": null,
+			"sectionId": "squeeze"
 		},
 		{
 			"id": "resnet",
 			"title": "Residual networks",
-			"revision": "Blocks add their output to the input, and SE blocks can be inserted in each branch."
+			"revision": "A residual block adds its input back to the output of a few layers. This makes deep networks easier to train.",
+			"context": null,
+			"sectionId": "instances"
+		},
+		{
+			"id": "sigmoid",
+			"title": "The sigmoid",
+			"revision": "The sigmoid squashes any input into a value between zero and one. It is often used as a gate.",
+			"context": null,
+			"sectionId": "excitation"
 		}
 	],
 	"glossary": {
-		"squeeze": {
-			"term": "Squeeze",
-			"abbr": null,
-			"definition": "Average each channel over all positions so it is summarised by a single number.",
-			"why": null
+		"se": {
+			"term": "Squeeze-and-Excitation block",
+			"abbr": "SE",
+			"definition": "A small module that recalibrates each channel of a feature map with a learned weight.",
+			"why": "The paper's central building block."
 		},
-		"excite": {
-			"term": "Excitation",
+		"senet": {
+			"term": "SENet",
 			"abbr": null,
-			"definition": "A small network that turns those summaries into one gate between 0 and 1 for each channel.",
-			"why": null
-		},
-		"recal": {
-			"term": "Channel recalibration",
-			"abbr": null,
-			"definition": "Multiplying each channel by its gate to boost useful channels and mute weak ones.",
-			"why": null
+			"definition": "A network built by adding SE blocks to a standard architecture.",
+			"why": "The family of networks the paper studies."
 		},
 		"gap": {
 			"term": "Global average pooling",
-			"abbr": null,
-			"definition": "Averaging a feature map over its whole height and width.",
-			"why": null
+			"abbr": "GAP",
+			"definition": "Averages each channel over its full spatial extent, giving one number per channel.",
+			"why": "The squeeze step in the paper."
 		},
-		"reduction": {
-			"term": "Reduction ratio",
+		"fc": {
+			"term": "Fully connected layer",
 			"abbr": null,
-			"definition": "How much the gating network's middle layer is narrower than the channel count; the paper uses 16.",
-			"why": null
+			"definition": "A layer where every input connects to every output.",
+			"why": "The two small layers in the excitation step."
+		},
+		"relu": {
+			"term": "ReLU",
+			"abbr": null,
+			"definition": "An activation that outputs zero for negative inputs and the input itself otherwise.",
+			"why": "Used inside the excitation bottleneck."
 		},
 		"sigmoid": {
 			"term": "Sigmoid",
 			"abbr": null,
-			"definition": "A curve mapping any number to between 0 and 1, used to build gates.",
-			"why": null
+			"definition": "A function that squashes any number into a value between zero and one.",
+			"why": "The gate that produces the channel weights."
+		},
+		"reduction": {
+			"term": "Reduction ratio",
+			"abbr": "r",
+			"definition": "The factor by which the excitation bottleneck shrinks the channel count.",
+			"why": "Set to 16 by default in the paper."
+		},
+		"bottleneck": {
+			"term": "Bottleneck",
+			"abbr": null,
+			"definition": "A narrow layer that squeezes information through fewer units to limit parameters.",
+			"why": "The excitation step uses one."
+		},
+		"channel": {
+			"term": "Feature channel",
+			"abbr": null,
+			"definition": "One of the stacked feature maps that a convolution layer produces.",
+			"why": "SE blocks rescale each channel separately."
 		},
 		"attention": {
-			"term": "Channel attention",
+			"term": "Attention mechanism",
 			"abbr": null,
-			"definition": "Letting the network decide which channels matter for the current input.",
-			"why": null
+			"definition": "A way for a model to weigh some inputs more than others by learned scores.",
+			"why": "The paper describes SE blocks as a form of self-attention on channels."
 		},
-		"ilsvrc": {
-			"term": "ILSVRC",
-			"abbr": "Large Scale Visual Recognition Challenge",
-			"definition": "The yearly ImageNet contest.",
-			"why": null
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": "ILSVRC",
+			"definition": "A large image classification dataset with 1000 classes.",
+			"why": "The main benchmark for the paper."
+		},
+		"resnet": {
+			"term": "Residual network",
+			"abbr": "ResNet",
+			"definition": "A network whose blocks add their input back to their output through a skip connection.",
+			"why": "The paper adds SE blocks to ResNet blocks."
+		},
+		"inception": {
+			"term": "Inception network",
+			"abbr": "Inception",
+			"definition": "A network whose modules run several filter sizes in parallel.",
+			"why": "The paper also adds SE blocks to Inception modules."
+		},
+		"resnext": {
+			"term": "ResNeXt",
+			"abbr": "ResNeXt",
+			"definition": "A residual network with grouped convolutions in each block.",
+			"why": "Another architecture the paper extends."
+		},
+		"gflops": {
+			"term": "GFLOPs",
+			"abbr": "GFLOPs",
+			"definition": "Billions of floating point operations for one forward pass.",
+			"why": "The paper's measure of model compute."
+		},
+		"top1": {
+			"term": "Top-1 error",
+			"abbr": "top-1",
+			"definition": "The fraction of test images whose highest scoring class is wrong.",
+			"why": "The main error rate reported in the paper."
+		},
+		"top5": {
+			"term": "Top-5 error",
+			"abbr": "top-5",
+			"definition": "The fraction of test images whose true class is not in the five highest scores.",
+			"why": "The second error rate reported."
+		},
+		"coco": {
+			"term": "MS COCO",
+			"abbr": "COCO",
+			"definition": "A detection dataset with 80 object categories.",
+			"why": "Used for the detection experiments."
+		},
+		"ablation": {
+			"term": "Ablation study",
+			"abbr": null,
+			"definition": "An experiment that removes or changes one part of a method to see its effect.",
+			"why": "The paper's ablations change the squeeze, excitation and placement."
+		},
+		"minibatch": {
+			"term": "Mini-batch",
+			"abbr": null,
+			"definition": "A small group of examples used for one training update.",
+			"why": "The timing uses a mini-batch of 256 images."
+		},
+		"pooling": {
+			"term": "Pooling",
+			"abbr": null,
+			"definition": "A layer that summarises a small region, such as by taking its average or maximum.",
+			"why": "Global average pooling is the squeeze operator."
+		},
+		"gate": {
+			"term": "Gate",
+			"abbr": null,
+			"definition": "A learned value between zero and one that scales a signal.",
+			"why": "The sigmoid output acts as a gate on each channel."
 		}
 	},
 	"symbols": {
-		"u": {
-			"name": "Feature maps",
-			"tex": "u_c",
-			"meaning": "Output of the conv layer for channel c.",
-			"shape": "H × W per channel",
-			"analogy": "One detector's map."
+		"Hh": {
+			"name": "Feature height",
+			"tex": "\\htmlClass{s-Hh}{H}",
+			"meaning": "The height of the feature map.",
+			"shape": "scalar",
+			"analogy": "Rows in one channel."
 		},
-		"z": {
-			"name": "Channel summary",
-			"tex": "z_c",
-			"meaning": "Mean of channel c over all positions.",
-			"shape": "scalar per channel",
-			"analogy": "One-line report."
+		"Ww": {
+			"name": "Feature width",
+			"tex": "\\htmlClass{s-Ww}{W}",
+			"meaning": "The width of the feature map.",
+			"shape": "scalar",
+			"analogy": "Columns in one channel."
 		},
-		"s": {
-			"name": "Channel gates",
-			"tex": "s",
-			"meaning": "Learned scale between 0 and 1 for each channel.",
-			"shape": "vector, C",
-			"analogy": "A dimmer per channel."
+		"uc": {
+			"name": "Channel map",
+			"tex": "\\htmlClass{s-uc}{u_{c}}",
+			"meaning": "The feature map of channel c.",
+			"shape": "matrix",
+			"analogy": "One sheet of the stack."
+		},
+		"zc": {
+			"name": "Channel descriptor",
+			"tex": "\\htmlClass{s-zc}{z_{c}}",
+			"meaning": "The squeezed number for channel c.",
+			"shape": "scalar",
+			"analogy": "One summary number per sheet."
+		},
+		"zv": {
+			"name": "Channel descriptor vector",
+			"tex": "\\htmlClass{s-zv}{\\mathbf{z}}",
+			"meaning": "The vector of all channel descriptors.",
+			"shape": "vector",
+			"analogy": "The list of summary numbers."
+		},
+		"sv": {
+			"name": "Channel weights",
+			"tex": "\\htmlClass{s-sv}{\\mathbf{s}}",
+			"meaning": "The vector of gates in the range zero to one.",
+			"shape": "vector",
+			"analogy": "The volume knob for each channel."
+		},
+		"sig": {
+			"name": "Sigmoid",
+			"tex": "\\htmlClass{s-sig}{\\sigma}",
+			"meaning": "The sigmoid function.",
+			"shape": "function",
+			"analogy": "The squashing step."
+		},
+		"delta": {
+			"name": "ReLU",
+			"tex": "\\htmlClass{s-delta}{\\delta}",
+			"meaning": "The ReLU function.",
+			"shape": "function",
+			"analogy": "Clips negative values to zero."
 		},
 		"W1": {
-			"name": "Reduce weights",
-			"tex": "W_1",
-			"meaning": "First dense layer, shrinking C to C/r.",
-			"shape": "matrix, C/r × C",
-			"analogy": "Squeezer."
+			"name": "Reduction weights",
+			"tex": "\\htmlClass{s-W1}{\\mathbf{W}_{1}}",
+			"meaning": "The weight matrix that reduces C channels to C over r.",
+			"shape": "matrix",
+			"analogy": "The first small layer."
 		},
 		"W2": {
-			"name": "Expand weights",
-			"tex": "W_2",
-			"meaning": "Second dense layer, restoring C.",
-			"shape": "matrix, C × C/r",
-			"analogy": "Expander."
+			"name": "Expansion weights",
+			"tex": "\\htmlClass{s-W2}{\\mathbf{W}_{2}}",
+			"meaning": "The weight matrix that expands C over r back to C.",
+			"shape": "matrix",
+			"analogy": "The second small layer."
 		},
-		"x": {
-			"name": "Recalibrated map",
-			"tex": "\\tilde{x}_c",
-			"meaning": "Channel after scaling by its gate.",
-			"shape": "H × W",
-			"analogy": "Dimmed map."
+		"rr": {
+			"name": "Reduction ratio",
+			"tex": "\\htmlClass{s-rr}{r}",
+			"meaning": "The factor by which the bottleneck shrinks the channels.",
+			"shape": "scalar",
+			"analogy": "How narrow the bottleneck is."
+		},
+		"xt": {
+			"name": "Recalibrated features",
+			"tex": "\\htmlClass{s-xt}{\\widetilde{\\mathbf{x}}_{c}}",
+			"meaning": "The rescaled feature map of channel c.",
+			"shape": "matrix",
+			"analogy": "The sheet after the volume change."
+		},
+		"sc": {
+			"name": "Channel gate",
+			"tex": "\\htmlClass{s-sc}{s_{c}}",
+			"meaning": "The gate for channel c.",
+			"shape": "scalar",
+			"analogy": "The volume for one sheet."
+		},
+		"Cc": {
+			"name": "Channel count",
+			"tex": "\\htmlClass{s-Cc}{C}",
+			"meaning": "The number of channels in the feature map.",
+			"shape": "scalar",
+			"analogy": "How many sheets there are."
 		}
 	},
 	"equations": {
-		"sq": {
+		"squeeze": {
 			"number": 1,
-			"caption": "Squeeze",
-			"tex": "\\htmlClass{s-z}{z_c}=\\dfrac{1}{HW}\\sum_{i=1}^{H}\\sum_{j=1}^{W}\\htmlClass{s-u}{u_c}(i,j)",
-			"plain": "Average a channel over every position to get one number.",
-			"symbols": ["z", "u"],
-			"inPaper": "This gives each channel a view of the whole image, something a small convolution filter cannot see by itself."
+			"caption": "Squeeze by global average pooling",
+			"tex": "\\htmlClass{s-zc}{z_{c}} = \\frac{1}{\\htmlClass{s-Hh}{H} \\times \\htmlClass{s-Ww}{W}}\\sum_{i=1}^{\\htmlClass{s-Hh}{H}}\\sum_{j=1}^{\\htmlClass{s-Ww}{W}} \\htmlClass{s-uc}{u_{c}}(i, j)",
+			"plain": "For each channel, average all its values over the whole height and width. The result is one number per channel.",
+			"symbols": ["zc", "Hh", "Ww", "uc"],
+			"inPaper": "The paper squeezes the features with global average pooling, giving a channel statistic z for each of the C channels."
 		},
-		"ex": {
+		"excite": {
 			"number": 2,
-			"caption": "Excitation",
-			"tex": "\\htmlClass{s-s}{s}=\\sigma\\big(\\htmlClass{s-W2}{W_2}\\,\\delta(\\htmlClass{s-W1}{W_1}\\,\\mathbf{z})\\big),\\quad \\htmlClass{s-x}{\\tilde{x}_c}=s_c\\,\\htmlClass{s-u}{u_c}",
-			"plain": "Pass the summaries through a bottleneck of two dense layers, then use the result to scale each channel.",
-			"symbols": ["s", "W2", "W1", "x", "u"],
-			"inPaper": "The narrow middle layer limits cost and parameters. The gates let the network emphasise informative channels, which is why accuracy improves with under 1% extra computation."
+			"caption": "Excitation with a bottleneck gate",
+			"tex": "\\htmlClass{s-sv}{\\mathbf{s}} = \\htmlClass{s-sig}{\\sigma}\\left(\\htmlClass{s-W2}{\\mathbf{W}_{2}}\\,\\htmlClass{s-delta}{\\delta}(\\htmlClass{s-W1}{\\mathbf{W}_{1}}\\htmlClass{s-zv}{\\mathbf{z}})\\right)",
+			"plain": "Shrink the channel descriptors, apply a ReLU, expand them back, and squash each value to between zero and one.",
+			"symbols": ["sv", "sig", "W2", "delta", "W1", "zv"],
+			"inPaper": "The paper's excitation is two fully connected layers with a ReLU between them, a reduction ratio r, and a sigmoid at the end. The reduction ratio appears in the sizes of W1 and W2."
+		},
+		"scale": {
+			"number": 4,
+			"caption": "Channel rescaling",
+			"tex": "\\htmlClass{s-xt}{\\widetilde{\\mathbf{x}}_{c}} = \\htmlClass{s-sc}{s_{c}}\\,\\htmlClass{s-uc}{u_{c}}",
+			"plain": "Multiply every value of channel c by its gate. A gate near one keeps the channel, and a gate near zero mostly removes it.",
+			"symbols": ["xt", "sc", "uc"],
+			"inPaper": "The paper's scale operator multiplies each feature map by its scalar gate."
+		},
+		"params": {
+			"number": 3,
+			"caption": "Weights in one excitation bottleneck (ours)",
+			"tex": "2 \\times \\htmlClass{s-Cc}{C} \\times \\frac{\\htmlClass{s-Cc}{C}}{\\htmlClass{s-rr}{r}} = 2 \\times 256 \\times 16 = 8192",
+			"plain": "With 256 channels and a reduction ratio of 16, the two small layers have about 8192 weights, ignoring biases.",
+			"symbols": ["Cc", "rr"],
+			"inPaper": "The paper's reduction ratio sets the bottleneck width. This count is our arithmetic from the stated sizes of W1 and W2, and it ignores bias terms."
+		},
+		"overhead": {
+			"number": 5,
+			"caption": "Relative parameter overhead (ours check)",
+			"tex": "\\frac{2.5}{25} = 0.10",
+			"plain": "The paper reports about 2.5 million extra parameters on a base of about 25 million, which is about a tenth more.",
+			"symbols": [],
+			"inPaper": "The paper reports this overhead for SE-ResNet-50. The ratio is our check of the reported figures."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Channels ignore the whole",
-			"paragraphs": [
-				"A convolution only sees a local area, yet deciding which feature channels matter often needs the whole image. Earlier work focused on spatial structure rather than channel relations."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper proposes a channel attention block, the Squeeze-and-Excitation block, that rescales feature channels using global context.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper introduces the {{se|Squeeze-and-Excitation block}}. It recalibrates channel responses in a convolutional network by modelling dependencies between channels. The block is cheap to add to existing networks, and the paper reports consistent gains."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that SENets were used in a first place entry in the {{imagenet|ILSVRC}} 2017 classification competition. It also reports gains on scene classification and object detection, which suggests that the block generalises beyond one dataset."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction: the channel relationship",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Convolutions fuse spatial and channel information, and the paper focuses on the channel part.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The convolution operator builds informative features by fusing spatial and channel information within local receptive fields. Much prior research improved the spatial part, by making spatial encodings richer across the feature hierarchy."
+				},
+				{
+					"type": "p",
+					"text": "The paper focuses on the channel relationship instead. It proposes a unit that adaptively recalibrates the channel responses by explicitly modelling interdependencies between channels, so each channel is scaled according to the input."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Picture a stack of filtered images, one per channel. Some channels fire for faces and some for wheels. The {{se|SE}} block asks which sheets matter for this image and turns the others down."
+				},
+				{
+					"type": "p",
+					"text": "The paper shows that the block can be added to many architectures. It describes SE-{{inception|Inception}} and SE-{{resnet|ResNet}} as examples, and it reports ablations that test how the block should be placed and parameterised."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work: image representations and attention",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Earlier work on image representations pooled channel statistics, and attention mechanisms weigh inputs by learned scores.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper relates its squeeze step to feature engineering work that pooled local descriptors into global statistics. The paper uses the simplest aggregation, {{gap|global average pooling}}, and notes that more sophisticated {{pooling|pooling}} could also be used."
+				},
+				{
+					"type": "p",
+					"text": "The paper also relates the excitation step to {{attention|attention mechanisms}}. The paper describes SE blocks as a self-attention function on channels, where the relationships are not confined to a local receptive field."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's related work is a summary of the authors' view. Read the cited works before you rely on the historical framing."
+				}
+			]
+		},
+		{
+			"id": "method",
+			"title": "The SE block: overview",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "An SE block takes a transformation's output, squeezes it to channel summaries, excites them to gates, and rescales the channels.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The SE block is a computational unit that sits on top of a transformation. The transformation maps an input to a feature map with C {{channel|channels}}. The SE block then recalibrates that feature map, and its output feeds the rest of the network."
+				},
+				{
+					"type": "p",
+					"text": "The block has three steps. The {{gap|squeeze}} step summarises each channel to one number. The excitation step maps those numbers to gates between zero and one. The scale step multiplies each channel by its {{gate|gate}}."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Because the block only rescales channels, the output has the same shape as the input. That is why the block can be inserted into an existing network without changing its layout."
+				}
+			]
 		},
 		{
 			"id": "squeeze",
-			"title": "Squeeze: summarise",
-			"paragraphs": [
-				"The first step is {{squeeze}}, which uses {{gap}} to reduce each channel to one number describing the whole image."
-			],
-			"equation": "sq",
-			"callout": null
+			"title": "Squeeze: global information embedding",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The squeeze step turns each channel into one number by averaging over the whole spatial extent.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Each filter in a convolution sees only a local region, so each unit of the transformation output cannot use context outside that region. The squeeze step addresses this by {{pooling|pooling}} each channel over the whole image."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses {{gap|global average pooling}} to produce a channel statistic for each of the C channels. The statistic is the mean of the channel's values across its H rows and W columns."
+				},
+				{
+					"type": "eq",
+					"id": "squeeze"
+				},
+				{
+					"type": "p",
+					"text": "Equation 1 gives the squeeze for one channel. The sum runs over all rows and columns of the channel, and the division gives the average. The result is a vector z with one entry per channel."
+				},
+				{
+					"type": "example",
+					"title": "Squeezing a 2 by 2 map (ours)",
+					"steps": [
+						"Take channel 1 with values 1, 2, 3 and 4, and channel 2 with values 0, 0, 4 and 4.",
+						"The average for channel 1 is (1 + 2 + 3 + 4) divided by 4, which is 2.5.",
+						"The average for channel 2 is (0 + 0 + 4 + 4) divided by 4, which is 2.0. So z is the pair 2.5 and 2.0."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that the squeeze output can be read as a collection of local descriptors whose statistics describe the whole image. Earlier feature engineering work used such statistics too. The paper chose the simplest aggregation on purpose."
+				}
+			]
 		},
 		{
-			"id": "excite",
-			"title": "Excite: gate",
-			"paragraphs": [
-				"Next, {{excite|excitation}} sends these numbers through two dense layers with a {{reduction}}, then a {{sigmoid}}. The outputs scale each channel in {{recal}}, a form of {{attention|channel attention}}.",
-				"The block drops into existing networks such as ResNet."
-			],
-			"equation": "ex",
-			"callout": null
+			"id": "excitation",
+			"title": "Excitation: a bottleneck gate",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "The excitation step learns a nonlinear, non-exclusive gate for each channel through a narrow bottleneck.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper wants the excitation to be flexible, so that it can learn a nonlinear interaction between channels. It also wants it to be non-exclusive, so several channels can be emphasised at once. A softmax would force the channels to compete, which is why the paper uses a {{sigmoid|sigmoid}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper builds the gate with two {{fc|fully connected layers}} around a {{relu|ReLU}}. The first layer reduces the channel count by the {{reduction|reduction ratio}} {{reduction|r}}. The second layer restores it. A {{sigmoid|sigmoid}} at the end gives a {{gate|gate}} between zero and one."
+				},
+				{
+					"type": "eq",
+					"id": "excite"
+				},
+				{
+					"type": "p",
+					"text": "Equation 2 writes the gate. The {{relu|ReLU}} is the delta function, and W1 and W2 are the two layers. The paper says the {{bottleneck|bottleneck}} limits model complexity and helps generalisation."
+				},
+				{
+					"type": "example",
+					"title": "Bottleneck width (ours)",
+					"steps": [
+						"Take 256 channels and a reduction ratio of 16.",
+						"The {{bottleneck|bottleneck}} has 256 divided by 16, which is 16 hidden units.",
+						"The two layers together have about 2 times 256 times 16, which is 8192 weights, as Equation 4 shows."
+					]
+				},
+				{
+					"type": "eq",
+					"id": "params"
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The bottleneck is a narrow funnel. It forces the block to decide which channel patterns matter, instead of learning a separate weight for every pair of channels."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"SE blocks improved many architectures on ImageNet by a consistent margin for roughly 10% more parameters. The ensemble won {{ilsvrc}} 2017 classification.",
-				"Early layers learn near-identical gates across classes, while later layers become class-specific."
-			],
-			"equation": null,
-			"callout": null
+			"id": "scale",
+			"title": "Scale: rescaling the channels",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "The scale step multiplies each feature map by its gate, so the output keeps the input's shape.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The final step multiplies each feature map by its scalar gate. The output has the same shape as the input, so the SE block can be placed inside almost any convolutional network."
+				},
+				{
+					"type": "eq",
+					"id": "scale"
+				},
+				{
+					"type": "p",
+					"text": "Equation 3 is the rescaling for one channel. The gate is a scalar, and it multiplies every value of that channel's map. The paper calls this channel wise multiplication."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Check the sizes after you insert the block. The gate must have one entry per channel, and the reshaping of the gate into the feature map must match the channel order."
+				}
+			]
+		},
+		{
+			"id": "instances",
+			"title": "Instantiations in Inception and ResNet",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "The paper places SE blocks after the modules of Inception and after the residual branches of ResNet.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper builds an {{senet|SENet}} called SE-{{inception|Inception}} by taking the transformation to be an entire Inception module. It makes this change for each module in the architecture. For {{resnet|ResNet}} it places the block on the residual branch, so the gate rescales the residual features before the addition."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that VGG style networks can take the block after the non-linearity that follows each convolution. This shows the block is not tied to one architecture."
+				},
+				{
+					"type": "p",
+					"text": "The paper adds that there are several viable places for the block in a given architecture. It therefore tests the integration strategy in its ablations, rather than assuming one placement."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you add an SE block to a residual network, decide whether the gate acts before or after the addition. The paper's ablations compare these choices, so read them before you pick one."
+				}
+			]
+		},
+		{
+			"id": "complexity",
+			"title": "Model and computational complexity",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The paper checks that the block adds little compute and a modest number of parameters.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For the block to be useful it must give a good trade-off between accuracy and complexity. The paper compares ResNet-50 with SE-ResNet-50 as an example."
+				},
+				{
+					"type": "p",
+					"text": "ResNet-50 needs about 3.86 {{gflops|GFLOPs}} for one forward pass at 224 by 224 pixels. The SE block adds a global average pooling and two small fully connected layers, which the paper reports as a small cost."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that one forward and backward pass takes 190 milliseconds for ResNet-50, and 209 milliseconds for SE-ResNet-50, with a {{minibatch|mini-batch}} of 256 images on eight Titan X GPUs. The paper calls this a reasonable overhead."
+				},
+				{
+					"type": "example",
+					"title": "Runtime overhead (ours)",
+					"steps": [
+						"ResNet-50 takes 190 milliseconds, and SE-ResNet-50 takes 209 milliseconds.",
+						"The difference is 19 milliseconds.",
+						"That is 19 divided by 190, about 10 percent extra time for this setup."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that SE-ResNet-50 adds about 2.5 million parameters to the roughly 25 million of ResNet-50. This overhead is shown in Equation 5."
+				},
+				{
+					"type": "eq",
+					"id": "overhead"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Timing depends on the hardware and the framework. Treat the 10 percent figure as the paper's measurement on its setup, not a universal cost."
+				}
+			]
+		},
+		{
+			"id": "imagenet",
+			"title": "ImageNet classification results",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "On ImageNet, SE blocks lower the error of ResNet, Inception and ResNeXt at a small cost.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares SE-ResNet with ResNet architectures of different depths on the {{imagenet|ImageNet}} 2012 dataset. It reports {{top1|top-1}} and {{top5|top-5}} error for each, with the same optimisation scheme for each pair."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that SE blocks consistently improve performance across depths. It also applies the block to Inception-ResNet-v2 and to {{resnext|ResNeXt}}. The results follow the same pattern: each SE version has a lower error than its baseline."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that the gains are not only from more parameters. The complexity table shows the SE versions add a small number of parameters and a small number of extra floating point operations."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A lower {{top1|top-1 error}} means fewer images with a wrong top choice. A drop of one point is a lot on ImageNet, where the best models are already close to the limit."
+				}
+			]
+		},
+		{
+			"id": "reduction",
+			"title": "Ablation: the reduction ratio",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "The paper's ablation shows that a reduction ratio of 16 balances accuracy and parameters.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper runs an {{ablation|ablation study}} of reduction ratios from 2 to 32 on SE-ResNet-50. A ratio of 16 gives a top-1 error of 22.28 and a {{top5|top-5 error}} of 6.03, with 28.1 million parameters. The original ResNet-50 baseline in the same table has 23.30 top-1 and 6.55 top-5 with 25.6 million parameters."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that a ratio of 16 achieves a good balance between accuracy and complexity. Smaller ratios add parameters without a clear accuracy gain, and a ratio of 32 is measurably worse on accuracy."
+				},
+				{
+					"type": "example",
+					"title": "Gain at ratio 16 (ours)",
+					"steps": [
+						"The baseline top-1 error is 23.30, and the ratio 16 model has 22.28.",
+						"The difference is 23.30 minus 22.28, which is 1.02 points of top-1 error.",
+						"The ratio 16 model adds 28.1 minus 25.6, which is 2.5 million parameters, so the gain comes at a modest size cost."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that using one ratio everywhere in a network may not be optimal, since different layers play different roles. It leaves per-layer ratios as a possible refinement."
+				}
+			]
+		},
+		{
+			"id": "rowread",
+			"title": "Reading the reduction table row by row (ours)",
+			"ref": "§5.2 detail",
+			"depth": 2,
+			"simple": "Some rows in the reduction table differ by very little, so the parameter column matters more than the small error gaps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The reduction table lists the top-1 error, the top-5 error and the parameter count for each ratio. Between ratios 2 and 16 the top-1 error barely moves, while the parameter count falls. That makes the middle ratios attractive when parameters matter."
+				},
+				{
+					"type": "example",
+					"title": "Rows 4 and 2 (ours)",
+					"steps": [
+						"Ratio 2 has top-1 error 22.29 and 45.7 million parameters.",
+						"Ratio 4 has top-1 error 22.25 and 35.7 million parameters.",
+						"The top-1 gap is 0.04 points, which is small, while the parameter gap is 45.7 minus 35.7, which is 10.0 million. The smaller model is the better trade here."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A gap of a few hundredths of a point is within the range that a second training run can show. Use the parameter and compute columns to make the choice, not the third decimal of the error."
+				}
+			]
+		},
+		{
+			"id": "squeezeabl",
+			"title": "Ablation: squeeze and excitation choices",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "The paper tests other squeeze operators and nonlinearities, and keeps global average pooling and the sigmoid.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares squeeze operators in its ablations. Global average pooling is the chosen operator. The paper reports the comparison in a table of top-1 and top-5 errors for SE-ResNet-50."
+				},
+				{
+					"type": "p",
+					"text": "For the excitation, the paper compares the sigmoid with other nonlinearities, including ReLU and tanh. The paper keeps the sigmoid, because it allows several channels to be emphasised at once."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Ablation numbers are close together in some rows. A difference of a few tenths of a percent may come from training noise, so compare the trends rather than single entries."
+				}
+			]
+		},
+		{
+			"id": "stages",
+			"title": "Ablation: where to place the blocks",
+			"ref": "§5.4",
+			"depth": 2,
+			"simple": "The paper tests adding SE blocks at different stages and at different positions in the residual branch.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper integrates SE blocks at different stages of ResNet-50 and reports the errors and cost of each choice. It also compares several designs for the block inside the residual branch."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that the placement choice matters, but that the block gives gains across the stages it tests. The paper reports the cost of each placement next to its error, which lets a student choose a trade-off."
+				},
+				{
+					"type": "example",
+					"title": "Reading a placement table (ours)",
+					"steps": [
+						"Each row lists top-1 error, top-5 error, {{gflops|GFLOPs}} and parameters.",
+						"A placement is better if its error is lower for about the same cost.",
+						"Compare rows with the same base network, since the baseline differs across tables."
+					]
+				}
+			]
+		},
+		{
+			"id": "scene",
+			"title": "Scene classification and COCO detection",
+			"ref": "§5.5",
+			"depth": 2,
+			"simple": "The paper shows that SE blocks help on scene classification and on object detection with COCO.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates SE-ResNet on scene classification, using ResNet-152 as a strong baseline and the training protocols from earlier scene work. The paper reports that the SE version gives a lower error than the baseline."
+				},
+				{
+					"type": "p",
+					"text": "The paper also evaluates the block on object detection with {{coco|MS COCO}}. It reports validation results for ResNet-50 and ResNet-101 with their SE counterparts, and it reports that the SE versions do better."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you transfer an SE network to a new task, keep the same backbone and compare the baseline and the SE version under the same training recipe."
+				}
+			]
+		},
+		{
+			"id": "ilsvrc",
+			"title": "ILSVRC 2017 and the modern results",
+			"ref": "§5.6",
+			"depth": 2,
+			"simple": "The paper reports first place in the ILSVRC 2017 classification challenge with an ensemble of SENets.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports that SENets formed the basis of its submission to ILSVRC 2017, where it placed first. The winning entry was a small ensemble of SENets with multi-scale and multi-crop testing."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports a top-5 error of 2.251 percent on the test set for its best ensemble. It also lists later ImageNet results for comparison, and it notes that later work moved the benchmark further."
+				},
+				{
+					"type": "example",
+					"title": "Top-5 error in context (ours)",
+					"steps": [
+						"The best ensemble reports a top-5 error of 2.251 percent.",
+						"That means about 2.25 images in 100 have the true class outside the top five.",
+						"The number depends on the ensemble and the testing procedure, not on the block alone."
+					]
+				}
+			]
+		},
+		{
+			"id": "sigmoidchoice",
+			"title": "Why a sigmoid and not a softmax",
+			"ref": "§3.2 detail",
+			"depth": 2,
+			"simple": "A softmax would make the channels compete for one budget, while a sigmoid lets several channels stay on at once.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper wants the gate to be non-mutually-exclusive. If the gates were a softmax, their values would add up to one, so raising one channel would lower the others. The paper wants several channels to be emphasised at the same time, so it chooses a sigmoid for each channel."
+				},
+				{
+					"type": "p",
+					"text": "Each sigmoid output depends only on its own input value inside the bottleneck, after the shared layers. The gates are still linked through the shared layers, so the block can learn interactions between channels."
+				},
+				{
+					"type": "example",
+					"title": "Two gates, sigmoid versus softmax (ours)",
+					"steps": [
+						"Take two channels with raw scores 2 and 2.",
+						"A softmax gives each about 0.5, since the two values share one budget that adds to one.",
+						"A sigmoid of 2 gives about 0.88 for each channel, so both can be emphasised at the same time."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A softmax is a vote where the total is fixed. A sigmoid is a set of separate switches, and the paper wants several switches on at once."
+				}
+			]
+		},
+		{
+			"id": "sizes",
+			"title": "How the gate size grows with channels",
+			"ref": "§3.2 detail",
+			"depth": 2,
+			"simple": "The bottleneck grows with the square of the channel count, so wide layers cost more but the reduction ratio keeps it in check.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The two layers of the excitation have weights proportional to C times C over r. For a fixed reduction ratio, doubling the channel count quadruples these weights. The reduction ratio divides the cost by r, which keeps the bottleneck narrow."
+				},
+				{
+					"type": "p",
+					"text": "The paper's choice of r equal to 16 is a balance. A smaller r gives more capacity in the gate but more parameters, and a larger r gives fewer parameters but a narrower bottleneck. The ablation in the paper shows that 16 is a good middle point."
+				},
+				{
+					"type": "example",
+					"title": "Bottleneck weights for several widths (ours)",
+					"steps": [
+						"For 64 channels with r equal to 16, the bottleneck has 4 hidden units, and two layers give 2 times 64 times 4, which is 512 weights.",
+						"For 128 channels, the hidden size is 8, and the count is 2 times 128 times 8, which is 2048 weights.",
+						"For 512 channels, the hidden size is 32, and the count is 2 times 512 times 32, which is 32768 weights. Each doubling of C quadruples the count."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you add SE blocks to a wide network, count the weights for each stage separately. The late stages have the most channels, so they carry most of the gate weights."
+				}
+			]
+		},
+		{
+			"id": "laterwork",
+			"title": "Later work on channel attention (later work)",
+			"ref": "Later work",
+			"depth": 1,
+			"simple": "Later research built on the SE idea with other ways to pool and gate channels, which this paper does not test.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is about later work, not results in this paper. Later designs changed the squeeze and excitation steps, for example with different pooling or with extra spatial gating. These variants are separate papers, and the numbers they report should not be mixed with the paper's own results."
+				},
+				{
+					"type": "p",
+					"text": "The paper itself treats the squeeze operator as a choice. It says more sophisticated aggregation strategies could be used, and its ablations compare a few options. Read later work with that in mind."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Do not assume a later variant gives the same gains as the original block. Each variant has its own training setup, and the comparison must use the same baseline."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limitations and open questions (ours)",
+			"ref": "Practice",
+			"depth": 1,
+			"simple": "The paper's design leaves some questions open, and this section lists them as our reading rather than the paper's claims.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is our reading of the paper, not a claim from it. The paper tests the block mainly on ImageNet and a few other tasks. It does not claim the same gains on every kind of data, and a student should check the effect on a new dataset before relying on it."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses a fixed reduction ratio across a network in most experiments, and it notes that a single ratio may not be the best choice. A per-layer choice is a natural question that the paper leaves as a direction for further work."
+				},
+				{
+					"type": "p",
+					"text": "The block adds a global pooling step, which is cheap, but the timing table shows that the runtime still rises. On very small models or on hardware with fast convolutions, the relative overhead may look different from the paper's setup."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's gains are measured against baselines trained with the paper's recipes. A new recipe can shift the baseline and the SE gain, so compare both under the same settings."
+				}
+			]
+		},
+		{
+			"id": "practice",
+			"title": "Adding an SE block to your own network (ours)",
+			"ref": "Practice",
+			"depth": 1,
+			"simple": "A student can add an SE block to a small network by following a few steps, which this section outlines.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This is our suggested procedure, not a result from the paper. First find the feature map that a convolution produces, and note its channel count C. Then pick a reduction ratio, usually 16, and build the two small layers with C over r hidden units."
+				},
+				{
+					"type": "p",
+					"text": "Apply global average pooling over height and width, pass the result through the two layers with a ReLU and a sigmoid, and multiply the input feature map by the gate for each channel. Check that the output shape equals the input shape before you train."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Count the channels C at the insertion point.",
+						"Choose r, for example 16, and compute the hidden size C over r.",
+						"Implement the squeeze, the two layers, the sigmoid and the channel scaling.",
+						"Compare the baseline and the SE version under the same training schedule."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "If the hidden size is very small, for example when C is 16 and r is 16, the gate may be too narrow. Lower r for that layer and check the effect."
+				}
+			]
+		},
+		{
+			"id": "interp",
+			"title": "Interpreting the excitations",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper looks at the excitation values across depth and across classes, to see what the blocks learn.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper studies the activations induced by the excitation operator at different depths in SE-ResNet-50. It reports that early layers have activations that look similar across classes, while later layers become more class specific."
+				},
+				{
+					"type": "p",
+					"text": "The paper also samples four classes from ImageNet and looks at the excitation activations for images of each class. It reports that the distribution of excitations differs by class, which suggests the blocks respond to class specific channel patterns."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A channel that responds to wheels is useful for a car photo and not for a goldfish photo. The excitation gate lets the network turn that channel up in one case and down in the other."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Visualisations of activations are evidence, but not proof, of what a channel encodes. The paper presents them as an interpretation, so keep that framing when you cite them."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "The paper concludes that channel recalibration is a cheap and general improvement for convolutional networks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that the SE block is an efficient way to model channel interdependencies. It reports that the block improves several architectures across tasks, and that the cost is a small increase in parameters and runtime."
+				},
+				{
+					"type": "p",
+					"text": "The paper's ImageNet results were the basis of a competition entry, but the paper's own claims rest on the controlled comparisons with matched baselines. A reader who wants the mechanism should look at the ablations and the excitation plots before the leaderboard numbers."
+				},
+				{
+					"type": "p",
+					"text": "A reader should also keep in mind that the gains are reported for the paper's own training recipes. Matching the recipe is the cleanest way to test whether the block helps in a new setting."
+				},
+				{
+					"type": "p",
+					"text": "For a student, the main lesson is that a small, well placed gate can change what a deep network emphasises, at a cost that is easy to measure. The next step is to measure it on your own model."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that the block can be used with many other architectures, and that its design space, such as the reduction ratio, deserves more study."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The SE block squeezes each channel to one number, excites those numbers into gates, and rescales the channels.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Global average pooling squeezes each channel to one number.",
+						"Two small fully connected layers with a sigmoid turn those numbers into gates between zero and one.",
+						"Multiplying each channel by its gate emphasises useful channels and suppresses the rest.",
+						"With a reduction ratio of 16, the paper reports a top-1 error of 22.28 on SE-ResNet-50 against 23.30 for the baseline."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Next steps for a student: add an SE block to a small network, count the extra weights for your channel count, and compare the error on a small dataset."
+				}
+			]
 		}
 	]
 }

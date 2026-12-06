@@ -1,198 +1,972 @@
 {
-	"readMinutes": 24,
-	"level": "Advanced",
-	"summary": "Running diffusion in a compressed latent space makes high-resolution, text-guided image generation affordable.",
-	"problem": "Pixel-space diffusion is very expensive.",
-	"idea": "Diffuse in an autoencoder's latent space, with cross-attention for text.",
-	"result": "Competitive quality at far lower cost; basis of Stable Diffusion.",
+	"readMinutes": 25,
+	"level": "Intermediate",
+	"summary": "Latent diffusion models run the diffusion process in the compressed space of a pretrained autoencoder instead of in pixel space. This makes high resolution image synthesis much cheaper while keeping good detail.",
+	"problem": "Diffusion models give strong image quality, but every training and sampling step runs a large UNet on full resolution pixels. That costs very large amounts of compute, and the paper asks how to keep quality while cutting this cost.",
+	"idea": "Split the work in two. First train an autoencoder that compresses an image into a smaller latent grid while keeping perceptual detail. Then train a diffusion model on that latent grid, with a UNet that can take extra conditions through cross-attention.",
+	"result": "The paper reports a CelebA-HQ FID of 5.11, state of the art among the models it compares, and it reports strong results on several other datasets, while using far less compute than pixel diffusion models.",
 	"prerequisites": [
 		{
-			"id": "diff",
-			"title": "Diffusion models",
-			"revision": "A network learns to predict noise added to data, then generates by reversing the noising process."
-		},
-		{
-			"id": "ae",
+			"id": "vae",
 			"title": "Autoencoders",
-			"revision": "An encoder compresses data to a short code and a decoder reconstructs it."
+			"revision": "An autoencoder compresses an input into a latent code and rebuilds it. Training makes the rebuilt input match the original.",
+			"context": null,
+			"sectionId": "method"
 		},
 		{
-			"id": "xattn",
-			"title": "Cross-attention",
-			"revision": "Queries from one sequence attend to keys and values from another, letting text steer image features."
+			"id": "diffusion",
+			"title": "Diffusion models",
+			"revision": "A diffusion model learns to remove noise added in steps. Sampling runs the learned denoiser from pure noise down to an image.",
+			"context": null,
+			"sectionId": "method"
+		},
+		{
+			"id": "unet",
+			"title": "The UNet",
+			"revision": "A UNet is a convolutional network with an encoder, a decoder and skip connections. It keeps spatial detail while looking at wider context.",
+			"context": null,
+			"sectionId": "conditioning"
+		},
+		{
+			"id": "attn",
+			"title": "Attention",
+			"revision": "Attention lets each position weigh other positions by how well they match. Cross-attention does this between two different inputs.",
+			"context": null,
+			"sectionId": "conditioning"
 		}
 	],
 	"glossary": {
-		"latent": {
-			"term": "Latent space",
-			"abbr": null,
-			"definition": "A compressed representation of an image from an autoencoder, much smaller than the pixels but keeping visible detail.",
-			"why": null
+		"ldm": {
+			"term": "Latent diffusion model",
+			"abbr": "LDM",
+			"definition": "A diffusion model that is trained and sampled in the latent space of a pretrained autoencoder.",
+			"why": "The model class this paper introduces."
 		},
-		"perceptual": {
-			"term": "Perceptual compression",
-			"abbr": null,
-			"definition": "Removing fine detail the eye cannot see, which an autoencoder does cheaply, before learning meaningful content.",
-			"why": null
-		},
-		"ds": {
-			"term": "Downsampling factor",
-			"abbr": null,
-			"definition": "How many times smaller the latent is than the image along each side. The paper finds 4 to 16 works best.",
-			"why": null
-		},
-		"cond": {
-			"term": "Conditioning",
-			"abbr": null,
-			"definition": "Giving the model extra input, like text, to steer what it generates.",
-			"why": null
-		},
-		"cfg": {
-			"term": "Classifier-free guidance",
-			"abbr": null,
-			"definition": "A sampling trick that mixes a conditional and an unconditional noise prediction to strengthen adherence to the prompt.",
-			"why": null
-		},
-		"tau": {
-			"term": "Text encoder",
-			"abbr": null,
-			"definition": "A transformer that turns the prompt into a sequence of vectors for cross-attention.",
-			"why": null
-		},
-		"vae": {
+		"autoenc": {
 			"term": "Autoencoder",
 			"abbr": null,
-			"definition": "A network pair that compresses images to latents and reconstructs them.",
-			"why": null
+			"definition": "A model with an encoder that compresses data and a decoder that rebuilds it.",
+			"why": "The first stage of the method is an autoencoder."
+		},
+		"perceptual": {
+			"term": "Perceptual loss",
+			"abbr": "LPIPS",
+			"definition": "A loss that compares images through the features of a pretrained network, rather than pixel by pixel.",
+			"why": "It keeps reconstructions looking sharp."
+		},
+		"adversarial": {
+			"term": "Adversarial objective",
+			"abbr": null,
+			"definition": "A training signal from a discriminator that tries to tell real images from reconstructions.",
+			"why": "It removes blur from the reconstructions."
+		},
+		"patch": {
+			"term": "Patch discriminator",
+			"abbr": null,
+			"definition": "A discriminator that judges small image patches rather than the whole image.",
+			"why": "It enforces local realism in the reconstructions."
+		},
+		"klreg": {
+			"term": "KL regularisation",
+			"abbr": "KL-reg",
+			"definition": "A small penalty that pushes the latent space towards a standard normal distribution.",
+			"why": "One of the two ways the paper keeps the latent space well behaved."
+		},
+		"vq": {
+			"term": "Vector quantisation",
+			"abbr": "VQ-reg",
+			"definition": "A step that maps each latent vector to the nearest entry in a learned codebook.",
+			"why": "The other regularisation the paper tries."
+		},
+		"vqgan": {
+			"term": "VQGAN",
+			"abbr": null,
+			"definition": "A model that combines a vector quantised autoencoder with an adversarial and perceptual loss.",
+			"why": "The paper says its VQ variant can be read as a VQGAN."
+		},
+		"crossattn": {
+			"term": "Cross-attention",
+			"abbr": null,
+			"definition": "An attention layer where queries come from one input and keys and values come from another.",
+			"why": "It injects the conditioning into the UNet."
 		},
 		"unet": {
 			"term": "U-Net",
 			"abbr": null,
-			"definition": "An encoder-decoder with skip connections, used as the denoising network.",
-			"why": null
+			"definition": "A convolutional network with an encoder, a decoder and skip connections.",
+			"why": "The backbone of the diffusion model."
+		},
+		"conditioning": {
+			"term": "Conditioning",
+			"abbr": null,
+			"definition": "Extra information, such as a class label or text, that steers what the model generates.",
+			"why": "The paper adds this with cross-attention."
+		},
+		"fid": {
+			"term": "Frechet Inception Distance",
+			"abbr": "FID",
+			"definition": "A score that compares generated and real image statistics. Lower is better.",
+			"why": "The main sample quality metric in the paper."
+		},
+		"pr": {
+			"term": "Precision and recall",
+			"abbr": null,
+			"definition": "Two scores for generated data: precision measures quality, and recall measures coverage of the data.",
+			"why": "The paper uses them to check coverage of the data manifold."
+		},
+		"ddim": {
+			"term": "DDIM sampler",
+			"abbr": "DDIM",
+			"definition": "A faster sampler for diffusion models that takes fewer steps, using a deterministic update.",
+			"why": "The paper uses it when it measures speed against FID."
+		},
+		"superres": {
+			"term": "Super-resolution",
+			"abbr": null,
+			"definition": "Turning a low resolution image into a higher resolution one.",
+			"why": "One of the tasks in the paper's experiments."
+		},
+		"inpaint": {
+			"term": "Inpainting",
+			"abbr": null,
+			"definition": "Filling in missing or masked parts of an image.",
+			"why": "Another task in the paper's experiments."
+		},
+		"vgpu": {
+			"term": "V100 day",
+			"abbr": null,
+			"definition": "One day of compute on an NVIDIA V100 GPU. It is a common way to report training cost.",
+			"why": "Used to compare the cost of models in the paper."
+		},
+		"a100": {
+			"term": "A100",
+			"abbr": null,
+			"definition": "An NVIDIA GPU that the paper trains its models on.",
+			"why": "The paper converts its A100 days to V100 days."
+		},
+		"gan": {
+			"term": "Generative adversarial network",
+			"abbr": "GAN",
+			"definition": "A model that learns by a game between a generator and a discriminator.",
+			"why": "A main competitor in the comparison."
+		},
+		"lsgm": {
+			"term": "Latent score based generative model",
+			"abbr": "LSGM",
+			"definition": "A method that trains a diffusion prior in a latent space jointly with its autoencoder.",
+			"why": "The paper contrasts its fixed autoencoder with this approach."
 		}
 	},
 	"symbols": {
-		"L": {
-			"name": "Loss",
-			"tex": "L",
-			"meaning": "The training loss being minimised.",
-			"shape": "scalar",
-			"analogy": "The penalty."
+		"x": {
+			"name": "Image",
+			"tex": "\\htmlClass{s-x}{x}",
+			"meaning": "An RGB image with height H and width W.",
+			"shape": "tensor",
+			"analogy": "The photo that the autoencoder reads."
 		},
-		"z": {
-			"name": "Latent code",
-			"tex": "z",
-			"meaning": "Encoded image, E(x).",
-			"shape": "tensor, h × w × c",
-			"analogy": "The compressed photo."
+		"H": {
+			"name": "Image height",
+			"tex": "\\htmlClass{s-H}{H}",
+			"meaning": "The height of the image in pixels.",
+			"shape": "scalar",
+			"analogy": "The number of rows of pixels."
+		},
+		"W": {
+			"name": "Image width",
+			"tex": "\\htmlClass{s-W}{W}",
+			"meaning": "The width of the image in pixels.",
+			"shape": "scalar",
+			"analogy": "The number of columns of pixels."
 		},
 		"zt": {
 			"name": "Noisy latent",
-			"tex": "z_t",
-			"meaning": "Latent after t noising steps.",
-			"shape": "tensor, h × w × c",
-			"analogy": "Smudged compressed photo."
+			"tex": "\\htmlClass{s-zt}{z_{t}}",
+			"meaning": "The latent after t steps of the forward process.",
+			"shape": "tensor",
+			"analogy": "The small map with some static added."
 		},
-		"e": {
+		"fac": {
+			"name": "Downsampling factor",
+			"tex": "\\htmlClass{s-fac}{f}",
+			"meaning": "The ratio of the image side to the latent side.",
+			"shape": "scalar",
+			"analogy": "How much the autoencoder shrinks each side."
+		},
+		"eps": {
 			"name": "Noise",
-			"tex": "\\epsilon",
-			"meaning": "Gaussian noise added to the latent.",
-			"shape": "tensor, h × w × c",
-			"analogy": "The smudge."
+			"tex": "\\htmlClass{s-eps}{\\epsilon}",
+			"meaning": "Standard Gaussian noise used to build the noisy latent.",
+			"shape": "tensor",
+			"analogy": "The random static."
 		},
-		"et": {
-			"name": "Denoiser",
-			"tex": "\\epsilon_\\theta",
-			"meaning": "U-Net predicting noise from latent, step and conditioning.",
-			"shape": "function",
-			"analogy": "The restorer."
+		"epsth": {
+			"name": "Predicted noise",
+			"tex": "\\htmlClass{s-epsth}{\\epsilon_{\\theta}}",
+			"meaning": "The UNet output that predicts the noise.",
+			"shape": "tensor",
+			"analogy": "The network's guess of the static."
+		},
+		"cond": {
+			"name": "Conditioning",
+			"tex": "\\htmlClass{s-cond}{\\tau_{\\theta}(y)}",
+			"meaning": "The encoded conditioning, such as a text or a class embedding.",
+			"shape": "matrix",
+			"analogy": "A short encoded note about what to draw."
 		},
 		"y": {
-			"name": "Condition",
-			"tex": "y",
-			"meaning": "The prompt, encoded by the text encoder.",
-			"shape": "tokens × d",
-			"analogy": "The instruction."
+			"name": "Condition input",
+			"tex": "\\htmlClass{s-y}{y}",
+			"meaning": "The raw conditioning input, such as a prompt or a label.",
+			"shape": "any",
+			"analogy": "The request given to the model."
 		},
-		"w": {
-			"name": "Guidance scale",
-			"tex": "s",
-			"meaning": "How strongly to follow the condition.",
-			"shape": "scalar, 1 or more",
-			"analogy": "Boldness of the push."
+		"Q": {
+			"name": "Queries",
+			"tex": "\\htmlClass{s-Q}{Q}",
+			"meaning": "Queries computed from the UNet features.",
+			"shape": "matrix",
+			"analogy": "The questions the image asks."
 		},
-		"ec": {
-			"name": "Conditional prediction",
-			"tex": "\\epsilon_c",
-			"meaning": "Noise prediction given the prompt.",
-			"shape": "tensor",
-			"analogy": "Guess with instructions."
+		"K": {
+			"name": "Keys",
+			"tex": "\\htmlClass{s-K}{K}",
+			"meaning": "Keys computed from the conditioning.",
+			"shape": "matrix",
+			"analogy": "The labels on each conditioning entry."
 		},
-		"eu": {
-			"name": "Unconditional prediction",
-			"tex": "\\epsilon_u",
-			"meaning": "Noise prediction with the prompt removed.",
-			"shape": "tensor",
-			"analogy": "Guess without instructions."
+		"V": {
+			"name": "Values",
+			"tex": "\\htmlClass{s-V}{V}",
+			"meaning": "Values computed from the conditioning.",
+			"shape": "matrix",
+			"analogy": "The content returned for each match."
+		},
+		"dim": {
+			"name": "Key dimension",
+			"tex": "\\htmlClass{s-dim}{d}",
+			"meaning": "The size of the query and key vectors.",
+			"shape": "scalar",
+			"analogy": "The width of each question and label."
+		},
+		"Lloss": {
+			"name": "Training loss",
+			"tex": "\\htmlClass{s-Lloss}{L_{\\mathrm{LDM}}}",
+			"meaning": "The squared error between the true and predicted noise in the latent space.",
+			"shape": "scalar",
+			"analogy": "The score for one guess of the latent static."
 		}
 	},
 	"equations": {
-		"ldm": {
+		"down": {
 			"number": 1,
-			"caption": "Latent diffusion loss",
-			"tex": "\\htmlClass{s-L}{L}=\\mathbb{E}\\left\\|\\htmlClass{s-e}{\\epsilon}-\\htmlClass{s-et}{\\epsilon_\\theta}(\\htmlClass{s-zt}{z_t},\\,t,\\,\\tau(\\htmlClass{s-y}{y}))\\right\\|^2",
-			"plain": "Predict the noise in a latent, given the time step and an encoded prompt.",
-			"symbols": ["L", "e", "et", "zt", "y"],
-			"inPaper": "This is the usual diffusion loss but on latents instead of pixels, with the text encoded and injected through cross-attention. Since the latent is much smaller, each training and sampling step is far cheaper."
+			"caption": "Latent grid size (ours)",
+			"tex": "h = \\frac{\\htmlClass{s-H}{H}}{\\htmlClass{s-fac}{f}}, \\qquad w = \\frac{\\htmlClass{s-W}{W}}{\\htmlClass{s-fac}{f}}",
+			"plain": "The latent side is the image side divided by the downsampling factor. A factor of 8 turns a 256 pixel side into a 32 cell side.",
+			"symbols": ["fac", "H", "W"],
+			"inPaper": "The paper defines the downsampling factor as H divided by h, and studies factors from 1 to 32. The latent grid sizes are our reading of that definition."
 		},
-		"cfg": {
+		"lldm": {
+			"number": 3,
+			"caption": "Latent denoising objective",
+			"tex": "\\htmlClass{s-Lloss}{L_{\\mathrm{LDM}}} := \\mathbb{E}_{\\htmlClass{s-x}{x}, \\htmlClass{s-eps}{\\epsilon}, t}\\left[\\left\\| \\htmlClass{s-eps}{\\epsilon} - \\htmlClass{s-epsth}{\\epsilon_{\\theta}}(\\htmlClass{s-zt}{z_{t}}, t)\\right\\|_{2}^{2}\\right]",
+			"plain": "Train the UNet to predict the noise in the latent. The image enters through the encoder, so the loss lives in the small latent space.",
+			"symbols": ["Lloss", "x", "eps", "epsth", "zt"],
+			"inPaper": "The paper writes the simplified objective with the encoder applied to x, and the noisy latent in place of the noisy image."
+		},
+		"attn": {
+			"number": 4,
+			"caption": "Cross-attention in the UNet",
+			"tex": "\\mathrm{Attention}(\\htmlClass{s-Q}{Q}, \\htmlClass{s-K}{K}, \\htmlClass{s-V}{V}) = \\mathrm{softmax}\\left(\\frac{\\htmlClass{s-Q}{Q}\\htmlClass{s-K}{K}^{T}}{\\sqrt{\\htmlClass{s-dim}{d}}}\\right)\\htmlClass{s-V}{V}",
+			"plain": "Each UNet location asks the conditioning which parts are relevant, and mixes the matching values.",
+			"symbols": ["Q", "K", "V", "dim"],
+			"inPaper": "The paper uses the standard attention formula, with queries from the UNet and keys and values from the encoded conditioning."
+		},
+		"cond": {
+			"number": 5,
+			"caption": "Conditional latent objective",
+			"tex": "L_{\\mathrm{cond}} := \\mathbb{E}_{\\htmlClass{s-x}{x}, \\htmlClass{s-y}{y}, \\htmlClass{s-eps}{\\epsilon}, t}\\left[\\left\\| \\htmlClass{s-eps}{\\epsilon} - \\htmlClass{s-epsth}{\\epsilon_{\\theta}}(\\htmlClass{s-zt}{z_{t}}, t, \\htmlClass{s-cond}{\\tau_{\\theta}(y)})\\right\\|_{2}^{2}\\right]",
+			"plain": "The same noise prediction, now also given the encoded condition. The encoder for the condition and the UNet are trained together.",
+			"symbols": ["y", "cond", "eps", "epsth", "zt", "x"],
+			"inPaper": "The paper trains the conditioning encoder and the UNet jointly on this objective."
+		},
+		"cells": {
 			"number": 2,
-			"caption": "Guidance mix",
-			"tex": "\\htmlClass{s-et}{\\hat{\\epsilon}}=\\htmlClass{s-eu}{\\epsilon_u}+\\htmlClass{s-w}{s}\\left(\\htmlClass{s-ec}{\\epsilon_c}-\\htmlClass{s-eu}{\\epsilon_u}\\right)",
-			"plain": "Start from the unconditional guess and push further in the direction the prompt suggests.",
-			"symbols": ["et", "eu", "w", "ec"],
-			"inPaper": "A scale above 1 exaggerates the effect of the prompt, trading variety for faithfulness. It is applied only at sampling time."
+			"caption": "Latent cell count (ours)",
+			"tex": "\\frac{H \\cdot W}{(\\htmlClass{s-fac}{f})^{2}} = \\frac{256 \\cdot 256}{8^{2}} = 1024",
+			"plain": "With a factor of 8, the latent has 1024 cells, which is 64 times fewer than the 65536 pixels of the image.",
+			"symbols": ["fac"],
+			"inPaper": "The count is our arithmetic from the image size and the factor the paper uses for many experiments."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Pixels are wasteful",
-			"paragraphs": [
-				"Pixel-space diffusion spends most of its capacity on imperceptible detail, making training and sampling slow and costly."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper trains diffusion models on the compressed latent space of an autoencoder.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents latent diffusion models, which run the diffusion process in the latent space of a pretrained autoencoder. The paper reports that this reduces the cost of training and sampling while keeping the detail that matters for image quality."
+				},
+				{
+					"type": "p",
+					"text": "The paper adds cross-attention so that the model can take conditions such as text or layout. It reports good results on several datasets and tasks, including unconditional and conditional synthesis, super-resolution and inpainting."
+				}
+			]
 		},
 		{
-			"id": "two",
-			"title": "Two stages",
-			"paragraphs": [
-				"First, an {{vae|autoencoder}} handles {{perceptual}} and shrinks the image by a {{ds}}. Then diffusion is run in that {{latent}} space, where it can focus on structure.",
-				"The denoiser is a {{unet}} working on small latents, so cost drops dramatically."
-			],
-			"equation": "ldm",
-			"callout": null
+			"id": "intro",
+			"title": "Introduction: the cost problem",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Diffusion models are powerful, but training the strongest ones takes hundreds to a thousand GPU days.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper starts from the cost of training the most powerful diffusion models. The paper gives a range of 150 to 1000 {{vgpu|V100 days}} for some earlier models. Most of that cost comes from running the network on full resolution pixels at every step."
+				},
+				{
+					"type": "p",
+					"text": "The paper's main idea is to split learning into two phases. First, a perceptual compression phase removes high frequency detail that people hardly see. Second, a {{ldm|latent diffusion}} phase learns the semantic structure of the data in the compressed space."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of a map of a city. A street map is much smaller than the full photo, and it still shows the roads you need. The diffusion model only has to learn the map."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the approach has three advantages. Sampling runs on a low dimensional space, so it is cheaper. The UNet's convolutional bias suits the spatial structure of the latent, so the autoencoder does not have to compress very hard. And one trained autoencoder can serve many generative models and tasks."
+				}
+			]
 		},
 		{
-			"id": "cond",
-			"title": "Controlling the output",
-			"paragraphs": [
-				"For {{cond|conditioning}}, a {{tau}} encodes the prompt and cross-attention layers feed it into the denoiser. Layout, class labels and other inputs work the same way.",
-				"At sampling time {{cfg}} mixes two predictions to follow the prompt more closely."
-			],
-			"equation": "cfg",
-			"callout": null
+			"id": "related",
+			"title": "Related work: two stage models",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Earlier two stage models compressed images heavily and then modelled the compressed codes with transformers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Several earlier models use a two stage approach. A first model compresses images into a discrete code, and a second model learns a prior over that code. Vector quantised autoencoders with autoregressive or transformer priors are the best known example."
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that those models need aggressive compression to keep the second model small enough. That compression can cost reconstruction quality. The paper's latent space keeps a 2D structure, so the second model can use convolutions and needs much less compression."
+				},
+				{
+					"type": "p",
+					"text": "Diffusion probabilistic models form another group. The paper notes that these models are a hierarchy of denoising autoencoders and that they reach strong results in image synthesis, class conditional synthesis and super-resolution."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's comparison of two stage methods is qualitative in this part. Read the experiments section for the numbers it reports."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"Latent diffusion achieves strong results for text-to-image, inpainting, super-resolution and unconditional generation while needing much less compute than pixel diffusion. It became the foundation of Stable Diffusion."
-			],
-			"equation": null,
-			"callout": null
+			"id": "method",
+			"title": "Method: two stages and a latent model",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The method uses a fixed autoencoder for compression and a diffusion model on its latents.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The method has the same goal as the paper's introduction. It reduces the dimension of the data first, then models the latents with diffusion. The autoencoder is trained once and then frozen while the diffusion model is trained."
+				},
+				{
+					"type": "eq",
+					"id": "down"
+				},
+				{
+					"type": "p",
+					"text": "Equation 1 gives the latent grid size. The paper uses a downsampling factor f, and it studies factors of 1, 2, 4, 8, 16 and 32. The downsampling is the same in both directions."
+				},
+				{
+					"type": "eq",
+					"id": "cells"
+				},
+				{
+					"type": "example",
+					"title": "Latent size for a 256 pixel image (ours)",
+					"steps": [
+						"The image is 256 by 256 pixels.",
+						"With a factor of 4, the latent side is 256 divided by 4, which is 64.",
+						"With a factor of 8, the latent side is 32, and with a factor of 16 it is 16. Larger factors give smaller grids and more compression."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep the factor in mind when reading the results. The paper's best trade-off is at factors 4 to 16, and factor 1 means no compression at all."
+				}
+			]
+		},
+		{
+			"id": "compression",
+			"title": "Perceptual image compression",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The autoencoder is trained with a perceptual loss and a patch adversarial loss, so reconstructions stay sharp.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{autoenc|autoencoder}} is based on earlier work. It is trained with a {{perceptual|perceptual loss}} that compares feature maps of a pretrained network, plus a {{adversarial|patch based adversarial objective}}. The {{patch|patch discriminator}} judges small image patches, which enforces local realism."
+				},
+				{
+					"type": "p",
+					"text": "The paper says this combination keeps reconstructions on the image manifold and avoids the blur that comes from pixel losses alone. The encoder downsamples the image, and the decoder rebuilds it from the latent."
+				},
+				{
+					"type": "p",
+					"text": "The paper tries two regularisers to keep the latent space well behaved. The first is {{klreg|KL regularisation}}, a slight penalty towards a standard normal, similar to a VAE. The second is {{vq|vector quantisation}} inside the decoder, which the paper says can be read as a {{vqgan|VQGAN}} with the quantisation layer absorbed by the decoder."
+				},
+				{
+					"type": "p",
+					"text": "Because the diffusion model works on the two dimensional structure of the latent, the paper can use mild compression and still get very good reconstructions. The paper says earlier work had to flatten the latent into a one dimensional order, which threw away much of the structure."
+				},
+				{
+					"type": "example",
+					"title": "Numbers stored per image (ours)",
+					"steps": [
+						"A 256 by 256 RGB image stores 256 times 256 times 3, which is 196608 numbers.",
+						"If the latent has 32 by 32 cells with 4 channels, it stores 32 times 32 times 4, which is 4096 numbers.",
+						"The ratio is 196608 divided by 4096, which is 48. The count assumes 4 channels, which is our assumption for this example."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The autoencoder decides which details are worth keeping. The diffusion model then only needs to learn how those kept details fit together."
+				}
+			]
+		},
+		{
+			"id": "ldm",
+			"title": "The latent diffusion model",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "The diffusion model is trained on latents with the same simplified noise objective used in pixel space.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Diffusion models can be read as an equally weighted sequence of denoising autoencoders. Each one is trained to predict a denoised version of its input at a noise level. The paper uses the reweighted variational bound, which mirrors denoising score matching."
+				},
+				{
+					"type": "p",
+					"text": "The paper then moves the objective into the latent space. The encoder is applied to the image, the noisy latent is formed in the same way as before, and the UNet predicts the noise. The {{unet|UNet}} is built mostly from two dimensional convolutions."
+				},
+				{
+					"type": "eq",
+					"id": "lldm"
+				},
+				{
+					"type": "p",
+					"text": "Equation 2 is the latent version of the simplified objective. The paper says that focusing the objective on the perceptually relevant bits of the image is one of the benefits of the reweighting."
+				},
+				{
+					"type": "example",
+					"title": "One latent loss term (ours)",
+					"steps": [
+						"Suppose the true noise value at one latent cell is 0.5, and the UNet predicts 0.2.",
+						"The error is 0.5 minus 0.2, which is 0.3.",
+						"The squared error is 0.3 squared, which is 0.09. The loss averages this over all latent cells and random steps."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The loss is computed in the latent space, so its values are not directly comparable with pixel space losses. Compare only numbers that use the same space."
+				}
+			]
+		},
+		{
+			"id": "conditioning",
+			"title": "Conditioning with cross-attention",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "A domain specific encoder turns a condition into tokens, and cross-attention lets the UNet read those tokens.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper turns diffusion models into {{conditioning|conditional}} generators. A domain specific encoder maps the input y, such as a text prompt, into a set of intermediate representations. Those representations are then fed to the UNet through a cross-attention layer."
+				},
+				{
+					"type": "p",
+					"text": "The {{crossattn|cross-attention}} layer uses the standard attention formula. Queries come from the UNet features, and keys and values come from the encoded condition. The projection matrices are learned, as in the original Transformer work."
+				},
+				{
+					"type": "eq",
+					"id": "attn"
+				},
+				{
+					"type": "p",
+					"text": "Equation 3 is the attention step. A higher dot product between a query and a key means that the position takes more of the matching value. The softmax turns those scores into weights that add to one."
+				},
+				{
+					"type": "p",
+					"text": "The paper trains the condition encoder and the UNet together on Equation 4. For text, the paper uses a BERT tokenizer and a transformer as the encoder. The paper says this gives a flexible conditional model that is not limited to class labels."
+				},
+				{
+					"type": "eq",
+					"id": "cond"
+				},
+				{
+					"type": "example",
+					"title": "Cell count at factor 8 (ours)",
+					"steps": [
+						"The image has 256 times 256, which is 65536 pixels.",
+						"With a factor of 8 in each direction, the latent has 32 times 32, which is 1024 cells.",
+						"The ratio is 65536 divided by 1024, which is 64, that is factor 8 squared. Each diffusion step touches 64 times fewer positions."
+					]
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments: setup and fair comparison",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The paper trains models of different factors on the same budget, then compares sample quality and cost.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper fixes the computational resources to a single A100 for the factor study. It trains all models for the same number of steps and with the same number of parameters, so the comparison is fair."
+				},
+				{
+					"type": "p",
+					"text": "The paper measures sample quality with {{fid|FID}}, and it measures coverage of the data manifold with {{pr|precision and recall}}. Speed is measured as sampling throughput against the number of denoising steps, using the {{ddim|DDIM sampler}}."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Precision and recall are separate numbers. A model can have high precision and low recall, which means its samples look good but cover only part of the data."
+				}
+			]
+		},
+		{
+			"id": "tradeoff",
+			"title": "Trade-offs across downsampling factors",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Factors 4 to 16 give the best balance, and the factor 1 model trains slowly.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper shows that small factors, such as 1 and 2, give slow training progress. Very large factors cause training to stagnate at lower fidelity. Factors 4 to 16 strike a good balance between efficiency and faithful results."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports an FID gap of 38 between the pixel based model with factor 1 and the factor 8 model after 2 million training steps. The paper reads this as a sign that too little compression leaves most of the work to the diffusion model."
+				},
+				{
+					"type": "example",
+					"title": "Reading the FID gap (ours)",
+					"steps": [
+						"The paper reports a gap of 38 FID points between the factor 1 and factor 8 models.",
+						"A lower FID is better, so the factor 8 model is 38 points better on this measure after 2 million steps.",
+						"The gap is a single reported number, and it applies to the paper's setting only."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's factor study uses one dataset for the training curves. Treat the gap as a result for that setup, not a universal law."
+				}
+			]
+		},
+		{
+			"id": "generation",
+			"title": "Image generation on faces and scenes",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "The paper reports strong unconditional results, including a CelebA-HQ FID of 5.11.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains unconditional models at 256 by 256 on CelebA-HQ, FFHQ, LSUN Churches and LSUN Bedrooms. It reports FID and precision and recall."
+				},
+				{
+					"type": "p",
+					"text": "On CelebA-HQ the paper reports an FID of 5.11, which it describes as a new state of the art among the models it compares. The paper says this outperforms likelihood based models as well as {{gan|GANs}}, and it also outperforms a {{lsgm|latent score based model}} that trains the autoencoder jointly."
+				},
+				{
+					"type": "p",
+					"text": "The paper says it outperforms prior diffusion approaches on all but LSUN Bedrooms. On Bedrooms its score is close to ADM, while using about half its parameters and about four times fewer training resources, according to the paper."
+				},
+				{
+					"type": "example",
+					"title": "Precision and recall as a pair (ours)",
+					"steps": [
+						"Suppose a model has precision 0.8 and recall 0.4.",
+						"Precision 0.8 means most samples look like real data, which is good.",
+						"Recall 0.4 means the model covers only part of the data, so the pair points to a narrow model."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that its models improve on GAN methods in precision and recall. It links this to the mode covering nature of the likelihood based objective."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Recall is about coverage. A model that copies only a few faces scores well on quality but poorly on recall. The paper's objective is designed to spread probability over the whole dataset."
+				}
+			]
+		},
+		{
+			"id": "compute",
+			"title": "Compute and the V100 comparison",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "The paper converts its compute to V100 days so that it can compare with earlier models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains on a single {{a100|A100}} GPU. To compare with earlier models that report V100 days, it converts A100 days to V100 days using a speedup factor of 2.2 for a UNet, as measured in an earlier paper."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that its best models reach performance close to StyleGAN2 and ADM while using far less compute, according to its table of compute against FID."
+				},
+				{
+					"type": "example",
+					"title": "Converting A100 days (ours)",
+					"steps": [
+						"Suppose a model used 100 A100 days.",
+						"Divide 100 by the speedup factor of 2.2 to get V100 days.",
+						"The result is about 45.5 V100 days. This is a conversion, not a new measurement."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The conversion depends on the GPU speedup for this specific network. A different architecture may have a different factor."
+				}
+			]
+		},
+		{
+			"id": "sr",
+			"title": "Super-resolution and inpainting",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "The same latent model is applied to super-resolution and inpainting with simple conditioning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For {{superres|super-resolution}}, the paper follows an earlier work and fixes the degradation to bicubic downsampling by a factor of 4. It trains on ImageNet with that pipeline. The low resolution image is concatenated with the UNet input."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses the factor 4 autoencoder pretrained on OpenImages for this task. It reports that the model reaches strong results on this degradation, and that the latent approach is well suited to conditioning on low resolution inputs."
+				},
+				{
+					"type": "p",
+					"text": "For {{inpaint|inpainting}}, the paper uses the same latent machinery with a mask as conditioning. The model fills the masked region, and the paper shows examples in its figures."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you build your own conditional model, start with simple concatenation, as the super-resolution experiment does, before adding cross-attention."
+				}
+			]
+		},
+		{
+			"id": "pixelcost",
+			"title": "Pixel space versus latent space cost",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "Every denoising step in pixel space touches every pixel, while the latent model touches far fewer positions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper explains that a diffusion model in pixel space runs its UNet on the full image at every step. Its cost therefore grows with the number of pixels. Running the same UNet on a latent with fewer positions makes each step cheaper, and it also reduces the memory that the UNet needs."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that the latent space keeps the features that matter for perception, so the UNet does not need to model the high frequency detail that the autoencoder removed. This is why the paper says its models are more efficient to train and to sample."
+				},
+				{
+					"type": "p",
+					"text": "The paper does not claim that the latent model has no cost. The autoencoder must be trained first, and its quality limits what the diffusion model can produce. The paper's factor study is the main place where this trade-off is measured."
+				},
+				{
+					"type": "example",
+					"title": "Positions per step at two factors (ours)",
+					"steps": [
+						"At factor 4, a 256 by 256 image has a 64 by 64 latent, which is 4096 positions.",
+						"At factor 8, the latent is 32 by 32, which is 1024 positions.",
+						"Going from factor 4 to factor 8 cuts the positions by a factor of 4, since 4096 divided by 1024 is 4."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A bigger factor means a smaller grid for the diffusion model to work on, but the autoencoder must throw away more detail. The paper's experiments show where that balance sits."
+				}
+			]
+		},
+		{
+			"id": "reconstruction",
+			"title": "Reconstruction quality of the first stage",
+			"ref": "§4.1 table",
+			"depth": 2,
+			"simple": "The paper also reports how well the autoencoders rebuild images, since that caps the quality of the whole system.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first stage models are judged by how well they reconstruct held out images. The paper reports reconstruction scores for each downsampling factor and for each regulariser. Lower factors reconstruct more faithfully, as expected."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that the VQ regularised models sometimes give better sample quality in the diffusion stage, even though their reconstructions are slightly worse than the KL regularised models. This is a result that the paper reports but does not fully explain."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A good reconstruction score does not guarantee a good sample. The diffusion model can still lose quality, so always check the sample metrics as well."
+				}
+			]
+		},
+		{
+			"id": "lsun",
+			"title": "Results on LSUN and other unconditional sets",
+			"ref": "§4.2 table",
+			"depth": 2,
+			"simple": "The paper reports results on LSUN Churches and Bedrooms, where it is competitive but not best on every set.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports FID and precision and recall for LSUN Churches and LSUN Bedrooms at 256 by 256. The paper says that its results are better than prior diffusion approaches on all sets except Bedrooms, where it is close to ADM."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports results on FFHQ. The paper's main message is that one latent model can serve several datasets, and that the choice of factor depends on the dataset's detail level."
+				},
+				{
+					"type": "example",
+					"title": "Reading a close comparison (ours)",
+					"steps": [
+						"Suppose two models have FID scores of 4.90 and 4.80 on the same set.",
+						"The difference is 4.90 minus 4.80, which is 0.10.",
+						"A gap that small is within the noise of most FID runs, so it should not be read as a clear win."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When a paper says its model is close to another, check the variance over seeds if the paper reports it. Small FID gaps can flip with a new random seed."
+				}
+			]
+		},
+		{
+			"id": "imagenet",
+			"title": "Class conditional results on ImageNet",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "The paper evaluates class conditional models on ImageNet with factors 4 and 8, and reports sample quality over training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For ImageNet, the paper evaluates its best class conditional models with factors 4 and 8. It compares them with earlier models that also report class conditional results, and it reports FID and Inception score."
+				},
+				{
+					"type": "p",
+					"text": "The paper shows training curves over 2 million steps. Small factors train slowly, and large factors level off at lower quality. Factors 4 and 8 are the best balance in the paper's ImageNet curves."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that ImageNet is a complex dataset, so it needs reduced compression to avoid losing quality. This is why the paper prefers the smaller factors for this dataset."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "ImageNet has 1000 classes and many textures. A very compressed latent may lose the textures that separate similar classes."
+				}
+			]
+		},
+		{
+			"id": "sampling",
+			"title": "Sampling in latent space and decoding",
+			"ref": "§3.5",
+			"depth": 2,
+			"simple": "A sample is drawn in the latent space, cleaned by the diffusion sampler, and then decoded back to pixels.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To generate an image, the model starts from random noise in the latent shape. The sampler then removes predicted noise step by step, as in pixel diffusion, but every step works on the small latent grid."
+				},
+				{
+					"type": "p",
+					"text": "When the sampler finishes, the latent is passed through the decoder of the autoencoder. The decoder rebuilds the image at full resolution. This final step is why the first stage quality matters so much for the final picture."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the sampling procedure can use fewer steps with a faster sampler, and it measures this trade-off against FID. Fewer steps lower the cost, but the paper reports that quality can fall if too few steps are used."
+				},
+				{
+					"type": "example",
+					"title": "Shape of a sampled latent (ours)",
+					"steps": [
+						"Pick a factor of 8 and a 256 by 256 output.",
+						"The latent is 32 by 32 cells, so the sampler starts from 32 times 32 random values per channel.",
+						"After the last step, the decoder maps that latent back to a 256 by 256 image."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Check the decoder output shape before you train. A mismatch between encoder and decoder sizes is a common bug in latent models."
+				}
+			]
+		},
+		{
+			"id": "design",
+			"title": "Design choices in the paper",
+			"ref": "§3.6",
+			"depth": 2,
+			"simple": "The paper makes several design choices, and each one is tested in the experiments.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper chooses to train the diffusion model in a fixed autoencoder space. It avoids training the autoencoder and the prior jointly, which the paper says makes it harder to weigh reconstruction quality against learning the prior over the latent."
+				},
+				{
+					"type": "p",
+					"text": "The paper chooses the UNet with two dimensional convolutions, which keeps the 2D structure of the latent. It adds cross-attention only for conditional models, so the unconditional model stays simpler."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares KL regularised and VQ regularised first stages. It reports that either can work well, and that the choice interacts with the downsampling factor."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A design choice is a bet about where the difficulty should live. The paper bets that a good autoencoder should carry the detail, and the diffusion model should carry the structure."
+				}
+			]
+		},
+		{
+			"id": "practice",
+			"title": "Trying the idea on your own data (ours)",
+			"ref": "Practice",
+			"depth": 1,
+			"simple": "A student can test the two stage idea on a small dataset before trying a large model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is our suggestion, not a result from the paper. Start with a small set of images and a small autoencoder with a factor of 4. Check that the reconstructions look right before you train any diffusion model on the latents."
+				},
+				{
+					"type": "p",
+					"text": "Next, train a small UNet on the latents with the simplified latent loss. Keep the same number of steps as the paper's fair comparison idea, so that changes in the result come from the design and not from the budget."
+				},
+				{
+					"type": "p",
+					"text": "Measure sample quality with a metric such as FID, and also look at the samples by eye. The paper uses both kinds of check, and FID alone can hide problems that a person sees at once."
+				},
+				{
+					"type": "example",
+					"title": "Budget check before training (ours)",
+					"steps": [
+						"Suppose one training step takes 0.2 seconds on your machine.",
+						"For 100000 steps, the total time is 100000 times 0.2, which is 20000 seconds.",
+						"That is about 5.6 hours, so you can decide whether the run fits your time before you start it."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Do not compare your FID with the paper's numbers unless you use the same reference set, the same sample count and the same image size. Different setups give different FID values."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limitations and societal impact",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The paper notes that sampling is still slow, and that generative models can be misused.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says that sampling still needs many denoising steps. Its speed results depend on the sampler and on the number of steps. Faster samplers are a direction for future work."
+				},
+				{
+					"type": "p",
+					"text": "The paper also discusses societal impact. Generative image models can be used to make misleading images, and the paper asks for care in how such models are released and used."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's limitations section is short. Read it in full before using the model for a real application."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper concludes that latent diffusion gives high quality synthesis at much lower cost.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that separating perceptual compression from generative learning gives efficient and high quality diffusion models. It argues that the approach scales to high resolution images and offers a general purpose latent space for other tasks."
+				}
+			]
+		},
+		{
+			"id": "appendix",
+			"title": "Appendix: implementation and models",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "The appendix gives the diffusion details, the autoencoder details and the implementation hyperparameters.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's appendix gives a detailed description of the diffusion model, the autoencoders, the conditioning encoders and the training settings. It also gives evaluation details, such as how the FID and precision and recall scores are computed."
+				},
+				{
+					"type": "p",
+					"text": "The appendix also explains that the first stage models were trained on several datasets, and that each one has its own reconstruction table. A reader who wants to reuse the autoencoder should check which dataset it was trained on."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The appendix tables list the first stage models by downsampling factor and by regulariser. Use those tables to pick a model for your own experiment."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The paper moves diffusion into a compressed latent space and adds cross-attention for conditions.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"A pretrained autoencoder compresses images with a perceptual and an adversarial loss.",
+						"A diffusion model is trained on the latent grid, where the cost per step is much lower.",
+						"Cross-attention lets the UNet use text or other conditions.",
+						"The paper reports a CelebA-HQ FID of 5.11 and strong results across several tasks."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Next steps for a student: train a small autoencoder on a few images, check the reconstructions, and then train a tiny latent diffusion model on those latents."
+				}
+			]
 		}
 	]
 }

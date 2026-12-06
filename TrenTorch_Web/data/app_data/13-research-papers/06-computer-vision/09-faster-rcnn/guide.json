@@ -1,184 +1,945 @@
 {
-	"readMinutes": 22,
-	"level": "Advanced",
-	"summary": "A network that proposes object regions from the same features used for classification removes the proposal bottleneck and makes detection near real-time.",
-	"problem": "Region proposal algorithms ran slowly on the CPU.",
-	"idea": "A Region Proposal Network shares conv features with the detector.",
-	"result": "5 fps on a GPU with state-of-the-art accuracy on PASCAL VOC.",
+	"readMinutes": 25,
+	"level": "Intermediate",
+	"summary": "Faster R-CNN finds objects in an image by first proposing candidate boxes with a small network that shares the convolution features of the detector. The proposals are then classified and refined by the detector.",
+	"problem": "Earlier detectors spent most of their time on the region proposal step, which ran on the CPU. The fastest systems were fast at classification but slow at proposing boxes.",
+	"idea": "Add a Region Proposal Network on top of the shared convolution features. The network slides over the feature map and predicts, at each position, objectness scores and box offsets for k anchor boxes. Train the proposal network and the detector so that they share features.",
+	"result": "With VGG-16 the system reaches about 5 frames per second including all steps on a GPU, and it reports 73.2 mAP on PASCAL VOC 2007 plus 2012 training data with only 300 proposals per image.",
 	"prerequisites": [
-		{
-			"id": "cnn",
-			"title": "CNN feature maps",
-			"revision": "A backbone turns an image into a grid of features, where each cell summarises a region of the image."
-		},
-		{
-			"id": "iou",
-			"title": "Intersection over union",
-			"revision": "Overlap area of two boxes divided by their combined area. It measures how well boxes match."
-		},
 		{
 			"id": "detect",
 			"title": "Object detection",
-			"revision": "Output a class and a bounding box for each object in an image."
+			"revision": "Object detection finds boxes around objects and labels each box. A detector outputs a class and a box for each object it finds.",
+			"context": null,
+			"sectionId": "intro"
+		},
+		{
+			"id": "convnet",
+			"title": "Convolutional networks",
+			"revision": "A convolutional network slides small filters over an image to build feature maps. Deeper networks see wider context at each position.",
+			"context": null,
+			"sectionId": "rpn"
+		},
+		{
+			"id": "iou",
+			"title": "Intersection over Union",
+			"revision": "Intersection over Union measures how much two boxes overlap. A value of one means identical boxes, and zero means no overlap.",
+			"context": null,
+			"sectionId": "loss"
+		},
+		{
+			"id": "fastrcnn",
+			"title": "Fast R-CNN",
+			"revision": "Fast R-CNN runs the convolutions once per image and pools a feature for each proposal. It then classifies and refines each proposal.",
+			"context": null,
+			"sectionId": "related"
 		}
 	],
 	"glossary": {
 		"rpn": {
-			"term": "RPN",
-			"abbr": "Region Proposal Network",
-			"definition": "A small network on the shared feature map that scores anchors and refines them into object proposals.",
-			"why": null
+			"term": "Region Proposal Network",
+			"abbr": "RPN",
+			"definition": "A small fully convolutional network that predicts object proposals and objectness scores from shared features.",
+			"why": "The main new component of the paper."
 		},
 		"anchor": {
-			"term": "Anchor",
-			"abbr": null,
-			"definition": "A reference box of a set size and shape placed at every feature-map position. The paper uses 3 scales and 3 aspect ratios, giving 9.",
-			"why": null
+			"term": "Anchor box",
+			"abbr": "anchor",
+			"definition": "A reference box of a fixed scale and aspect ratio placed at each feature map position.",
+			"why": "The proposals are predicted relative to anchors."
 		},
-		"proposal": {
-			"term": "Region proposal",
+		"iou": {
+			"term": "Intersection over Union",
+			"abbr": "IoU",
+			"definition": "The overlap of two boxes divided by their combined area. It ranges from zero to one.",
+			"why": "The paper uses IoU thresholds to label anchors."
+		},
+		"nms": {
+			"term": "Non-maximum suppression",
+			"abbr": "NMS",
+			"definition": "A step that removes boxes that overlap a higher scoring box by more than a threshold.",
+			"why": "The paper uses it to thin the proposals."
+		},
+		"roi": {
+			"term": "Region of interest",
 			"abbr": null,
-			"definition": "A candidate box likely to contain an object, passed to the second stage.",
-			"why": null
+			"definition": "A rectangle in the image or feature map that a detector processes separately.",
+			"why": "Proposals become regions of interest for the detector."
 		},
 		"roipool": {
 			"term": "RoI pooling",
 			"abbr": null,
-			"definition": "Cropping the feature map inside a proposal and pooling it to a fixed size for classification.",
-			"why": null
+			"definition": "A layer that turns each region of interest into a fixed size feature by pooling.",
+			"why": "It lets the detector accept boxes of any size."
 		},
-		"objectness": {
-			"term": "Objectness",
-			"abbr": null,
-			"definition": "The probability that a box contains any object, regardless of class.",
-			"why": null
+		"fast": {
+			"term": "Fast R-CNN",
+			"abbr": "Fast R-CNN",
+			"definition": "A detector that shares convolutions across region proposals and classifies each proposal.",
+			"why": "The detector that the paper combines with the proposal network."
 		},
-		"nms": {
-			"term": "Non-maximum suppression",
-			"abbr": null,
-			"definition": "Dropping a box that overlaps a higher-scoring box too much, so each object is reported once.",
-			"why": null
+		"rcnn": {
+			"term": "R-CNN",
+			"abbr": "R-CNN",
+			"definition": "A detector that runs a CNN on each region proposal separately.",
+			"why": "The slow ancestor of the family, used as background."
 		},
-		"smoothl1": {
-			"term": "Smooth L1 loss",
-			"abbr": null,
-			"definition": "A regression loss that is quadratic for small errors and linear for large ones, so outliers matter less.",
-			"why": null
+		"selsearch": {
+			"term": "Selective Search",
+			"abbr": "SS",
+			"definition": "A classic hand designed proposal method that runs on the CPU.",
+			"why": "The baseline proposal method in the paper."
 		},
-		"twostage": {
-			"term": "Two-stage detector",
+		"bbreg": {
+			"term": "Bounding box regression",
 			"abbr": null,
-			"definition": "A detector that first proposes regions, then classifies and refines each.",
-			"why": null
+			"definition": "Learning small corrections from a box to a better fitting box.",
+			"why": "Both the proposal and the detector refine boxes this way."
+		},
+		"map": {
+			"term": "Mean average precision",
+			"abbr": "mAP",
+			"definition": "The average precision over classes, often computed at an IoU threshold.",
+			"why": "The main accuracy metric for detection."
+		},
+		"vgg": {
+			"term": "VGG-16",
+			"abbr": "VGG",
+			"definition": "A deep convolutional network with sixteen weight layers and small filters.",
+			"why": "The very deep network used in the main results."
+		},
+		"zf": {
+			"term": "ZF network",
+			"abbr": "ZF",
+			"definition": "A smaller convolutional network that was an early standard for detection.",
+			"why": "Used for a second set of results in the paper."
+		},
+		"coco": {
+			"term": "MS COCO",
+			"abbr": "COCO",
+			"definition": "A detection dataset with 80 object categories.",
+			"why": "The second dataset in the paper."
+		},
+		"voc": {
+			"term": "PASCAL VOC",
+			"abbr": "VOC",
+			"definition": "A detection benchmark with 20 object categories and fixed train and test splits.",
+			"why": "The first dataset in the paper."
+		},
+		"fcn": {
+			"term": "Fully convolutional network",
+			"abbr": null,
+			"definition": "A network with only convolutional layers, so it can run on images of any size.",
+			"why": "The RPN is one, so it runs on the whole image."
+		},
+		"minibatch": {
+			"term": "Mini-batch",
+			"abbr": null,
+			"definition": "A small group of training examples used for one gradient step.",
+			"why": "The paper samples 256 anchors per mini-batch."
+		},
+		"multibox": {
+			"term": "MultiBox",
+			"abbr": null,
+			"definition": "An earlier proposal method that predicts boxes with a fully connected output layer.",
+			"why": "Compared with the RPN on output layer size."
+		},
+		"approx": {
+			"term": "Approximate joint training",
+			"abbr": null,
+			"definition": "Training the proposal and detection networks as one network, treating proposals as fixed in the backward pass.",
+			"why": "The paper says this is easy to implement and close in accuracy."
 		}
 	},
 	"symbols": {
-		"L": {
-			"name": "Loss",
-			"tex": "L",
-			"meaning": "The training loss being minimised.",
+		"k": {
+			"name": "Anchors per position",
+			"tex": "\\htmlClass{s-k}{k}",
+			"meaning": "The number of anchors at each feature map position.",
 			"shape": "scalar",
-			"analogy": "The penalty."
+			"analogy": "The number of reference boxes stamped at each spot."
 		},
-		"t": {
-			"name": "Box offsets",
-			"tex": "t",
-			"meaning": "Regression targets for centre and size, relative to the anchor.",
-			"shape": "vector, 4",
-			"analogy": "Correction instructions."
-		},
-		"xa": {
-			"name": "Anchor box",
-			"tex": "(x_a, y_a, w_a, h_a)",
-			"meaning": "Centre and size of the anchor.",
-			"shape": "vector, 4",
-			"analogy": "The template."
-		},
-		"xg": {
-			"name": "Ground-truth box",
-			"tex": "(x^*, y^*, w^*, h^*)",
-			"meaning": "Centre and size of the true box.",
-			"shape": "vector, 4",
-			"analogy": "The answer."
-		},
-		"p": {
-			"name": "Objectness prob.",
-			"tex": "p_i",
-			"meaning": "Predicted chance anchor i holds an object.",
+		"Wm": {
+			"name": "Feature map width",
+			"tex": "\\htmlClass{s-Wm}{W}",
+			"meaning": "The width of the convolutional feature map.",
 			"shape": "scalar",
-			"analogy": "The detector's hunch."
+			"analogy": "How many columns of spots the image has."
 		},
-		"ps": {
+		"Hm": {
+			"name": "Feature map height",
+			"tex": "\\htmlClass{s-Hm}{H}",
+			"meaning": "The height of the convolutional feature map.",
+			"shape": "scalar",
+			"analogy": "How many rows of spots the image has."
+		},
+		"pi": {
+			"name": "Objectness score",
+			"tex": "\\htmlClass{s-pi}{p_{i}}",
+			"meaning": "The predicted probability that anchor i contains an object.",
+			"shape": "scalar",
+			"analogy": "How sure the network is that anchor i holds an object."
+		},
+		"pstar": {
 			"name": "Anchor label",
-			"tex": "p_i^*",
-			"meaning": "1 if the anchor is positive, else 0.",
+			"tex": "\\htmlClass{s-pstar}{p^{*}_{i}}",
+			"meaning": "One when anchor i is labelled positive, zero when it is negative.",
 			"shape": "scalar",
-			"analogy": "Truth."
+			"analogy": "The answer key for anchor i."
+		},
+		"ti": {
+			"name": "Predicted offsets",
+			"tex": "\\htmlClass{s-ti}{t_{i}}",
+			"meaning": "The four predicted box offsets for anchor i.",
+			"shape": "vector",
+			"analogy": "How far to nudge anchor i."
+		},
+		"tstar": {
+			"name": "Target offsets",
+			"tex": "\\htmlClass{s-tstar}{t^{*}_{i}}",
+			"meaning": "The offsets from anchor i to the matching ground truth box.",
+			"shape": "vector",
+			"analogy": "The correct nudge for anchor i."
 		},
 		"lam": {
 			"name": "Balance weight",
-			"tex": "\\lambda",
-			"meaning": "Weights regression against classification.",
+			"tex": "\\htmlClass{s-lam}{\\lambda}",
+			"meaning": "The weight that balances the classification and regression terms.",
 			"shape": "scalar",
-			"analogy": "A mixing dial."
+			"analogy": "A dial that sets how much the box error counts."
+		},
+		"Ncls": {
+			"name": "Classification normaliser",
+			"tex": "\\htmlClass{s-Ncls}{N_{\\mathrm{cls}}}",
+			"meaning": "The mini-batch size used to normalise the classification term.",
+			"shape": "scalar",
+			"analogy": "The number of examples in the batch."
+		},
+		"Nreg": {
+			"name": "Regression normaliser",
+			"tex": "\\htmlClass{s-Nreg}{N_{\\mathrm{reg}}}",
+			"meaning": "The number of anchor locations used to normalise the regression term.",
+			"shape": "scalar",
+			"analogy": "The number of spots in the map."
+		},
+		"Lloss": {
+			"name": "RPN loss",
+			"tex": "\\htmlClass{s-Lloss}{L}",
+			"meaning": "The total loss of the proposal network for one mini-batch.",
+			"shape": "scalar",
+			"analogy": "The overall score for the proposal quiz."
+		},
+		"Lcls": {
+			"name": "Classification loss",
+			"tex": "\\htmlClass{s-Lcls}{L_{\\mathrm{cls}}}",
+			"meaning": "The log loss between the predicted and the true objectness.",
+			"shape": "scalar",
+			"analogy": "The score on yes or no for each anchor."
+		},
+		"Lreg": {
+			"name": "Regression loss",
+			"tex": "\\htmlClass{s-Lreg}{L_{\\mathrm{reg}}}",
+			"meaning": "A robust loss on the offsets, applied only to positive anchors.",
+			"shape": "scalar",
+			"analogy": "The score on how well the box fits."
 		}
 	},
 	"equations": {
-		"enc": {
+		"anchors": {
 			"number": 1,
-			"caption": "Box parametrisation",
-			"tex": "\\htmlClass{s-t}{t_x}=\\dfrac{x-x_a}{w_a},\\quad \\htmlClass{s-t}{t_w}=\\log\\dfrac{w}{\\htmlClass{s-xa}{w_a}}",
-			"plain": "Express the box centre as a shift relative to the anchor size and its width as a log ratio.",
-			"symbols": ["t", "xa"],
-			"inPaper": "Predicting offsets rather than raw coordinates keeps targets small and scale-free, so one shared regressor works for all anchors. The same form holds for y and h."
+			"caption": "Anchor count (ours)",
+			"tex": "\\htmlClass{s-Wm}{W} \\times \\htmlClass{s-Hm}{H} \\times \\htmlClass{s-k}{k} = 60 \\times 40 \\times 9 = 21600",
+			"plain": "Each spot in the feature map has k anchors, so the total is the spot count times k.",
+			"symbols": ["Wm", "Hm", "k"],
+			"inPaper": "The paper uses a 1000 by 600 image and says there are roughly 20000 anchors. The product is our exact count for that feature map size."
 		},
-		"loss": {
+		"box": {
 			"number": 2,
-			"caption": "RPN loss",
-			"tex": "\\htmlClass{s-L}{L}=\\dfrac{1}{N_{cls}}\\sum_i L_{cls}(\\htmlClass{s-p}{p_i},\\htmlClass{s-ps}{p_i^*})+\\htmlClass{s-lam}{\\lambda}\\dfrac{1}{N_{reg}}\\sum_i \\htmlClass{s-ps}{p_i^*}L_{reg}(t_i,t_i^*)",
-			"plain": "Add a classification loss for every anchor and a box loss only for positive anchors.",
-			"symbols": ["L", "p", "ps", "lam"],
-			"inPaper": "The factor p_i^* switches off box regression for background anchors. With the RPN and detector sharing features, both heads train on the same backbone."
+			"caption": "Box offsets",
+			"tex": "\\htmlClass{s-ti}{t_{x}} = \\frac{x - x_{a}}{w_{a}}, \\quad \\htmlClass{s-ti}{t_{w}} = \\log\\frac{w}{w_{a}}, \\qquad \\htmlClass{s-tstar}{t^{*}_{x}} = \\frac{x^{*} - x_{a}}{w_{a}}, \\quad \\htmlClass{s-tstar}{t^{*}_{w}} = \\log\\frac{w^{*}}{w_{a}}",
+			"plain": "Each box is described by how far its centre moved, scaled by the anchor size, and how its width and height changed on a log scale.",
+			"symbols": ["ti", "tstar"],
+			"inPaper": "The paper defines these four offsets for the predicted box and the ground truth box relative to each anchor."
+		},
+		"rploss": {
+			"number": 3,
+			"caption": "RPN multi-task loss",
+			"tex": "\\htmlClass{s-Lloss}{L}(\\{\\htmlClass{s-pi}{p_{i}}\\}, \\{\\htmlClass{s-ti}{t_{i}}\\}) = \\frac{1}{\\htmlClass{s-Ncls}{N_{\\mathrm{cls}}}}\\sum_i \\htmlClass{s-Lcls}{L_{\\mathrm{cls}}}(\\htmlClass{s-pi}{p_{i}}, \\htmlClass{s-pstar}{p^{*}_{i}}) + \\htmlClass{s-lam}{\\lambda}\\frac{1}{\\htmlClass{s-Nreg}{N_{\\mathrm{reg}}}}\\sum_i \\htmlClass{s-pstar}{p^{*}_{i}}\\,\\htmlClass{s-Lreg}{L_{\\mathrm{reg}}}(\\htmlClass{s-ti}{t_{i}}, \\htmlClass{s-tstar}{t^{*}_{i}})",
+			"plain": "The loss adds a classification term over the batch and a regression term that counts only positive anchors. The balance weight lambda sets their relative size.",
+			"symbols": ["Lloss", "pi", "ti", "Ncls", "Nreg", "lam", "pstar", "tstar", "Lcls", "Lreg"],
+			"inPaper": "The paper gives this loss, with N_cls equal to the mini-batch size and N_reg about the number of anchor locations, and lambda set to 10 by default."
+		},
+		"params": {
+			"number": 4,
+			"caption": "Output layer size (ours check)",
+			"tex": "512 \\times (4 + 2) \\times 9 = 27648 \\approx 2.8 \\times 10^{4}",
+			"plain": "The RPN output layer has 512 inputs, 6 outputs per anchor (4 box and 2 score), and 9 anchors. That is about 28 thousand weights.",
+			"symbols": [],
+			"inPaper": "The paper reports 2.8 times 10 to the 4 parameters for its output layer with VGG-16. The product is our check of that count."
+		},
+		"multibox": {
+			"number": 5,
+			"caption": "Compared output layer size (ours check)",
+			"tex": "1536 \\times (4 + 1) \\times 800 = 6144000 \\approx 6.1 \\times 10^{6}",
+			"plain": "MultiBox uses a fully connected output layer with about six million weights. The ratio to the RPN layer is about 220, which is two orders of magnitude.",
+			"symbols": [],
+			"inPaper": "The paper reports 6.1 times 10 to the 6 parameters for MultiBox with GoogLeNet features. The product is our check of that count."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The proposal bottleneck",
-			"paragraphs": [
-				"Fast R-CNN detected quickly once given boxes, but producing those boxes with Selective Search took seconds per image on a CPU. A {{twostage}} detector was limited by its first stage."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper shows a proposal network that shares features with the detector, which removes the proposal bottleneck.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents a {{rpn|Region Proposal Network}} that shares convolutional layers with a detector. It reports that the combined system, Faster R-CNN, is accurate and practical, with a frame rate of about 5 frames per second for VGG-16 when all steps are included."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports state of the art results on PASCAL VOC 2007, 2012 and MS COCO, using only 300 proposals per image. It also says that the RPN and Faster R-CNN frameworks were used by the winning entries of several tracks in later competitions."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction: the proposal bottleneck",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Once the detector was fast, region proposals became the slow part of the pipeline.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Object detection systems depend on region proposal methods to hypothesise where objects are. Earlier region based detectors were expensive, but their cost fell once convolutions were shared across proposals."
+				},
+				{
+					"type": "p",
+					"text": "The {{fast|Fast R-CNN}} detector reaches near real time rates with deep networks, but only when the time for proposals is ignored. The paper argues that proposals are now the test time bottleneck."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Imagine a librarian who has to read every shelf label before she can point you to a book. Making her faster at finding the book does not help if the label reading takes most of the time. The paper makes the label reading nearly free by sharing the reading work with the detector."
+				},
+				{
+					"type": "p",
+					"text": "The paper's answer is a Region Proposal Network. It shares the convolutional layers with the detector, so the marginal cost of proposals is small. The paper reports about 10 milliseconds per image for the proposal step at test time."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The paper places itself among proposal methods, region based detectors and sliding window detectors.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Selective Search and EdgeBoxes are classic proposal methods that run on the CPU. The paper uses {{selsearch|Selective Search}} as its main baseline, and reports results with about 2000 proposals per image."
+				},
+				{
+					"type": "p",
+					"text": "The {{rcnn|R-CNN}} family runs a CNN on each proposal. Fast R-CNN shares the convolutions across proposals, and it pools a feature for each proposal with {{roipool|RoI pooling}}. Each proposal becomes a {{roi|region of interest}} for the detector."
+				},
+				{
+					"type": "p",
+					"text": "The paper also discusses {{multibox|MultiBox}}, which predicts boxes with a fully connected output layer. The paper contrasts this with its convolutional output, which has far fewer parameters, as shown later."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's related work section is short. Read the cited papers for the full history before you cite a result from this one."
+				}
+			]
 		},
 		{
 			"id": "rpn",
-			"title": "Proposals from the same features",
-			"paragraphs": [
-				"The {{rpn}} slides a small network over the shared feature map. At each position it tests {{anchor|anchors}}, giving an {{objectness}} score and a box correction for each.",
-				"Because the backbone is shared, proposals cost almost nothing extra."
-			],
-			"equation": "enc",
-			"callout": null
+			"title": "Region Proposal Networks",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The RPN slides over the feature map and predicts objectness and box offsets for k anchors at each position.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{rpn|RPN}} takes the convolutional feature map as input and slides a small network over it. At each position it predicts an objectness score and four box offsets for each of k {{anchor|anchor boxes}}. The anchor is centred at the sliding window and has its own scale and aspect ratio."
+				},
+				{
+					"type": "p",
+					"text": "By default the paper uses 3 scales and 3 aspect ratios, which gives k equal to 9 anchors at each position. Because the network has only convolutional layers, it is a {{fcn|fully convolutional network}}, so it can run on images of any size. The proposals are therefore relative to the anchors, and the network does not have to enumerate image scales."
+				},
+				{
+					"type": "eq",
+					"id": "anchors"
+				},
+				{
+					"type": "p",
+					"text": "Equation 1 is the total anchor count. For a feature map of about 60 by 40, the count is 21600. The paper says roughly 20000, which matches this estimate."
+				},
+				{
+					"type": "example",
+					"title": "Anchors for one image (ours)",
+					"steps": [
+						"The paper's example image is 1000 by 600 pixels, and the feature map has about 60 by 40 positions.",
+						"There are 60 times 40, which is 2400 positions.",
+						"With 9 anchors at each position, the total is 2400 times 9, which is 21600 anchors."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper calls the design translation invariant, because the anchors and the proposal function are the same at every position. This keeps the number of parameters small."
+				}
+			]
 		},
 		{
-			"id": "train",
-			"title": "Training both stages",
-			"paragraphs": [
-				"The RPN and the detector are trained by alternating or jointly, both using the same convolution layers. The detector takes proposals, applies {{roipool}}, and classifies each. A {{smoothl1}} loss drives box regression.",
-				"At test time, {{nms}} removes duplicates."
-			],
-			"equation": "loss",
-			"callout": null
+			"id": "loss",
+			"title": "The RPN loss and labels",
+			"ref": "§3.1 training",
+			"depth": 2,
+			"simple": "Anchors are labelled by their overlap with ground truth, and a multi-task loss trains the proposal network.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper gives a positive label to two kinds of anchors. The first is the anchor with the highest {{iou|IoU}} overlap with a ground truth box. The second is any anchor with an IoU above 0.7 with some ground truth box."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives a negative label to an anchor whose IoU is below 0.3 for all ground truth boxes. Anchors that are neither positive nor negative do not contribute to training."
+				},
+				{
+					"type": "eq",
+					"id": "box"
+				},
+				{
+					"type": "p",
+					"text": "Equation 2 defines the four offsets. This is {{bbreg|bounding box regression}}. The paper uses the anchor width and height to scale the centre shift, and a log ratio for the size change. This makes the targets independent of the anchor's absolute size."
+				},
+				{
+					"type": "eq",
+					"id": "rploss"
+				},
+				{
+					"type": "p",
+					"text": "Equation 3 is the multi-task loss. The classification term runs over all sampled anchors. The regression term is multiplied by the positive label, so only positive anchors contribute to the box loss."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Make sure your regression term is zero for negative anchors. Including them is a common bug, and it pushes the boxes of background anchors toward nothing useful."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"With a VGG-16 backbone the system runs at about 5 frames per second and set records on PASCAL VOC and MS COCO at the time. Using the RPN instead of Selective Search is both faster and more accurate."
-			],
-			"equation": null,
-			"callout": null
+			"id": "sampling",
+			"title": "Mini-batch sampling and initialisation",
+			"ref": "§3.1 implementation",
+			"depth": 2,
+			"simple": "The paper samples 256 anchors from one image per mini-batch, to avoid training only on negatives.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses an image-centric sampling strategy from earlier work. Each {{minibatch|mini-batch}} comes from a single image. Training on all anchors would be dominated by negatives, so the paper randomly samples 256 anchors in an image to form the mini-batch loss."
+				},
+				{
+					"type": "p",
+					"text": "The paper initialises the new layers with a zero mean Gaussian, with standard deviation 0.01. The shared convolutional layers start from an ImageNet classification model. The ZF net is tuned in all layers, and the VGG net is tuned from conv3_1 upward to save memory."
+				},
+				{
+					"type": "p",
+					"text": "Anchors that cross the image boundary are ignored during training, because their error terms are large and hard to correct. At test time the network runs on the whole image, and the resulting boxes are clipped to the image boundary."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Ignoring boundary anchors in training matters. The paper says that not ignoring them stopped training from converging."
+				}
+			]
+		},
+		{
+			"id": "proposals",
+			"title": "Proposals, NMS and the 300 budget",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Non-maximum suppression thins the proposals to about 2000, and the detector then uses the top 300 at test time.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Some proposals overlap heavily. The paper applies {{nms|non-maximum suppression}} to the proposals based on their objectness scores, with an IoU threshold of 0.7. This leaves about 2000 proposals per image."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that NMS does not hurt final accuracy, but it reduces the number of proposals a lot. At test time the paper keeps 300 proposals, and it reports that this is enough for state of the art detection."
+				},
+				{
+					"type": "example",
+					"title": "Proposal budget (ours)",
+					"steps": [
+						"Start with about 2000 proposals after NMS.",
+						"Keep the top 300 by objectness score for the detector.",
+						"The detector therefore sees 300 out of 2000 proposals, which is about 15 percent of the candidates."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "NMS is a cheap way to say that two near duplicate boxes describe the same object. Keeping one of them frees up the detector's budget for other objects."
+				}
+			]
+		},
+		{
+			"id": "sharing",
+			"title": "Sharing features between the RPN and the detector",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "The paper gives three ways to train the two networks with shared convolutions, and uses the alternating one.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Training the RPN and the detector separately would make them modify the shared layers in different ways. The paper therefore develops ways to share the convolutional layers. It gives three options."
+				},
+				{
+					"type": "p",
+					"text": "The first is alternating training. The paper trains the RPN, uses its proposals to train the detector, uses the tuned detector to initialise the RPN, and repeats. This is the method used in all of the paper's experiments."
+				},
+				{
+					"type": "p",
+					"text": "The second is {{approx|approximate joint training}}. The two networks are merged into one during training. Each step, the forward pass produces proposals that are treated as fixed, and the backward pass combines the signals on the shared layers. The paper says this is easy to implement and reduces training time by about 25 to 50 percent, with close results."
+				},
+				{
+					"type": "p",
+					"text": "The third is non-approximate joint training. It needs an RoI pooling layer that is differentiable with respect to the box coordinates. The paper says this is a non-trivial problem and leaves it outside the scope of the paper."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "If you reproduce the paper, start with alternating training. It is the method behind every reported number in the experiments."
+				}
+			]
+		},
+		{
+			"id": "params",
+			"title": "Parameter count of the proposal layer",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "The convolutional output layer has far fewer weights than a fully connected MultiBox output.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares the size of the proposal output layer with MultiBox. The RPN uses a convolutional output layer with 6 outputs per anchor, for 9 anchors. MultiBox uses a fully connected output with 800 locations."
+				},
+				{
+					"type": "eq",
+					"id": "params"
+				},
+				{
+					"type": "p",
+					"text": "Equation 4 is our check of the RPN count. The paper reports about 2.8 times 10 to the 4 parameters for this layer with VGG-16, and the product above reproduces that figure."
+				},
+				{
+					"type": "eq",
+					"id": "multibox"
+				},
+				{
+					"type": "p",
+					"text": "Equation 5 is our check of the MultiBox count. The paper reports about 6.1 times 10 to the 6 parameters for MultiBox with GoogLeNet features."
+				},
+				{
+					"type": "example",
+					"title": "Ratio of the two layers (ours)",
+					"steps": [
+						"The MultiBox layer has about 6144000 weights.",
+						"The RPN layer has about 27648 weights.",
+						"The ratio is 6144000 divided by 27648, which is about 222. That is two orders of magnitude, as the paper says."
+					]
+				}
+			]
+		},
+		{
+			"id": "voc",
+			"title": "Results on PASCAL VOC",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "On PASCAL VOC, the RPN with 300 proposals matches or beats Selective Search with 2000 proposals.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates on {{voc|PASCAL VOC}} 2007 and 2012 using {{map|mean average precision}}. It reports results for the {{zf|ZF}} and {{vgg|VGG-16}} networks, with shared and unshared features."
+				},
+				{
+					"type": "p",
+					"text": "With the ZF network, the shared RPN reaches a mAP of 59.9 with 300 proposals. The paper reports that this is competitive with Selective Search at 2000 proposals, and that the RPN is much faster at the proposal step."
+				},
+				{
+					"type": "p",
+					"text": "With VGG-16 trained on VOC 2007 alone, the shared RPN reaches 69.9. Adding VOC 2012 training data raises it to 73.2. Adding MS COCO training data as well raises it to 78.8, as the paper reports."
+				},
+				{
+					"type": "example",
+					"title": "Gain from more training data (ours)",
+					"steps": [
+						"The VGG-16 shared model reaches 69.9 with VOC 2007 training only.",
+						"It reaches 73.2 with VOC 2007 and 2012 training data.",
+						"The gain is 73.2 minus 69.9, which is 3.3 points of mAP from the extra data."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's table lists several training data settings. Compare only rows with the same training data and the same network."
+				}
+			]
+		},
+		{
+			"id": "ablation",
+			"title": "Ablation of the proposal settings",
+			"ref": "§4.1 ablation",
+			"depth": 2,
+			"simple": "The paper tests the cls and reg terms, the number of proposals and the shared versus unshared features.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports that removing the classification term, or the regression term, reduces the mAP of the system. The paper also reports that the balance weight lambda is not sensitive over a wide range."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that unshared features lower the mAP compared with shared features. It also reports that Selective Search with 2000 proposals is outperformed by the RPN with 300 proposals in its ZF setting."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Fewer, better proposals help more than many weak ones. The RPN learns to propose where objects are likely, so it needs fewer candidates than a fixed heuristic."
+				}
+			]
+		},
+		{
+			"id": "coco",
+			"title": "Results on MS COCO",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "On MS COCO, the system reaches 42.1 mAP with the training set and 42.7 with trainval, using the same design.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains on the 80 thousand {{coco|MS COCO}} training images, and it uses the 40 thousand validation images for testing. It reports mAP averaged over IoU thresholds from 0.5 to 0.95, plus the VOC style mAP at 0.5."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses 8 GPUs for COCO, with the RPN and detector each trained for 240 thousand iterations. It adds a 64 by 64 anchor scale for small objects, and it keeps 300 proposals and single scale testing."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports a Fast R-CNN baseline of 39.3 on COCO, and a Faster R-CNN of 42.1 with the training set and 42.7 with trainval. The testing time is still about 200 milliseconds per image on COCO."
+				},
+				{
+					"type": "example",
+					"title": "COCO gain over the baseline (ours)",
+					"steps": [
+						"The Fast R-CNN baseline is 39.3 mAP in the paper's COCO table.",
+						"The Faster R-CNN with the training set is 42.1.",
+						"The difference is 42.1 minus 39.3, which is 2.8 points of mAP."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Size of the trainval set (ours)",
+					"steps": [
+						"The paper uses 80 thousand training images and 40 thousand validation images.",
+						"Trainval is the two sets together, which is 80000 plus 40000, or 120000 images.",
+						"That is 1.5 times the training set alone, and the trainval model gains 0.6 mAP over the training only model."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Dividing your training set into small and large objects helps explain gains like this one. The extra small anchor scale is aimed at small objects."
+				}
+			]
+		},
+		{
+			"id": "transfer",
+			"title": "From COCO to PASCAL VOC",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "The paper also shows that a COCO trained detector can be fine tuned on PASCAL VOC.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports a transfer experiment where a model trained on COCO is fine tuned on PASCAL VOC. It reports that this gives a higher mAP than training on VOC alone."
+				},
+				{
+					"type": "example",
+					"title": "Transfer as a check (ours)",
+					"steps": [
+						"The paper's transfer table lists 69.9 mAP on the VOC 2007 test set for VOC 2007 training alone.",
+						"It lists 73.2 for VOC 2007 plus 2012 training, and 76.1 for COCO training with no VOC data.",
+						"So the COCO only model is 76.1 minus 73.2, which is 2.9 points higher than adding VOC 2012 data."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that the features learned on the larger dataset carry over, and that this matches the general finding that better features help the RPN more than the detector."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The paper concludes that a shared proposal network makes region based detection fast and accurate.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that the RPN removes the proposal bottleneck by sharing convolutions with the detector. It reports the frame rate, the accuracy on three datasets, and the wide use of the framework in later work."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that the framework was adopted by other methods for 3D detection, part detection, instance segmentation and image captioning. These are later works that the paper mentions, not results from this paper."
+				}
+			]
+		},
+		{
+			"id": "appendix",
+			"title": "Implementation notes",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "The implementation notes cover the image scale, the learning rates and the framework used.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses Caffe for its implementation. It trains the VOC models with a learning rate of 0.001 for 60 thousand mini-batches, and then 0.0001 for another 20 thousand. It uses momentum of 0.9 and weight decay of 0.0005."
+				},
+				{
+					"type": "p",
+					"text": "The paper calls its alternating method a 4-step training process. In the first step the RPN is trained from an ImageNet model. In the second step a separate detection network is trained with the proposals from that RPN. The later steps tune the shared layers and repeat the alternation, so that the two networks end up sharing convolutions."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that the detection network in the second step starts from the ImageNet model, so the two networks do not share convolutions until the later steps. This is why the sharing is built up in stages rather than in one go."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The learning rate schedule is easy to copy wrongly. Check the step where the rate drops, since that is where most of the accuracy changes."
+				}
+			]
+		},
+		{
+			"id": "pipeline",
+			"title": "The full test time pipeline",
+			"ref": "§3.5",
+			"depth": 2,
+			"simple": "At test time the image passes once through the shared convolutions, then the RPN proposes boxes and the detector classifies them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The pipeline runs in three steps. First the image goes through the shared convolutional layers once. Second the RPN reads the feature map and proposes boxes, which are thinned by NMS. Third the detector pools a feature for each kept proposal and outputs a class and a refined box."
+				},
+				{
+					"type": "p",
+					"text": "Because the convolutions run once, the cost of the proposals is small. The paper reports about 10 milliseconds per image for the proposal step, so most of the remaining time is in the detector and in the convolutions."
+				},
+				{
+					"type": "example",
+					"title": "Where the time goes (ours)",
+					"steps": [
+						"The paper reports about 10 milliseconds for the proposal step per image.",
+						"It reports a whole pipeline rate of about 5 frames per second with VGG-16, which is about 200 milliseconds per frame.",
+						"The proposal step is therefore about 5 percent of the total, since 10 divided by 200 is 0.05."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you time a detector, separate the proposal, convolution and detection steps. A single total hides which part to speed up."
+				}
+			]
+		},
+		{
+			"id": "timing",
+			"title": "Timing results",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "The paper reports timing on a K40 GPU and shows that the RPN adds little cost to the pipeline.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper has a timing table measured on a K40 GPU. Selective Search runs on the CPU, so its proposal time is reported separately. The region wise part of the detector includes NMS, pooling, the fully connected layers and the softmax."
+				},
+				{
+					"type": "p",
+					"text": "The paper's message is that the RPN with shared convolutions makes proposals cheap. Selective Search at about 2000 proposals is much slower than the RPN, and the detector time is similar for both."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Timing depends on the GPU, the batch setup and the code version. Use the paper's numbers for orientation, and time your own system with the same steps."
+				}
+			]
+		},
+		{
+			"id": "scales",
+			"title": "Learned proposal sizes for each anchor",
+			"ref": "§4.1 analysis",
+			"depth": 2,
+			"simple": "The paper reports the average proposal size for each of the nine anchors, which shows what each anchor learns to cover.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports the average learned proposal size for each anchor when using the ZF net, at a shorter side of 600 pixels. The anchors cover three sizes, 128 squared, 256 squared and 512 squared, and three aspect ratios, 2 to 1, 1 to 1 and 1 to 2."
+				},
+				{
+					"type": "p",
+					"text": "The learned proposal sizes follow the anchors. For example, the 128 squared anchor with a 1 to 1 ratio gives proposals of about 113 by 114. The 512 squared anchor with a 1 to 2 ratio gives proposals of about 355 by 715. The proposals stay near their anchor, which is what the regression is designed to do."
+				},
+				{
+					"type": "example",
+					"title": "Aspect ratio of two proposals (ours)",
+					"steps": [
+						"The 256 squared anchor with a 1 to 2 ratio gives an average proposal of 174 by 332.",
+						"The width to height ratio is 174 divided by 332, which is about 0.52.",
+						"That is close to the 1 to 2 anchor ratio, so the regression keeps the shape near its anchor."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "An anchor is like a template. The network learns small changes to the template instead of drawing every box from nothing."
+				}
+			]
+		},
+		{
+			"id": "lambda",
+			"title": "Sensitivity to the balance weight",
+			"ref": "§3.1 analysis",
+			"depth": 2,
+			"simple": "The paper reports that the balance weight lambda can vary over a wide range without a large change in results.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper sets lambda to 10 by default, so that the classification and regression terms are roughly equally weighted once the normalisers are applied. It reports a table of results over several values of lambda."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the results are insensitive to lambda over a wide range. This means a student does not need to tune the value carefully to reproduce the main behaviour."
+				},
+				{
+					"type": "example",
+					"title": "Why the default is about balanced (ours)",
+					"steps": [
+						"The classification term is divided by about 256, the mini-batch size.",
+						"The regression term is divided by about 2400, the number of anchor locations.",
+						"Multiplying the regression term by lambda equal to 10 gives a weight of about 10 times 256 divided by 2400, which is about 1.07. That is close to balanced."
+					]
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limitations and open questions",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "The paper's design leaves some issues open, such as exact joint training and the cost of deep backbones.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper states that approximate joint training ignores the derivative with respect to the proposal coordinates. It reports that this is close in accuracy, but the exact method needs a differentiable RoI layer that the paper leaves out of scope."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that deeper models give better features, and it notes that the gains continue even past 100 layers in a later version of the work. Deeper models also cost more time, which the paper reports for its VGG-16 system."
+				},
+				{
+					"type": "p",
+					"text": "The paper also points out that later work extended the RPN and Faster R-CNN frameworks to other tasks. The paper lists 3D detection, part detection, instance segmentation and image captioning as examples, and it treats them as later work rather than results in this paper."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's main results use one fixed image scale for testing. Results at other scales are not part of the main claims."
+				}
+			]
+		},
+		{
+			"id": "sharingwhy",
+			"title": "Why sharing features helps",
+			"ref": "§3.3 discussion",
+			"depth": 2,
+			"simple": "The RPN learns to propose boxes using the same features that the detector uses, so the two parts agree.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper argues that the RPN completely learns to propose regions with a neural network. It says that Faster R-CNN benefits more from better features than the older pipelines, because both the proposals and the classification depend on the same learned features."
+				},
+				{
+					"type": "p",
+					"text": "When the two networks have separate features, the proposals are chosen by one set of features and classified by another. The paper's unshared experiments show a lower mAP than the shared setting, which supports this view."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "If two people read the same page, they agree on what matters. If one reads a different copy, they may disagree about the important lines."
+				},
+				{
+					"type": "p",
+					"text": "The paper also says the design still works with deeper networks, and that the gains from better features carry over to the detection task. The paper frames this as a reason to expect continued gains from better backbones."
+				}
+			]
+		},
+		{
+			"id": "mistakes",
+			"title": "Common mistakes when reproducing the RPN (ours)",
+			"ref": "Practice",
+			"depth": 1,
+			"simple": "A student who rebuilds the RPN often makes a few predictable mistakes, which this section lists.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is our list, not a claim from the paper. The mistakes below are common when people implement anchor based proposal networks. Each one can change the results a lot, so check them before you compare with the paper."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Forgetting to ignore anchors that cross the image boundary during training, which the paper reports as stopping convergence.",
+						"Using the regression loss on negative anchors, which should be multiplied by zero for them.",
+						"Normalising the classification term by the number of anchors, not by the mini-batch size as the paper does.",
+						"Leaving NMS out at test time, which makes the detector see far too many near duplicate boxes."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "After you implement the RPN, plot the number of positive and negative anchors per batch. The paper's sampling of 256 anchors keeps these numbers in a sensible range."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The paper shares convolutions between a proposal network and a detector, and the proposals come almost for free.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"A small network slides over the shared feature map and predicts objectness and offsets for 9 anchors per position.",
+						"Anchors are labelled by IoU, and a multi-task loss trains the network with a balance weight of 10.",
+						"NMS keeps about 2000 proposals, and the detector uses the top 300 at test time.",
+						"The paper reports 73.2 mAP on PASCAL VOC 2007 plus 2012 and 42.7 on MS COCO trainval."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Next steps for a student: build the anchor grid for one image, count the anchors by hand, and then check your count against the script's arithmetic."
+				}
+			]
 		}
 	]
 }
