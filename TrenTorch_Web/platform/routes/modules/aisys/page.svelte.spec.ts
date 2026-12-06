@@ -4,8 +4,10 @@ import { aiSystemsParts } from '$data/domains';
 import AiSystemsPage from './+page.svelte';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/modules/aisys') } }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/paths', () => ({
+	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
+}));
+vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$processes/progress-tracking/solved.svelte', () => ({
 	solved: { slugs: new Set<string>(), isSolved: () => false }
 }));

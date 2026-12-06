@@ -8,9 +8,9 @@
 	"aliases": {
 		"components": "$components",
 		"lib": "$lib",
-		"utils": "$lib/utils",
+		"utils": "#lib/utils",
 		"ui": "$components/ui",
-		"hooks": "$lib/hooks"
+		"hooks": "#lib/hooks"
 	},
 	"typescript": true,
 	"registry": "https://shadcn-svelte.com/registry"

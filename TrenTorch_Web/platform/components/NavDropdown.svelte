@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import type { Pathname } from '$app/types';
+	import type { Path } from '$app/types';
 	import { ChevronDown } from '@lucide/svelte';
 	import { Badge } from './ui/badge';
 	import { gateBehindSignIn } from '$processes/auth/gate-behind-sign-in';
@@ -9,12 +9,12 @@
 	export type NavItem = {
 		label: string;
 		hint: string;
-		href?: Pathname; // omitted = coming soon
+		href?: Path; // omitted = coming soon
 		gated?: boolean;
 	};
 
 	// resolve() wants one literal route, not the whole union.
-	const to = (href: Pathname) => resolve(href as '/');
+	const to = (href: Path) => resolve(href as '/');
 
 	let { label, items }: { label: string; items: NavItem[] } = $props();
 

@@ -5,7 +5,9 @@ import ModulesPage from './+page.svelte';
 const auth = vi.hoisted(() => ({ session: { isLoading: false, user: null as object | null } }));
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/modules') } }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
+vi.mock('$app/paths', () => ({
+	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
+}));
 vi.mock('$processes/auth/session.svelte', () => auth);
 vi.mock('$processes/progress-tracking/solved.svelte', () => ({
 	solved: { slugs: new Set<string>(), isSolved: () => false }

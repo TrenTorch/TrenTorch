@@ -25,7 +25,7 @@
 	import LogoBadge from '$components/LogoBadge.svelte';
 	import AccountButton from '$components/AccountButton.svelte';
 	import { istDateString } from '$processes/potd/ist-date-string';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 
 	let {
 		content,

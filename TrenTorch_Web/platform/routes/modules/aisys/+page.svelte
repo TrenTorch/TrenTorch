@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import Fuse from 'fuse.js';
 	import ModuleArt from '$components/ModuleArt.svelte';
 	import ModuleAccordion, { startPage } from '$components/ModuleAccordion.svelte';

@@ -1,4 +1,4 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import { recordPotdAttempt } from '$processes/progress-tracking/supabase-potd-attempts-store';
 import { isCurrentPotd, isUpcomingPotd } from './is-current-potd';
 import { recordPotdOutcome } from './supabase-rating-store';

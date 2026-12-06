@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import ProfileSidebar from '$components/ProfileSidebar.svelte';
 	import PotdSection from '$components/PotdSection.svelte';
 	import FilterBar from '$components/FilterBar.svelte';

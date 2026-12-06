@@ -4,7 +4,7 @@
 	import { tick } from 'svelte';
 	import DOMPurify from 'isomorphic-dompurify';
 	import { resolve } from '$app/paths';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import Button from '$components/Button.svelte';
 	import DiscussionTab from '$components/discussion/DiscussionTab.svelte';
 	import DsaDiscussionTab from '$components/discussion/DsaDiscussionTab.svelte';

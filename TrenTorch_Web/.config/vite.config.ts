@@ -2,6 +2,7 @@ import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 import tailwindcss from '@tailwindcss/vite';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { kitOptions } from './sveltekit-options.ts';
 import { curriculumPlugin } from '../processes/curriculum-build/vite-plugin-curriculum.mjs';
 
 // Config now lives one level below the repo root. Vite defaults `root`
@@ -21,8 +22,8 @@ export default defineConfig({
 	root: projectRoot,
 	server: {
 		fs: {
-			// SvelteKit's dev-server allow-list is derived from `kit.files`
-			// (svelte.config.js), which only remaps `routes` and `lib` off the
+			// SvelteKit's dev-server allow-list is derived from `files`
+			// (the options in sveltekit-options.ts), which only remaps `routes` and `lib` off the
 			// repo root -- `platform/assets` and `platform/fonts` (this repo's
 			// other platform/ subdirectories, referenced via the `$assets`/
 			// `$fonts` aliases) never made it onto that list, so the dev server
@@ -36,23 +37,28 @@ export default defineConfig({
 		// Curriculum content (data/app_data) as virtual modules, rebuilt on edit.
 		curriculumPlugin(),
 		tailwindcss(),
-		// Called with no args so svelte.config.js (adapter, vitePlugin
-		// compilerOptions, etc.) actually gets loaded -- passing any option
-		// here instead makes SvelteKit skip that file entirely.
-		sveltekit()
+		sveltekit(kitOptions)
 	],
-	build: {
-		rollupOptions: {
-			output: {
-				// The editor is one dynamic import (CodeEditor.svelte), but
-				// CodeMirror is ~10 packages -- left alone Rollup emits a
-				// dozen tiny chunks, i.e. a dozen requests, every time the IDE
-				// route mounts. Fold the whole editor stack into one chunk.
-				manualChunks(id) {
-					if (
-						/[\\/]node_modules[\\/](@?codemirror|@lezer|crelt|style-mod|w3c-keyname)[\\/]/.test(id)
-					)
-						return 'codemirror';
+	// Client environment only: SvelteKit 3 builds the service worker as a single chunk, which rolldown rejects
+	// in combination with manualChunks.
+	environments: {
+		client: {
+			build: {
+				rollupOptions: {
+					output: {
+						// The editor is one dynamic import (CodeEditor.svelte), but
+						// CodeMirror is ~10 packages -- left alone Rollup emits a
+						// dozen tiny chunks, i.e. a dozen requests, every time the IDE
+						// route mounts. Fold the whole editor stack into one chunk.
+						manualChunks(id) {
+							if (
+								/[\\/]node_modules[\\/](@?codemirror|@lezer|crelt|style-mod|w3c-keyname)[\\/]/.test(
+									id
+								)
+							)
+								return 'codemirror';
+						}
+					}
 				}
 			}
 		}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import SolvedMark from './SolvedMark.svelte';
 	import DifficultyBadge from './DifficultyBadge.svelte';
 	import { solved } from '$processes/progress-tracking/solved.svelte';

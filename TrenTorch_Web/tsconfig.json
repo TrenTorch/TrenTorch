@@ -1,5 +1,5 @@
 {
-	"extends": "./.svelte-kit/tsconfig.json",
+	"extends": "$app/tsconfig",
 	"compilerOptions": {
 		"rewriteRelativeImportExtensions": true,
 		"allowJs": true,
@@ -10,20 +10,26 @@
 		"skipLibCheck": true,
 		"sourceMap": true,
 		"strict": true,
-		"moduleResolution": "bundler"
+		"moduleResolution": "bundler",
+		// SvelteKit 3 no longer writes `alias` entries into the generated tsconfig (its `paths` is empty), so the
+		// aliases declared in .config/vite.config.ts are mirrored here for the type checker. Keep the two in step.
+		"paths": {
+			"$data": ["./data"],
+			"$data/*": ["./data/*"],
+			"$processes": ["./processes"],
+			"$processes/*": ["./processes/*"],
+			"$components": ["./platform/components"],
+			"$components/*": ["./platform/components/*"],
+			"$assets": ["./platform/assets"],
+			"$assets/*": ["./platform/assets/*"],
+			"$fonts": ["./platform/fonts"],
+			"$fonts/*": ["./platform/fonts/*"]
+		}
 	},
-	// TypeScript's `include` fully REPLACES (never merges with) the extended
-	// config's `include`, so this has to repeat .svelte-kit/tsconfig.json's
-	// generated list (auto-derived from `kit.files.routes`/`kit.files.lib`)
-	// verbatim, then add the entries it has no way to know about:
-	// platform/components/, processes/, and data/ aren't SvelteKit-special
-	// directories, so svelte-check/eslint's TS project service would
-	// otherwise never see them.
+	// `include` replaces (never merges with) the extended config's, and $app/tsconfig sets none.
+	// platform/, processes/ and data/ are listed explicitly because this repo keeps its code
+	// outside the default src/. $app/types and the generated route types come from $app/tsconfig.
 	"include": [
-		".svelte-kit/ambient.d.ts",
-		".svelte-kit/env.d.ts",
-		".svelte-kit/non-ambient.d.ts",
-		".svelte-kit/types/**/$types.d.ts",
 		"vite.config.js",
 		"vite.config.ts",
 		"platform/routes/**/*.js",
@@ -55,12 +61,10 @@
 		// toBeInTheDocument() at runtime but not at the type level.
 		".config/**/*.ts"
 	],
-	// Path aliases are handled by https://svelte.dev/docs/kit/configuration#alias
-	// except $lib which is handled by https://svelte.dev/docs/kit/configuration#files
+	// Path aliases are handled by https://svelte.dev/docs/kit/configuration#alias; `#lib` is a
+	// package.json "imports" entry.
 	//
 	// The CUDA problem harnesses and reference solutions are function bodies run inside the Gpubox worker (they use
 	// a top-level return), so they are not TypeScript modules.
 	"exclude": ["data/cuda/problems/**/harness.js", "data/cuda/problems/**/*.cu"]
-	// To make changes to top-level options such as include and exclude, we recommend extending
-	// the generated config; see https://svelte.dev/docs/kit/configuration#typescript
 }

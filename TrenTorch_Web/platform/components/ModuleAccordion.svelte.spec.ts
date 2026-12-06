@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { Brain } from '@lucide/svelte';
 import ModuleAccordion from './ModuleAccordion.svelte';
 
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
+vi.mock('$app/paths', () => ({
+	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
+}));
 
 const many = Array.from({ length: 9 }, (_, i) => ({
 	id: `m${i}`,
