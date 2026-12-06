@@ -1,205 +1,809 @@
 {
-	"readMinutes": 18,
+	"readMinutes": 20,
 	"level": "Advanced",
-	"summary": "A normalizing flow of normalization, invertible 1x1 convolutions and coupling layers gives exact likelihoods and efficient sampling.",
-	"problem": "Flow models needed fixed channel shuffles and lagged GANs and VAEs on image quality.",
-	"idea": "Learn the channel mixing as an invertible 1x1 convolution and normalise with data-initialised actnorm.",
-	"result": "Exact likelihoods and realistic high-resolution face synthesis with editable attributes.",
+	"summary": "Glow is a flow-based generative model built from steps of actnorm, an invertible 1 by 1 convolution and an affine coupling layer, which gives exact likelihoods and exact inference.",
+	"problem": "Likelihood models that are both exact and fast to sample from were hard to build, and VAEs and GANs each give up one of the two.",
+	"idea": "Stack invertible steps whose Jacobian determinants are cheap to compute, and replace the fixed channel reversal of earlier flows with a learned invertible 1 by 1 convolution.",
+	"result": "Glow improves on RealNVP in bits per dimension on CIFAR-10, ImageNet and LSUN, for example 3.35 against 3.49 on CIFAR-10, and it produces realistic large images from the plain likelihood objective.",
 	"prerequisites": [
 		{
-			"id": "covp",
-			"title": "Change of variables",
-			"revision": "Transforming a random variable changes its density by the size of the Jacobian determinant. This keeps probabilities adding to one."
+			"id": "density",
+			"title": "Probability densities and likelihood",
+			"revision": "A probability density says how likely each value is. The log-likelihood is the log of the density the model gives to the data.",
+			"context": null,
+			"sectionId": "intro"
 		},
 		{
-			"id": "detp",
-			"title": "Determinants",
-			"revision": "The determinant measures how a linear map scales volume. Its log turns products into sums."
+			"id": "jacobian",
+			"title": "Jacobians and determinants",
+			"revision": "The Jacobian holds the partial derivatives of a map. Its determinant measures how the map changes volume locally.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
-			"id": "convp",
-			"title": "1x1 convolutions",
-			"revision": "A per-pixel linear map mixing channels. It is a small matrix multiplied at every location."
+			"id": "conv",
+			"title": "Convolutions",
+			"revision": "A 1 by 1 convolution mixes channels at each position without looking at neighbours. It is a matrix multiply applied to every position.",
+			"context": null,
+			"sectionId": "invconv"
 		},
 		{
-			"id": "flowsp",
-			"title": "Normalizing flows",
-			"revision": "A stack of invertible steps maps data to a simple distribution. Each step must be easy to invert and to compute its log-determinant."
+			"id": "nn",
+			"title": "Neural networks",
+			"revision": "A neural network is a learned function. The coupling layer uses two small networks, s and t, whose outputs can be any values.",
+			"context": null,
+			"sectionId": "coupling"
 		}
 	],
 	"glossary": {
+		"glow": {
+			"term": "Glow",
+			"abbr": null,
+			"definition": "The flow model this paper proposes. It stacks actnorm, an invertible 1 by 1 convolution and an affine coupling layer.",
+			"why": "The method name."
+		},
 		"flow": {
 			"term": "Normalizing flow",
 			"abbr": null,
-			"definition": "A chain of invertible transformations that turns data into a simple distribution, such as a Gaussian, while tracking the density change.",
-			"why": null
+			"definition": "A model that maps data to a simple base distribution through a chain of invertible transformations.",
+			"why": "A series of reversible shape changes that turns clay into a ball."
 		},
-		"actnorm": {
-			"term": "Actnorm",
+		"bijective": {
+			"term": "Invertible map",
 			"abbr": null,
-			"definition": "A per-channel scale and shift whose values are set from the first batch, then learned.",
-			"why": "Replaces batch normalization."
+			"definition": "A map with an inverse, so that each output comes from exactly one input.",
+			"why": "A lock with exactly one key."
 		},
 		"logdet": {
 			"term": "Log-determinant",
 			"abbr": null,
-			"definition": "The logarithm of the volume change of a transformation, needed for exact likelihood.",
-			"why": null
+			"definition": "The log of the absolute value of the determinant of a Jacobian. It is the change in log density caused by a layer.",
+			"why": "How much a layer stretches or squeezes the space."
+		},
+		"jacobian": {
+			"term": "Jacobian",
+			"abbr": null,
+			"definition": "The matrix of partial derivatives of a map. Its determinant measures local volume change.",
+			"why": "A table of how much each output moves for each input."
+		},
+		"likelihood": {
+			"term": "Log-likelihood",
+			"abbr": null,
+			"definition": "The log of the probability a model gives to the data. Higher is better.",
+			"why": "How much the model believes the data."
+		},
+		"bpd": {
+			"term": "Bits per dimension",
+			"abbr": null,
+			"definition": "The average negative log likelihood in bits for each input value. Lower is better.",
+			"why": "How many bits each pixel costs to describe."
+		},
+		"actnorm": {
+			"term": "Actnorm",
+			"abbr": null,
+			"definition": "A per-channel scale and bias layer, initialised from the first minibatch.",
+			"why": "Setting the volume knob from the first song."
+		},
+		"invconv": {
+			"term": "Invertible 1 by 1 convolution",
+			"abbr": null,
+			"definition": "A learned square matrix that mixes channels at every spatial position, and can be inverted.",
+			"why": "A learned shuffle of the colour channels."
+		},
+		"lu": {
+			"term": "LU decomposition",
+			"abbr": null,
+			"definition": "Writing a matrix as a product of permutation, lower and upper triangular matrices. It makes the determinant cheap.",
+			"why": "Splitting a recipe into simple steps."
 		},
 		"coupling": {
 			"term": "Affine coupling layer",
 			"abbr": null,
-			"definition": "Splits channels, then scales and shifts one half using a network that reads the other half.",
-			"why": null
+			"definition": "A layer that changes half the channels with a scale and shift computed from the other half.",
+			"why": "Adjusting one half of a deck based on the other half."
 		},
-		"inv1": {
-			"term": "Invertible 1x1 convolution",
+		"nn": {
+			"term": "Neural network",
 			"abbr": null,
-			"definition": "A learned mixing of channels that can be undone exactly by its inverse matrix.",
-			"why": "Replaces fixed permutations."
+			"definition": "A learned function made of layers of weighted sums and nonlinearities.",
+			"why": "A flexible function that learns from examples."
 		},
-		"jac": {
-			"term": "Jacobian",
+		"split": {
+			"term": "Channel split",
 			"abbr": null,
-			"definition": "The matrix of all partial derivatives of an output with respect to an input.",
-			"why": null
+			"definition": "Splitting a tensor into two halves along the channel dimension.",
+			"why": "Cutting a sandwich into two halves."
 		},
-		"nll": {
-			"term": "Exact likelihood",
+		"realnvp": {
+			"term": "RealNVP",
+			"abbr": "RealNVP",
+			"definition": "An earlier flow model with affine coupling layers and a fixed reversal of channels.",
+			"why": "The earlier model Glow builds on."
+		},
+		"vae": {
+			"term": "Variational autoencoder",
 			"abbr": null,
-			"definition": "The true probability of a data point under the model, with no bound or approximation.",
-			"why": null
+			"definition": "A model that optimises a lower bound on the likelihood with an encoder and decoder.",
+			"why": "A compress-and-redraw machine."
 		}
 	},
 	"symbols": {
-		"s": {
-			"name": "Scale",
-			"tex": "s",
-			"meaning": "Per-channel scale.",
+		"x": {
+			"name": "x: data",
+			"tex": "\\mathbf{x}",
+			"meaning": "A data point, such as an image.",
 			"shape": "vector",
-			"analogy": "A volume knob."
+			"analogy": "One photo."
 		},
-		"b": {
-			"name": "Shift",
-			"tex": "b",
-			"meaning": "Per-channel offset.",
+		"z": {
+			"name": "z: latent",
+			"tex": "\\mathbf{z}",
+			"meaning": "The latent variable with a simple Gaussian density.",
 			"shape": "vector",
-			"analogy": "A baseline."
+			"analogy": "The clay ball."
+		},
+		"hh": {
+			"name": "h: intermediate",
+			"tex": "\\mathbf{h}",
+			"meaning": "An intermediate tensor in the flow.",
+			"shape": "tensor",
+			"analogy": "The clay part way through shaping."
 		},
 		"W": {
-			"name": "Mixing matrix",
-			"tex": "W",
-			"meaning": "Square channel-mixing matrix.",
-			"shape": "matrix, c × c",
-			"analogy": "A channel shuffler."
+			"name": "W: channel matrix",
+			"tex": "\\mathbf{W}",
+			"meaning": "The learned c by c weight matrix of the 1 by 1 convolution.",
+			"shape": "matrix",
+			"analogy": "The shuffle recipe."
 		},
-		"hw": {
-			"name": "Spatial size",
-			"tex": "h\\cdot w",
-			"meaning": "Number of pixels, each getting the same mixing.",
-			"shape": "scalar",
-			"analogy": "Pixels per channel."
-		},
-		"xa": {
-			"name": "First half",
-			"tex": "x_a",
-			"meaning": "Channels left unchanged.",
-			"shape": "tensor",
-			"analogy": "The read-only half."
-		},
-		"xb": {
-			"name": "Second half",
-			"tex": "x_b",
-			"meaning": "Channels transformed.",
-			"shape": "tensor",
-			"analogy": "The edited half."
-		},
-		"t": {
-			"name": "Coupling shift",
-			"tex": "t",
-			"meaning": "Shift produced by a network from the first half.",
-			"shape": "tensor",
+		"b": {
+			"name": "b: bias",
+			"tex": "\\mathbf{b}",
+			"meaning": "The per-channel bias of actnorm.",
+			"shape": "vector",
 			"analogy": "The offset."
 		},
 		"sc": {
-			"name": "Coupling scale",
-			"tex": "s_c",
-			"meaning": "Scale produced by a network from the first half.",
-			"shape": "tensor, positive",
-			"analogy": "The stretch."
+			"name": "s: scale",
+			"tex": "\\mathbf{s}",
+			"meaning": "The per-channel scale of actnorm.",
+			"shape": "vector",
+			"analogy": "The volume knob."
+		},
+		"xa": {
+			"name": "x a: first half",
+			"tex": "\\mathbf{x}_a",
+			"meaning": "The unchanged half of the channels in a coupling layer.",
+			"shape": "tensor",
+			"analogy": "The first half of the deck."
+		},
+		"xb": {
+			"name": "x b: second half",
+			"tex": "\\mathbf{x}_b",
+			"meaning": "The half transformed by the coupling layer.",
+			"shape": "tensor",
+			"analogy": "The second half of the deck."
+		},
+		"ya": {
+			"name": "y a: output first half",
+			"tex": "\\mathbf{y}_a",
+			"meaning": "The output of the unchanged half.",
+			"shape": "tensor",
+			"analogy": "The first half unchanged."
+		},
+		"yb": {
+			"name": "y b: output second half",
+			"tex": "\\mathbf{y}_b",
+			"meaning": "The transformed half, computed from the first half.",
+			"shape": "tensor",
+			"analogy": "The second half after adjustment."
+		},
+		"sn": {
+			"name": "s NN: scale network",
+			"tex": "s",
+			"meaning": "The scale network of a coupling layer, a function of the first half.",
+			"shape": "function",
+			"analogy": "The adjustment amount."
+		},
+		"tn": {
+			"name": "t NN: shift network",
+			"tex": "t",
+			"meaning": "The shift network of a coupling layer, a function of the first half.",
+			"shape": "function",
+			"analogy": "The offset amount."
+		},
+		"P": {
+			"name": "P: permutation",
+			"tex": "\\mathbf{P}",
+			"meaning": "A fixed permutation matrix in the LU decomposition.",
+			"shape": "matrix",
+			"analogy": "A fixed reordering."
+		},
+		"L": {
+			"name": "L: lower triangular",
+			"tex": "\\mathbf{L}",
+			"meaning": "A lower triangular matrix with ones on the diagonal.",
+			"shape": "matrix",
+			"analogy": "The lower part of the recipe."
+		},
+		"U": {
+			"name": "U: upper triangular",
+			"tex": "\\mathbf{U}",
+			"meaning": "An upper triangular matrix with zeros on the diagonal.",
+			"shape": "matrix",
+			"analogy": "The upper part of the recipe."
+		},
+		"svec": {
+			"name": "s vector: diagonal",
+			"tex": "\\mathbf{s}_{\\mathrm{diag}}",
+			"meaning": "A learned vector placed on the diagonal of the LU form.",
+			"shape": "vector",
+			"analogy": "The diagonal of the recipe."
+		},
+		"h": {
+			"name": "h w: spatial size",
+			"tex": "h \\cdot w",
+			"meaning": "The number of spatial positions in the tensor.",
+			"shape": "integer",
+			"analogy": "The number of pixel slots."
 		}
 	},
 	"equations": {
-		"act": {
+		"cov": {
 			"number": 1,
-			"caption": "Actnorm step",
-			"tex": "y=\\htmlClass{s-s}{s}\\odot x+\\htmlClass{s-b}{b}",
-			"plain": "Scale and shift each channel with learned numbers.",
-			"symbols": ["s", "b"],
-			"inPaper": "The scale and shift start from batch statistics so outputs begin at zero mean and unit variance. This stands in for batch norm and works with tiny batches."
+			"caption": "Change of variables for a flow",
+			"tex": "\\log p_\\theta(\\htmlClass{s-x}{\\mathbf{x}}) = \\log p_\\theta(\\htmlClass{s-z}{\\mathbf{z}}) + \\sum_{i=1}^{K} \\log\\left|\\det\\left(\\frac{d\\htmlClass{s-hh}{\\mathbf{h}_i}}{d\\htmlClass{s-hh}{\\mathbf{h}_{i-1}}}\\right)\\right|",
+			"plain": "The log density of the data is the log density of the latent, plus the log-determinant of each step.",
+			"symbols": ["x", "z", "hh"],
+			"inPaper": "The paper's change of variables for a chain of K invertible steps. The log-determinants add up across the steps."
 		},
-		"ld": {
+		"actnorm": {
 			"number": 2,
-			"caption": "1x1 log-determinant",
-			"tex": "\\log\\left|\\det\\frac{\\partial y}{\\partial x}\\right|=\\htmlClass{s-hw}{h\\cdot w}\\cdot\\log\\left|\\det \\htmlClass{s-W}{W}\\right|",
-			"plain": "The volume change equals pixel count times the log-determinant of the mixing matrix.",
-			"symbols": ["hw", "W"],
-			"inPaper": "Every pixel uses the same matrix, so the cost depends only on a small channel-by-channel determinant. This makes learned mixing cheap to include."
+			"caption": "Actnorm forward map",
+			"tex": "\\mathbf{y} = (\\htmlClass{s-x}{\\mathbf{x}} + \\htmlClass{s-b}{\\mathbf{b}}) \\odot \\htmlClass{s-sc}{\\mathbf{s}}",
+			"plain": "Add a per-channel bias, then multiply by a per-channel scale.",
+			"symbols": ["x", "b", "sc"],
+			"inPaper": "The paper's actnorm layer. It is initialised so that the first minibatch has zero mean and unit variance."
 		},
-		"cp": {
+		"logdet1x1": {
 			"number": 3,
-			"caption": "Affine coupling",
-			"tex": "y_b=\\htmlClass{s-sc}{s_c}\\odot \\htmlClass{s-xb}{x_b}+\\htmlClass{s-t}{t},\\quad y_a=\\htmlClass{s-xa}{x_a},\\quad \\log|\\det|=\\sum\\log|\\htmlClass{s-sc}{s_c}|",
-			"plain": "Keep one half, then scale and shift the other half using values computed from the kept half.",
-			"symbols": ["sc", "xb", "t", "xa"],
-			"inPaper": "The network computing the scale and shift can be as large as needed without affecting invertibility. The determinant is just a sum of logs."
+			"caption": "Log-determinant of the invertible 1 by 1 convolution",
+			"tex": "\\log\\left|\\det\\left(\\frac{d\\,\\mathrm{conv2D}(\\htmlClass{s-hh}{\\mathbf{h}}; \\htmlClass{s-W}{\\mathbf{W}})}{d\\,\\htmlClass{s-hh}{\\mathbf{h}}}\\right)\\right| = \\htmlClass{s-h}{h \\cdot w} \\cdot \\log|\\det(\\htmlClass{s-W}{\\mathbf{W}})|",
+			"plain": "The log-determinant is the number of spatial positions times the log of the determinant of the channel matrix.",
+			"symbols": ["hh", "W", "h"],
+			"inPaper": "The paper's Eq. for the 1 by 1 convolution. The same matrix is applied at every position."
+		},
+		"coupling": {
+			"number": 5,
+			"caption": "Affine coupling layer",
+			"tex": "\\htmlClass{s-ya}{\\mathbf{y}_a} = \\htmlClass{s-xa}{\\mathbf{x}_a}, \\qquad \\htmlClass{s-yb}{\\mathbf{y}_b} = \\htmlClass{s-xb}{\\mathbf{x}_b} \\odot \\exp\\big(\\htmlClass{s-sn}{s}(\\htmlClass{s-xa}{\\mathbf{x}_a})\\big) + \\htmlClass{s-tn}{t}(\\htmlClass{s-xa}{\\mathbf{x}_a})",
+			"plain": "The first half passes through unchanged, and the second half is scaled and shifted by functions of the first half.",
+			"symbols": ["ya", "xa", "yb", "xb", "sn", "tn"],
+			"inPaper": "The paper's affine coupling form. With s and t set to zero it is the identity, which the zero initialisation uses."
+		},
+		"lu": {
+			"number": 4,
+			"caption": "LU parameterisation of the channel matrix",
+			"tex": "\\htmlClass{s-W}{\\mathbf{W}} = \\htmlClass{s-P}{\\mathbf{P}}\\htmlClass{s-L}{\\mathbf{L}}(\\htmlClass{s-U}{\\mathbf{U}} + \\operatorname{diag}(\\htmlClass{s-svec}{\\mathbf{s}_{\\mathrm{diag}}})), \\qquad \\log|\\det \\htmlClass{s-W}{\\mathbf{W}}| = \\sum \\log|\\htmlClass{s-svec}{\\mathbf{s}_{\\mathrm{diag}}}|",
+			"plain": "Writing W in LU form makes its log-determinant a sum over a vector, which costs order c instead of order c cubed.",
+			"symbols": ["W", "P", "L", "U", "svec"],
+			"inPaper": "The paper's Eq. for the LU form, with P fixed and L, U and the diagonal vector learnt."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"A {{flow}} gives an {{nll|exact likelihood}} and fast sampling, but earlier flows were harder to scale and had fixed channel orderings."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Glow is a flow model that gives exact likelihoods, and a simple likelihood objective is enough to make realistic large images.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes {{glow|Glow}}, a generative {{flow|flow}} that uses an {{invconv|invertible 1 by 1 convolution}}. It says flow-based models have exact {{likelihood|log-likelihood}}, exact latent inference, and parallel training and synthesis."
+				},
+				{
+					"type": "p",
+					"text": "The paper claims a significant improvement in {{likelihood|log-likelihood}} on standard benchmarks, and that a model trained on plain likelihood can synthesise and manipulate large images in a realistic way."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A flow is a chain of reversible reshapings. Because every step can be undone, the model can compute the exact probability of any image it can produce."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction: three kinds of likelihood model",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Autoregressive models, VAEs and flows are the three likelihood families the paper compares, and flows offer exact inference and parallel synthesis.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Generative modelling has advanced with likelihood methods and with GANs. The paper names three likelihood families. Autoregressive models are simple but generate one step at a time, which is slow. {{vae|VAE}}s optimise a lower bound but can be hard to optimise. Flow models are {{bijective|invertible}}, so they give exact likelihood and exact latent inference."
+				},
+				{
+					"type": "p",
+					"text": "Flow models have had little attention compared with GANs and VAEs. The paper lists their merits as exact latent inference and {{likelihood|log-likelihood}} evaluation, and efficient inference and synthesis. Autoregressive models are also reversible, but their synthesis is hard to parallelise."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's comparison of families is a motivation. Its evidence is the experiments in the quantitative and qualitative sections."
+				}
+			]
+		},
+		{
+			"id": "background",
+			"title": "Background: flow-based generative models",
+			"ref": "2",
+			"depth": 1,
+			"simple": "A flow maps data to a simple latent through invertible steps, and the density follows from the change of variables.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Training a likelihood model means minimising the average negative {{likelihood|log-likelihood}} over the data. For continuous data the paper uses dequantisation, adding uniform noise to the discrete pixel values, which adds a constant to the loss."
+				},
+				{
+					"type": "p",
+					"text": "In a {{flow|flow}}, the latent variable z has a simple density, such as a standard Gaussian, and the data are a transformation of z. The transformation is {{bijective|invertible}}, so inference is done by applying the inverse to the data."
+				},
+				{
+					"type": "eq",
+					"id": "cov"
+				},
+				{
+					"type": "p",
+					"text": "Each term in the sum is the log of the absolute determinant of the {{jacobian|Jacobian}} for one step. The paper notes that this value can be simple to compute for certain choices of transformation, and that is what the three layer types are chosen for."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep the direction in mind. The flow goes from data to latent when computing likelihood, and from latent to data when sampling."
+				}
+			]
+		},
+		{
+			"id": "dequant",
+			"title": "Likelihood for continuous data: dequantisation",
+			"ref": "2.1",
+			"depth": 2,
+			"simple": "Pixels are discrete, so the paper adds uniform noise before computing a density, and the noise adds a constant to the loss.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Image pixels are discrete, but a {{flow|flow}} defines a density over continuous values. The paper therefore adds uniform noise to each value, which makes the data continuous. The noise width a depends on how finely the data are discretised."
+				},
+				{
+					"type": "p",
+					"text": "The paper's loss for continuous data is the negative {{likelihood|log-likelihood}} of the noisy data plus a constant. The constant is minus M times log a, where M is the number of dimensions. The paper notes that both losses measure the expected compression cost, in nats or bits."
+				},
+				{
+					"type": "example",
+					"title": "The constant in the dequantised loss (ours)",
+					"steps": [
+						"Suppose pixels take 256 levels, and each level is one unit wide in the scale used.",
+						"The noise width a is then 1 in those units, so log a is 0 and the constant is zero.",
+						"If the data are rescaled to a narrower width, log a becomes negative and the constant becomes a positive offset."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The constant depends on the scale of the data. Two papers with different rescalings can report different bit counts for the same model, so compare numbers on the same preprocessing."
+				}
+			]
+		},
+		{
+			"id": "inference",
+			"title": "Exact inference and sampling in both directions",
+			"ref": "2.2",
+			"depth": 2,
+			"simple": "A flow can run in both directions, so the same network gives the exact latent for a data point and gives new data from a sampled latent.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The latent for a data point is computed by applying the inverse of the {{flow|flow}}. Sampling runs the other way: draw z from the standard Gaussian and apply the forward map. Both directions use the same learned layers."
+				},
+				{
+					"type": "p",
+					"text": "The paper lists this as one of the merits of flows. In {{vae|VAE}}s the latent is only approximately inferred, and GANs have no encoder at all. A flow gives the latent exactly."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A flow is like a lock that can be opened and closed with the same key. You can use it to read a photo's code, or to build a photo from a code."
+				}
+			]
+		},
+		{
+			"id": "merits",
+			"title": "The merits of flow models",
+			"ref": "1.1",
+			"depth": 2,
+			"simple": "The paper lists exact latent inference, exact likelihood, and efficient inference and synthesis as the advantages of flows.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's first merit is exact latent-variable inference and {{likelihood|log-likelihood}} evaluation. Because the model is {{bijective|invertible}}, the latent for a data point can be computed exactly."
+				},
+				{
+					"type": "p",
+					"text": "The second merit is efficient inference and synthesis. Autoregressive models are also reversible, but their synthesis is hard to parallelise and typically inefficient on parallel hardware. Flow models can run both directions in parallel."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that {{flow|flow}}s have had little attention compared with GANs and {{vae|VAE}}s, and that the paper aims to change this by showing large image results."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work in the introduction",
+			"ref": "1.2",
+			"depth": 2,
+			"simple": "The paper places flows next to autoregressive models, VAEs and GANs, and builds on NICE and RealNVP.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper groups generative models into families. Autoregressive models such as WaveNet and PixelRNN are simple but slow to synthesise. {{vae|VAE}}s optimise a lower bound. Flow models first appeared in NICE and were extended in {{realnvp|RealNVP}}."
+				},
+				{
+					"type": "p",
+					"text": "{{glow|Glow}} is closest to {{realnvp|RealNVP}}. It keeps the {{coupling|affine coupling}} idea, but replaces the fixed channel reversal with a learned {{invconv|invertible 1 by 1 convolution}}, and it uses {{actnorm|actnorm}} instead of batch normalisation."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you compare {{glow|Glow}} with RealNVP, look at the three changes together: the 1 by 1 convolution, {{actnorm|actnorm}} and the channel-only {{split|split}}. The paper's comparison table does not separate their effects."
+				}
+			]
+		},
+		{
+			"id": "step",
+			"title": "A step of flow and the multi-scale architecture",
+			"ref": "3",
+			"depth": 1,
+			"simple": "Each step of the flow is actnorm, then an invertible 1 by 1 convolution, then an affine coupling, and steps are stacked in a multi-scale design.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's {{flow|flow}} builds on NICE and {{realnvp|RealNVP}}. A step of flow consists of {{actnorm|actnorm}}, then an {{invconv|invertible 1 by 1 convolution}}, then an {{coupling|affine coupling}} layer. Steps are combined into a multi-scale architecture with K steps per level and L levels."
+				},
+				{
+					"type": "p",
+					"text": "The paper refers to RealNVP for the multi-scale details, because of space limits. The key pieces are the three layer types, which the next subsections describe."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (caption paraphrased): one step of the Glow flow",
+					"text": "Each step consists of actnorm, followed by an invertible 1 by 1 convolution, followed by an affine transformation. The figure shows the layer order that the paper uses."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Only the three layer types need their own formulas. The multi-scale design is a layout choice on top of them."
+				}
+			]
 		},
 		{
 			"id": "actnorm",
-			"title": "Actnorm",
-			"paragraphs": [
-				"{{actnorm}} normalises each channel with learned scale and shift, started from the first batch."
-			],
-			"equation": "act",
-			"callout": null
+			"title": "Actnorm: scale and bias with data dependent initialisation",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "Actnorm replaces batch normalisation, because batch statistics suffer when each device sees only one example.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes that earlier {{flow|flow}}s used batch normalisation, but its noise depends on the minibatch size per device. For large images, memory limits force a minibatch of one per device, so the paper proposes an {{actnorm|actnorm}} layer instead."
+				},
+				{
+					"type": "p",
+					"text": "Actnorm is a per-channel scale and bias. Its parameters are initialised from the first minibatch so that the activations start with zero mean and unit variance, and they are then learnt like ordinary parameters."
+				},
+				{
+					"type": "eq",
+					"id": "actnorm"
+				},
+				{
+					"type": "example",
+					"title": "Actnorm forward map (ours)",
+					"steps": [
+						"Take an input value x = 2, bias b = 1 and scale s = 3.",
+						"Add the bias to get 3, then multiply by the scale to get 9.",
+						"The map is invertible whenever the scale is nonzero, so it can be used in a flow."
+					]
+				}
+			]
 		},
 		{
-			"id": "inv",
-			"title": "Learned mixing",
-			"paragraphs": [
-				"An {{inv1}} lets the model choose how channels are shuffled. Its {{logdet}} is cheap because the same small matrix applies at every pixel."
-			],
-			"equation": "ld",
-			"callout": null
+			"id": "invconv",
+			"title": "Invertible 1 by 1 convolution",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "A learned 1 by 1 convolution replaces the fixed channel reversal, and its log-determinant is h times w times the log of the channel determinant.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Earlier {{flow|flow}}s used a fixed permutation that reverses the order of channels. The paper replaces it with a learned {{invconv|invertible 1 by 1 convolution}}, whose weight matrix starts as a random rotation. A 1 by 1 convolution with the same number of input and output channels generalises a permutation."
+				},
+				{
+					"type": "eq",
+					"id": "logdet1x1"
+				},
+				{
+					"type": "p",
+					"text": "The cost of computing the determinant of W is order c cubed, which is comparable to applying the convolution itself when c is small. The paper initialises W as a random rotation, which has {{logdet|log-determinant}} zero, and the values start to diverge after one SGD step."
+				},
+				{
+					"type": "p",
+					"text": "The paper also gives an {{lu|LU form}} for W. It writes W as a permutation times a lower triangular matrix times an upper triangular matrix plus a diagonal vector."
+				},
+				{
+					"type": "eq",
+					"id": "lu"
+				},
+				{
+					"type": "p",
+					"text": "With the LU form the {{logdet|log-determinant}} is a sum over the diagonal vector, so the cost drops from order c cubed to order c. The paper says the difference was not large in wall clock time for its networks."
+				},
+				{
+					"type": "example",
+					"title": "Log-determinant of a 2 by 2 image with det W = 2 (ours)",
+					"steps": [
+						"The spatial size is h times w = 2 times 2 = 4 positions.",
+						"The log of the channel determinant is log 2, about 0.693.",
+						"The layer's log-determinant is 4 times 0.693, which is about 2.773."
+					]
+				}
+			]
+		},
+		{
+			"id": "lu-example",
+			"title": "LU log-determinant worked (ours)",
+			"ref": "3.2 (example)",
+			"depth": 2,
+			"simple": "A small vector of diagonal values shows that the LU log-determinant is a sum of logs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This example is our own. It uses three made-up diagonal values to show the arithmetic of the {{lu|LU form}}."
+				},
+				{
+					"type": "example",
+					"title": "Summing log diagonal values (ours)",
+					"steps": [
+						"Take the diagonal vector s = (2, 0.5, 4).",
+						"The logs are log 2, about 0.693, log 0.5, about minus 0.693, and log 4, about 1.386.",
+						"Their sum is about 1.386, which equals log 4, since the factors 2 and 0.5 cancel.",
+						"Computing this needs only one sum over three numbers, not a full determinant."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The LU form holds the permutation fixed. Only L, U and the diagonal vector are learnt, which the paper describes when it initialises them from a random rotation."
+				}
+			]
 		},
 		{
 			"id": "coupling",
-			"title": "Coupling layers",
-			"paragraphs": [
-				"An {{coupling}} changes only half the channels, using the other half as input. Its {{jac}} is triangular, so the likelihood term is easy."
-			],
-			"equation": "cp",
-			"callout": null
+			"title": "Affine coupling layers",
+			"ref": "3.3",
+			"depth": 2,
+			"simple": "An affine coupling layer keeps half the channels fixed and transforms the other half with a scale and a shift computed from the fixed half.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{coupling|affine coupling}} layer is a powerful reversible transformation whose forward function, reverse function and {{logdet|log-determinant}} are all cheap. An additive coupling layer is a special case with scale one and log-determinant zero."
+				},
+				{
+					"type": "eq",
+					"id": "coupling"
+				},
+				{
+					"type": "p",
+					"text": "The paper uses zero initialisation for the last convolution of each network, so each coupling layer starts as the identity. The paper says this helped train very deep networks."
+				},
+				{
+					"type": "p",
+					"text": "The {{split|split}} function divides the tensor into two halves along the channel dimension, and concatenation reverses it. The paper uses channel splits only, and not the checkerboard split of {{realnvp|RealNVP}}, which keeps the architecture simpler."
+				},
+				{
+					"type": "example",
+					"title": "Coupling in numbers (ours)",
+					"steps": [
+						"Take an unchanged half x_a and a transformed value x_b = 1.0.",
+						"If the scale network gives s = 0 and the shift network gives t = 0, then y_b = 1.0 times exp(0) plus 0, which is 1.0. The layer is the identity, as at zero initialisation.",
+						"If instead t = 0.5, then y_b = 1.0 times exp(0) plus 0.5, which is 1.5."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that the permutation before each {{flow|flow}} step matters. Each step should reorder the variables, so that after enough steps every dimension can affect every other. The 1 by 1 convolution is a learned generalisation of that permutation."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The coupling layer is the only place where a {{nn|neural network}} is used, and it does not need to be {{bijective|invertible}} itself. That is why the scale and shift networks can be any function of the fixed half."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "What they found",
-			"paragraphs": [
-				"Stacking these steps gave better likelihoods than earlier flows and sharp high-resolution face samples. Moving along learned attribute directions let faces be edited, for example adding a smile."
-			],
-			"equation": null,
-			"callout": null
+			"id": "perm",
+			"title": "Permutations: reversal versus learned convolution",
+			"ref": "4.1",
+			"depth": 2,
+			"simple": "On CIFAR-10 the learned 1 by 1 convolution gives lower bits per dimension than channel reversal or a fixed random permutation, for both additive and affine couplings.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares three ways to mix the channels: a reversal as in {{realnvp|RealNVP}}, a fixed random permutation, and the learned {{invconv|invertible 1 by 1 convolution}}. It uses additive and {{coupling|affine coupling}} layers, and averages over three random seeds."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that for both coupling types the 1 by 1 convolution gets a lower negative {{likelihood|log-likelihood}} and converges faster. The figure shows mean and standard deviation across the three seeds."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2 (caption paraphrased): three permutation methods",
+					"text": "The figure compares the reversal, a fixed random permutation and the invertible 1 by 1 convolution, with additive and affine coupling. Lines show the mean and standard deviation over three seeds."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's permutation comparison is in a figure, and the guide does not give exact values from it. Check the PDF for the curves."
+				}
+			]
+		},
+		{
+			"id": "benchmarks",
+			"title": "Comparison with RealNVP on standard benchmarks",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "Glow improves on RealNVP in bits per dimension on CIFAR-10, ImageNet and three LSUN categories.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Besides the permutation, {{realnvp|RealNVP}} has other architectural differences, such as spatial coupling layers. The paper compares its architecture with RealNVP on CIFAR-10, ImageNet and LSUN, following the same preprocessing."
+				},
+				{
+					"type": "table",
+					"caption": "Bits per dimension, lower is better (from the paper's table)",
+					"head": [
+						"Model",
+						"CIFAR-10",
+						"ImageNet 32",
+						"ImageNet 64",
+						"LSUN bedroom",
+						"LSUN tower",
+						"LSUN church"
+					],
+					"rows": [
+						["RealNVP", "3.49", "4.28", "3.98", "2.72", "2.81", "3.08"],
+						["Glow", "3.35", "4.09", "3.81", "2.38", "2.46", "2.67"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Improvements (ours)",
+					"steps": [
+						"On CIFAR-10 the gain is 3.49 minus 3.35, which is 0.14 {{bpd|bits per dimension}}.",
+						"On ImageNet 32 the gain is 4.28 minus 4.09, which is 0.19.",
+						"On LSUN bedroom the gain is 2.72 minus 2.38, which is 0.34, and on LSUN church it is 3.08 minus 2.67, which is 0.41."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Each gain is a lower bit count on the same benchmark, so a larger gain means a better model. The gains are not in the same units across datasets, since image sizes and pixel ranges differ."
+				}
+			]
+		},
+		{
+			"id": "qual",
+			"title": "Qualitative results: samples, interpolation and manipulation",
+			"ref": "4.3",
+			"depth": 2,
+			"simple": "The paper shows samples at a lower temperature, interpolations in latent space, and attribute manipulation of faces.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper shows random samples drawn at temperature 0.7, which reduces the spread of the latent noise. It also shows linear interpolations between real images in latent space, where each output is a decoded point on the line between two encodings."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3 (caption paraphrased): samples at temperature 0.7",
+					"text": "Random samples from the model drawn with a reduced temperature, which the paper uses for its sample figure."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 4 (caption paraphrased): interpolation in latent space",
+					"text": "Linear interpolation between real images in the latent space of the model."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that because the model is {{bijective|invertible}}, it can also manipulate attributes of real images by moving their latent codes along directions associated with attributes. The figures in the paper show these edits."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Sample and interpolation figures are qualitative. They show what the model can produce, but they do not replace the likelihood numbers in the benchmark table."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limits and open questions (ours)",
+			"ref": "Discussion",
+			"depth": 1,
+			"simple": "The paper's results are on image benchmarks with fixed architectures, and the flow must stay invertible at every layer, which limits the designs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is our reading of the paper's limits. The paper does not claim that {{flow|flow}}s beat every model on every task."
+				},
+				{
+					"type": "p",
+					"text": "Every layer must be {{bijective|invertible}}, so the design space is narrower than for a free-form network. The paper keeps the three layer types and the multi-scale layout, and it reports results only on the benchmarks in its tables."
+				},
+				{
+					"type": "p",
+					"text": "The paper's qualitative results are shown in figures, and its benchmark gains are measured in {{bpd|bits per dimension}} on specific preprocessing. Reading them across papers needs the same preprocessing."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A better bits per dimension number is not the same as better samples to a human eye. The paper shows samples as evidence of quality, but the likelihood and the samples are separate measures."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "5",
+			"depth": 1,
+			"simple": "Glow shows that a flow built from three simple layers can improve likelihoods and produce realistic large images.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that {{glow|Glow}} is a simple {{flow|flow}} using an {{invconv|invertible 1 by 1 convolution}}. It improves {{likelihood|log-likelihood}} on standard benchmarks, and a model trained on plain likelihood can synthesise and manipulate large images."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes the advantages of flows: exact likelihood, exact inference and parallel synthesis."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one Glow step on a tensor",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The steps of one Glow flow step on an input tensor, from the forward pass to the log-likelihood contribution.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The steps below follow the paper's ordering for one step of {{flow|flow}}."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Apply {{actnorm|actnorm}} to the tensor: add the bias, then multiply by the scale.",
+						"Apply the {{invconv|invertible 1 by 1 convolution}} with the matrix W, and add its {{logdet|log-determinant}}, which is h times w times log of the determinant.",
+						"Split the channels into two halves, keep the first, and scale and shift the second using networks of the first.",
+						"Add the log-determinant of each layer to the running total, which gives the change in log density for this step."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Each layer is {{bijective|invertible}} and has a cheap log-determinant, so the total likelihood is exact and the model can run in either direction."
+				}
+			]
 		}
 	]
 }
