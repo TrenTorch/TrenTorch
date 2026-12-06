@@ -1,131 +1,927 @@
 {
-	"readMinutes": 14,
-	"level": "Beginner",
-	"summary": "An agent improves across attempts by writing short verbal lessons about its failures and reading them next time.",
-	"problem": "Trial-and-error learning normally needs costly weight updates.",
-	"idea": "Store a written reflection after each failure and reuse it.",
-	"result": "Large success-rate gains over repeated trials on coding, reasoning and decision tasks.",
+	"readMinutes": 23,
+	"level": "Intermediate",
+	"summary": "Lets a language agent learn from its own failures by writing short verbal reflections into a memory, instead of changing any model weights.",
+	"problem": "Reinforcement learning needs huge numbers of trials and costly fine-tuning, so language agents that act in games, tools or code could not easily learn from mistakes.",
+	"idea": "After each failed attempt, the agent writes a short reflection on what went wrong, stores it in an episodic memory, and reads the memory at the start of the next attempt.",
+	"result": "Reflexion reaches 91 percent pass@1 on the HumanEval Python coding benchmark, above GPT-4 at 80.1 percent, and it solves 130 of 134 ALFWorld tasks when combined with ReAct.",
 	"prerequisites": [
 		{
-			"id": "rl",
+			"id": "rl_prereq",
 			"title": "Reinforcement learning",
-			"revision": "An agent tries actions and gets a reward. It improves from experience over many episodes."
+			"revision": "An agent tries actions, gets a reward, and adjusts its behaviour to earn more reward later. Classic methods change many weights, which needs many trials.",
+			"context": null,
+			"sectionId": "introduction"
 		},
 		{
-			"id": "agentloop",
-			"title": "Agent loops",
-			"revision": "Decide, act, observe, repeat. The model sees its history in the prompt."
+			"id": "policy_prereq",
+			"title": "Policy",
+			"revision": "A policy is a rule that picks the next action from the current situation. In language agents, the policy is usually a prompted language model.",
+			"context": null,
+			"sectionId": "reflexion"
 		},
 		{
-			"id": "feedback",
-			"title": "Environment feedback",
-			"revision": "A signal after an attempt, such as a pass/fail result or error message."
+			"id": "react_prereq",
+			"title": "ReAct",
+			"revision": "ReAct interleaves written thoughts with actions in an environment. Reflexion uses ReAct as its base agent on some tasks.",
+			"context": null,
+			"sectionId": "experiments"
 		},
 		{
-			"id": "context",
-			"title": "Context window",
-			"revision": "The limited amount of text a model can read at once. Long histories must be trimmed."
+			"id": "pass_prereq",
+			"title": "Pass at 1",
+			"revision": "Pass at 1 is the share of problems solved on the first sampled try. It is the main score for code generation in the paper.",
+			"context": null,
+			"sectionId": "experiments"
 		}
 	],
 	"glossary": {
 		"llm": {
-			"term": "Language model",
-			"abbr": null,
-			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
-			"why": null
+			"term": "Large language model",
+			"abbr": "LLM",
+			"definition": "A neural network trained on large text collections that can generate text and follow instructions.",
+			"why": "The paper's agents use one of these as the actor, evaluator and reflector."
 		},
-		"agent": {
-			"term": "Agent",
-			"abbr": null,
-			"definition": "A language model wrapped in a loop that lets it choose actions and see their results.",
-			"why": null
+		"rl": {
+			"term": "Reinforcement learning",
+			"abbr": "RL",
+			"definition": "Learning a behaviour by trying actions and receiving rewards, then adjusting the policy so that rewarded actions happen more often.",
+			"why": "The method the paper says is slow for language agents."
 		},
-		"prompt": {
-			"term": "Prompt",
+		"policy": {
+			"term": "Policy",
 			"abbr": null,
-			"definition": "The text given to a language model to steer what it writes next.",
-			"why": null
+			"definition": "A rule that picks the next action given the current state.",
+			"why": "The Actor is treated as a policy over text actions."
+		},
+		"trajectory": {
+			"term": "Trajectory",
+			"abbr": null,
+			"definition": "The record of one attempt: the actions taken, the observations seen, in order.",
+			"why": "Each trial produces one trajectory."
+		},
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The direction in which a model's weights should move to reduce its error.",
+			"why": "Reflexion avoids gradients, and the paper calls its reflection a semantic gradient instead."
+		},
+		"weights": {
+			"term": "Model weights",
+			"abbr": null,
+			"definition": "The numbers inside a neural network that training adjusts.",
+			"why": "Reflexion leaves these unchanged."
+		},
+		"episodic": {
+			"term": "Episodic memory",
+			"abbr": "Episodic memory",
+			"definition": "A store of notes from past attempts, kept so that later attempts can use them.",
+			"why": "The memory buffer holds the reflections."
+		},
+		"actor": {
+			"term": "Actor",
+			"abbr": null,
+			"definition": "The language model that produces the text and actions for the task.",
+			"why": "One of the three models in the framework."
+		},
+		"evaluator": {
+			"term": "Evaluator",
+			"abbr": null,
+			"definition": "A component that scores an attempt, for example as pass or fail.",
+			"why": "Produces the signal that the reflection is based on."
 		},
 		"reflection": {
-			"term": "Reflection",
+			"term": "Self-reflection",
 			"abbr": null,
-			"definition": "A short written lesson about what went wrong and what to try differently.",
-			"why": "The learning signal in this paper."
+			"definition": "Written analysis by the agent of why an attempt failed and what to change next time.",
+			"why": "The core new step in the paper."
 		},
-		"episodicmem": {
-			"term": "Episodic memory",
-			"abbr": null,
-			"definition": "A store of notes about earlier attempts that the agent reads at the start of a new one.",
-			"why": null
-		},
-		"trial": {
-			"term": "Trial",
-			"abbr": null,
-			"definition": "One full attempt at a task, from start to success or failure.",
-			"why": null
-		},
-		"reward": {
-			"term": "Reward",
-			"abbr": null,
-			"definition": "A number or pass/fail signal saying how well an attempt went.",
-			"why": null
-		},
-		"verbalrl": {
+		"verbal": {
 			"term": "Verbal reinforcement",
 			"abbr": null,
-			"definition": "Learning from feedback by writing and reading text, instead of changing the model's weights.",
-			"why": null
+			"definition": "Learning signals given as words, not as numbers used to update weights.",
+			"why": "The name the paper gives its method's style."
+		},
+		"credit": {
+			"term": "Credit assignment",
+			"abbr": null,
+			"definition": "Working out which earlier step caused a later success or failure.",
+			"why": "A hard problem that reflections try to solve in words."
+		},
+		"react": {
+			"term": "ReAct",
+			"abbr": null,
+			"definition": "A method in which the model interleaves written reasoning with actions in an environment.",
+			"why": "Used as the base agent in ALFWorld and HotpotQA."
+		},
+		"cot": {
+			"term": "Chain-of-thought",
+			"abbr": "CoT",
+			"definition": "Prompting a model to write intermediate reasoning steps before its answer.",
+			"why": "Used as the base for the reasoning-only tests."
+		},
+		"alfworld": {
+			"term": "ALFWorld",
+			"abbr": null,
+			"definition": "A set of text-based household tasks in which the agent must find and move objects.",
+			"why": "The first decision-making benchmark."
+		},
+		"hotpotqa": {
+			"term": "HotpotQA",
+			"abbr": "HotpotQA",
+			"definition": "A question answering benchmark that needs reasoning over Wikipedia passages.",
+			"why": "The reasoning benchmark in the paper."
+		},
+		"humaneval": {
+			"term": "HumanEval",
+			"abbr": "HumanEval",
+			"definition": "A benchmark of Python programming problems judged by hidden unit tests.",
+			"why": "The main coding benchmark."
+		},
+		"mbpp": {
+			"term": "MBPP",
+			"abbr": "MBPP",
+			"definition": "A benchmark of short Python programming tasks judged by tests.",
+			"why": "A second coding benchmark where Reflexion did not help."
+		},
+		"pass1": {
+			"term": "Pass at 1",
+			"abbr": "pass@1",
+			"definition": "The share of problems solved on the first try, with one sampled answer.",
+			"why": "The score used for all coding results."
+		},
+		"unit_test": {
+			"term": "Unit test",
+			"abbr": null,
+			"definition": "A small check that a function returns the expected output for given inputs.",
+			"why": "The Actor writes tests, and the evaluator runs them."
+		},
+		"hallucination": {
+			"term": "Hallucination",
+			"abbr": null,
+			"definition": "A confident but wrong step or fact made by a model.",
+			"why": "The paper counts repeated hallucinated actions as a failure mode."
+		},
+		"gpt4": {
+			"term": "GPT-4",
+			"abbr": "GPT-4",
+			"definition": "A large language model from OpenAI, used as the strongest comparison in the paper.",
+			"why": "The state of the art the paper beats on HumanEval."
+		},
+		"textworld": {
+			"term": "TextWorld",
+			"abbr": "TextWorld",
+			"definition": "A framework for building text-based games.",
+			"why": "ALFWorld is based on it."
+		},
+		"webshop": {
+			"term": "WebShop",
+			"abbr": "WebShop",
+			"definition": "A web benchmark in which an agent searches an online shop and buys a product that matches a request.",
+			"why": "The paper's clearest case where Reflexion did not help."
+		},
+		"ast": {
+			"term": "Abstract syntax tree",
+			"abbr": "AST",
+			"definition": "A tree that records the grammatical structure of a piece of code, used to check that code is valid.",
+			"why": "The paper uses it to keep only syntactically valid generated tests."
+		},
+		"multipl": {
+			"term": "MultiPL-E",
+			"abbr": "MultiPL-E",
+			"definition": "A collection of small compilers that translate Python benchmark problems into other programming languages.",
+			"why": "Used to build the Rust versions of HumanEval and MBPP."
+		},
+		"temperature": {
+			"term": "Sampling temperature",
+			"abbr": "temperature",
+			"definition": "A setting that controls how random a model's output is. Higher values give more varied answers.",
+			"why": "The HotpotQA runs use a temperature of 0.7."
 		}
 	},
-	"symbols": {},
-	"equations": {},
+	"symbols": {
+		"Ma": {
+			"name": "M_a: actor model",
+			"tex": "M_a",
+			"meaning": "The language model that writes the actions.",
+			"shape": "model",
+			"analogy": "The player."
+		},
+		"Me": {
+			"name": "M_e: evaluator model",
+			"tex": "M_e",
+			"meaning": "The model or test that scores the attempt.",
+			"shape": "model",
+			"analogy": "The referee."
+		},
+		"Msr": {
+			"name": "M_sr: self-reflection model",
+			"tex": "M_{sr}",
+			"meaning": "The model that writes the reflection text.",
+			"shape": "model",
+			"analogy": "The coach who writes the notes."
+		},
+		"pi": {
+			"name": "pi: policy",
+			"tex": "\\pi",
+			"meaning": "The actor, viewed as a rule for picking the next action.",
+			"shape": "function",
+			"analogy": "The player's habit."
+		},
+		"a": {
+			"name": "a_i: action",
+			"tex": "a_i",
+			"meaning": "The action taken at step i.",
+			"shape": "text",
+			"analogy": "A move."
+		},
+		"o": {
+			"name": "o_i: observation",
+			"tex": "o_i",
+			"meaning": "What the environment shows after step i.",
+			"shape": "text",
+			"analogy": "What the screen shows."
+		},
+		"s": {
+			"name": "s_i: state",
+			"tex": "s_i",
+			"meaning": "The state at step i, as the agent sees it.",
+			"shape": "text",
+			"analogy": "Where you stand right now."
+		},
+		"tau": {
+			"name": "tau_t: trajectory at trial t",
+			"tex": "\\tau_t",
+			"meaning": "The record of all actions and observations in trial t.",
+			"shape": "sequence",
+			"analogy": "The full replay of one attempt."
+		},
+		"sr": {
+			"name": "sr_t: reflection at trial t",
+			"tex": "sr_t",
+			"meaning": "The reflection text written after trial t.",
+			"shape": "text",
+			"analogy": "The note written after a failed attempt."
+		},
+		"mem": {
+			"name": "mem: memory",
+			"tex": "mem",
+			"meaning": "The list of reflections kept across trials.",
+			"shape": "list of text",
+			"analogy": "The notebook of lessons."
+		},
+		"t": {
+			"name": "t: trial index",
+			"tex": "t",
+			"meaning": "The number of the current trial.",
+			"shape": "integer",
+			"analogy": "Attempt number."
+		},
+		"r": {
+			"name": "r: evaluator signal",
+			"tex": "r",
+			"meaning": "The binary or scalar score for one attempt.",
+			"shape": "number or label",
+			"analogy": "Pass or fail."
+		}
+	},
+	"equations": {
+		"policy": {
+			"number": 1,
+			"caption": "The actor as a policy",
+			"tex": "\\htmlClass{s-pi}{\\pi_{\\theta}}(\\htmlClass{s-a}{a_i} \\mid \\htmlClass{s-s}{s_i})",
+			"plain": "The actor picks each next action from the current state.",
+			"symbols": ["pi", "a", "s"],
+			"inPaper": "The paper writes the actor as a policy with parameters theta, which here are the actor model and the memory. Only the memory changes between trials."
+		},
+		"traj": {
+			"number": 2,
+			"caption": "A trajectory as alternating actions and observations",
+			"tex": "\\htmlClass{s-tau}{\\tau_t} = [\\htmlClass{s-a}{a_0}, \\htmlClass{s-o}{o_0}, \\dots, \\htmlClass{s-a}{a_i}, \\htmlClass{s-o}{o_i}]",
+			"plain": "One attempt is the list of actions and what each one produced, in order.",
+			"symbols": ["tau", "a", "o"],
+			"inPaper": "Defines the record that the evaluator and the reflector both read after each trial."
+		},
+		"reflect": {
+			"number": 3,
+			"caption": "A new reflection after each trial",
+			"tex": "\\htmlClass{s-sr}{sr_t} = \\htmlClass{s-Msr}{M_{sr}}(\\htmlClass{s-tau}{\\tau_t}, \\htmlClass{s-r}{r_t})",
+			"plain": "After each attempt, the reflector writes a note using the attempt record and the score.",
+			"symbols": ["Msr", "tau", "r", "sr"],
+			"inPaper": "The reflector turns the score into words, which is the verbal part of the method. The score here comes from the evaluator."
+		},
+		"memory": {
+			"number": 4,
+			"caption": "Adding a reflection to memory",
+			"tex": "\\htmlClass{s-mem}{mem} \\leftarrow \\htmlClass{s-mem}{mem} \\,\\cup\\, \\{\\htmlClass{s-sr}{sr_t}\\}",
+			"plain": "Each reflection is appended to the memory, and the memory is then used by the actor next time.",
+			"symbols": ["mem", "sr"],
+			"inPaper": "The paper's algorithm appends each reflection to a list. On HotpotQA the list is capped at three experiences."
+		},
+		"stop": {
+			"number": 5,
+			"caption": "When the loop stops",
+			"tex": "\\text{stop when } \\htmlClass{s-Me}{M_e} \\text{ passes, or } \\htmlClass{s-t}{t} \\geq \\text{max trials}",
+			"plain": "The loop ends when the evaluator accepts the attempt, or when the trial limit is reached.",
+			"symbols": ["Me", "t"],
+			"inPaper": "The while loop in the paper's algorithm. The paper also reports results after a fixed number of trials, such as 12 on ALFWorld."
+		}
+	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"Teaching an {{agent}} by {{reward|reward}} usually means many {{trial|trials}} and updating the model's weights, which is slow and expensive for a large {{llm|language model}}."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Agents can learn from trial and error by writing reflections in words, with no weight updates.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract says language agents struggle to learn from trial and error, because traditional {{rl|reinforcement learning}} needs many samples and expensive finetuning. The paper proposes Reflexion, which reinforces an agent through language instead of weights."
+				},
+				{
+					"type": "p",
+					"text": "Reflexion agents reflect on feedback, keep the reflection in an {{episodic|episodic memory}}, and use it in the next trial. The feedback can be a number or free text, and it can come from outside or be simulated."
+				},
+				{
+					"type": "p",
+					"text": "The headline is 91 percent {{pass1|pass@1}} on {{humaneval|HumanEval}}, above {{gpt4|GPT-4}} at 80 percent. The abstract also reports ablations on feedback types and agent types."
+				}
+			]
 		},
 		{
-			"id": "idea",
-			"title": "The idea: learn in words",
-			"paragraphs": [
-				"After a failed {{trial}}, the model reads the task, its own steps and the feedback, and writes a {{reflection}} saying what to change. This is {{verbalrl|verbal reinforcement}}.",
-				"The reflection prompt is simply those three items followed by a request for a plan."
-			],
-			"equation": null,
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Agents built on large language models usually learn only from examples in the prompt, and Reflexion adds a way to learn from past attempts.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The introduction lists recent agents built on large language models, such as {{react|ReAct}}, SayCan, Toolformer, HuggingGPT, generative agents and WebGPT. These agents use the model to write text and actions, and they learn mainly from in-context examples, because {{rl|reinforcement learning}} with {{gradient|gradient}} descent is costly."
+				},
+				{
+					"type": "p",
+					"text": "The paper proposes an alternative called Reflexion, which uses {{verbal|verbal reinforcement}}. It turns binary or scalar feedback from the environment into a text summary, and adds that summary to the context for the next episode. The authors call this a semantic {{gradient|gradient}}, since it points the agent to a concrete change."
+				},
+				{
+					"type": "p",
+					"text": "Writing good reflections is hard. The agent must work out where it went wrong, which is the {{credit|credit assignment}} problem, and then write an actionable insight. The paper explores three ways to get feedback: binary environment feedback, predefined heuristics for common failures, and self-evaluation with a language model."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of a student who gets an exam back with a red mark. The mark alone says little. A note saying the student forgot the sign rule tells the student what to change next time."
+				}
+			]
 		},
 		{
-			"id": "memory",
-			"title": "Remembering lessons",
-			"paragraphs": [
-				"Reflections go into an {{episodicmem|episodic memory}} that is added to the {{prompt}} on the next attempt. Because the prompt is limited, only the most recent few are kept."
-			],
-			"equation": null,
-			"callout": null
+			"id": "related",
+			"title": "Related work",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Earlier work used planning, self-critique and memory, but most of it did not store verbal lessons across trials for a decision agent.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The related work covers language agents that act in environments, self-critique methods that refine an answer, and memory-based agents. The paper places Reflexion between them: it keeps a memory of verbal lessons, and uses the lessons to change the next trial, without training the model."
+				},
+				{
+					"type": "p",
+					"text": "The authors contrast their approach with {{rl|reinforcement learning}} in language settings, which updates weights, and with in-context prompting, which does not learn from its own trials."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "What they found",
-			"paragraphs": [
-				"Success rate is measured as the fraction of tasks solved after each additional trial. Across decision-making, reasoning and coding tasks it climbed with every round of reflection.",
-				"Clear, informative feedback gives the model the most useful lessons."
-			],
-			"equation": null,
-			"callout": null
+			"id": "reflexion",
+			"title": "Reflexion: reinforcement via verbal reflection",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Reflexion has three models, an actor, an evaluator and a self-reflector, that work together in a loop of trials.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper gives a modular formulation with three models. The {{actor|Actor}} writes text and actions. The {{evaluator|Evaluator}} scores what the {{actor|Actor}} produced. The {{reflection|Self-Reflection}} model writes the verbal cues that help the Actor improve."
+				},
+				{
+					"type": "p",
+					"text": "The loop runs as follows. The Actor produces an attempt. The {{evaluator|Evaluator}} scores it. If it fails, the {{reflection|Self-Reflection}} model writes a note, which is appended to the memory. The next attempt uses the memory."
+				}
+			]
 		},
 		{
-			"id": "takeaways",
-			"title": "Takeaways",
-			"paragraphs": [
-				"A model can improve its own behaviour using only text it writes for itself. The method depends on honest feedback and on the model diagnosing its mistakes correctly."
-			],
-			"equation": null,
-			"callout": null
+			"id": "actor",
+			"title": "Actor and trajectories",
+			"ref": "§3 (Actor)",
+			"depth": 2,
+			"simple": "The Actor is prompted to act like a policy, and each attempt is recorded as a trajectory of actions and observations.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{actor|Actor}} is built on a language model prompted to generate the needed text and actions from state observations. The paper treats it like a {{policy|policy}} in traditional {{rl|reinforcement learning}}, sampling an action from the current state."
+				},
+				{
+					"type": "eq",
+					"id": "policy"
+				},
+				{
+					"type": "p",
+					"text": "An attempt produces a {{trajectory|trajectory}}, which is the list of actions and observations from the start. The {{trajectory|trajectory}} is what the {{evaluator|evaluator}} and reflector read."
+				},
+				{
+					"type": "eq",
+					"id": "traj"
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep the trajectory in full when you build a Reflexion agent. A summary that drops observations often removes the details the reflector needs."
+				}
+			]
+		},
+		{
+			"id": "evaluator-reflection",
+			"title": "Evaluator and self-reflection",
+			"ref": "§3 (Evaluator)",
+			"depth": 2,
+			"simple": "The evaluator gives a pass or fail, and the reflector turns that signal and the trajectory into a short note.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{evaluator|Evaluator}} scores the {{trajectory|trajectory}}. Depending on the task it can be an environment check, a {{unit_test|unit test}} run, or a language model judging the output. The score can be binary or scalar, and it can be free text."
+				},
+				{
+					"type": "eq",
+					"id": "reflect"
+				},
+				{
+					"type": "p",
+					"text": "The {{reflection|Self-Reflection}} model writes a note that names the mistake and suggests a change. The paper uses these notes to amplify a binary signal into a plan for the next attempt."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's reflector is itself a language model. A bad reflection, for example one that blames the wrong step, can make the next attempt worse."
+				}
+			]
+		},
+		{
+			"id": "loop",
+			"title": "The reinforcement loop",
+			"ref": "§3 (Loop)",
+			"depth": 2,
+			"simple": "The loop repeats attempts, stores each reflection, and stops once the evaluator passes the attempt or the trial budget runs out.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's algorithm starts by generating an initial {{trajectory|trajectory}}, evaluating it, and writing an initial reflection. The memory starts with that reflection."
+				},
+				{
+					"type": "p",
+					"text": "Then the loop runs while the {{evaluator|evaluator}} has not passed and the trial count is below the maximum. Each pass generates a new trajectory, evaluates it, writes a reflection and appends the reflection to memory."
+				},
+				{
+					"type": "eq",
+					"id": "memory"
+				},
+				{
+					"type": "eq",
+					"id": "stop"
+				},
+				{
+					"type": "example",
+					"title": "A memory cap, by hand (our example)",
+					"steps": [
+						"Suppose the agent writes five reflections, numbered 0 to 4, and the memory keeps only the last three.",
+						"After the fifth trial, the memory holds reflections 2, 3 and 4.",
+						"The paper uses a memory size of three experiences on {{hotpotqa|HotpotQA}}, which is the same kind of cap."
+					]
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The experiments cover decision making in ALFWorld, reasoning on HotpotQA, and programming on HumanEval, MBPP and LeetcodeHard.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests natural-language {{rl|reinforcement learning}} on three areas. Search-based question answering uses {{hotpotqa|HotpotQA}}. Multi-step household tasks use {{alfworld|ALFWorld}}. Code writing uses {{humaneval|HumanEval}}, {{mbpp|MBPP}} and LeetcodeHard, a benchmark the authors introduce."
+				},
+				{
+					"type": "p",
+					"text": "Reflexion improves over strong baselines by 22 percent on {{alfworld|ALFWorld}}, 20 percent on {{hotpotqa|HotpotQA}} and 11 percent on {{humaneval|HumanEval}}, according to the paper's summary."
+				}
+			]
+		},
+		{
+			"id": "alfworld-setup",
+			"title": "ALFWorld setup and self-evaluation",
+			"ref": "§4 (ALFWorld setup)",
+			"depth": 2,
+			"simple": "The ALFWorld agent uses ReAct as its action generator, and it needs its own rule for knowing when an attempt has gone wrong.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{alfworld|ALFWorld}} only signals whether a task is complete. So the paper needs a self-evaluation step to decide when to reflect. It tests two options: natural language classification by a language model, and a hand-written heuristic. The heuristic is simple, and the paper describes it as a check for hallucinated loops and inefficient planning."
+				},
+				{
+					"type": "p",
+					"text": "The heuristic fires when the agent repeats the same action and gets the same response for more than 3 cycles, or when the number of actions in the current environment exceeds 30. In the baseline runs, a suggested reflection is skipped. The environment is reset and a new trial starts. In the Reflexion runs, the agent reflects, updates its memory, resets, and starts again."
+				},
+				{
+					"type": "p",
+					"text": "To avoid prompts that run past the model's window, the memory is truncated to the last 3 self-reflections. The agent also gets two domain-specific few-shot trajectories to avoid syntax errors. The paper says the few-shot examples come from earlier work that used GPT-3."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The cap of 3 is a design choice, not a law. Keeping only the newest notes keeps the prompt short, but an early lesson that is still useful can fall out of memory."
+				}
+			]
+		},
+		{
+			"id": "alfworld",
+			"title": "Sequential decision making: ALFWorld",
+			"ref": "§4 (ALFWorld)",
+			"depth": 2,
+			"simple": "On 134 household tasks, the agent with Reflexion finishes 130 tasks, against fewer for ReAct alone.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{alfworld|ALFWorld}} is a suite of text-based environments based on {{textworld|TextWorld}}. Following earlier work, the paper runs the agent on 134 environments across six task types."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that {{react|ReAct}} with Reflexion completes 130 of the 134 tasks, using a simple heuristic to detect hallucinations and inefficient planning. Reflexion learns to solve more tasks over 12 consecutive trials."
+				},
+				{
+					"type": "p",
+					"text": "{{react|ReAct}} alone stops improving between trials 6 and 7. The paper says the ReAct-only agent converges at a {{hallucination|hallucination}} rate of 22 percent."
+				},
+				{
+					"type": "example",
+					"title": "The completion share, by hand",
+					"steps": [
+						"130 of 134 tasks is about 97.0 percent.",
+						"The other 4 tasks are still unsolved at the end of that run."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's ALFWorld curve is cumulative over trials, and the 130 of 134 figure is the end of that curve. A student should compare the same number of trials before drawing conclusions about the ReAct baseline."
+				}
+			]
+		},
+		{
+			"id": "hotpotqa",
+			"title": "Reasoning: HotpotQA",
+			"ref": "§4 (HotpotQA)",
+			"depth": 2,
+			"simple": "On 100 HotpotQA questions, Reflexion adds information from memory and beats chain-of-thought and ReAct baselines.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To test reasoning, the paper uses Reflexion on top of {{cot|chain-of-thought}} and {{react|ReAct}}. The reasoning-only version uses {{cot|chain-of-thought}} with step-by-step question and answer prompts. The ground truth version gives the agent the supporting context, so that it reasons on correct facts."
+				},
+				{
+					"type": "p",
+					"text": "The agents get binary success signals from exact match grading in the environment. The {{reflection|self-reflection}} step amplifies that binary signal, which the paper describes as similar to the coding case."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the CoT (GT) agent, even with ground-truth context, still cannot infer the correct answer for 39 percent of the questions. It also says Reflexion helps the agent correct its mistakes without the ground truth answer, improving accuracy by 14 percent."
+				},
+				{
+					"type": "p",
+					"text": "The figure caption says the set has 100 questions, and the dataset itself has 113k question-and-answer pairs. The paper's three panels show the Reflexion ReAct run, the Reflexion CoT (GT) run, and the {{episodic|episodic memory}} ablation."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The reflection helps most when the agent has the facts but reasons badly, and less when the facts are missing. This is why the paper also tests search and memory separately."
+				}
+			]
+		},
+		{
+			"id": "hotpot-setup",
+			"title": "HotpotQA setup and prompts",
+			"ref": "§4 (HotpotQA setup)",
+			"depth": 2,
+			"simple": "The HotpotQA agents differ in how many examples they see, and they all use exact match grading as the success signal.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{hotpotqa|HotpotQA}} is a Wikipedia-based dataset with 113k question-and-answer pairs. Each question needs reasoning over several supporting documents. The paper uses a 100-question subset for its experiments."
+				},
+				{
+					"type": "p",
+					"text": "Prompting differs by method. {{cot|Chain-of-thought}} uses 6-shot prompting. {{react|ReAct}} uses 2-shot prompting, and so does the {{reflection|self-reflection}} step. ReAct can retrieve context through a Wikipedia API, while the CoT (GT) version is given the ground truth context directly."
+				},
+				{
+					"type": "p",
+					"text": "Robust grading of free-text answers is hard, so the paper uses exact match against the answer key between trials. That gives a binary success signal, which the self-reflection loop then turns into a written lesson. The memory size is 3 experiences, the same cap used on {{alfworld|ALFWorld}}. Runs use a {{temperature|temperature}} of 0.7."
+				},
+				{
+					"type": "p",
+					"text": "In the Reflexion runs, the agent keeps trying failed questions until it produces 3 consecutive failed attempts on the same question. The baselines (ReAct only, CoT only and CoT (GT) only) do not improve on any task in later trials, which the paper states as a comparison point."
+				}
+			]
+		},
+		{
+			"id": "ablation",
+			"title": "Episodic memory ablation on HotpotQA",
+			"ref": "§4 (EPM ablation)",
+			"depth": 2,
+			"simple": "Self-reflection beats simple episodic memory by 8 points, which the paper uses to argue that reflective notes help more than raw memory.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To isolate the reflective step, the paper runs an ablation with CoT (GT) as the base. The first variant adds {{episodic|episodic memory}} (EPM), which means the most recent {{trajectory|trajectory}} is included in the prompt. The second variant, the full Reflexion agent, adds the standard {{reflection|self-reflection}} step as a final pass."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that self-reflection improves learning by an 8 percent absolute boost over {{episodic|episodic memory}} alone. It reads this as evidence that refinement guided by reflection is more effective than refinement from memory alone."
+				},
+				{
+					"type": "example",
+					"title": "What the ablation compares (our example)",
+					"steps": [
+						"Variant A: the agent sees the last failed trajectory only (EPM).",
+						"Variant B: the agent sees the last failed trajectory and a first-person reflection written from it (Reflexion).",
+						"The paper's gap between B and A is 8 points. Reflection is the only thing that differs."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The 8 point figure comes from one base model and one dataset in the paper. It shows the effect on this setup, not a general rule about memory."
+				}
+			]
+		},
+		{
+			"id": "programming",
+			"title": "Programming",
+			"ref": "§4 (Programming)",
+			"depth": 2,
+			"simple": "On coding benchmarks Reflexion reaches 91 percent pass@1 on HumanEval Python, but it falls below the baseline on MBPP Python.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For coding, the agent writes a function and also writes unit tests. The {{evaluator|evaluator}} runs the tests. A failing test becomes the signal for the reflection. The paper says the programming results are measured with {{pass1|pass at 1}}, so only the first sampled solution counts."
+				},
+				{
+					"type": "table",
+					"caption": "Pass at 1 accuracy in percent, previous state of the art versus Reflexion",
+					"head": ["Benchmark and language", "Previous best", "State of the art", "Reflexion"],
+					"rows": [
+						["HumanEval Python", "65.8 (CodeT with GPT-3.5)", "80.1 (GPT-4)", "91.0"],
+						["HumanEval Rust", "–", "60.0 (GPT-4)", "68.0"],
+						["MBPP Python", "67.7 (CodeT with Codex)", "80.1 (GPT-4)", "77.1"],
+						["MBPP Rust", "–", "70.9 (GPT-4)", "75.4"],
+						["LeetcodeHard Python", "–", "7.5 (GPT-4)", "15.0"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Reading the coding table",
+					"steps": [
+						"{{humaneval|HumanEval}} Python: 91.0 minus 80.1 is a gap of 10.9 points over {{gpt4|GPT-4}}.",
+						"LeetcodeHard: 15.0 divided by 7.5 is exactly 2, so Reflexion doubles the {{gpt4|GPT-4}} score on that set.",
+						"{{mbpp|MBPP}} Python: 77.1 minus 80.1 is minus 3.0, so Reflexion is below GPT-4 there."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's error table shows Reflexion's overall accuracy against the base agent. HumanEval Python moves from 0.80 to 0.91, while {{mbpp|MBPP}} Python moves from 0.80 down to 0.77."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The MBPP Python result is worse than the base agent in the paper's own table. The paper traces this to a false positive rate of 16.3 percent in test execution on MBPP Python, against 1.4 percent on HumanEval Python. Note also that the text gives the HumanEval Python baseline as 82 percent, while the table lists 0.80. The two numbers are close, but they are not the same, and the source does not explain the gap."
+				}
+			]
+		},
+		{
+			"id": "programming-tests",
+			"title": "Self-generated unit tests",
+			"ref": "§4 (Programming tests)",
+			"depth": 2,
+			"simple": "The coding agent writes its own test suite, filters it for valid syntax, and runs it as the evaluator, which is what makes pass at 1 reportable.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Code gives a stronger self-evaluation signal than most tasks, because the agent can run tests. The paper generates a test suite with {{cot|chain-of-thought}} prompting. Each proposed test is checked by trying to build a valid {{ast|abstract syntax tree}} ({{ast|AST}}), so only syntactically valid tests are kept."
+				},
+				{
+					"type": "p",
+					"text": "The paper then samples up to 6 unit tests from the collection to form the suite. Aside from this suite, the learning loop is the same as in the reasoning and decision-making agents, with a memory limit of 1 experience."
+				},
+				{
+					"type": "p",
+					"text": "Rust results use {{multipl|MultiPL-E}}, a collection of small compilers that translates Python benchmark questions into 18 other languages. The Rust experiments show that the method is not tied to one language, and that it works for a compiled language too."
+				},
+				{
+					"type": "p",
+					"text": "The new benchmark, LeetcodeHardGym, has 40 Leetcode hard-rated questions released after October 8, 2022. That date is the pre-training cutoff of {{gpt4|GPT-4}}, so the paper reduces the chance that the model has already seen the problems."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A wrong test that fails a correct solution is a false negative, and the agent can use that failure to fix the test. A wrong test that passes a wrong solution is a false positive, and the agent then stops too early. The paper says false negatives are the safer error."
+				}
+			]
+		},
+		{
+			"id": "programming-ablation",
+			"title": "Programming ablation on Rust",
+			"ref": "§4 (Programming ablation)",
+			"depth": 2,
+			"simple": "Removing either test generation or self-reflection hurts or fails to help, which shows the two steps need each other.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The ablation uses {{gpt4|GPT-4}} on the 50 hardest {{humaneval|HumanEval}} problems translated to Rust. The Rust compiler gives verbose error logs and debugging hints, which makes it a useful test bed for removing parts of the method."
+				},
+				{
+					"type": "table",
+					"caption": "Pass at 1 accuracy on Rust HumanEval, ablation with GPT-4",
+					"head": ["Approach", "Test generation", "Self-reflection", "Pass at 1"],
+					"rows": [
+						["Base model", "no", "no", "0.60"],
+						["Test generation omitted", "no", "yes", "0.52"],
+						["Self-reflection omitted", "yes", "no", "0.60"],
+						["Reflexion", "yes", "yes", "0.68"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Without test generation, the agent must keep editing even after the implementation is right, because it cannot check. The paper reports 52 percent, below the 60 percent baseline. Without the natural language explanation after failed tests, performance does not improve over the baseline."
+				},
+				{
+					"type": "example",
+					"title": "The gaps in the ablation, by hand",
+					"steps": [
+						"Full Reflexion minus base: 0.68 minus 0.60 is 0.08.",
+						"Full Reflexion minus the no-test variant: 0.68 minus 0.52 is 0.16.",
+						"{{reflection|Self-reflection}} omitted matches the base, so its gain over base is 0.00 on this table."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "This ablation is on 50 problems, so each problem moves the score by 2 points. A one-problem swing changes the ranking of the variants a lot."
+				}
+			]
+		},
+		{
+			"id": "webshop",
+			"title": "A limit: WebShop",
+			"ref": "§5 (WebShop)",
+			"depth": 2,
+			"simple": "On WebShop, Reflexion did not help, and the paper stopped the runs after four trials.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The limitations section says Reflexion struggles to escape local minima that need very creative behaviour. The paper tests this on {{webshop|WebShop}}, a web benchmark where the agent must search an e-commerce site and buy a product that matches a customer request."
+				},
+				{
+					"type": "p",
+					"text": "The paper runs a two-shot {{react|ReAct}} plus Reflexion agent on 100 environments. After four trials, the runs are stopped because the agent shows no sign of improvement. The self-reflections are also not helpful or intuitive, so the paper concludes that Reflexion cannot solve tasks that need a lot of diversity and exploration."
+				},
+				{
+					"type": "p",
+					"text": "The authors contrast {{webshop|WebShop}} with {{alfworld|ALFWorld}}, where the permitted actions appear in the observations, and with {{hotpotqa|HotpotQA}}, where the search space of Wikipedia is more diverse. Ambiguous product search is a common problem in e-commerce search, which is why the paper calls WebShop a hard case."
+				}
+			]
+		},
+		{
+			"id": "limitations",
+			"title": "Limitations",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Reflexion depends on the quality of the evaluator and the reflections, and it needs a trial budget that costs time.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper calls Reflexion an optimization technique that uses language for {{policy|policy}} optimization, which can still settle in poor local solutions. Its memory is a sliding window with a maximum size, and the authors suggest that richer stores such as vector databases could help. For code, test-driven checks are hard to specify when functions are non-deterministic, call external APIs, depend on hardware, or run concurrently."
+				}
+			]
+		},
+		{
+			"id": "broader",
+			"title": "Broader impact",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper briefly discusses the risks of autonomous agents that learn from their own feedback.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The broader impact section says that agents which interact with the Internet, software and people can be misused, and that safety and ethics need more work. It also argues that {{verbal|verbal reinforcement}} may make agents easier to interpret and diagnose than black-box policies, and gives tool use as an example."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Verbal reflection and episodic memory give language agents a cheap way to learn from failed attempts.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The conclusion says {{verbal|verbal reinforcement}} is a flexible way to improve agents across decision making, reasoning and programming, without updating {{weights|model weights}}."
+				}
+			]
+		},
+		{
+			"id": "additional-models",
+			"title": "Results with other models",
+			"ref": "Appendix A",
+			"depth": 2,
+			"simple": "Reflexion helps more with stronger models, and a small model shows no gain on HumanEval Python.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix investigates how trial-and-error works with models of different strengths. The paper's finding is that the ability to specify self-corrections seems to be an emergent quality of stronger, larger models."
+				},
+				{
+					"type": "table",
+					"caption": "Pass at 1 on HotpotQA with other models (100 questions)",
+					"head": ["Model", "Baseline", "Reflexion"],
+					"rows": [
+						["CoT (GT) with text-davinci-003", "0.60", "0.77"],
+						["CoT (GT) with gpt-3.5-turbo", "0.57", "0.71"],
+						["CoT (GT) with gpt-4", "0.68", "0.80"],
+						["ReAct with text-davinci-003", "0.30", "0.55"],
+						["ReAct with gpt-3.5-turbo", "0.26", "0.38"],
+						["ReAct with gpt-4", "0.39", "0.51"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gains from reflection, by hand",
+					"steps": [
+						"CoT (GT) with {{gpt4|gpt-4}}: 0.80 minus 0.68 is 0.12.",
+						"{{react|ReAct}} with text-davinci-003: 0.55 minus 0.30 is 0.25, the largest gain in the table.",
+						"ReAct with gpt-3.5-turbo: 0.38 minus 0.26 is 0.12."
+					]
+				},
+				{
+					"type": "p",
+					"text": "A smaller open model, starchat-beta, is tested on {{humaneval|HumanEval}} Python. Its baseline and Reflexion scores are both 0.26 over 8 trials, so the appendix reports no gain at that size. The standard deviation is 0.00481 for the baseline and 0.00305 for Reflexion."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table shows that the gain depends on the model. It does not show that a small model can never benefit, because the paper tests only one small model on one task."
+				}
+			]
+		},
+		{
+			"id": "appendix",
+			"title": "Appendix: prompts and extra models",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "The appendix gives the actor, reflector and example prompts, and extra results with other models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix contains the exact prompts for the {{actor|actor}}, the {{reflection|self-reflection}} step and the test generation step. It also includes ablation prompts, such as a Reflexion run without self-reflection and a run without test generation. A further section reports results with additional models."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The Reflexion loop in steps, from first attempt to a memory of lessons.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the loop step by step."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Run the {{actor|actor}} on the task to produce a {{trajectory|trajectory}}.",
+						"Score the trajectory with the {{evaluator|evaluator}}. If it passes, stop.",
+						"If it fails, ask the {{reflection|self-reflection}} model for a short note based on the trajectory and the score.",
+						"Append the note to memory. Keep only the most recent notes if there is a cap.",
+						"Start a new trial with the memory in the prompt, and repeat until pass or until the trial limit."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Nothing in the model changes. The only thing that grows is the memory, which is why the method is cheap to run."
+				}
+			]
 		}
 	]
 }

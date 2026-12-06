@@ -1,132 +1,778 @@
 {
-	"readMinutes": 14,
+	"readMinutes": 20,
 	"level": "Beginner",
-	"summary": "Showing a large model worked examples with their reasoning steps unlocks multi-step problem solving.",
-	"problem": "Large models still fail at arithmetic and logic when answering directly.",
-	"idea": "Put step-by-step reasoning in the few-shot examples.",
-	"result": "Large jumps on math word problems, with no training.",
+	"summary": "Shows that adding a few worked examples with written step-by-step reasoning lets large language models solve hard arithmetic, commonsense and symbolic puzzles that plain prompting fails on.",
+	"problem": "Plain few-shot prompting, where the model sees only question and answer pairs, does poorly on multi-step reasoning, and adding more model size alone does not fix it.",
+	"idea": "Put a chain of thought, a short list of intermediate reasoning steps, into each example in the prompt, so the model writes its own steps before its final answer.",
+	"result": "With eight worked examples, PaLM 540B raises GSM8K math accuracy from 17.9 percent to 56.9 percent and reaches a new state of the art on that benchmark.",
 	"prerequisites": [
 		{
-			"id": "fewshot",
+			"id": "fewshot_prereq",
 			"title": "Few-shot prompting",
-			"revision": "A handful of example inputs and outputs in the prompt shows the model the task. No weights change."
+			"revision": "A model is shown a few input and output pairs inside the prompt. It then answers a new input in the same pattern, without any weight updates.",
+			"context": null,
+			"sectionId": "chain-of-thought"
 		},
 		{
-			"id": "scale",
+			"id": "scale_prereq",
 			"title": "Model scale",
-			"revision": "Bigger models often gain abilities that smaller ones lack. Some behaviours only appear past a size threshold."
+			"revision": "Bigger language models have more parameters and usually do better on many tasks. The paper finds that some abilities only show up above a certain size.",
+			"context": null,
+			"sectionId": "arithmetic-results"
 		},
 		{
-			"id": "wordprob",
-			"title": "Math word problems",
-			"revision": "Short stories that hide a calculation. Solving them needs several small steps, not one jump."
+			"id": "greedy_prereq",
+			"title": "Greedy decoding",
+			"revision": "The model picks the most likely next word at each step. This is simple and fast, but it commits to one path with no backtracking.",
+			"context": null,
+			"sectionId": "arithmetic-setup"
 		},
 		{
-			"id": "parsing",
-			"title": "Text parsing",
-			"revision": "Pulling a specific piece, such as a final number, out of longer generated text."
+			"id": "arith_prereq",
+			"title": "Arithmetic word problems",
+			"revision": "A word problem describes a situation in text, and the solver must find the numbers and operations. These are a common test of multi-step reasoning.",
+			"context": null,
+			"sectionId": "introduction"
 		}
 	],
 	"glossary": {
 		"llm": {
-			"term": "Language model",
-			"abbr": null,
-			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
-			"why": null
-		},
-		"prompt": {
-			"term": "Prompt",
-			"abbr": null,
-			"definition": "The text given to a language model to steer what it writes next.",
-			"why": null
-		},
-		"cot": {
-			"term": "Chain of thought",
-			"abbr": null,
-			"definition": "A series of intermediate reasoning steps written out before the final answer.",
-			"why": "The paper's central prompt ingredient."
+			"term": "Large language model",
+			"abbr": "LLM",
+			"definition": "A neural network trained on very large amounts of text to predict the next word. Large ones can follow patterns shown in the prompt.",
+			"why": "Every experiment in the paper uses one of these."
 		},
 		"fewshot": {
 			"term": "Few-shot prompting",
+			"abbr": "Few-shot",
+			"definition": "Putting a handful of solved examples in the prompt, with no weight updates, then asking the model to solve a new input in the same style.",
+			"why": "The paper compares two kinds of few-shot prompt."
+		},
+		"cot": {
+			"term": "Chain of thought",
+			"abbr": "CoT",
+			"definition": "A series of short natural-language steps that lead from the question to the answer.",
+			"why": "The central object of the paper."
+		},
+		"standard": {
+			"term": "Standard prompting",
 			"abbr": null,
-			"definition": "Putting a few solved examples in the prompt so the model copies the pattern.",
-			"why": null
+			"definition": "A few-shot prompt whose examples show only the question and the final answer.",
+			"why": "The baseline the paper beats."
+		},
+		"exemplar": {
+			"term": "Exemplar",
+			"abbr": null,
+			"definition": "One worked example inside the prompt, with an input and an output, and in this paper also a chain of thought.",
+			"why": "The paper uses 8 exemplars for most math tasks."
+		},
+		"scale": {
+			"term": "Model scale",
+			"abbr": null,
+			"definition": "How big a model is, usually counted in parameters, the adjustable numbers inside the network.",
+			"why": "The paper finds the gains appear only around 100 billion parameters."
 		},
 		"emergent": {
 			"term": "Emergent ability",
 			"abbr": null,
-			"definition": "A skill that is nearly absent in small models and appears once the model is large enough.",
-			"why": "Reasoning by chain of thought shows up only at large scale."
-		},
-		"gsm8k": {
-			"term": "GSM8K",
-			"abbr": "Grade School Math 8K",
-			"definition": "About eight thousand grade-school math word problems. A standard test of multi-step arithmetic.",
-			"why": null
+			"definition": "A skill that is absent in small models and appears suddenly once the model is large enough.",
+			"why": "The paper's word for chain-of-thought reasoning."
 		},
 		"greedy": {
 			"term": "Greedy decoding",
 			"abbr": null,
-			"definition": "Always choosing the single most likely next word, with no randomness.",
-			"why": null
+			"definition": "Always choosing the single most likely next token.",
+			"why": "The sampling method used for most runs."
 		},
-		"gold": {
-			"term": "Gold answer",
+		"gsm8k": {
+			"term": "GSM8K",
+			"abbr": "GSM8K",
+			"definition": "A benchmark of grade-school math word problems that need several steps.",
+			"why": "The main arithmetic benchmark in the paper."
+		},
+		"svamp": {
+			"term": "SVAMP",
 			"abbr": null,
-			"definition": "The known correct answer used to grade a prediction.",
-			"why": null
+			"definition": "A math word problem benchmark with varied problem structures.",
+			"why": "One of five arithmetic benchmarks."
+		},
+		"aqua": {
+			"term": "AQuA",
+			"abbr": null,
+			"definition": "A multiple-choice algebraic word problem benchmark.",
+			"why": "Uses four exemplars from the training set, not eight."
+		},
+		"strategyqa": {
+			"term": "StrategyQA",
+			"abbr": null,
+			"definition": "A yes or no question set where the answer needs a multi-step strategy.",
+			"why": "One of the commonsense benchmarks."
+		},
+		"palm": {
+			"term": "PaLM",
+			"abbr": "Pathways Language Model",
+			"definition": "A large language model from Google with models of 8 billion, 62 billion and 540 billion parameters.",
+			"why": "The main model in the paper."
+		},
+		"gpt3": {
+			"term": "GPT-3",
+			"abbr": "GPT-3",
+			"definition": "A large language model from OpenAI. The paper uses four text models, from 350 million to 175 billion parameters.",
+			"why": "Used as the second model family."
+		},
+		"lamda": {
+			"term": "LaMDA",
+			"abbr": null,
+			"definition": "A dialogue-focused language model from Google, with sizes up to 137 billion parameters.",
+			"why": "The third model family, used with five random seeds."
+		},
+		"codex": {
+			"term": "Codex",
+			"abbr": null,
+			"definition": "A code-trained language model from OpenAI, used in the paper's largest comparison.",
+			"why": "Gives the highest chain-of-thought result on GSM8K in the table."
+		},
+		"verifier": {
+			"term": "Verifier",
+			"abbr": null,
+			"definition": "A separate model that checks candidate answers, used in earlier work on GSM8K.",
+			"why": "The paper says eight exemplars with PaLM beat a finetuned GPT-3 that used a verifier."
+		},
+		"finetune": {
+			"term": "Finetuning",
+			"abbr": null,
+			"definition": "Updating a pretrained model's weights on labelled examples for one task.",
+			"why": "Prior work on this topic needed a large finetuning set, which the paper avoids."
+		},
+		"symbolic": {
+			"term": "Symbolic reasoning",
+			"abbr": null,
+			"definition": "Working with abstract symbols and rules rather than everyday meaning.",
+			"why": "The third task family of the paper."
+		},
+		"ood": {
+			"term": "Out-of-domain",
+			"abbr": "OOD",
+			"definition": "Test examples that differ from the training or exemplar examples, here in the number of steps.",
+			"why": "Used to test length generalization."
+		},
+		"ablation": {
+			"term": "Ablation",
+			"abbr": null,
+			"definition": "A test where one part of a method is removed or changed, to see whether that part matters.",
+			"why": "The paper uses ablations to test why chain of thought helps."
+		},
+		"robust": {
+			"term": "Robustness",
+			"abbr": null,
+			"definition": "How well results hold when the prompt changes, such as a different annotator or different exemplars.",
+			"why": "The paper tests several robustness variations."
+		},
+		"rationale": {
+			"term": "Rationale",
+			"abbr": null,
+			"definition": "An explanation that leads to an answer, written in natural language.",
+			"why": "Earlier work trained models on rationales, which is costly."
 		}
 	},
-	"symbols": {},
-	"equations": {},
+	"symbols": {
+		"x": {
+			"name": "x: input",
+			"tex": "x",
+			"meaning": "The question or input shown to the model.",
+			"shape": "text",
+			"analogy": "The question on the test paper."
+		},
+		"c": {
+			"name": "c: chain of thought",
+			"tex": "c",
+			"meaning": "The list of intermediate reasoning steps written before the answer.",
+			"shape": "text",
+			"analogy": "The working you show under a maths problem."
+		},
+		"y": {
+			"name": "y: output",
+			"tex": "y",
+			"meaning": "The final answer.",
+			"shape": "text",
+			"analogy": "The number at the end of the working."
+		},
+		"tr": {
+			"name": "T: triple",
+			"tex": "T",
+			"meaning": "One example in the prompt, as an input, a chain of thought and an output.",
+			"shape": "tuple of three",
+			"analogy": "One fully worked exercise from a textbook."
+		},
+		"k": {
+			"name": "k: number of exemplars",
+			"tex": "k",
+			"meaning": "How many worked examples are placed in the prompt.",
+			"shape": "integer",
+			"analogy": "How many solved problems you read before attempting your own."
+		},
+		"p": {
+			"name": "p: model probability",
+			"tex": "p",
+			"meaning": "The probability the model assigns to a sequence of words.",
+			"shape": "number between 0 and 1",
+			"analogy": "How likely the model thinks a sentence is."
+		}
+	},
+	"equations": {
+		"triple": {
+			"number": 1,
+			"caption": "A chain-of-thought exemplar as a triple",
+			"tex": "\\htmlClass{s-tr}{T} = \\big\\langle \\htmlClass{s-x}{x},\\; \\htmlClass{s-c}{c},\\; \\htmlClass{s-y}{y} \\big\\rangle",
+			"plain": "Each example is the question, then the working, then the answer, written in that order.",
+			"symbols": ["tr", "x", "c", "y"],
+			"inPaper": "The paper defines chain-of-thought prompting as a prompt built from triples in this form. The only change from standard prompting is the middle slot."
+		},
+		"prompt": {
+			"number": 2,
+			"caption": "The few-shot prompt",
+			"tex": "P = \\big(\\htmlClass{s-tr}{T}_1, \\dots, \\htmlClass{s-tr}{T}_{\\htmlClass{s-k}{k}}, \\htmlClass{s-x}{x}_{\\text{test}}\\big)",
+			"plain": "The prompt is a list of worked examples followed by the new question, and the model continues the list.",
+			"symbols": ["tr", "k", "x"],
+			"inPaper": "The model is asked to produce the chain and then the answer after the last input. The paper uses 8 such exemplars for most arithmetic tasks."
+		},
+		"greedy": {
+			"number": 3,
+			"caption": "Choosing the next word with greedy decoding",
+			"tex": "w_t = \\arg\\max_{w}\\; \\htmlClass{s-p}{p}\\big(w \\mid \\htmlClass{s-x}{x}, \\htmlClass{s-c}{c}_{<t}\\big)",
+			"plain": "At each step the model takes the single most likely next word, given the input and the text so far.",
+			"symbols": ["p", "x", "c"],
+			"inPaper": "This is the decoding rule used for the main results. The paper notes that sampling many chains and taking a majority vote was left to follow-up work."
+		}
+	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"Simply making a {{llm|language model}} bigger did not fix multi-step tasks such as math word problems. Asked for an answer straight away, even large models often guess wrongly."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Adding written reasoning steps to the examples in a prompt unlocks multi-step reasoning in large models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract makes three points. Generating a {{cot|chain of thought}}, a series of intermediate reasoning steps, improves complex reasoning. This ability appears naturally in sufficiently large models, when they are shown a few examples. And the effect is large on arithmetic, commonsense and symbolic tasks across three model families."
+				},
+				{
+					"type": "p",
+					"text": "The headline result is that eight chain-of-thought examples with {{palm|PaLM}} 540B reach state-of-the-art accuracy on {{gsm8k|GSM8K}}, a benchmark of math word problems. The abstract says this beats a finetuned {{gpt3|GPT-3}} that used a {{verifier|verifier}}."
+				}
+			]
 		},
 		{
-			"id": "idea",
-			"title": "The idea: show your working",
-			"paragraphs": [
-				"In {{fewshot}} prompting, each example normally pairs a question with an answer. Here each example also includes the reasoning in between, a {{cot|chain of thought}}.",
-				"Imitating that style, the model writes its own steps for a new question and usually lands on a better answer."
-			],
-			"equation": null,
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Plain prompting does not fix reasoning, and training on written reasoning is costly, so the paper combines the two ideas.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The introduction names two ideas. Reasoning improves when models write natural-language rationales. And large language models can learn a task from a few examples in the prompt, without {{finetune|finetuning}}. Both ideas have limits. {{rationale|Rationale}} training needs many high-quality written rationales, which is hard to produce. Plain {{fewshot|few-shot prompting}} works poorly on reasoning and does not improve much with scale."
+				},
+				{
+					"type": "p",
+					"text": "The paper combines the two. Each prompt example is a triple: input, {{cot|chain of thought}} and output. The model is then asked to produce the chain and the answer for a new input."
+				},
+				{
+					"type": "p",
+					"text": "The authors test on arithmetic, commonsense and {{symbolic|symbolic reasoning}}. On {{gsm8k|GSM8K}}, chain-of-thought prompting with {{palm|PaLM}} 540B beats {{standard|standard prompting}} by a large margin and reaches a new state of the art. The paper stresses that prompting needs no large training set and lets one model checkpoint do many tasks."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of a student who writes out the working on a maths test. The working does not make the student smarter, but it makes it much less likely they skip a step."
+				}
+			]
 		},
 		{
-			"id": "answers",
-			"title": "Reading the answer back",
-			"paragraphs": [
-				"Examples end with a fixed phrase such as The answer is, so a program can take the text after the last such phrase as the final answer.",
-				"To score it, the extracted value is compared with the {{gold}} after normalising things like thousands separators, so 1,000 equals 1000."
-			],
-			"equation": null,
-			"callout": null
+			"id": "chain-of-thought",
+			"title": "Chain-of-thought prompting",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "A chain of thought is a list of steps that leads to the answer, and the paper argues four benefits follow from it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "People solve a multi-step problem by splitting it into steps and solving each one. The paper's example is a sentence in which Jane gives away flowers in two steps, and each step is written before the final answer."
+				},
+				{
+					"type": "p",
+					"text": "The goal is to make a language model write a similar chain. The paper says sufficiently large models can do this when the few-shot examples show the chain."
+				},
+				{
+					"type": "eq",
+					"id": "triple"
+				},
+				{
+					"type": "p",
+					"text": "The paper lists four properties of chain-of-thought prompting. It lets a model split a multi-step problem, so extra computation can go into harder problems. It gives an interpretable window into the model's behaviour, which helps debugging. It applies to arithmetic, commonsense and symbolic tasks, and in principle to any task humans can solve in language. And it works with off-the-shelf models, with no new training."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says a {{cot|chain of thought}} is interpretable, but it also says that fully characterizing a model's computations remains an open question. A written chain is a window, not proof of how the model reached its answer."
+				},
+				{
+					"type": "eq",
+					"id": "prompt"
+				},
+				{
+					"type": "p",
+					"text": "In the prompt, the examples come first and the new question comes last. The model is then asked to continue the text, which includes writing its own chain before the final answer."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "What they found",
-			"paragraphs": [
-				"Using {{greedy|greedy decoding}}, chain-of-thought prompting sharply improved results on {{gsm8k}} and on commonsense and symbolic tasks for the largest models.",
-				"The gain is an {{emergent|emergent ability}}: small models gain little or get worse."
-			],
-			"equation": null,
-			"callout": null
+			"id": "arithmetic",
+			"title": "Arithmetic reasoning",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "On math word problems the paper's chain-of-thought prompts beat standard prompts, and the gains grow with model size.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper begins with math word problems, which are simple for people but hard for language models. Chain-of-thought prompting with the 540-billion-parameter model performs close to task-specific finetuned models on several tasks, and reaches a new state of the art on {{gsm8k|GSM8K}}."
+				}
+			]
 		},
 		{
-			"id": "takeaways",
-			"title": "Takeaways",
-			"paragraphs": [
-				"Part of a model's reasoning power sits unused until the {{prompt}} asks for it. The intermediate text also makes answers easier to inspect, though it does not prove the reasoning is faithful."
-			],
-			"equation": null,
-			"callout": null
+			"id": "arithmetic-setup",
+			"title": "Experimental setup",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "Five math benchmarks, five model families, and eight hand-written examples used for almost every task.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The five math benchmarks are {{gsm8k|GSM8K}}, {{svamp|SVAMP}}, ASDiv, {{aqua|AQuA}} and MAWPS. {{gsm8k|GSM8K}} is the hardest, and {{aqua|AQuA}} is the only multiple-choice one."
+				},
+				{
+					"type": "p",
+					"text": "The standard baseline shows question and answer pairs with no reasoning. The chain-of-thought method adds a {{cot|chain of thought}} to each example. The authors wrote eight examples with chains for the prompt, and used the same eight for every benchmark except AQuA, which used four examples from the training set."
+				},
+				{
+					"type": "p",
+					"text": "The paper says these exemplars were not tuned by prompt engineering. {{robust|Robustness}} tests later show how sensitive the results are to the exemplars."
+				},
+				{
+					"type": "p",
+					"text": "The models are {{gpt3|GPT-3}}, {{lamda|LaMDA}}, {{palm|PaLM}}, UL2 20B and {{codex|Codex}}. {{gpt3|GPT-3}} text models stand in for InstructGPT sizes of 350 million, 1.3 billion, 6.7 billion and 175 billion parameters. {{lamda|LaMDA}} runs from 422 million to 137 billion. {{palm|PaLM}} runs at 8, 62 and 540 billion."
+				},
+				{
+					"type": "p",
+					"text": "Most runs use {{greedy|greedy decoding}}. For LaMDA the paper averages five random orders of the exemplars, and for other models it uses one order, because LaMDA showed little variance across seeds."
+				},
+				{
+					"type": "eq",
+					"id": "greedy"
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you reproduce the setup, keep the {{exemplar|exemplar}} order fixed for each model, or report the spread across orders as the paper does for LaMDA."
+				}
+			]
+		},
+		{
+			"id": "arithmetic-results",
+			"title": "Results",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Chain of thought helps only in large models, and with PaLM 540B it gives gains on all five math benchmarks, smallest on ASDiv.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper gives three takeaways. First, chain-of-thought prompting is an {{emergent|emergent ability}} of {{scale|model scale}}. It does not help small models, and only helps once models reach about 100 billion parameters. The authors say smaller models wrote fluent but illogical chains, and so did worse than {{standard|standard prompting}}."
+				},
+				{
+					"type": "table",
+					"caption": "Accuracy in percent for PaLM 540B, standard versus chain of thought",
+					"head": ["Prompting", "GSM8K", "SVAMP", "ASDiv", "AQuA", "MAWPS"],
+					"rows": [
+						["Standard", "17.9", "69.4", "72.1", "25.2", "79.2"],
+						["Chain of thought", "56.9", "79.0", "73.9", "35.8", "93.3"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Working out the PaLM gains",
+					"steps": [
+						"{{gsm8k|GSM8K}}: 56.9 minus 17.9 gives a gain of 39.0 points, which matches the paper's +39.0.",
+						"{{svamp|SVAMP}}: 79.0 minus 69.4 gives 9.6 points, which matches the paper's +9.6.",
+						"MAWPS: 93.3 minus 79.2 gives 14.1 points. {{aqua|AQuA}}: 35.8 minus 25.2 gives 10.6 points. ASDiv gains only 1.8 points, from 72.1 to 73.9."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says that on {{svamp|SVAMP}}, MAWPS and GSM8K, {{palm|PaLM}} with {{cot|chain of thought}} reaches a new state of the art. On AQuA and ASDiv it comes within 2 percent of the best published result."
+				},
+				{
+					"type": "p",
+					"text": "A second table in the paper shows the same effect across models. For GSM8K, the {{codex|Codex}} model moves from 19.7 to 63.1 with chains, {{gpt3|GPT-3}} 175B from 15.6 to 46.9, and {{lamda|LaMDA}} 137B from 6.5 to 14.3. The gains are smaller for the smaller models, which fits the emergence claim."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The gains in the tables are for specific models and benchmarks. A reader should not assume that a small open model will show the same jump without testing it first."
+				}
+			]
+		},
+		{
+			"id": "scale-emergence",
+			"title": "Model scale and emergence",
+			"ref": "§3 (Scale)",
+			"depth": 2,
+			"simple": "Chain-of-thought only helps once the model is large, around 100 billion parameters, and smaller models write fluent but wrong chains.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The results show that chain-of-thought prompting is an {{emergent|emergent ability}} of {{scale|model scale}}. Below roughly 100 billion parameters it does not help, and only larger models gain from it."
+				},
+				{
+					"type": "p",
+					"text": "The authors looked at the smaller models by hand. They produced fluent chains of thought that were illogical, and these led to lower accuracy than plain {{standard|standard prompting}}. So the chain itself is not free: it must be logically sound to help."
+				},
+				{
+					"type": "p",
+					"text": "The discussion returns to scale and asks how far reasoning can keep improving with more parameters. The paper does not answer this question, and it is one of the open points it leaves for later work."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A small model can copy the shape of a worked solution without doing the reasoning. The larger model is the one that can keep the steps consistent, and that is why the same prompt works only at scale."
+				}
+			]
+		},
+		{
+			"id": "error-analysis",
+			"title": "Error analysis on wrong answers",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "The authors sampled 50 wrong GSM8K answers and sorted them by the one change that would have made each chain correct.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To see how the model fails, the paper manually analyses 50 randomly sampled incorrect outputs of {{lamda|LaMDA}} 137B on {{gsm8k|GSM8K}}. Categorising these is not simple, so the authors group each error by the change that would make the chain correct."
+				},
+				{
+					"type": "p",
+					"text": "Three classes cover many of the failures. In the first, the chain is correct except for a calculator error, so an external calculator would fix it. In the second, the numbers are mapped to the wrong symbols, for example multiplying the wrong quantity. In the third, one reasoning step is missing."
+				},
+				{
+					"type": "example",
+					"title": "Counting the error classes, by hand (our example)",
+					"steps": [
+						"8 percent of 50 samples is 4 answers, which are right except for a calculator slip.",
+						"16 percent of 50 is 8 answers, with a symbol mapping error only.",
+						"34 percent of 50 is 17 answers that have calculator errors together with other errors.",
+						"These groups overlap with the others, so you should not add them up into a single error rate."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's categories show where the model is weak, but a single example can fall into more than one class. Read the percentages as shares of the sample, not as a full breakdown."
+				}
+			]
+		},
+		{
+			"id": "error-examples",
+			"title": "Worked error examples",
+			"ref": "§3.3 (Examples)",
+			"depth": 2,
+			"simple": "The paper's three example failures show how each error class looks in a real chain.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first example is a calculator error. The question asks for the total thorns on 3 rose bushes, each with 25 roses, and each rose with 8 thorns. The correct product is 3 times 25 times 8, which is 600. The model's chain writes that product and reports 300, so the setup is right but the arithmetic is wrong."
+				},
+				{
+					"type": "p",
+					"text": "The second example is a symbol mapping error. Jill is paid 20 dollars per hour to teach and 30 dollars per hour to coach. She teaches 35 hours and coaches 15 hours a week, for 50 weeks. The model multiplies 15 by 30, when the coaching hours should be multiplied by the 50 weeks."
+				},
+				{
+					"type": "p",
+					"text": "The third example is a missing step. A first recipe has 20 instructions and the second has twice as many. The model finds the second as 40 but does not add the two to get the total, so the answer is incomplete."
+				},
+				{
+					"type": "example",
+					"title": "Checking the arithmetic by hand",
+					"steps": [
+						"Thorns: 3 times 25 is 75, and 75 times 8 is 600, not 300.",
+						"Missing step: 20 plus 40 is 60 instructions in total."
+					]
+				}
+			]
+		},
+		{
+			"id": "commonsense",
+			"title": "Commonsense reasoning",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Chain of thought also helps on questions about everyday knowledge and sports plausibility, where PaLM beats the prior best.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests commonsense reasoning on CommonsenseQA, {{strategyqa|StrategyQA}}, two BIG-bench sets called Date Understanding and Sports Understanding, and a robotics set called SayCan. For {{strategyqa|StrategyQA}} and CommonsenseQA the authors wrote chains by hand for the few-shot examples."
+				},
+				{
+					"type": "p",
+					"text": "StrategyQA asks questions that need a multi-step strategy. Sports Understanding asks whether a sentence about sports is plausible."
+				},
+				{
+					"type": "example",
+					"title": "Working out the commonsense gains",
+					"steps": [
+						"StrategyQA: {{palm|PaLM}} 540B with {{cot|chain of thought}} scores 75.6 percent, and the prior best was 69.4 percent, so the gain is 6.2 points.",
+						"Sports: PaLM 540B scores 95.4 percent, and the paper says an unaided sports enthusiast scores 84 percent, a gap of 11.4 points."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says the sports result beats an unaided sports enthusiast, which is a comparison with one human baseline. It is not a claim about the best possible human performance."
+				}
+			]
+		},
+		{
+			"id": "symbolic",
+			"title": "Symbolic reasoning",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Two toy tasks test whether chains generalize to longer inputs than the examples, and standard prompting fails on the longer ones.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses two symbolic tasks. Last letter concatenation asks for the last letters of the words in a name, so Amy Brown becomes yn. Coin flip asks whether a coin is still heads up after some people flip it and some do not."
+				},
+				{
+					"type": "example",
+					"title": "Last letter concatenation, our small example",
+					"steps": [
+						"Take the name Amy Brown. The last letter of Amy is y, and the last letter of Brown is n.",
+						"Concatenate them in order to get yn, which is the answer the paper's example uses."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Each task has an in-domain test set with the same number of steps as the exemplars, and an {{ood|out-of-domain}} set with more steps. The model sees exemplars with two-word names, and is tested on names with three and four words."
+				},
+				{
+					"type": "p",
+					"text": "With {{palm|PaLM}} 540B, chain-of-thought prompting gives almost 100 percent solve rates on the in-domain sets. The paper notes that {{standard|standard prompting}} already solves coin flip with PaLM 540B, but not with {{lamda|LaMDA}} 137B."
+				},
+				{
+					"type": "p",
+					"text": "On the {{ood|out-of-domain}} sets, {{standard|standard prompting}} fails for both tasks. Chain-of-thought prompting gives upward scaling curves, which means accuracy rises with model size, though it stays below the in-domain numbers. The paper calls this length generalization."
+				},
+				{
+					"type": "example",
+					"title": "Coin flip, our small example",
+					"steps": [
+						"Start with the coin heads up.",
+						"Phoebe flips the coin, so it becomes tails up.",
+						"Osvaldo does not flip it, so it stays tails up. The answer is that the coin is no longer heads up."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The paper's toy tasks are easy for the chain to show, because the chain already contains the exact steps. The model only has to repeat them with new symbols, and it still fails without the chain."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "Discussion and ablations",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper tests whether the gains come from the equation alone, from extra compute, or from the reasoning text itself.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The discussion asks whether another kind of prompt could give the same gains. The authors test three variations on {{lamda|LaMDA}} 137B, which the appendix table shows."
+				}
+			]
+		},
+		{
+			"id": "ablation",
+			"title": "Ablation study",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "Output only an equation, or add extra dots as compute, and the gains mostly disappear on GSM8K.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Equation only asks the model to write only a maths equation before the answer. Variable compute asks it to output a string of dots, to see whether more tokens alone help. Reasoning after answer puts the reasoning after the answer."
+				},
+				{
+					"type": "table",
+					"caption": "LaMDA 137B ablations, accuracy in percent",
+					"head": ["Setting", "GSM8K", "SVAMP", "ASDiv", "MAWPS"],
+					"rows": [
+						["Standard prompting", "6.5", "29.5", "40.1", "43.2"],
+						["Chain of thought", "14.3", "36.7", "46.6", "57.9"],
+						["Equation only", "5.4", "35.1", "45.9", "50.1"],
+						["Variable compute only", "6.4", "28.0", "39.4", "41.3"],
+						["Reasoning after answer", "6.1", "30.7", "38.6", "43.6"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "On {{gsm8k|GSM8K}}, equation only barely helps, which the paper reads as evidence that the question's meaning is too hard to turn into an equation without natural-language steps. On one- and two-step datasets, equation only does help, since the equation follows directly from the question."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The {{ablation|ablation}} table is for {{lamda|LaMDA}} 137B, not {{palm|PaLM}} 540B. The numbers are lower across the board, so the paper's conclusions about equations should be read for that model."
+				}
+			]
+		},
+		{
+			"id": "robustness",
+			"title": "Robustness and limits",
+			"ref": "§6.2",
+			"depth": 2,
+			"simple": "Different annotators and exemplars still show the gains, but the paper admits its chains may be wrong.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests whether chains written by other annotators also work. For {{lamda|LaMDA}} 137B on {{gsm8k|GSM8K}}, chains written by two other annotators score 15.5 and 17.6, against 14.3 for the original chains, so the gain over {{standard|standard prompting}} holds. Exemplars taken from the GSM8K training data also raise LaMDA above standard prompting, to about 12.6 to 12.7."
+				},
+				{
+					"type": "p",
+					"text": "Sensitivity remains a concern. The paper cites an earlier result in which {{gpt3|GPT-3}} accuracy on one sentiment set moved from near chance to near state of the art depending only on {{exemplar|exemplar}} order."
+				},
+				{
+					"type": "p",
+					"text": "The paper also admits that there are no guarantees that the reasoning is coherent or factually correct. Some answers are right for the wrong reasons, and some wrong answers have sound-looking chains."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's own caveat matters for students. A correct final answer does not prove the chain was right, so check the chain separately when you use this method."
+				}
+			]
+		},
+		{
+			"id": "limitations-cot",
+			"title": "Limitations the paper admits",
+			"ref": "§8 (Limitations)",
+			"depth": 2,
+			"simple": "The authors name three limits: chains may not reflect real reasoning, annotation costs, and chains may be wrong while the answer is right.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The discussion lists the main limitations. First, the authors say that a {{cot|chain of thought}} copies the form of human reasoning, but this does not prove the network is reasoning, and they leave that question open."
+				},
+				{
+					"type": "p",
+					"text": "Second, writing chains by hand is cheap for a few exemplars, but the cost could be too high for fine-tuning on many examples. The paper suggests that synthetic data generation or zero-shot methods might reduce this cost."
+				},
+				{
+					"type": "p",
+					"text": "Third, there is no guarantee that the reasoning path is correct. A chain can give a right answer by a wrong route, or a wrong answer from a sound-looking chain. The paper marks this as an open direction, since improving factual generation is a separate research problem."
+				},
+				{
+					"type": "p",
+					"text": "Finally, chain-of-thought appears only at large scale, which makes it costly to serve in real applications. The paper suggests that further research should try to induce reasoning in smaller models."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you build a chain-of-thought prompt, check the chain on a few examples by hand. A correct final answer does not prove the chain is sound."
+				}
+			]
+		},
+		{
+			"id": "related-work",
+			"title": "Related work",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Earlier work used rationales with training, and chain-of-thought prompting instead changes what the prompt's outputs look like.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Earlier work taught models to produce natural-language rationales by training from scratch or by {{finetune|finetuning}}, and other work used formal languages for the same purpose. Prompting work changed the input side of prompts, such as learning prompts or adding instructions."
+				},
+				{
+					"type": "p",
+					"text": "The paper takes a different route. It keeps the input side and augments the output side of each {{exemplar|exemplar}} with a {{cot|chain of thought}}. The authors call this orthogonal to earlier prompting work."
+				}
+			]
+		},
+		{
+			"id": "conclusions",
+			"title": "Conclusions",
+			"ref": "§8",
+			"depth": 1,
+			"simple": "Chain-of-thought prompting is simple, needs no training data, and unlocks reasoning in large models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The conclusion says the method is broadly applicable, requires only exemplars, and works with off-the-shelf models. It also says the gains depend on {{scale|model scale}}, which the paper treats as a limit to remember."
+				}
+			]
+		},
+		{
+			"id": "faq",
+			"title": "Appendix: frequently asked questions",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "The appendix answers practical questions about model scale, prompt engineering and which tasks will benefit.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix contains a FAQ that the authors wrote to address likely questions. It covers why scale helps, what role prompt engineering plays, and how to decide whether chain-of-thought will help a new task."
+				},
+				{
+					"type": "p",
+					"text": "The FAQ says that prompt engineering matters, but the exemplars used in the paper were not tuned. It also says that a chain-of-thought prompt is most useful when the task needs several steps that a model can write down."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The chain-of-thought method in short steps, from building the prompt to reading the answer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the method step by step. Only the prompt changes. The model and decoding stay the same."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Pick a small set of solved examples for the task. The paper uses eight for most arithmetic tasks.",
+						"For each example, write the input, then the {{cot|chain of thought}} as short steps, then the output.",
+						"Put the examples in the prompt, then add the new input at the end.",
+						"Ask the model to continue. It writes its own chain and then its answer.",
+						"Read off the final answer after the chain. Check that the chain itself makes sense."
+					]
+				},
+				{
+					"type": "example",
+					"title": "A small example by hand",
+					"steps": [
+						"Suppose a player starts with 5 balls and buys 2 cans with 3 balls in each.",
+						"The chain says: 2 cans times 3 balls is 6 balls, and 5 plus 6 is 11.",
+						"The answer is 11, which matches the arithmetic in our check."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The method does not add any new knowledge to the model. It makes the model show the steps it already has, which is why the effect appears only in large models."
+				}
+			]
 		}
 	]
 }

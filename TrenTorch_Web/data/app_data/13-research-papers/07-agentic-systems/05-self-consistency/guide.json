@@ -1,161 +1,816 @@
 {
-	"readMinutes": 14,
-	"level": "Intermediate",
-	"summary": "Sampling many different reasoning chains and voting on the final answer beats taking a single greedy chain.",
-	"problem": "One reasoning chain can go wrong and nothing catches it.",
-	"idea": "Sample diverse chains, then take the most common answer.",
-	"result": "Large gains on math and commonsense reasoning with no extra training.",
+	"readMinutes": 19,
+	"level": "Beginner",
+	"summary": "Shows how sampling many chain-of-thought answers and taking the most common final answer beats a single greedy chain of thought.",
+	"problem": "A language model's single answer to a reasoning question can be wrong, even when its steps look fine, and greedy decoding commits to one path.",
+	"idea": "Sample several different reasoning paths from the same prompt, keep only their final answers, and pick the answer that most of the paths agree on.",
+	"result": "With PaLM-540B, self-consistency raises GSM8K accuracy from 56.5 to 74.4 percent over greedy chain-of-thought prompting, a gain of 17.9 points.",
 	"prerequisites": [
 		{
-			"id": "cot",
-			"title": "Chain-of-thought",
-			"revision": "Writing out reasoning steps before the answer helps on multi-step problems."
+			"id": "cot_prereq",
+			"title": "Chain-of-thought prompting",
+			"revision": "A chain-of-thought prompt shows the model worked steps before the answer. The model then writes its own steps for a new question.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
-			"id": "sampling",
-			"title": "Temperature sampling",
-			"revision": "Instead of always picking the top word, draw from the probabilities. Higher temperature gives more varied text."
+			"id": "sampling_prereq",
+			"title": "Sampling from a model",
+			"revision": "A model gives each next token a probability. Sampling picks tokens by these probabilities, so repeated runs give different reasoning.",
+			"context": null,
+			"sectionId": "method-overview"
 		},
 		{
-			"id": "marginal",
-			"title": "Marginalisation",
-			"revision": "To get the chance of an answer, add up the chance of every route that leads to it."
+			"id": "vote_prereq",
+			"title": "Majority vote",
+			"revision": "A majority vote picks the option that the most votes support. It needs only a count of the answers.",
+			"context": null,
+			"sectionId": "vote"
 		},
 		{
-			"id": "voting",
-			"title": "Majority voting",
-			"revision": "The answer with the most votes wins. Ties need a rule."
+			"id": "benchmark_prereq",
+			"title": "Benchmarks and accuracy",
+			"revision": "A benchmark is a fixed set of questions with known answers. Accuracy is the share of questions answered correctly.",
+			"context": null,
+			"sectionId": "setup-tasks"
 		}
 	],
 	"glossary": {
-		"llm": {
+		"lm": {
 			"term": "Language model",
-			"abbr": null,
-			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
-			"why": null
+			"abbr": "LM",
+			"definition": "A model that predicts the next token of text, and can continue a prompt with reasoning and an answer.",
+			"why": "The solver the paper samples from."
 		},
 		"cot": {
-			"term": "Chain of thought",
-			"abbr": null,
-			"definition": "Intermediate reasoning steps written before the final answer.",
-			"why": null
+			"term": "Chain-of-thought prompting",
+			"abbr": "Chain of thought",
+			"definition": "A prompt that shows example reasoning steps, so the model writes its own steps before the answer.",
+			"why": "The baseline the paper improves."
 		},
 		"greedy": {
 			"term": "Greedy decoding",
-			"abbr": null,
-			"definition": "Always picking the single most likely next word, so the output is the same every time.",
-			"why": "The baseline this paper replaces."
+			"abbr": "Greedy decoding",
+			"definition": "Always picking the single most likely next token.",
+			"why": "The decoding the paper replaces."
 		},
 		"sampling": {
 			"term": "Sampling",
-			"abbr": null,
-			"definition": "Drawing the next word at random according to the model's probabilities, so repeated runs differ.",
-			"why": null
+			"abbr": "Sampling",
+			"definition": "Picking the next token at random, weighted by its probability, so different runs give different text.",
+			"why": "How the diverse paths are made."
 		},
-		"majority": {
-			"term": "Majority vote",
-			"abbr": null,
-			"definition": "Choosing the answer given by the most reasoning paths.",
-			"why": null
+		"temperature": {
+			"term": "Temperature",
+			"abbr": "Temperature",
+			"definition": "A setting that flattens or sharpens the token probabilities before sampling. Higher values give more variety.",
+			"why": "The paper uses 0.5 or 0.7."
 		},
-		"normalize": {
-			"term": "Normalization",
-			"abbr": null,
-			"definition": "Rewriting answers into one canonical form, such as lowercase without punctuation, so equal answers compare equal.",
-			"why": null
+		"topk": {
+			"term": "Top-k sampling",
+			"abbr": "Top-k",
+			"definition": "Sampling only from the k most likely next tokens.",
+			"why": "The paper uses k equal to 40 for some models."
 		},
-		"agreement": {
-			"term": "Agreement rate",
-			"abbr": null,
-			"definition": "The share of sampled answers that match the winning one. High agreement signals a trustworthy answer.",
-			"why": null
+		"nucleus": {
+			"term": "Nucleus sampling",
+			"abbr": "Nucleus sampling",
+			"definition": "Sampling from the smallest set of tokens whose probabilities add up to a chosen value p.",
+			"why": "Another sampling rule the method can use."
 		},
 		"reasoningpath": {
 			"term": "Reasoning path",
 			"abbr": null,
-			"definition": "One complete chain of reasoning ending in an answer.",
-			"why": null
+			"definition": "The chain of steps a model writes before its final answer.",
+			"why": "One sampled path is one candidate."
+		},
+		"marginalize": {
+			"term": "Marginalization",
+			"abbr": "Marginalization",
+			"definition": "Adding up over a hidden variable, here the reasoning path, to get a score for each final answer.",
+			"why": "The paper's idea behind the vote."
+		},
+		"majority": {
+			"term": "Majority vote",
+			"abbr": "Majority vote",
+			"definition": "Choosing the answer that appears most often among the samples.",
+			"why": "The paper's main aggregation rule."
+		},
+		"weighted": {
+			"term": "Weighted vote",
+			"abbr": "Weighted vote",
+			"definition": "Counting each sample with a weight, such as its probability, before choosing the answer.",
+			"why": "Compared with the plain majority vote."
+		},
+		"logprob": {
+			"term": "Log probability",
+			"abbr": "Log probability",
+			"definition": "The logarithm of the probability a model gives to a piece of text.",
+			"why": "Used to score a path."
+		},
+		"selfensemble": {
+			"term": "Self-ensemble",
+			"abbr": "Self-ensemble",
+			"definition": "Getting several answers from one model and combining them, instead of training several models.",
+			"why": "How the paper describes its method."
+		},
+		"verifier": {
+			"term": "Verifier",
+			"abbr": "Verifier",
+			"definition": "A separate model trained to check whether an answer is right.",
+			"why": "Prior work the paper avoids."
+		},
+		"reranker": {
+			"term": "Re-ranker",
+			"abbr": null,
+			"definition": "A model that reorders candidate answers by quality.",
+			"why": "Prior work the paper avoids."
+		},
+		"gsm8k": {
+			"term": "GSM8K",
+			"abbr": "GSM8K",
+			"definition": "A benchmark of grade-school math word problems.",
+			"why": "The arithmetic test with the largest gain."
+		},
+		"svamp": {
+			"term": "SVAMP",
+			"abbr": "SVAMP",
+			"definition": "A benchmark of simple arithmetic word problems with small changes to test robustness.",
+			"why": "One of the arithmetic tests."
+		},
+		"aqua": {
+			"term": "AQuA",
+			"abbr": "AQuA",
+			"definition": "A benchmark of algebra word problems with multiple-choice answers.",
+			"why": "One of the arithmetic tests."
+		},
+		"strategyqa": {
+			"term": "StrategyQA",
+			"abbr": "StrategyQA",
+			"definition": "A benchmark of yes or no questions that need several reasoning steps.",
+			"why": "A commonsense test in the paper."
+		},
+		"fewshot": {
+			"term": "Few-shot prompting",
+			"abbr": "Few-shot",
+			"definition": "Giving a model a few worked examples in the prompt, with no training.",
+			"why": "How every experiment is run."
+		},
+		"palm": {
+			"term": "PaLM-540B",
+			"abbr": "PaLM-540B",
+			"definition": "A dense language model from Google with 540 billion parameters.",
+			"why": "The strongest model in the paper."
+		},
+		"lamda": {
+			"term": "LaMDA-137B",
+			"abbr": "LaMDA-137B",
+			"definition": "A dense language model with 137 billion parameters, trained on dialogue and web text.",
+			"why": "A mid-size model in the paper."
+		},
+		"ul2": {
+			"term": "UL2-20B",
+			"abbr": "UL2-20B",
+			"definition": "An open encoder-decoder model with 20 billion parameters.",
+			"why": "The smallest model in the paper."
+		},
+		"gpt3": {
+			"term": "GPT-3 Codex",
+			"abbr": "GPT-3",
+			"definition": "The code-davinci models from OpenAI, a GPT-3 family used for code and reasoning.",
+			"why": "Two engines are tested."
+		},
+		"anli": {
+			"term": "ANLI",
+			"abbr": "ANLI",
+			"definition": "An adversarial natural language inference benchmark.",
+			"why": "One of the NLP tasks where chain of thought hurts."
+		},
+		"rte": {
+			"term": "RTE",
+			"abbr": "RTE",
+			"definition": "A textual entailment benchmark: does one sentence follow from another?",
+			"why": "Another task where chain of thought hurts."
 		}
 	},
 	"symbols": {
-		"a": {
-			"name": "Candidate answer",
-			"tex": "a",
-			"meaning": "One possible final answer.",
-			"shape": "text or number",
-			"analogy": "A name on the ballot."
-		},
-		"ai": {
-			"name": "Sampled answer",
-			"tex": "a_i",
-			"meaning": "The answer reached by the i-th sampled path.",
-			"shape": "text or number",
-			"analogy": "One voter's choice."
-		},
 		"m": {
-			"name": "Number of paths",
+			"name": "m: sample count",
 			"tex": "m",
-			"meaning": "How many reasoning paths are sampled.",
+			"meaning": "The number of sampled outputs for one question.",
 			"shape": "integer",
-			"analogy": "How many voters."
+			"analogy": "How many attempts."
+		},
+		"i": {
+			"name": "i: sample index",
+			"tex": "i",
+			"meaning": "Which sampled output is being counted.",
+			"shape": "integer",
+			"analogy": "Attempt number."
+		},
+		"a": {
+			"name": "a: answer",
+			"tex": "a",
+			"meaning": "The final answer parsed from one sample.",
+			"shape": "text or number",
+			"analogy": "The final number written."
+		},
+		"r": {
+			"name": "r: reasoning path",
+			"tex": "r",
+			"meaning": "The reasoning steps in one sample.",
+			"shape": "text",
+			"analogy": "The working shown."
+		},
+		"K": {
+			"name": "K: token count",
+			"tex": "K",
+			"meaning": "The number of tokens in a sampled output.",
+			"shape": "integer",
+			"analogy": "The length of the attempt."
+		},
+		"t": {
+			"name": "t: token",
+			"tex": "t",
+			"meaning": "One token in the output.",
+			"shape": "token",
+			"analogy": "One word piece."
 		}
 	},
 	"equations": {
 		"vote": {
 			"number": 1,
-			"caption": "Majority vote",
-			"tex": "\\hat{a}=\\arg\\max_{\\htmlClass{s-a}{a}}\\sum_{i=1}^{\\htmlClass{s-m}{m}}\\mathbf{1}\\big[\\htmlClass{s-ai}{a_i}=\\htmlClass{s-a}{a}\\big]",
-			"plain": "Count how many paths gave each answer and pick the answer with the largest count.",
-			"symbols": ["a", "ai", "m"],
-			"inPaper": "Greedy decoding commits to one path. Here many paths are sampled and only their final answers are compared, so occasional mistaken paths are outvoted by the many that agree on the right result."
+			"caption": "Majority vote over sampled answers",
+			"tex": "\\hat{\\htmlClass{s-a}{a}} = \\arg\\max_{\\htmlClass{s-a}{a}} \\sum_{\\htmlClass{s-i}{i}=1}^{\\htmlClass{s-m}{m}} \\mathbb{1}(\\htmlClass{s-a}{a_i} = \\htmlClass{s-a}{a})",
+			"plain": "The answer chosen is the one with the most votes among the m samples.",
+			"symbols": ["a", "i", "m"],
+			"inPaper": "The paper's majority-vote formula, written in its notation."
+		},
+		"norm": {
+			"number": 3,
+			"caption": "Length-normalised sample weight",
+			"tex": "P(\\htmlClass{s-r}{r_i}, \\htmlClass{s-a}{a_i}) = \\exp\\left(\\frac{1}{\\htmlClass{s-K}{K}}\\sum_{\\htmlClass{s-t}{k}=1}^{\\htmlClass{s-K}{K}} \\log P(\\htmlClass{s-t}{t_k} \\mid \\text{prompt}, \\text{question}, \\htmlClass{s-t}{t_1}, \\ldots, \\htmlClass{s-t}{t_{k-1}})\\right)",
+			"plain": "The weight of a sample is the average log probability of its tokens, turned back into a probability.",
+			"symbols": ["r", "a", "K", "t"],
+			"inPaper": "The paper's normalised weight, which divides the log probability by the number of tokens."
+		},
+		"gain": {
+			"number": 4,
+			"caption": "Accuracy gain over greedy decoding",
+			"tex": "\\Delta = \\text{acc}_{\\text{self-consistency}} - \\text{acc}_{\\text{CoT}}",
+			"plain": "The gain is the self-consistency accuracy minus the greedy chain-of-thought accuracy, in points.",
+			"symbols": [],
+			"inPaper": "Our notation. The paper reports gains in points in its tables, for example +17.9 for PaLM on GSM8K."
+		},
+		"vote-share": {
+			"number": 2,
+			"caption": "Share of votes for the winning answer",
+			"tex": "\\text{share} = \\frac{\\max_a \\sum_{\\htmlClass{s-i}{i}} \\mathbb{1}(\\htmlClass{s-a}{a_i} = a)}{\\htmlClass{s-m}{m}}",
+			"plain": "The share is the number of votes for the winning answer divided by the number of samples.",
+			"symbols": ["a", "i", "m"],
+			"inPaper": "Our notation, used in the worked example below."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"{{cot|Chain-of-thought}} prompting usually decodes {{greedy|greedily}}, giving one {{reasoningpath|reasoning path}}. If that single path slips, the answer is wrong and there is no second opinion."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Self-consistency replaces greedy decoding in chain-of-thought prompting: sample many reasoning paths, then take the most consistent answer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract says that {{cot|chain-of-thought prompting}} helps language models reason, and that self-consistency improves on it. The method samples several reasoning paths and keeps the answer that most of them agree on."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports gains across arithmetic and commonsense tasks, for four models. It reports new state-of-the-art results on several arithmetic benchmarks, and it notes that the method needs no training."
+				}
+			]
 		},
 		{
-			"id": "idea",
-			"title": "The idea: sample, then vote",
-			"paragraphs": [
-				"A hard problem tends to have several routes to the same correct answer, while errors scatter in different directions. So the {{llm|model}} is run with {{sampling}} to produce many paths.",
-				"Only the final answers are compared, and the {{majority}} wins."
-			],
-			"equation": "vote",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Chain of thought works well, and the paper's idea is that a hard problem has many correct routes, so agreement among routes is a signal.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The introduction says that a model may not reason well just because it is larger. {{cot|Chain-of-thought prompting}} asks the model to write a short sequence of reasoning steps before its answer. The paper's example is a parking lot with three cars and two more arriving, where the model writes out 3 plus 2 equals 5."
+				},
+				{
+					"type": "p",
+					"text": "Self-consistency builds on the idea that hard problems have several reasoning paths that reach the right answer. The more thinking a problem needs, the more different paths can reach the same answer."
+				},
+				{
+					"type": "p",
+					"text": "The method has three steps. The model is prompted with chain of thought. The {{greedy|greedy decoding}} is replaced by {{sampling|sampling}}, so many diverse paths are generated. The answers are then aggregated, and the most consistent one is kept."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "If three different methods of solving a problem all give the same answer, you trust that answer more than any single method. Self-consistency does this check automatically."
+				}
+			]
 		},
 		{
-			"id": "practical",
-			"title": "Making votes comparable",
-			"paragraphs": [
-				"Equivalent answers can look different, so each is passed through {{normalize|normalization}} before counting. The {{agreement|agreement rate}} of the winner doubles as a confidence measure."
-			],
-			"equation": null,
-			"callout": null
+			"id": "background",
+			"title": "Background: greedy chain of thought",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Chain-of-thought prompting, with greedy decoding, gives one reasoning path and one answer, and that path can be locally wrong.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In standard {{cot|chain-of-thought prompting}}, the model is decoded greedily. At each step it picks the most likely next token. This produces one {{reasoningpath|reasoning path}}, so an early mistake in the path can carry through to the answer."
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that {{greedy|greedy decoding}} has two problems. It is repetitive and can get stuck in a locally best path. Self-consistency avoids both, while also reducing the randomness of a single sampled output."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "What they found",
-			"paragraphs": [
-				"Across arithmetic, commonsense and symbolic benchmarks, voting over sampled paths improved on greedy chain-of-thought by large margins, and gains grew with the number of samples before levelling off."
-			],
-			"equation": null,
-			"callout": null
+			"id": "method-overview",
+			"title": "Method overview",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The method prompts with chain of thought, samples many outputs, and aggregates the final answers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The method first prompts the model with a set of manually written chain-of-thought examples. It then samples a set of candidate outputs from the model's decoder, which gives a diverse set of reasoning paths. Finally it aggregates the answers by marginalising out the reasoning paths."
+				},
+				{
+					"type": "p",
+					"text": "The method works with most {{sampling|sampling}} algorithms, including {{temperature|temperature}} {{sampling|sampling}}, {{topk|top-k sampling}} and {{nucleus|nucleus sampling}}. It needs no training, no {{verifier|verifier}}, and no extra human annotation. The paper calls it a {{selfensemble|self-ensemble}}, because it works on a single model rather than an ensemble of models."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Self-consistency is cheap to try on any model you can sample from. It does not need training data, so it is worth testing before you build anything more complex."
+				}
+			]
 		},
 		{
-			"id": "takeaways",
-			"title": "Takeaways",
-			"paragraphs": [
-				"Extra compute at inference time buys accuracy without retraining. The price is multiple generations per question, and it needs a final answer that can be compared directly."
-			],
-			"equation": null,
-			"callout": null
+			"id": "paths",
+			"title": "Sampling diverse reasoning paths",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "Each sample has a reasoning part and an answer part, and the answer is parsed from the end of the sample.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Each sampled output is split into two parts. The {{reasoningpath|reasoning path}} is the chain of steps. The answer is the final value after the phrase that states it. For arithmetic, the parser takes the first number after that phrase."
+				},
+				{
+					"type": "p",
+					"text": "The paper's example is a question about eggs. One sampled output says she has 9 eggs times 2 dollars, which is 18, and the final answer is 18. Other outputs may take a different route and still reach 18, or reach a different and wrong answer."
+				},
+				{
+					"type": "p",
+					"text": "The paper's hypothesis is that correct reasoning, even when it is diverse, tends to agree on the final answer more than incorrect reasoning does."
+				}
+			]
+		},
+		{
+			"id": "vote",
+			"title": "Aggregation by majority vote",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "The final answer is the one that appears most often among the sampled answers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "After {{sampling|sampling}} m outputs, the method counts how often each answer appears and takes the most common one. The reasoning paths are marginalised out, so only the answers are compared."
+				},
+				{
+					"type": "eq",
+					"id": "vote"
+				},
+				{
+					"type": "p",
+					"text": "The paper calls this the most consistent answer. It works on any task where the answer can be parsed to a fixed set of values."
+				}
+			]
+		},
+		{
+			"id": "vote-example",
+			"title": "A worked vote (our example)",
+			"ref": "Ours",
+			"depth": 1,
+			"simple": "Five samples give answers 18, 18, 20, 18 and 9, so 18 wins with three of the five votes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The example below uses invented samples to show the vote. The paper's own figure uses a similar question about eggs."
+				},
+				{
+					"type": "example",
+					"title": "Counting the votes",
+					"steps": [
+						"The five answers are 18, 18, 20, 18 and 9.",
+						"The answer 18 appears three times, 20 appears once and 9 appears once.",
+						"The winning share is 3 out of 5, which is 60 percent.",
+						"{{majority|Majority vote}} returns 18. The 20 and 9 samples are ignored, even though a single greedy run might have produced 20."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Length-normalised weight (our numbers)",
+					"steps": [
+						"Suppose a sample has three tokens with log probabilities minus 0.2, minus 0.3 and minus 0.25.",
+						"The average is minus 0.25, which is the sum of the three values (minus 0.75) divided by 3.",
+						"Exponentiating gives e to the power minus 0.25, which is about 0.779. This is the weight, to three decimal places."
+					]
+				},
+				{
+					"type": "eq",
+					"id": "vote-share"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A high vote share does not prove the answer is right. If most paths share the same mistake, the vote will agree on a wrong answer."
+				}
+			]
+		},
+		{
+			"id": "weighted",
+			"title": "Weighted aggregation",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "A weighted vote gives each sample a score based on its probability, and the paper finds that it does not beat a plain majority vote.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The method can also weight each {{reasoningpath|reasoning path}} and answer by its probability, given the prompt and question. The raw probability is one option. The paper also normalises the probability by the number of tokens, using the average {{logprob|log probability}} of each token."
+				},
+				{
+					"type": "eq",
+					"id": "norm"
+				},
+				{
+					"type": "p",
+					"text": "The paper's aggregation table shows that a plain unweighted {{majority|majority vote}} gives accuracy very close to the normalised weighted sum. The authors found that the normalised probabilities of the samples were quite close to each other, so the weighting had little to separate them."
+				},
+				{
+					"type": "p",
+					"text": "For {{gsm8k|GSM8K}}, the unnormalised weighted average gives 56.3, close to {{greedy|greedy decoding}} at 56.5. The normalised weighted average is much worse, at 22.1."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text says the normalised weighted sum is much higher than the unnormalised one, while its table reports a normalised weighted average. The two are different aggregations, and the reader should check which one is meant."
+				}
+			]
+		},
+		{
+			"id": "setup-models",
+			"title": "Language models used",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Four language models of different sizes are tested, all few-shot and without training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests UL2 with 20 billion parameters, {{gpt3|GPT-3}} with 175 billion parameters through two code engines, LaMDA with 137 billion parameters, and PaLM with 540 billion parameters. All experiments are few-shot, with no training or fine-tuning."
+				},
+				{
+					"type": "p",
+					"text": "UL2 is an open model that the authors describe as similar to or better than GPT-3 on zero-shot SuperGLUE, with far fewer parameters. The two GPT-3 engines are code-davinci-001 and code-davinci-002."
+				}
+			]
+		},
+		{
+			"id": "setup-tasks",
+			"title": "Tasks and prompts",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Tasks cover arithmetic, commonsense and symbolic reasoning, with the same prompts as earlier work.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The arithmetic tasks come from a math word problem collection, including AddSub, MultiArith and ASDiv, and from {{aqua|AQuA}}-RAT, {{gsm8k|GSM8K}} and {{svamp|SVAMP}}. The commonsense tasks are CommonsenseQA, {{strategyqa|StrategyQA}} and ARC. The symbolic tasks are last letter concatenation and coin flip."
+				},
+				{
+					"type": "p",
+					"text": "For arithmetic, the same eight manually written examples are used for all tasks. For each commonsense task, four to seven examples are chosen at random from the training set and given hand-written chain-of-thought steps."
+				}
+			]
+		},
+		{
+			"id": "setup-sampling",
+			"title": "Sampling settings and protocol",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Sampling uses temperature and top-k settings chosen per model, and each result averages ten runs of forty outputs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For UL2 and LaMDA the paper uses {{temperature|temperature}} 0.5 with top-k of 40. For PaLM it uses {{temperature|temperature}} 0.7 with top-k of 40. For GPT-3 it uses temperature 0.7 without top-k truncation."
+				},
+				{
+					"type": "p",
+					"text": "Each result is averaged over ten runs, and each run samples forty outputs independently. The standard deviation is at most 0.5 for all tasks, so the table omits it."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you copy this method, keep the same number of samples per run when you compare settings. Otherwise a gain may come from {{sampling|sampling}} more, not from the vote."
+				}
+			]
+		},
+		{
+			"id": "arith-results",
+			"title": "Arithmetic results",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "Self-consistency improves every model on arithmetic, with the largest gains on the strongest models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports that gains grow with model scale. For {{lamda|LaMDA-137B}} the gains on arithmetic are 9 to 24 points. For {{ul2|UL2-20B}} they are about 3 to 7 points. For GPT-3 and {{palm|PaLM-540B}}, the paper reports large gains on {{aqua|AQuA}} and {{gsm8k|GSM8K}}, and smaller ones on {{svamp|SVAMP}} and ASDiv."
+				},
+				{
+					"type": "table",
+					"caption": "Selected arithmetic results (accuracy, percent)",
+					"head": ["Model", "Method", "GSM8K", "SVAMP", "AQuA"],
+					"rows": [
+						["PaLM-540B", "CoT greedy", "56.5", "79.0", "35.8"],
+						["PaLM-540B", "Self-consistency", "74.4", "86.6", "48.3"],
+						["code-davinci-002", "CoT greedy", "60.1", "75.8", "39.8"],
+						["code-davinci-002", "Self-consistency", "78.0", "86.8", "52.0"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gains from the table (our arithmetic)",
+					"steps": [
+						"PaLM on {{gsm8k|GSM8K}} gains 74.4 minus 56.5, which is 17.9 points.",
+						"PaLM on {{svamp|SVAMP}} gains 86.6 minus 79.0, which is 7.6 points.",
+						"code-davinci-002 on SVAMP gains 86.8 minus 75.8, which is 11.0 points. The introduction's SVAMP figure of 11.0 is this model's gain, not PaLM's.",
+						"code-davinci-002 on {{aqua|AQuA}} gains 52.0 minus 39.8, which is 12.2 points."
+					]
+				},
+				{
+					"type": "eq",
+					"id": "gain"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The introduction quotes gains of 11.0 for SVAMP and 17.9 for GSM8K as if they came from PaLM or GPT-3 together. The 11.0 is from code-davinci-002 only, and PaLM's SVAMP gain is 7.6. The guide uses the table values."
+				}
+			]
+		},
+		{
+			"id": "scale",
+			"title": "Gains and model scale",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "The gains are larger for LaMDA-137B than for UL2-20B, which the paper links to emerging arithmetic ability at larger scale.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says the gains are larger for bigger models. Across the arithmetic tasks, {{lamda|LaMDA-137B}} gains between 9.1 and 23.9 points, while {{ul2|UL2-20B}} gains between 3.2 and 6.8 points."
+				},
+				{
+					"type": "p",
+					"text": "The paper links the smaller gains for small models to abilities such as arithmetic that appear only at a sufficient scale."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text says UL2 gains are about 3 to 6 points, but its own table has a gain of 6.8 on {{svamp|SVAMP}}. The guide uses the table's range."
+				}
+			]
+		},
+		{
+			"id": "commonsense",
+			"title": "Commonsense and symbolic results",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "Self-consistency also helps on commonsense tasks such as ARC-challenge and StrategyQA, though the gains are smaller.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For commonsense tasks the paper reports smaller gains. For {{ul2|UL2-20B}}, ARC-challenge rises from 42.9 to 49.5. The subtraction gives 6.6 points, but the table marks the gain as +6.8, so the table itself is inconsistent here. {{strategyqa|StrategyQA}} rises from 53.3 to 54.9, a gain of 1.6 points. CommonsenseQA gains 4.3 points for UL2."
+				},
+				{
+					"type": "p",
+					"text": "The introduction lists a gain of 6.4 points on {{strategyqa|StrategyQA}} and 3.9 points on ARC-challenge. The introduction ties these to {{palm|PaLM-540B}} or GPT-3, and the figures above are for UL2."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The introduction's StrategyQA and ARC-challenge gains are not the UL2 gains above. A reader should check the table for the model they care about, and should also note that the ARC-challenge marked gain does not match its own subtraction."
+				}
+			]
+		},
+		{
+			"id": "symbolic",
+			"title": "Symbolic tasks",
+			"ref": "§5.3a",
+			"depth": 2,
+			"simple": "On the symbolic tasks the gains are close to zero for UL2-20B, which the table shows directly.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper also tests last letter concatenation and coin flip. For {{ul2|UL2-20B}}, self-consistency leaves the letter task at 0.0 and moves coin flip from 50.4 to 50.5. For {{lamda|LaMDA-137B}} the table gives a coin-flip baseline of 72.4 with chain of thought."
+				},
+				{
+					"type": "p",
+					"text": "The paper does not discuss these small gains in detail in the text we checked, so this guide reports them as they appear in the table."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A gain of 0.1 is within run-to-run noise for many settings. The paper reports a standard deviation of at most 0.5, so 50.4 and 50.5 cannot be told apart from the table alone."
+				}
+			]
+		},
+		{
+			"id": "sample-count",
+			"title": "How many samples are needed (our example)",
+			"ref": "Ours",
+			"depth": 1,
+			"simple": "A correct answer that is the single most common one wins the vote, even when many samples are wrong in different ways.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This thought experiment is ours, with invented numbers. It is not a result from the paper. It shows why a vote can win even when only some samples are right."
+				},
+				{
+					"type": "example",
+					"title": "Forty samples, three possible answers",
+					"steps": [
+						"Suppose 16 of 40 samples give the correct answer, 12 give a wrong answer X, and 12 give different wrong answers spread over other values.",
+						"The correct answer has 16 votes, which is the largest count, so the {{majority|majority vote}} returns it.",
+						"The correct answer's share is 16 out of 40, which is 40 percent. It wins even though 60 percent of the samples are not correct.",
+						"If the wrong answers had instead agreed on one value with 17 votes, the vote would return the wrong answer. The vote only helps when the correct route is the most common one."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A vote turns many tries into one answer. It works best when the right answer is the most common one across tries, and worst when a shared mistake is more common."
+				}
+			]
+		},
+		{
+			"id": "nlp-hurt",
+			"title": "When chain of thought hurts",
+			"ref": "§5.4",
+			"depth": 2,
+			"simple": "On some language tasks, chain of thought lowers accuracy below standard prompting, and self-consistency recovers and passes it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Earlier work found that {{cot|chain-of-thought prompting}} can hurt performance compared with standard prompting on some tasks. The paper tests five natural language tasks with {{palm|PaLM-540B}}."
+				},
+				{
+					"type": "table",
+					"caption": "PaLM-540B on NLP tasks (accuracy, percent)",
+					"head": ["Task", "Standard", "CoT", "Self-consistency"],
+					"rows": [
+						["ANLI R1", "69.1", "68.8", "78.5"],
+						["e-SNLI", "85.8", "81.0", "88.4"],
+						["RTE", "84.8", "79.1", "86.3"],
+						["BoolQ", "71.3", "74.2", "78.4"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Reading the NLP table (our arithmetic)",
+					"steps": [
+						"On e-SNLI, chain of thought is 4.8 points below standard prompting, and self-consistency is 2.6 points above standard.",
+						"On {{rte|RTE}}, chain of thought is 5.7 points below standard, and self-consistency is 1.5 points above standard.",
+						"On {{anli|ANLI}} R1, self-consistency is 9.4 points above standard, which is the largest gain in this table."
+					]
+				}
+			]
+		},
+		{
+			"id": "sample-rank",
+			"title": "Comparison with other decoding methods",
+			"ref": "§5.5",
+			"depth": 2,
+			"simple": "Self-consistency beats sample-and-rank, which samples the same number of outputs but ranks them by log probability.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares self-consistency with sample-and-rank on one GPT-3 engine. Sample-and-rank draws the same number of sequences, then takes the answer from the sequence with the highest {{logprob|log probability}}."
+				},
+				{
+					"type": "p",
+					"text": "The authors report that sample-and-rank does improve with more samples, but the gain is much smaller than self-consistency's. The paper also compares with beam search and ensemble methods, and reports that self-consistency is better than each."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Picking the most likely single sample trusts one model's confidence. The vote trusts agreement, which is a different and often more reliable signal for reasoning."
+				}
+			]
+		},
+		{
+			"id": "robust",
+			"title": "Robustness to settings and prompts",
+			"ref": "§5.6",
+			"depth": 2,
+			"simple": "The gains hold across sampling temperatures, top-k values and model scales, and they are not tied to one prompt set.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper varies the {{temperature|temperature}}, the top-k value and the nucleus probability for {{palm|PaLM-540B}} on {{gsm8k|GSM8K}}. Self-consistency improves over {{greedy|greedy decoding}} across these settings."
+				},
+				{
+					"type": "p",
+					"text": "For {{lamda|LaMDA-137B}}, the gain is shown across a range of model scales. The paper says the gain is lower for smaller models, which it links to abilities that only appear at larger scale."
+				},
+				{
+					"type": "p",
+					"text": "The appendix tests different prompt sets as well. The paper says the method is robust to them, with the full prompt sets listed in the appendix."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limits and cost",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The main cost is more computation, and the paper suggests that a few paths, such as five or ten, capture most of the gain.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The conclusion names one main limitation: self-consistency uses more computation, because it samples many paths. The paper says that in practice a small number of paths, such as five or ten, is a good start, since performance tends to level off quickly."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that language models sometimes produce incorrect or nonsensical reasoning paths. Its example is a {{strategyqa|StrategyQA}} {{reasoningpath|reasoning path}} where two population numbers are not exactly right. The authors say better grounding of rationales needs further work."
+				},
+				{
+					"type": "p",
+					"text": "The authors list two possible uses beyond accuracy. The sampled rationales can be collected, and the vote share can give an uncertainty estimate for the answer. The paper also suggests that self-consistency could generate better training data for later fine-tuning."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The vote share is only a rough uncertainty estimate. The paper does not test calibration in the way that would be needed to rely on it, and this guide does not claim that it is calibrated."
+				}
+			]
+		},
+		{
+			"id": "answer-parsing",
+			"title": "Answer parsing",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "The answer is pulled from each output by a parser that depends on the task, so the parser is part of the method.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's footnote says the parser is task dependent. For arithmetic, the parser takes the first numerical part after the model writes the phrase that states the answer. Other tasks need different parsers, for example for yes or no answers or for letter strings."
+				},
+				{
+					"type": "p",
+					"text": "A bad parser changes the vote. If one output is read as the wrong number, it counts against the right answer. The parser should be checked on sample outputs before a benchmark run."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Print twenty parsed answers next to their raw outputs before you trust any accuracy number. Parsing mistakes look like reasoning mistakes in the final score."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The self-consistency loop in steps, from prompt to answer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the method in steps."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Prompt the model with a few worked chain-of-thought examples.",
+						"Sample many reasoning paths for the new question, instead of taking the single greedy path.",
+						"Parse the final answer from each path.",
+						"Pick the answer that appears most often among the samples."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The method keeps the answer that many different routes agree on, which is a simple check that needs no extra model."
+				}
+			]
 		}
 	]
 }

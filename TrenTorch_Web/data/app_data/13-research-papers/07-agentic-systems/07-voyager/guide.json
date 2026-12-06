@@ -1,136 +1,788 @@
 {
-	"readMinutes": 16,
+	"readMinutes": 18,
 	"level": "Intermediate",
-	"summary": "A Minecraft agent keeps writing, testing and storing code skills so it can keep learning without human help.",
-	"problem": "Agents forget what they learn and need hand-set goals.",
-	"idea": "Curriculum plus a growing library of verified code skills.",
-	"result": "More items collected, faster tech-tree progress and skills that transfer to new worlds.",
+	"summary": "Describes Voyager, a GPT-4 agent in Minecraft that sets its own goals, writes code for skills, tests them against the game, and stores working skills in a library for reuse.",
+	"problem": "Language model agents usually act in one step and forget their skills, so they cannot keep learning in an open world like Minecraft.",
+	"idea": "Combine an automatic curriculum that proposes new tasks, a skill library of working code indexed by meaning, and an iterative loop of code, feedback, errors and self-checks.",
+	"result": "Voyager finds 3.3 times more unique items, unlocks the wooden, stone and iron tech tree levels 15.3, 8.5 and 6.4 times faster, and is the only agent to reach diamond tools in the tests.",
 	"prerequisites": [
 		{
-			"id": "lifelong",
-			"title": "Lifelong learning",
-			"revision": "An agent that keeps learning new tasks without forgetting old ones. Reuse is the key."
+			"id": "llm_prereq",
+			"title": "Language models as agents",
+			"revision": "A language model can read a situation and write a plan or code. Voyager relies on this to decide what to do and how to do it.",
+			"context": null,
+			"sectionId": "introduction"
 		},
 		{
-			"id": "codegen",
-			"title": "Code generation",
-			"revision": "A language model writing programs. Code is exact and can be run and checked."
+			"id": "code_prereq",
+			"title": "Code as actions",
+			"revision": "A program can hold many steps at once and can be reused. Voyager stores its skills as code rather than as single button presses.",
+			"context": null,
+			"sectionId": "skill-library"
 		},
 		{
-			"id": "embed",
-			"title": "Embeddings",
-			"revision": "Text turned into vectors so that similar meanings sit close together."
+			"id": "embed_prereq",
+			"title": "Embeddings and retrieval",
+			"revision": "An embedding turns text into a list of numbers. Similar meanings give nearby lists, which lets the agent look up skills by their description.",
+			"context": null,
+			"sectionId": "skill-library"
 		},
 		{
-			"id": "retrieval",
-			"title": "Retrieval",
-			"revision": "Looking up the few stored items most relevant to a query instead of reading everything."
+			"id": "tech_prereq",
+			"title": "Minecraft tech tree",
+			"revision": "Minecraft tools are crafted in a ladder: wood, then stone, then iron, then diamond. Each step needs materials from the step before.",
+			"context": null,
+			"sectionId": "tech-tree"
 		}
 	],
 	"glossary": {
 		"llm": {
-			"term": "Language model",
-			"abbr": null,
-			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
-			"why": null
+			"term": "Large language model",
+			"abbr": "LLM",
+			"definition": "A neural network trained on large amounts of text that can write and reason in natural language and code.",
+			"why": "The brain of Voyager."
 		},
-		"agent": {
-			"term": "Agent",
-			"abbr": null,
-			"definition": "A language model wrapped in a loop that lets it choose actions and see their results.",
-			"why": null
+		"gpt4": {
+			"term": "GPT-4",
+			"abbr": "GPT-4",
+			"definition": "A large language model from OpenAI, used as Voyager's main code writer and critic.",
+			"why": "The model the paper relies on."
 		},
-		"skill": {
-			"term": "Skill",
-			"abbr": null,
-			"definition": "A stored program that does one useful thing in the game, such as crafting a pickaxe.",
-			"why": "Voyager's unit of memory."
-		},
-		"library": {
-			"term": "Skill library",
-			"abbr": null,
-			"definition": "A collection of skills saved under names and descriptions so they can be found and reused.",
-			"why": null
-		},
-		"curriculum": {
-			"term": "Automatic curriculum",
-			"abbr": null,
-			"definition": "A mechanism that proposes the next task based on what the agent has already done.",
-			"why": null
-		},
-		"embedding": {
-			"term": "Embedding",
-			"abbr": null,
-			"definition": "A list of numbers capturing the meaning of text, so similarity can be measured.",
-			"why": null
-		},
-		"openended": {
-			"term": "Open-ended",
-			"abbr": null,
-			"definition": "With no fixed final goal. The agent keeps exploring and improving.",
-			"why": null
+		"gpt35": {
+			"term": "GPT-3.5",
+			"abbr": "GPT-3.5",
+			"definition": "An earlier OpenAI language model, used for cheaper text tasks in Voyager.",
+			"why": "Used for question asking and embeddings."
 		},
 		"minecraft": {
 			"term": "Minecraft",
 			"abbr": null,
-			"definition": "A sandbox video game where players gather resources and build.",
-			"why": "The paper's test world."
+			"definition": "A sandbox game with 3D terrain, crafting and no fixed end goal.",
+			"why": "The open world where Voyager plays."
+		},
+		"minedojo": {
+			"term": "MineDojo",
+			"abbr": "MineDojo",
+			"definition": "An open framework for studying agents in Minecraft.",
+			"why": "The simulator Voyager is built on."
+		},
+		"mineflayer": {
+			"term": "Mineflayer",
+			"abbr": "Mineflayer",
+			"definition": "A JavaScript library that gives code control over a Minecraft character.",
+			"why": "The motor layer Voyager's code calls."
+		},
+		"lifelong": {
+			"term": "Lifelong learning",
+			"abbr": null,
+			"definition": "Learning that keeps going over a long time, adding and reusing knowledge.",
+			"why": "The paper's main goal."
+		},
+		"embodied": {
+			"term": "Embodied agent",
+			"abbr": null,
+			"definition": "An agent that acts inside a world, through a body or a game character.",
+			"why": "Voyager is embodied in Minecraft."
+		},
+		"curriculum": {
+			"term": "Automatic curriculum",
+			"abbr": null,
+			"definition": "A component that proposes the next task based on what the agent can do and the state of the world.",
+			"why": "The first of Voyager's three parts."
+		},
+		"noveltysearch": {
+			"term": "Novelty search",
+			"abbr": "Novelty search",
+			"definition": "An exploration strategy that favours new behaviours over known ones.",
+			"why": "The paper describes its curriculum as a form of this."
+		},
+		"skilllib": {
+			"term": "Skill library",
+			"abbr": null,
+			"definition": "A store of working code, indexed by the meaning of each skill's description.",
+			"why": "The second of Voyager's three parts."
+		},
+		"vectordb": {
+			"term": "Vector database",
+			"abbr": null,
+			"definition": "A store that finds items by comparing their embedding vectors.",
+			"why": "Holds the skill library."
+		},
+		"embedding": {
+			"term": "Embedding",
+			"abbr": "Embedding",
+			"definition": "A list of numbers that represents the meaning of a piece of text.",
+			"why": "Used to index and retrieve skills."
+		},
+		"prompting": {
+			"term": "Iterative prompting",
+			"abbr": null,
+			"definition": "Repeating a prompt with new feedback added each round, so the model can fix its output.",
+			"why": "The third of Voyager's three parts."
+		},
+		"codeinterp": {
+			"term": "Code interpreter",
+			"abbr": null,
+			"definition": "A program that runs code and reports errors.",
+			"why": "Gives the execution errors Voyager reads."
+		},
+		"primitive": {
+			"term": "Control primitive",
+			"abbr": null,
+			"definition": "A basic function the agent can call, such as moving or crafting.",
+			"why": "The API Voyager's code is built from."
 		},
 		"selfverify": {
 			"term": "Self-verification",
 			"abbr": null,
-			"definition": "Checking whether the last task actually succeeded, using the game state and the model as judge.",
-			"why": null
+			"definition": "A second model call that checks whether a task was completed and suggests a fix if it was not.",
+			"why": "The paper's most important feedback type in its ablation."
+		},
+		"critic": {
+			"term": "Critic",
+			"abbr": null,
+			"definition": "A model that judges another's output and says what is wrong.",
+			"why": "Used in self-verification."
+		},
+		"chainthought": {
+			"term": "Chain-of-thought prompting",
+			"abbr": "Chain-of-thought",
+			"definition": "Asking a model to reason in steps before giving an answer.",
+			"why": "Voyager asks for reasoning before writing code."
+		},
+		"incontext": {
+			"term": "In-context learning",
+			"abbr": "In-context learning",
+			"definition": "Learning a task from examples in the prompt, with no weight changes.",
+			"why": "How Voyager uses its skills and feedback."
+		},
+		"techtree": {
+			"term": "Tech tree",
+			"abbr": null,
+			"definition": "The ladder of crafted tools in Minecraft, from wooden to diamond tools.",
+			"why": "The paper's measure of progress."
+		},
+		"zeroshot": {
+			"term": "Zero-shot generalization",
+			"abbr": "Zero-shot",
+			"definition": "Solving a new task without training on it first.",
+			"why": "The paper tests Voyager on unseen tasks in a new world."
+		},
+		"react": {
+			"term": "ReAct",
+			"abbr": "ReAct",
+			"definition": "A prompting method that interleaves reasoning steps with actions.",
+			"why": "A baseline in the paper."
+		},
+		"reflexion": {
+			"term": "Reflexion",
+			"abbr": "Reflexion",
+			"definition": "A method where a model reflects on its errors and tries again.",
+			"why": "Another baseline in the paper."
+		},
+		"autogpt": {
+			"term": "AutoGPT",
+			"abbr": "AutoGPT",
+			"definition": "A tool that breaks a goal into subgoals and runs them in a loop.",
+			"why": "The third baseline, re-implemented by the authors."
+		},
+		"temp": {
+			"term": "Temperature",
+			"abbr": "Temperature",
+			"definition": "A setting that controls how random a model's output is. Zero is most deterministic.",
+			"why": "Voyager uses 0 except for the curriculum."
+		},
+		"ablation": {
+			"term": "Ablation",
+			"abbr": null,
+			"definition": "A test where one part of a system is removed to see how much it matters.",
+			"why": "The paper removes six design choices in turn."
 		}
 	},
-	"symbols": {},
-	"equations": {},
+	"symbols": {
+		"I": {
+			"name": "I: prompting iterations",
+			"tex": "I",
+			"meaning": "The number of prompting iterations needed to reach a milestone.",
+			"shape": "integer",
+			"analogy": "How many tries it took."
+		},
+		"Ib": {
+			"name": "I_b: baseline iterations",
+			"tex": "I_{b}",
+			"meaning": "Iterations for a baseline method to reach a milestone.",
+			"shape": "integer",
+			"analogy": "The slow method's tries."
+		},
+		"Iv": {
+			"name": "I_v: Voyager iterations",
+			"tex": "I_{v}",
+			"meaning": "Iterations for Voyager to reach the same milestone.",
+			"shape": "integer",
+			"analogy": "Voyager's tries."
+		},
+		"R": {
+			"name": "R: speed ratio",
+			"tex": "R",
+			"meaning": "How many times faster Voyager is, as baseline divided by Voyager.",
+			"shape": "number",
+			"analogy": "How many times faster."
+		},
+		"N": {
+			"name": "N: unique items",
+			"tex": "N",
+			"meaning": "The number of unique items found during a run.",
+			"shape": "integer",
+			"analogy": "How many new things were found."
+		},
+		"D": {
+			"name": "D: drop",
+			"tex": "D",
+			"meaning": "The percentage of items lost after a removal.",
+			"shape": "number",
+			"analogy": "How much was lost."
+		}
+	},
+	"equations": {
+		"ratio": {
+			"number": 2,
+			"caption": "Speed ratio on the tech tree",
+			"tex": "\\htmlClass{s-R}{R} = \\frac{\\htmlClass{s-Ib}{I_b}}{\\htmlClass{s-Iv}{I_v}}",
+			"plain": "The speed ratio is the baseline's iteration count divided by Voyager's, for the same milestone.",
+			"symbols": ["R", "Ib", "Iv"],
+			"inPaper": "Our notation. The paper reports these ratios in words, such as 15.3 times faster for wooden tools."
+		},
+		"drop": {
+			"number": 3,
+			"caption": "Drop in items after an ablation",
+			"tex": "\\htmlClass{s-D}{D} = \\frac{\\htmlClass{s-N}{N_{full}} - \\htmlClass{s-N}{N_{ablated}}}{\\htmlClass{s-N}{N_{full}}} \\times 100",
+			"plain": "The drop is the item count lost, as a share of the full system's count.",
+			"symbols": ["D", "N"],
+			"inPaper": "Our notation for the percentage drops the paper reports for the curriculum and self-verification ablations."
+		},
+		"iterations": {
+			"number": 1,
+			"caption": "Iterations to a milestone",
+			"tex": "\\htmlClass{s-Iv}{I_v} = \\text{iterations until the milestone is reached, averaged over three runs}",
+			"plain": "Each table entry is an average over three trials, and the lower the value the better.",
+			"symbols": ["Iv"],
+			"inPaper": "Our notation for how the paper's tables average iteration counts over three trials."
+		}
+	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"Most {{agent|agents}} are trained for fixed goals and forget their discoveries. An {{openended|open-ended}} explorer in {{minecraft}} needs to keep finding new things and remember how."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Voyager is a GPT-4 powered agent that keeps learning in Minecraft by setting its own goals and building a library of working skills.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper introduces Voyager, which it calls the first {{llm|LLM}}-powered embodied {{lifelong|lifelong learning}} agent. It drives its own exploration, masters many skills and makes new discoveries in {{minecraft|Minecraft}} without human intervention."
+				},
+				{
+					"type": "p",
+					"text": "Voyager has three parts: an {{curriculum|automatic curriculum}} for exploration, a {{skilllib|skill library}} of code, and an {{prompting|iterative prompting}} loop that produces executable code. It uses {{gpt4|GPT-4}} through prompts, with no training of model weights."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares Voyager with {{react|ReAct}}, {{reflexion|Reflexion}} and {{autogpt|AutoGPT}} in the {{minedojo|MineDojo}} framework. It reports 3.3 times more unique items, {{techtree|tech tree}} levels reached much faster, and longer distances travelled."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Lifelong learning agents should propose tasks, refine skills, and reuse them, as a human player does in Minecraft.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The introduction says that building agents that explore, plan and develop skills in open worlds is a grand challenge. Older reinforcement and imitation methods work on low-level actions, which makes exploration, interpretability and generalization hard."
+				},
+				{
+					"type": "p",
+					"text": "Language model agents can plan and write executable policies, but they are not lifelong learners. They do not reliably acquire, update, accumulate and transfer knowledge over long periods."
+				},
+				{
+					"type": "p",
+					"text": "{{minecraft|Minecraft}} is the paper's test world. It has no fixed end goal, and players must explore procedurally generated terrain and unlock a {{techtree|tech tree}}. A player starts with wood and food, then moves to harder tasks. The authors argue that an agent should do three things: propose suitable tasks from its current skill and world, refine skills from feedback and save them for reuse, and keep exploring."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of a new player in a desert who learns sand and cactus before iron, and later reuses fighting skills against spiders after learning them against zombies. Voyager tries to do the same with code."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Related work covers embodied agents, language model agents, and continual learning with code.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The related work covers learning agents in games and robotics, language model agents for embodied tasks, and continual learning. The authors argue that most earlier LLM agents were not built to keep learning across a long span of time."
+				},
+				{
+					"type": "p",
+					"text": "The paper also compares its design with {{react|ReAct}}, {{reflexion|Reflexion}} and {{autogpt|AutoGPT}}, which are general language agents adapted to {{minecraft|Minecraft}} for the experiments."
+				}
+			]
 		},
 		{
 			"id": "curriculum",
-			"title": "Choosing what to try next",
-			"paragraphs": [
-				"The {{curriculum|automatic curriculum}} looks at the agent's state and past successes and asks a {{llm|language model}} for a suitable next task. The simplest version walks the proposed tasks and skips those already done."
-			],
-			"equation": null,
-			"callout": null
+			"title": "Automatic curriculum",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "GPT-4 proposes the next task from a directive to discover many things, the agent's state, and its past successes and failures.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{curriculum|automatic curriculum}} suggests the next objective. The stated overarching goal is to discover as many diverse things as possible. The curriculum is built bottom-up, so it adapts to what the agent has learned and what is around it."
+				},
+				{
+					"type": "p",
+					"text": "The input to {{gpt4|GPT-4}} has four parts. The first is directives that encourage variety and limit difficulty, such as the rule that the next task should not be too hard. The second is the agent's state, including inventory, equipment, nearby blocks and creatures, biome, time, health, hunger and position. The third is the list of completed and failed tasks. The fourth is extra context: {{gpt35|GPT-3.5}} asks and answers its own questions about the state, which is cheaper than {{gpt4|GPT-4}} for such tasks."
+				},
+				{
+					"type": "p",
+					"text": "The authors say this works as an in-context form of {{noveltysearch|novelty search}}. The agent does not search by a fixed rule. It searches by the way the model reads its own history."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The curriculum is generated by a language model, so its tasks can be unachievable. The paper notes that it sometimes proposes items that do not exist in the game, such as a copper sword."
+				}
+			]
 		},
 		{
-			"id": "skills",
-			"title": "A growing skill library",
-			"paragraphs": [
-				"Each task is solved by writing code. After {{selfverify|self-verification}} confirms it works, the program is stored in the {{library|skill library}} under a name and description.",
-				"New skills can call old ones, so abilities compound."
-			],
-			"equation": null,
-			"callout": null
+			"id": "skill-library",
+			"title": "Skill library",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Working programs are saved with an embedding of their description, and later tasks retrieve similar skills to compose new ones.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Voyager stores each skill as executable code that carries out a task. Each skill is indexed by the {{embedding|embedding}} of its description, in a {{vectordb|vector database}}. When a new task comes up, the agent first asks {{gpt35|GPT-3.5}} for a general suggestion, then retrieves skills that match the suggestion and the environment feedback."
+				},
+				{
+					"type": "p",
+					"text": "The prompt for writing a new skill has five parts. It has guidelines asking for generic, reusable functions, the {{primitive|control primitive}} APIs and relevant retrieved skills, the last code with its feedback and errors, the current state, and a request for chain-of-thought reasoning before the code."
+				},
+				{
+					"type": "p",
+					"text": "Complex skills are built by composing simpler ones. The paper argues that this compounds the agent's capabilities over time, and that it helps against catastrophic forgetting, a problem for many continual learning methods."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The {{skilllib|skill library}} is a cookbook of recipes that already work. A new recipe can call the old ones, so the cookbook grows without the cook having to relearn the basics."
+				}
+			]
 		},
 		{
-			"id": "retrieve",
-			"title": "Finding the right skill",
-			"paragraphs": [
-				"Putting the entire library into the prompt would not scale. Instead the task description is turned into an {{embedding}} and compared with stored skill descriptions, and only the closest few are shown."
-			],
-			"equation": null,
-			"callout": null
+			"id": "iterative",
+			"title": "Iterative prompting mechanism",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Code is run, and three kinds of feedback are fed back for another round: environment feedback, execution errors and self-verification.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "LLMs rarely produce the right action code in one shot. Voyager runs each program and feeds back what it learns, then asks {{gpt4|GPT-4}} for a refined program. This repeats until {{selfverify|self-verification}} confirms that the task is complete."
+				},
+				{
+					"type": "p",
+					"text": "The first kind of feedback is environment feedback. The control primitives can report progress, such as I cannot make an iron chestplate because I need 7 more iron ingots. The second is execution errors from the {{codeinterp|code interpreter}}, which catch invalid operations and syntax errors. The third is {{selfverify|self-verification}}, a separate GPT-4 {{critic|critic}} that checks the state and the task. If the task fails, the {{critic|critic}} suggests how to finish it."
+				},
+				{
+					"type": "p",
+					"text": "If the agent is stuck after four rounds of code refinement, the curriculum can move on and retry the task later. Once a task passes self-verification, its code is added to the {{skilllib|skill library}} and the curriculum proposes a new task."
+				},
+				{
+					"type": "eq",
+					"id": "iterations"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Self-verification is only as reliable as the critic. The paper gives an example where the module failed to recognise a spider's string as a success signal when beating a spider."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "What they found",
-			"paragraphs": [
-				"Compared with other language-model agents, Voyager collected more unique items, reached tech milestones much faster, and could reuse its {{skill|skills}} in a fresh world to solve new tasks."
-			],
-			"equation": null,
-			"callout": null
+			"id": "self-verify",
+			"title": "Self-verification in detail",
+			"ref": "§3.3a",
+			"depth": 2,
+			"simple": "A second GPT-4 call acts as a critic, judging each attempt from the agent's state and the task, and it suggests a fix when the attempt fails.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper calls {{selfverify|self-verification}} the module that checks task success. Hand-coding a success checker for every new task would not scale, so Voyager starts a separate {{gpt4|GPT-4}} agent to do the check."
+				},
+				{
+					"type": "p",
+					"text": "The {{critic|critic}} gets the current state and the task. It is asked whether the program achieved the task. If the answer is no, it gives a critique that suggests how the task could be completed. The paper's figure gives examples of this partial prompt."
+				},
+				{
+					"type": "p",
+					"text": "The critic output decides two things. A pass adds the skill to the library and moves the curriculum on. A fail sends the critique back into another round of code refinement, or leaves the task for a later retry."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Using a language model as a checker is cheap to set up, but it can be wrong in both directions. Keep a few hand-checked tasks to see how often the critic disagrees with you."
+				}
+			]
+		},
+		{
+			"id": "baselines",
+			"title": "Baselines in detail",
+			"ref": "§4.1a",
+			"depth": 2,
+			"simple": "Each baseline is an adaptation of a method built for text, given the same environment feedback and state as Voyager.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{react|ReAct}} uses {{chainthought|chain-of-thought prompting}} to write reasoning traces and action plans. The authors give it the environment feedback and the agent's state as observations."
+				},
+				{
+					"type": "p",
+					"text": "{{reflexion|Reflexion}} builds on {{react|ReAct}} and adds self-reflection to suggest better future actions. The authors give it execution errors and their {{selfverify|self-verification}} module."
+				},
+				{
+					"type": "p",
+					"text": "{{autogpt|AutoGPT}} breaks a high-level goal into subgoals and runs them in a ReAct-style loop. The authors use {{gpt4|GPT-4}} for the decomposition, and give it the agent state, environment feedback and execution errors for each subgoal."
+				},
+				{
+					"type": "p",
+					"text": "Compared with Voyager, the authors say {{autogpt|AutoGPT}} lacks the {{skilllib|skill library}}, the self-verification check and the {{curriculum|automatic curriculum}}. This makes the comparison a test of those three parts."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The baselines are the authors' own adaptations, because no LLM agent worked out of the box in {{minecraft|Minecraft}}. A different adaptation could give different numbers, so the gaps reflect these versions."
+				}
+			]
+		},
+		{
+			"id": "worked-round",
+			"title": "One refinement round (our example)",
+			"ref": "Ours",
+			"depth": 1,
+			"simple": "A crafting attempt fails for a clear reason, the feedback names it, and the next round fixes it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's figures give two feedback examples. We put them in order here. The details are paraphrased from the figure captions, and the example is our own illustration of the loop."
+				},
+				{
+					"type": "example",
+					"title": "From attempt to saved skill",
+					"steps": [
+						"Round 1: the program tries to craft sticks. The environment feedback says the agent needs 2 more planks before it can craft sticks.",
+						"Round 2: {{gpt4|GPT-4}} adds the step to collect planks first, then crafts sticks. Execution errors are checked. The code runs without errors, but the requested axe is an acacia axe.",
+						"Round 3: the execution error shows that {{minecraft|Minecraft}} has no acacia axe. GPT-4 changes the goal to a wooden axe, which the game does have.",
+						"{{selfverify|Self-verification}}: the {{critic|critic}} sees the inventory has a wooden axe, and marks the task as complete. The working code is added to the {{skilllib|skill library}}."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Each round adds information the first draft did not have. Feedback names the missing piece, errors catch the broken step, and the critic confirms the result."
+				}
+			]
+		},
+		{
+			"id": "system",
+			"title": "System-level comparison",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "Voyager is compared with ReAct, Reflexion and AutoGPT on what each includes: a curriculum, a skill library, feedback and self-checks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares Voyager with three prior methods, each adapted to {{minecraft|Minecraft}}. {{react|ReAct}} interleaves reasoning traces with action plans. {{reflexion|Reflexion}} adds self-reflection on errors, and the authors give it execution errors and their {{selfverify|self-verification}} module."
+				},
+				{
+					"type": "p",
+					"text": "{{autogpt|AutoGPT}} decomposes a high-level goal into subgoals and runs them in a ReAct-style loop. The authors re-implement it with {{gpt4|GPT-4}} for decomposition. Compared with Voyager, it lacks the {{skilllib|skill library}}, self-verification and the {{curriculum|automatic curriculum}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper does not compare with pixel-based methods that output low-level controls. It argues that this would not be a fair comparison, because Voyager uses the high-level {{mineflayer|Mineflayer}} API. The authors describe their focus as the limits of GPT-4 for {{lifelong|lifelong learning}}, not 3D perception."
+				}
+			]
+		},
+		{
+			"id": "setup",
+			"title": "Experimental setup",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "GPT-4 and GPT-3.5 are used through their APIs, with temperature zero except for the curriculum, which uses 0.1.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments use the {{gpt4|gpt-4}}-0314 and {{gpt35|gpt-3.5}}-turbo-0301 APIs for text, and the text-{{embedding|embedding}}-ada-002 API for embeddings. The simulator is built on {{minedojo|MineDojo}}, and motor control uses {{mineflayer|Mineflayer}}'s JavaScript API."
+				},
+				{
+					"type": "p",
+					"text": "All temperatures are zero except for the {{curriculum|automatic curriculum}}, which uses 0.1 to encourage variety in tasks."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "A {{temp|temperature}} of zero makes the code deterministic, which helps when comparing runs. The curriculum needs some randomness, so it is the one exception."
+				}
+			]
+		},
+		{
+			"id": "exploration",
+			"title": "Exploration results",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Voyager finds 63 unique items in 160 prompting iterations, which the paper says is 3.3 times the best competitor.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper measures exploration by the count of unique items. Voyager discovers 63 unique items within 160 prompting iterations. The paper reports that this is 3.3 times as many as the counterparts."
+				},
+				{
+					"type": "p",
+					"text": "{{autogpt|AutoGPT}} lags far behind in discovering new items. {{react|ReAct}} and {{reflexion|Reflexion}} make little progress in the open-ended setting, according to the paper."
+				},
+				{
+					"type": "example",
+					"title": "Working out the baseline count (our arithmetic)",
+					"steps": [
+						"If 63 items is 3.3 times the baseline, the baseline found about 63 divided by 3.3 items, which is about 19.",
+						"The paper does not give the baseline's exact count in the text, so 19 is only an estimate from the ratio."
+					]
+				}
+			]
+		},
+		{
+			"id": "tech-tree",
+			"title": "Tech tree mastery",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Voyager unlocks the wooden, stone and iron levels 15.3, 8.5 and 6.4 times faster than AutoGPT, and it is the only method to reach diamond tools.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{techtree|tech tree}} tests whether an agent can craft a hierarchy of tools: wooden, then stone, then iron, then diamond. Each level depends on materials and tools from the level before."
+				},
+				{
+					"type": "table",
+					"caption": "Prompting iterations to unlock each tool level (average of three trials)",
+					"head": ["Method", "Wooden", "Stone", "Iron", "Diamond"],
+					"rows": [
+						["ReAct", "0/3", "0/3", "0/3", "0/3"],
+						["Reflexion", "0/3", "0/3", "0/3", "0/3"],
+						["AutoGPT", "92", "94", "135", "0/3"],
+						["Voyager without skill library", "7", "9", "29", "0/3"],
+						["Voyager", "6", "11", "21", "102 (1 of 3 runs)"]
+					]
+				},
+				{
+					"type": "eq",
+					"id": "ratio"
+				},
+				{
+					"type": "example",
+					"title": "Speed ratios from the table (our arithmetic)",
+					"steps": [
+						"Wooden tools: {{autogpt|AutoGPT}} 92 divided by Voyager 6 is 15.3.",
+						"Stone tools: AutoGPT 94 divided by Voyager 11 is 8.5.",
+						"Iron tools: AutoGPT 135 divided by Voyager 21 is 6.4."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The diamond result for Voyager is 1 successful run out of 3, so the paper's claim that Voyager is the only one to reach diamond tools rests on a single run."
+				}
+			]
+		},
+		{
+			"id": "map",
+			"title": "Map coverage",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "Voyager travels 2.3 times the distance of the baselines and crosses more terrain types.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper measures how far each agent travels and how many terrains it crosses. Voyager reaches distances 2.3 times longer than the baselines. The baseline agents often stay in small local areas, which limits what they discover."
+				}
+			]
+		},
+		{
+			"id": "zero-shot",
+			"title": "Zero-shot generalization",
+			"ref": "§4.5",
+			"depth": 2,
+			"simple": "In a new world with an empty inventory, Voyager solves four unseen tasks, while the baselines solve few of them within 50 iterations.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To test generalization, the authors clear the inventory, reset the agent into a new world, and give it unseen tasks. For Voyager and {{autogpt|AutoGPT}}, {{gpt4|GPT-4}} breaks each task into subgoals. The limit is 50 prompting iterations."
+				},
+				{
+					"type": "table",
+					"caption": "Zero-shot prompting iterations (average of three trials, successes out of three)",
+					"head": ["Method", "Diamond pickaxe", "Golden sword", "Lava bucket", "Compass"],
+					"rows": [
+						["ReAct", "N/A (0/3)", "N/A (0/3)", "N/A (0/3)", "N/A (0/3)"],
+						["Reflexion", "N/A (0/3)", "N/A (0/3)", "N/A (0/3)", "N/A (0/3)"],
+						["AutoGPT", "N/A (0/3)", "N/A (0/3)", "N/A (0/3)", "N/A (0/3)"],
+						[
+							"AutoGPT with Voyager's skill library",
+							"39 (1/3)",
+							"30 (1/3)",
+							"N/A (0/3)",
+							"30 (2/3)"
+						],
+						["Voyager without skill library", "36 (2/3)", "30 (3/3)", "27 (3/3)", "26 (3/3)"],
+						["Voyager", "19 (3/3)", "18 (3/3)", "21 (3/3)", "18 (3/3)"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text says the baselines cannot solve any task within 50 iterations. The table shows AutoGPT with the {{skilllib|skill library}} solving some tasks, in 1 or 2 of 3 runs. The text understates this result."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports that giving the {{skilllib|skill library}} to AutoGPT improves it, so the skill library works as a plug-in for other methods."
+				}
+			]
+		},
+		{
+			"id": "ablation",
+			"title": "Ablation studies",
+			"ref": "§5",
+			"depth": 2,
+			"simple": "Six design choices are removed in turn, and self-verification and the curriculum matter most.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper removes six choices: the {{curriculum|automatic curriculum}}, the {{skilllib|skill library}}, environment feedback, execution errors, {{selfverify|self-verification}}, and {{gpt4|GPT-4}} for code generation. It measures the effect on unique items."
+				},
+				{
+					"type": "eq",
+					"id": "drop"
+				},
+				{
+					"type": "example",
+					"title": "Reading the reported drops (our arithmetic)",
+					"steps": [
+						"A random curriculum instead of the automatic one drops the item count by 93 percent, so it keeps about 7 percent of the items.",
+						"Removing self-verification drops the item count by 73 percent.",
+						"GPT-4 gives 5.7 times as many unique items as {{gpt35|GPT-3.5}} for code generation."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's key findings are that the curriculum is crucial for steady progress, that the skill library prevents plateaus, that self-verification is the most important feedback type, and that GPT-4 is much better at code than {{gpt35|GPT-3.5}}."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The percentages come from the paper's {{ablation|ablation}} figure and text. They are relative to the full system in one set of runs, so the size of each effect will vary between runs."
+				}
+			]
+		},
+		{
+			"id": "human-feedback",
+			"title": "Human feedback",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "Humans can act as critic or as curriculum, which helps Voyager build 3D structures it cannot see.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper shows Voyager building 3D structures such as a Nether portal and a house. Voyager does not have visual perception in this version, so humans supply the missing eyes."
+				},
+				{
+					"type": "p",
+					"text": "Humans can act as a {{critic|critic}}, giving visual feedback that replaces the {{selfverify|self-verification}} step for spatial details. Or they can act as the curriculum, splitting a complex build into smaller steps. Both help the agent build more complex structures."
+				}
+			]
+		},
+		{
+			"id": "limitations",
+			"title": "Limitations",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The limits are cost, inaccuracies, and hallucinated items and functions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Cost is the first limit. The {{gpt4|GPT-4}} API is about 15 times more expensive than {{gpt35|GPT-3.5}}. The paper argues that Voyager needs the quality gain from GPT-4, which GPT-3.5 and open-source models cannot yet match in its tests."
+				},
+				{
+					"type": "p",
+					"text": "Inaccuracies are the second. Even with {{prompting|iterative prompting}}, the agent sometimes gets stuck, and the {{selfverify|self-verification}} module sometimes fails. The curriculum can retry a task later."
+				},
+				{
+					"type": "p",
+					"text": "Hallucinations are the third. The curriculum may propose items that do not exist in the game, and the generated code may use an invalid fuel source or call a function that is not in the {{primitive|control primitive}} API. These produce execution errors."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says the authors are confident that future API models and fine-tuned open-source models will overcome these limits. That is a forecast, not a result in the paper."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion and broader impact",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Voyager shows that GPT-4 can drive lifelong learning in Minecraft through code, curriculum and feedback.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The conclusion says Voyager is a {{lifelong|lifelong learning}} agent in {{minecraft|Minecraft}} that uses {{gpt4|GPT-4}} through prompting, with no gradient training. The paper frames its design as a route to agents that keep learning over long periods."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The Voyager loop in steps, from curriculum to a saved skill.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the loop in steps."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"The {{curriculum|automatic curriculum}} proposes the next task from the agent's state and past results.",
+						"Voyager retrieves skills from the library that match the task, and asks {{gpt4|GPT-4}} to write new code.",
+						"The code runs in {{minecraft|Minecraft}}. Environment feedback and execution errors are fed back for a refinement round.",
+						"A {{critic|critic}} checks the result. If it passes, the code is saved in the {{skilllib|skill library}} for later tasks."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Voyager keeps what works. Each saved skill is a small step that the next task can build on."
+				}
+			]
 		}
 	]
 }
