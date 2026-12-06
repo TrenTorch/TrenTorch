@@ -95,7 +95,10 @@
 		"tailwind-merge": "^3.7.0"
 	},
 	"overrides": {
-		"minimatch": "^11.0.8"
+		"minimatch": "^11.0.8",
+		"runed": {
+			"@sveltejs/kit": "$@sveltejs/kit"
+		}
 	},
 	"imports": {
 		"#lib": "./platform/lib/index.ts",
