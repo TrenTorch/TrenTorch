@@ -1,148 +1,724 @@
 {
-	"readMinutes": 15,
-	"level": "Intermediate",
-	"summary": "A plain convolutional network with causal, dilated, residual layers matches or beats recurrent nets on a broad set of sequence tasks.",
-	"problem": "Practitioners default to RNNs for sequences without evidence.",
-	"idea": "Benchmark a simple generic TCN against LSTM and GRU.",
-	"result": "TCN wins most tasks and has longer effective memory.",
+	"readMinutes": 21,
+	"level": "Advanced",
+	"summary": "Temporal convolutional networks show that a simple stack of dilated causal convolutions can beat LSTMs and GRUs on many sequence tasks, while keeping a longer effective memory.",
+	"problem": "Recurrent networks are the default for sequences, but they are slow to train and their memory is hard to use over long spans.",
+	"idea": "Use a generic residual block of dilated causal convolutions, with exponentially growing dilation, and test it on the same tasks used to benchmark recurrent networks.",
+	"result": "On the copy memory task with T = 1000, the TCN reaches a loss of 3.5e-5, against 0.0204 for the LSTM, and the LSTM falls below 20 percent accuracy at T < 50.",
 	"prerequisites": [
 		{
 			"id": "conv",
-			"title": "1D convolution",
-			"revision": "A filter that slides along time and mixes neighbouring steps."
-		},
-		{
-			"id": "res",
-			"title": "Residual connection",
-			"revision": "Add a layer's input to its output so deep stacks train."
+			"title": "Convolution",
+			"revision": "A convolution slides a small filter across a sequence. Each output depends on a small window of inputs.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
 			"id": "rnn",
-			"title": "LSTM and GRU",
-			"revision": "Gated recurrent nets that process one step at a time."
+			"title": "Recurrent networks",
+			"revision": "An RNN carries a hidden state from step to step. Its memory is that state, which is a fixed-size vector.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "residual",
+			"title": "Residual connections",
+			"revision": "A residual connection adds a layer's input to its output. The layer then only learns a correction.",
+			"context": null,
+			"sectionId": "residual-block"
+		},
+		{
+			"id": "backprop",
+			"title": "Backpropagation",
+			"revision": "Backpropagation computes the gradient of the loss with respect to each weight. The chain rule passes that gradient backwards through the layers.",
+			"context": null,
+			"sectionId": "background"
 		}
 	],
 	"glossary": {
 		"tcn": {
-			"term": "TCN",
-			"abbr": "Temporal Convolutional Network",
-			"definition": "A causal, dilated, residual convolutional net for sequences.",
-			"why": null
+			"term": "Temporal convolutional network",
+			"abbr": "TCN",
+			"definition": "A network of dilated causal convolutions in residual blocks, used here as a generic sequence model.",
+			"why": "The model the paper proposes and tests."
 		},
 		"causal": {
 			"term": "Causal convolution",
 			"abbr": null,
-			"definition": "A convolution that uses only the current and earlier steps.",
-			"why": null
+			"definition": "A convolution whose output at each time step uses only that step and earlier inputs.",
+			"why": "Why the model cannot see the future."
 		},
-		"dil": {
-			"term": "Dilated convolution",
+		"dilation": {
+			"term": "Dilation",
 			"abbr": null,
-			"definition": "A convolution with spaced-out taps that sees further back for the same cost.",
-			"why": null
+			"definition": "The step size between the inputs a filter reads. A dilation of 2 reads every second input.",
+			"why": "Doubled at each level, so the field grows fast."
 		},
-		"rf": {
+		"receptive": {
 			"term": "Receptive field",
 			"abbr": null,
-			"definition": "How many past steps can influence one output.",
-			"why": null
+			"definition": "The number of past inputs that can affect one output.",
+			"why": "The main quantity the paper tunes."
 		},
-		"res": {
+		"residual": {
 			"term": "Residual block",
 			"abbr": null,
-			"definition": "A layer pair whose output is added to its input.",
-			"why": null
+			"definition": "A block that adds its input to the output of its layers.",
+			"why": "The generic building block of the TCN."
 		},
 		"wn": {
-			"term": "Weight normalization",
+			"term": "Weight normalisation",
 			"abbr": null,
-			"definition": "Reparameterise weights by direction and length to stabilise training.",
-			"why": null
+			"definition": "A way to reparameterise a weight vector into a length and a direction, which helps training.",
+			"why": "Applied to every convolution filter."
 		},
-		"bench": {
-			"term": "Benchmark task",
+		"dropout": {
+			"term": "Spatial dropout",
 			"abbr": null,
-			"definition": "Standard tests such as adding problem, copy memory, sequential MNIST and language modelling.",
-			"why": null
+			"definition": "Dropout that removes a whole channel at once, instead of single values.",
+			"why": "Applied after each dilated convolution."
+		},
+		"lambada": {
+			"term": "LAMBADA",
+			"abbr": null,
+			"definition": "A word prediction dataset that tests whether a model can use broad context.",
+			"why": "The large language task in the memory experiment."
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": "perplexity",
+			"definition": "The exponential of the average negative log-likelihood per token. Lower is better.",
+			"why": "The language modelling score."
+		},
+		"bpc": {
+			"term": "Bits per character",
+			"abbr": "bpc",
+			"definition": "The average number of bits needed to encode one character. Lower is better.",
+			"why": "The character-level score."
+		},
+		"copy": {
+			"term": "Copy memory task",
+			"abbr": null,
+			"definition": "A stress test where the model must recall a few symbols after a long gap.",
+			"why": "The clearest test of memory length in the paper."
+		},
+		"adam": {
+			"term": "Adam",
+			"abbr": null,
+			"definition": "An optimiser that adapts the step size for each weight.",
+			"why": "The optimiser used for the TCN."
+		},
+		"lstm": {
+			"term": "Long short-term memory",
+			"abbr": "LSTM",
+			"definition": "A recurrent cell with gates that help it keep information over longer spans.",
+			"why": "The main recurrent baseline."
+		},
+		"gru": {
+			"term": "Gated recurrent unit",
+			"abbr": "GRU",
+			"definition": "A simpler recurrent cell with two gates, used as a baseline in the paper.",
+			"why": "Another recurrent baseline."
+		},
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The vector of partial derivatives that tells a model how to change its weights to lower the loss.",
+			"why": "What training follows."
+		},
+		"padding": {
+			"term": "Padding",
+			"abbr": null,
+			"definition": "Extra values added to the start of a sequence so that the output keeps its length.",
+			"why": "Needed to keep the causal convolution causal."
+		},
+		"filter": {
+			"term": "Filter",
+			"abbr": null,
+			"definition": "A set of learned weights that a convolution slides across the input.",
+			"why": "The learned part of each convolution."
 		}
 	},
 	"symbols": {
-		"d": {
-			"name": "Dilation factor",
-			"tex": "d",
-			"meaning": "Gap between filter taps in a layer.",
-			"shape": "integer, 1,2,4,...",
-			"analogy": "Stride of the glance."
+		"x": {
+			"name": "x: input sequence",
+			"tex": "\\mathbf{x}",
+			"meaning": "The input sequence, indexed by time.",
+			"shape": "vector",
+			"analogy": "The stream of inputs."
+		},
+		"f": {
+			"name": "f: filter",
+			"tex": "f",
+			"meaning": "The learned filter with k taps.",
+			"shape": "vector",
+			"analogy": "The kernel weights."
 		},
 		"k": {
-			"name": "Kernel size",
+			"name": "k: filter size",
 			"tex": "k",
-			"meaning": "Taps per filter.",
+			"meaning": "The number of taps in the filter.",
 			"shape": "integer",
-			"analogy": "Filter width."
+			"analogy": "How wide each filter is."
 		},
-		"n": {
-			"name": "Depth",
-			"tex": "n",
-			"meaning": "Number of residual blocks.",
+		"d": {
+			"name": "d: dilation",
+			"tex": "d",
+			"meaning": "The gap between the taps.",
 			"shape": "integer",
-			"analogy": "Stack height."
+			"analogy": "How spread out the taps are."
+		},
+		"s": {
+			"name": "s: time step",
+			"tex": "s",
+			"meaning": "The position in the sequence.",
+			"shape": "integer",
+			"analogy": "Which output we are computing."
+		},
+		"F": {
+			"name": "F: convolution output",
+			"tex": "F",
+			"meaning": "The dilated convolution at position s.",
+			"shape": "scalar",
+			"analogy": "The output at one time step."
+		},
+		"o": {
+			"name": "o: block output",
+			"tex": "o",
+			"meaning": "The output of a residual block.",
+			"shape": "vector",
+			"analogy": "What the block passes on."
 		},
 		"R": {
-			"name": "Receptive field size",
+			"name": "R: receptive field",
 			"tex": "R",
-			"meaning": "Past steps seen by the top output.",
+			"meaning": "The number of past inputs an output can see.",
 			"shape": "integer",
-			"analogy": "How far back memory reaches."
+			"analogy": "How far back the stack looks."
+		},
+		"L": {
+			"name": "L: levels",
+			"tex": "L",
+			"meaning": "The number of dilated levels in the stack.",
+			"shape": "integer",
+			"analogy": "How deep the stack is."
 		}
 	},
 	"equations": {
-		"rf": {
+		"dil": {
 			"number": 1,
-			"caption": "Receptive field growth",
-			"tex": "\\htmlClass{s-R}{R}=1+2(\\htmlClass{s-k}{k}-1)\\sum_{i=0}^{\\htmlClass{s-n}{n}-1}\\htmlClass{s-d}{2^{i}}=1+2(\\htmlClass{s-k}{k}-1)(2^{\\htmlClass{s-n}{n}}-1)",
-			"plain": "With doubling dilations, the reach grows exponentially with depth.",
-			"symbols": ["R", "k", "n", "d"],
-			"inPaper": "This is why a modest stack can cover thousands of steps, and why memory tasks that need very long recall are tractable. The factor 2 counts two convolutions per residual block."
+			"caption": "Dilated convolution",
+			"tex": "\\htmlClass{s-F}{F}(\\htmlClass{s-s}{s}) = (\\htmlClass{s-x}{\\mathbf{x}} *_{d} \\htmlClass{s-f}{f})(\\htmlClass{s-s}{s}) = \\sum_{i=0}^{\\htmlClass{s-k}{k}-1} \\htmlClass{s-f}{f}(i)\\,\\htmlClass{s-x}{\\mathbf{x}}_{\\htmlClass{s-s}{s} - \\htmlClass{s-d}{d}\\cdot i}",
+			"plain": "The output at step s adds up k filter taps, where each tap reads an input d steps further back.",
+			"symbols": ["F", "s", "x", "f", "d", "k"],
+			"inPaper": "This is equation 1 of the paper. The dilation d is the fixed step between the taps. With d = 1 it is an ordinary convolution."
+		},
+		"block": {
+			"number": 2,
+			"caption": "Residual block",
+			"tex": "\\htmlClass{s-o}{o} = \\text{Activation}(\\htmlClass{s-x}{\\mathbf{x}} + \\mathcal{F}(\\htmlClass{s-x}{\\mathbf{x}}))",
+			"plain": "The block output is the input plus a learned change, passed through an activation.",
+			"symbols": ["o", "x"],
+			"inPaper": "The paper says this lets layers learn changes to the identity map, which helps very deep networks."
+		},
+		"rf_exercise": {
+			"number": 3,
+			"caption": "Receptive field, one convolution per level (ours, as the exercise uses)",
+			"tex": "\\htmlClass{s-R}{R} = 1 + (\\htmlClass{s-k}{k}-1)\\sum_{i=0}^{\\htmlClass{s-L}{L}-1} 2^{i} = 1 + (\\htmlClass{s-k}{k}-1)(2^{\\htmlClass{s-L}{L}}-1)",
+			"plain": "With one convolution per level and doubling dilations, the field is one plus (k minus one) times the geometric sum.",
+			"symbols": ["R", "k", "L"],
+			"inPaper": "This is the formula in the exercise. It counts one dilated convolution per level."
+		},
+		"rf_two": {
+			"number": 4,
+			"caption": "Receptive field, two convolutions per level (ours, derived from the paper's block)",
+			"tex": "\\htmlClass{s-R}{R} = 1 + 2(\\htmlClass{s-k}{k}-1)(2^{\\htmlClass{s-L}{L}}-1)",
+			"plain": "The paper's residual block has two dilated convolutions per level, so each level adds twice as much.",
+			"symbols": ["R", "k", "L"],
+			"inPaper": "We derived this from the paper's description of two dilated layers per block. The paper does not print this formula in the text we read, so treat it as our derivation."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "RNN by default?",
-			"paragraphs": [
-				"Many treat recurrence as the natural tool for sequences, though convolutions were used successfully in audio and translation. The authors test the assumption directly."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Convolutions with the right structure beat LSTMs and GRUs on many sequence tasks, and keep a longer effective memory.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper asks whether recurrent networks should remain the default for sequence modelling. It runs a systematic comparison of generic convolutional and recurrent architectures across standard benchmarks. The authors report that a simple convolutional architecture, which they call a {{tcn|TCN}}, outperforms canonical recurrent networks across a range of tasks, while showing longer effective memory."
+				},
+				{
+					"type": "p",
+					"text": "The paper suggests that convolutional networks should be regarded as a natural starting point for sequence modelling. The authors released their code, which is useful when you want to check the claims."
+				}
+			]
 		},
 		{
-			"id": "arch",
-			"title": "The generic TCN",
-			"paragraphs": [
-				"A {{tcn}} uses {{causal}} and {{dil|dilated}} convolutions in {{res|residual blocks}}, with {{wn}} and dropout. Padding keeps the output the same length as the input."
-			],
-			"equation": "rf",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: reconsidering the default",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Recurrent networks are the usual starting point for sequences, but recent convolutional successes suggest the default should be questioned.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Many practitioners start from recurrent networks for sequence tasks. Recent work has shown that convolutional architectures reach state-of-the-art results in audio synthesis, word-level language modelling and machine translation, so the question is whether those successes are specific to one domain."
+				},
+				{
+					"type": "p",
+					"text": "The authors test this on the tasks used to compare recurrent architectures themselves: polyphonic music, word- and character-level language modelling, and synthetic stress tests. They call this the recurrent networks' home turf, and they use one generic TCN for every task."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: an RNN reads a story one word at a time and must squeeze the past into one state. A TCN looks at a fixed window of past words through several layers of filters that spread out, so the window is much wider."
+				}
+			]
 		},
 		{
-			"id": "exp",
-			"title": "Experiments",
-			"paragraphs": [
-				"It is compared with LSTM and GRU across a set of {{bench|benchmark tasks}} at similar parameter counts, using the same simple settings."
-			],
-			"equation": null,
-			"callout": null
+			"id": "background",
+			"title": "Background: the RNN default",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The paper frames the choice as a question about which architecture to use for a new sequence task.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Recurrent networks have a theoretical ability to carry information forever through a hidden state. The paper's point is that in practice this memory is limited, and that a convolutional network with a well-chosen {{receptive|receptive field}} can use a longer history directly."
+				},
+				{
+					"type": "p",
+					"text": "The authors compare an {{lstm|LSTM}}, a {{gru|GRU}} and a vanilla RNN against the TCN, with standard regularisation for the recurrent models. The comparison fixes the network sizes roughly, then tunes each recurrent model by grid search."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Findings",
-			"paragraphs": [
-				"The TCN is better on most tasks, trains faster in parallel, and uses less memory than gated RNNs. On the copy-memory test it recalls far more.",
-				"The authors caution that on some language tasks, tuned LSTMs remain close."
-			],
-			"equation": null,
-			"callout": "Choose TCN first when inputs are fully known and parallelism matters."
+			"id": "causal-tcn",
+			"title": "Causal convolutions and the TCN",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "A TCN uses causal convolutions, which read only past inputs, so it can model sequences without recurrence.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The TCN is built from causal convolutions. The output at time t depends only on inputs at time t and earlier. This stops information leaking from the future, which is what a language model or a generator needs."
+				},
+				{
+					"type": "p",
+					"text": "The catch is that a simple {{causal|causal convolution}} can only look back a distance that is linear in the depth of the network. The paper addresses this with dilated convolutions, which the next section covers."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Causal means no future inputs. It does not mean the model is cheap. The {{padding|padding}} and the number of layers still set how far back the model can see."
+				}
+			]
+		},
+		{
+			"id": "dilated",
+			"title": "Dilated convolutions and the effective history",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "A dilated convolution skips inputs with a fixed step, so a few levels with doubling dilation cover a long history.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Equation 1 gives the dilated convolution. The {{dilation|dilation}} d is the fixed step between the {{filter|filter}} taps. When d is 1 the operation is an ordinary convolution. A larger d lets one output represent a wider range of inputs."
+				},
+				{
+					"type": "eq",
+					"id": "dil"
+				},
+				{
+					"type": "p",
+					"text": "The paper says there are two ways to grow the receptive field: a larger filter size k, and a larger dilation d. The effective history of one layer is (k - 1) d. The authors increase d exponentially with depth, so that some filter hits every input in the effective history."
+				},
+				{
+					"type": "example",
+					"title": "Checked by hand (ours)",
+					"steps": [
+						"Take k = 2, d = 2 and input (1, 2, 3, 4) with filter (1, 1). The output at step 2 reads inputs 2 and 0 steps back, which gives 3 + 1 = 4.",
+						"The full output is (1, 2, 4, 6), and the code asserts it.",
+						"With k = 3 and d = 4, the effective history of one layer is (3 - 1) × 4 = 8 steps, which is the padding the next exercise computes."
+					]
+				}
+			]
+		},
+		{
+			"id": "residual-block",
+			"title": "The generic residual block",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Each residual block has two dilated causal convolutions, weight normalisation, spatial dropout and a 1 by 1 convolution when the widths differ.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Stacking very deep networks needs stabilisation. The paper places a generic {{residual|residual block}} in place of a single convolutional layer. Equation 2 gives the block: the input is added to a learned transformation, then passed through an activation."
+				},
+				{
+					"type": "eq",
+					"id": "block"
+				},
+				{
+					"type": "p",
+					"text": "Within one block there are two layers of dilated causal convolution, each followed by a rectified linear unit. The authors apply {{wn|weight normalisation}} to the filters. A {{dropout|spatial dropout}} is added after each dilated convolution, which zeroes a whole channel at each training step."
+				},
+				{
+					"type": "p",
+					"text": "The input and output widths can differ, unlike in a standard ResNet. The paper adds a 1 by 1 convolution in that case, so the element-wise addition gets tensors of the same shape."
+				},
+				{
+					"type": "p",
+					"text": "The paper's example motivates the depth. If a prediction needs a history of 2^12 samples with a high-dimensional input, the network could need up to 12 layers."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The exercise uses one convolution per level, but the paper's block has two. Count the convolutions in the block before you compare the receptive field with the paper's network."
+				}
+			]
+		},
+		{
+			"id": "receptive-field",
+			"title": "Receptive field: the one-layer and two-layer counts",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "The receptive field grows exponentially with the number of levels, and the exact count depends on how many convolutions each block contains.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Because the receptive field depends on depth, filter size and dilation together, the authors choose the depth so the receptive field covers the context a prediction needs. They also vary the kernel size k for each experiment."
+				},
+				{
+					"type": "eq",
+					"id": "rf_exercise"
+				},
+				{
+					"type": "eq",
+					"id": "rf_two"
+				},
+				{
+					"type": "example",
+					"title": "Counting the field for k = 3 and four levels (ours)",
+					"steps": [
+						"With one convolution per level, the field is 1 + (3 - 1) × (1 + 2 + 4 + 8) = 31 samples. This is what the exercise computes.",
+						"With two convolutions per level, as in the paper's block, the field is 1 + 2 × (3 - 1) × 15 = 61 samples.",
+						"The doubling is what makes the field grow exponentially: four levels cover 31 or 61 samples, and ten levels cover more than a thousand."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the one-convolution formula is easier to check, and the two-convolution formula matches the block the paper builds. Use whichever matches the code you are writing, and state which one you used."
+				}
+			]
+		},
+		{
+			"id": "causal-padding",
+			"title": "Causal padding",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "To keep the output the same length as the input and causal, the convolution pads only on the left by the span it reaches back.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A causal convolution with dilation d and kernel size k reaches (k - 1) d steps back. To keep the output length equal to the input length and to avoid reading the future, the input is padded on the left by that amount."
+				},
+				{
+					"type": "example",
+					"title": "Causal padding and a small convolution (ours)",
+					"steps": [
+						"For k = 3 and d = 4, the left padding is (3 - 1) × 4 = 8 zeros.",
+						"A causal 1D convolution with weights (0.5, 0.5) on input (1, 2, 3, 4) gives (0.5, 1.5, 2.5, 3.5). Each output uses the current input and the one before, with zeros before the start.",
+						"The code asserts these values. Here w[0] multiplies the current input, which is the convention the exercise uses."
+					]
+				}
+			]
+		},
+		{
+			"id": "training",
+			"title": "Training settings",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The TCN uses the same architecture across tasks, with Adam, a learning rate of 0.002 and clipping, while recurrent models are grid-searched.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "All the TCN experiments use the same architecture. The authors vary only the depth n, and sometimes the kernel size k, so the receptive field covers the context each task needs. The dilation is d = 2^i at layer i."
+				},
+				{
+					"type": "p",
+					"text": "The TCN is trained with the {{adam|Adam}} optimiser, with a learning rate of 0.002 unless noted. The authors found {{gradient|gradient}} clipping helped convergence and picked the maximum norm in the range 0.3 to 1."
+				},
+				{
+					"type": "p",
+					"text": "The recurrent models were tuned by grid search over the optimiser, the recurrent dropout in the range 0.05 to 0.5, the learning rate, the gradient clipping and the initial forget-gate bias. The paper says no gating or skip connections were added to either family, beyond the residual block of the TCN."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The TCN is tuned minimally and the recurrent models are tuned by grid search. The paper's comparison is fair in that sense, but it is not a head-to-head with equal tuning effort."
+				}
+			]
+		},
+		{
+			"id": "stress",
+			"title": "Synthetic stress tests",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "On the adding problem, the copy memory task and sequential MNIST, the TCN matches or beats the recurrent models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper runs the adding problem with T = 200 and T = 600, the {{copy|copy memory task}} with T = 1000, and sequential and permuted MNIST. These tasks were designed to stress recurrent networks."
+				},
+				{
+					"type": "table",
+					"caption": "Selected results from the paper's summary table (lower is better for losses)",
+					"head": ["Task", "LSTM", "GRU", "RNN", "TCN"],
+					"rows": [
+						["Sequential MNIST (accuracy)", "87.2", "96.2", "21.5", "99.0"],
+						["Permuted MNIST (accuracy)", "85.7", "87.3", "25.3", "97.2"],
+						["Adding problem, T = 600 (loss)", "0.164", "5.3e-5", "0.177", "5.8e-5"],
+						["Copy memory, T = 1000 (loss)", "0.0204", "0.0197", "0.0202", "3.5e-5"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "On the adding problem at T = 600, the GRU and the TCN are both very close to zero loss, and the table bolds the GRU's value. So the TCN ties with the GRU there, and beats the LSTM and the RNN."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table in the paper bolds the GRU's loss for the adding problem and the TCN's loss next to it. Read the row as a near tie, not as a clear TCN win."
+				}
+			]
+		},
+		{
+			"id": "music-language",
+			"title": "Music and language modelling",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "On polyphonic music and word or character language modelling, the TCN gives lower losses or perplexities than the LSTM and GRU on the music sets.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "JSB Chorales is the entire corpus of 382 four-part Bach chorales. Each time step is an 88-bit vector of the piano keys. Nottingham has 1,200 British and American folk tunes and is larger. On both, the TCN is below the LSTM and GRU in the table, with losses 8.10 against 8.45 and 8.43 on JSB, and 3.07 against 3.29 and 3.46 on Nottingham."
+				},
+				{
+					"type": "p",
+					"text": "On the Penn Treebank, the paper uses the corpus at character level and word level. The word-level set has 888K training words and a vocabulary of 10K. Wikitext-103 is about 110 times larger than PTB, with a vocabulary of about 268K words."
+				},
+				{
+					"type": "p",
+					"text": "On word-level PTB, the table bolds the LSTM's {{perplexity|perplexity}} of 78.93 as the best entry. So the paper's TCN does not win on that row, and you should check the TCN value in the paper's full table before quoting it."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Several TCN cells in the paper's table are filled by macros that this guide does not reproduce. Use the paper's table for the exact TCN perplexities and {{bpc|bits per character}}."
+				}
+			]
+		},
+		{
+			"id": "memory",
+			"title": "Memory size: how long the models remember",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "On the copy memory task, the TCN stays at 100 percent accuracy at every length, while the LSTM and GRU fall to chance.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Recurrent networks have unlimited memory in theory, so the authors test how long each model keeps information in practice. The copy memory task controls the retention time through the sequence length T. The authors report accuracy on the last 10 elements of the output, which are the ones that must be recalled."
+				},
+				{
+					"type": "p",
+					"text": "The TCNs reach 100 percent accuracy at all the sequence lengths tested. The LSTM falls below 20 percent for T < 50, and the GRU falls below 20 percent for T < 200. Both recurrent models degrade to random guessing as T grows."
+				},
+				{
+					"type": "p",
+					"text": "On the real-data side, the authors report that the TCN beats the LSTM and vanilla RNN on the {{lambada|LAMBADA}} word prediction task by a significant margin in perplexity, with a smaller network and almost no tuning. The paper notes that state-of-the-art results on LAMBADA use extra memory mechanisms."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: a TCN with a fixed receptive field remembers exactly what its window covers. An LSTM must squeeze the same information into a state, and it forgets part of it as the sequence gets longer."
+				}
+			]
+		},
+		{
+			"id": "exercises-map",
+			"title": "How the exercises map onto this paper",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "Three exercises build the TCN's core pieces: the receptive field, causal padding and the causal convolution.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first exercise computes the receptive field, following the one-convolution formula in equation 3. The second computes the causal padding (k - 1) d. The third implements the causal 1D convolution with zeros before the start of the sequence."
+				},
+				{
+					"type": "p",
+					"text": "Build them in that order. The padding exercise uses the same span as the receptive field, and the convolution exercise is the operation the padding makes causal."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Check the receptive field exercise against equation 3 for small values first, then decide whether your code needs the two-convolution count from equation 4."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "A simple convolutional architecture is a natural starting point for sequence modelling, and recurrent networks need not be the default.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors conclude that the common association between sequence modelling and recurrent networks should be reconsidered. They argue that the TCN is more accurate, simpler and clearer than canonical recurrent networks, and that it may be a more appropriate starting point for applications on sequences."
+				},
+				{
+					"type": "p",
+					"text": "The paper's claims are strongest on the tasks it tests. It does not claim that TCNs beat every sequence model, and it notes that state-of-the-art results on several tasks come from specialised architectures."
+				}
+			]
+		},
+		{
+			"id": "adding",
+			"title": "The adding problem and its baseline",
+			"ref": "§5.1a",
+			"depth": 2,
+			"simple": "The adding problem sums two marked random values in a long sequence, and the paper's stated guessing baseline does not match a direct calculation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In the adding problem, each input is a sequence of length n with two rows. The first row holds random values in [0, 1]. The second row is all zeros except for two entries marked 1. The target is the sum of the two marked values. The problem was first introduced for LSTMs, and it has since been used as a stress test for many sequence models."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that simply predicting the sum to be 1 gives a mean squared error of about 0.1767. The script checks this directly: the sum of two uniform values has variance 2 times 1/12, which is 1/6 or about 0.1667, and a constant prediction of 1 has no bias because the mean sum is 1."
+				},
+				{
+					"type": "example",
+					"title": "Checking the baseline (ours, checked in code)",
+					"steps": [
+						"The guessing baseline from the calculation is 0.1667.",
+						"The paper prints 0.1767. The two differ in the third decimal, so the printed value may be a typo, or it may use a different convention for the task.",
+						"Either way, the TCN's near-zero error is far below both numbers, so the qualitative conclusion holds."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Do not quote the 0.1767 figure as a fact about the task without checking the paper's convention first. Use the direct calculation if you need the baseline for your own experiment."
+				}
+			]
+		},
+		{
+			"id": "advantages",
+			"title": "Why the paper prefers TCNs to recurrent models",
+			"ref": "§3.5",
+			"depth": 2,
+			"simple": "The discussion lists five advantages of TCNs: parallel training, flexible memory size, stable gradients, lower training memory, and variable-length inputs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first advantage is parallelism. In an RNN the prediction at later steps must wait for the earlier ones. A TCN uses the same filter at every position in a layer, so a long input can be processed as a whole, in both training and evaluation."
+				},
+				{
+					"type": "p",
+					"text": "The second is flexible receptive field size. The paper lists three ways to change the memory: more dilated causal layers, larger dilation factors, or larger filter sizes. The authors say this gives better control of memory size and makes TCNs easy to adapt to different domains."
+				},
+				{
+					"type": "p",
+					"text": "The third is stable gradients. The backpropagation path of a TCN does not run along the time direction of the sequence, so it avoids the exploding and vanishing gradients that drove the development of LSTMs and GRUs."
+				},
+				{
+					"type": "p",
+					"text": "The fourth is low training memory. In a TCN the filters are shared across a layer, and the backpropagation path depends only on depth. The authors say that in practice gated RNNs can use a multiplicative factor more memory for long inputs."
+				},
+				{
+					"type": "p",
+					"text": "The fifth is variable-length inputs. A TCN slides its kernels along the input, so it accepts inputs of any length and can replace an RNN as a drop-in component for sequential data."
+				}
+			]
+		},
+		{
+			"id": "limits-tcn",
+			"title": "The disadvantages the paper names",
+			"ref": "§3.6",
+			"depth": 2,
+			"simple": "The paper names data storage during evaluation as the main disadvantage, since a TCN must keep the recent inputs that its receptive field covers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "An RNN at evaluation time only needs its hidden state and the current input. Its summary of the whole history lives in the state. A TCN has no such summary, so it must store the raw inputs that its receptive field covers, which can be a lot for a long field."
+				},
+				{
+					"type": "p",
+					"text": "The paper lists this as one of two notable disadvantages. This guide does not cover the second one in full, so check the paper's discussion for it."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: a TCN trades a compact state for a window of stored inputs. The window size is set by the receptive field, which is why the field calculation earlier in this guide matters at evaluation time too."
+				}
+			]
+		},
+		{
+			"id": "filter-ablation",
+			"title": "Ablation: filter size and residual blocks",
+			"ref": "§5.4",
+			"depth": 2,
+			"simple": "The controlled study finds that dilation is required for long-term dependencies, larger filters help copy memory and permuted MNIST, and a small filter of size three is best for word-level language modelling.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix ablation keeps model size and depth fixed, so the dilation factor is controlled. The authors say dilation is required for long-term dependencies, so they vary the filter size and the residual block. The tasks are copy memory, permuted MNIST and Penn Treebank word-level language modelling."
+				},
+				{
+					"type": "p",
+					"text": "For filter size, larger filters converge faster and reach better accuracy on copy memory and permuted MNIST. A TCN with filter size at most three converges only to random guessing on copy memory. On word-level language modelling, a kernel of size three works best. The authors say a small kernel with fixed dilation focuses on local context, which suits language, and they note that n-gram success suggests language needs a relatively short memory."
+				},
+				{
+					"type": "p",
+					"text": "The residual block helps in all three scenarios the authors compare, so both the filter size and the residual connection contribute to performance, as the paper concludes."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The ablation results are plotted in the paper's figure, and this guide describes their direction only. The copy memory finding and the PTB kernel finding are the two points the text states most clearly."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: from input to a TCN output",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The forward pass of a TCN, from dilated causal convolutions to the residual output, in the order the paper uses.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Pad the input on the left by (k - 1) d for each causal convolution (causal padding).",
+						"Apply the dilated convolution with dilation d = 2^i at level i (equation 1).",
+						"Add the block input to the two-layer output, with a 1 by 1 convolution when widths differ (equation 2).",
+						"Stack the levels, then count the receptive field with equation 3 or equation 4 to check the context you cover."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "If the TCN fails on a long-context task, check the receptive field first. A window that is too short is the most common cause, and the paper's experiments tune exactly that."
+				}
+			]
 		}
 	]
 }

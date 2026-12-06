@@ -1,161 +1,923 @@
 {
-	"readMinutes": 16,
-	"level": "Intermediate",
-	"summary": "A caption generator looks at different image regions for each word, using soft or hard attention over convolutional features.",
-	"problem": "One whole-image vector loses the detail needed per word.",
-	"idea": "Let the LSTM choose which region to look at for each word.",
-	"result": "State of the art captions on Flickr8k, Flickr30k and COCO, with sensible visualised glances.",
+	"readMinutes": 27,
+	"level": "Advanced",
+	"summary": "Show, Attend and Tell generates image captions with an LSTM that looks at a different part of the image for each word, trained either with a smooth soft attention or with a sampled hard attention, and it sets state-of-the-art BLEU on Flickr8k, Flickr30k and MS COCO.",
+	"problem": "Caption generators squeezed the image into one global vector, so they lost detail and could not show which part of the picture they used.",
+	"idea": "Take features from a lower convolutional layer as 196 annotation vectors, and let an LSTM weight them with attention at every word, either as a smooth average or as a sampled choice.",
+	"result": "The hard-attention model reaches BLEU-4 of 25.0 on MS COCO and 21.3 on Flickr8k, while the soft-attention model reaches 24.3 and 19.5.",
 	"prerequisites": [
-		{
-			"id": "cnn",
-			"title": "Convolutional features",
-			"revision": "A CNN turns an image into a grid of vectors, one per region."
-		},
-		{
-			"id": "lstm",
-			"title": "LSTM decoder",
-			"revision": "A recurrent net that emits one word at a time while keeping a memory."
-		},
 		{
 			"id": "softmax",
 			"title": "Softmax",
-			"revision": "Turns scores into probabilities that sum to one."
+			"revision": "Softmax turns a list of scores into positive weights that add up to one. A bigger score gets a bigger share.",
+			"context": null,
+			"sectionId": "soft-hard"
+		},
+		{
+			"id": "lstm",
+			"title": "LSTM",
+			"revision": "An LSTM is a recurrent unit with gates that control what it stores and forgets. The paper uses one as its caption decoder.",
+			"context": null,
+			"sectionId": "decoder"
+		},
+		{
+			"id": "convnet",
+			"title": "Convolutional network",
+			"revision": "A convolutional network finds visual features by sliding small filters over an image. Its lower layers keep spatial detail.",
+			"context": null,
+			"sectionId": "encoder"
 		},
 		{
 			"id": "reinforce",
-			"title": "Sampling gradients",
-			"revision": "When a step is a random choice, gradients can be estimated by weighting by the reward."
+			"title": "REINFORCE",
+			"revision": "REINFORCE trains models that make random choices, by raising the chance of choices that earn a good reward. The paper uses it to train hard attention.",
+			"context": null,
+			"sectionId": "soft-hard"
 		}
 	],
 	"glossary": {
-		"annot": {
+		"lstm": {
+			"term": "Long short-term memory",
+			"abbr": "LSTM",
+			"definition": "A recurrent unit with gates that control what it stores, forgets and outputs. It can keep information for many steps.",
+			"why": "The decoder that writes each caption word."
+		},
+		"convnet": {
+			"term": "Convolutional network",
+			"abbr": "convnet",
+			"definition": "A neural network that finds visual features by sliding small filters across an image, layer by layer.",
+			"why": "Gives the image features the model attends over."
+		},
+		"annotation": {
 			"term": "Annotation vector",
 			"abbr": null,
-			"definition": "The feature vector for one image region.",
-			"why": null
+			"definition": "The feature vector for one image location, taken from a lower convolutional layer.",
+			"why": "The paper has L = 196 of them, each of size D = 512."
+		},
+		"attention": {
+			"term": "Attention",
+			"abbr": null,
+			"definition": "A weighting over parts of an input, so that the network uses the parts that matter for the current output.",
+			"why": "The mechanism the paper studies in soft and hard forms."
 		},
 		"soft": {
 			"term": "Soft attention",
 			"abbr": null,
-			"definition": "A weighted average over all regions. Smooth, so ordinary backprop works.",
-			"why": null
+			"definition": "Attention whose weights are used as a smooth average, so the whole model is differentiable.",
+			"why": "Trained with ordinary backpropagation."
 		},
 		"hard": {
 			"term": "Hard attention",
 			"abbr": null,
-			"definition": "Sample a single region to look at. Needs sampling-based gradient estimates.",
-			"why": null
+			"definition": "Attention that picks one location at a time by sampling, so it is not differentiable.",
+			"why": "Trained with a variance-reduced score-function estimator."
 		},
-		"ctx": {
-			"term": "Context vector",
+		"softmax": {
+			"term": "Softmax",
 			"abbr": null,
-			"definition": "The attended image summary given to the LSTM for the current word.",
-			"why": null
-		},
-		"lstm": {
-			"term": "LSTM",
-			"abbr": "Long Short-Term Memory",
-			"definition": "A gated recurrent unit that keeps a memory cell across steps.",
-			"why": null
-		},
-		"doubly": {
-			"term": "Doubly stochastic attention",
-			"abbr": null,
-			"definition": "Attention weights that sum to one over regions and also roughly to one over time for each region.",
-			"why": "Encourages covering the whole image."
+			"definition": "Turns scores into positive weights that add up to one.",
+			"why": "Gives the attention weights alpha."
 		},
 		"bleu": {
 			"term": "BLEU",
 			"abbr": "Bilingual Evaluation Understudy",
-			"definition": "A measure of n-gram overlap between generated and reference text.",
-			"why": null
+			"definition": "A score that counts word sequences shared with reference captions. Higher is better.",
+			"why": "The main metric in the caption tables."
+		},
+		"meteor": {
+			"term": "METEOR",
+			"abbr": "METEOR",
+			"definition": "A caption metric that matches words and their stems and synonyms with the references. Higher is better.",
+			"why": "The second metric the paper reports."
+		},
+		"reinforce": {
+			"term": "REINFORCE",
+			"abbr": null,
+			"definition": "A learning rule for models that make random choices. It raises the chance of choices that lead to a good reward.",
+			"why": "Hard attention training is equivalent to it, as the paper notes."
+		},
+		"elbo": {
+			"term": "Variational lower bound",
+			"abbr": null,
+			"definition": "A bound below the log-likelihood that is easier to optimise. Maximising it pushes the likelihood up.",
+			"why": "The objective used for the hard model."
+		},
+		"baseline": {
+			"term": "Moving-average baseline",
+			"abbr": null,
+			"definition": "A running average of past rewards, subtracted to reduce the variance of the learning signal.",
+			"why": "Used with the hard attention training rule."
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "Setting random activations to zero during training to reduce overfitting.",
+			"why": "Used for regularisation, along with early stopping on BLEU."
+		},
+		"adam": {
+			"term": "Adam",
+			"abbr": null,
+			"definition": "An adaptive optimiser that tunes the step size for each weight.",
+			"why": "Used for Flickr30k and MS COCO."
+		},
+		"rmsprop": {
+			"term": "RMSProp",
+			"abbr": null,
+			"definition": "An adaptive optimiser that divides the gradient by a running average of its size.",
+			"why": "Used for Flickr8k."
+		},
+		"vgg": {
+			"term": "VGG network",
+			"abbr": "VGG",
+			"definition": "A deep image classifier with stacks of small 3 by 3 filters.",
+			"why": "The encoder is the Oxford VGG network, pre-trained and not fine-tuned."
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": null,
+			"definition": "A large labelled image dataset used to pre-train image classifiers.",
+			"why": "The encoder was pre-trained on it."
+		},
+		"minibatch": {
+			"term": "Minibatch",
+			"abbr": null,
+			"definition": "A small group of examples whose gradients are averaged for one update.",
+			"why": "The paper uses 64 captions per update."
 		}
 	},
 	"symbols": {
+		"y": {
+			"name": "y: caption",
+			"tex": "\\mathbf{y}",
+			"meaning": "The caption as a sequence of one-hot word vectors.",
+			"shape": "sequence of C vectors of size K",
+			"analogy": "The sentence the model writes."
+		},
 		"a": {
-			"name": "Region features",
-			"tex": "a_i",
-			"meaning": "CNN feature vector of region i.",
-			"shape": "vector, L regions",
-			"analogy": "One tile of the picture."
+			"name": "a: annotations",
+			"tex": "\\mathbf{a}",
+			"meaning": "The set of L annotation vectors, one per image location.",
+			"shape": "L vectors of size D",
+			"analogy": "A list of notes, one per patch of the picture."
 		},
-		"al": {
-			"name": "Attention weight",
-			"tex": "\\alpha_{ti}",
-			"meaning": "How much word step t looks at region i.",
-			"shape": "scalar, sums to 1 over i",
-			"analogy": "Brightness of a spotlight."
+		"L": {
+			"name": "L: number of locations",
+			"tex": "L",
+			"meaning": "How many image locations there are; 196 in the paper.",
+			"shape": "scalar",
+			"analogy": "How many patches the picture is cut into."
 		},
-		"z": {
-			"name": "Context",
-			"tex": "\\hat z_t",
-			"meaning": "Attended summary for step t.",
+		"D": {
+			"name": "D: feature size",
+			"tex": "D",
+			"meaning": "The size of each annotation vector; 512 in the paper.",
+			"shape": "scalar",
+			"analogy": "How much each note says."
+		},
+		"ht": {
+			"name": "h_t: LSTM state",
+			"tex": "\\mathbf{h}_t",
+			"meaning": "The LSTM hidden state at step t.",
 			"shape": "vector",
-			"analogy": "What the eye sees now."
+			"analogy": "The decoder's current state of mind."
+		},
+		"zt": {
+			"name": "z_t: context",
+			"tex": "\\hat{\\mathbf{z}}_t",
+			"meaning": "The image context vector at step t.",
+			"shape": "vector of size D",
+			"analogy": "The part of the picture the decoder is looking at."
+		},
+		"alpha": {
+			"name": "alpha: attention weight",
+			"tex": "\\alpha_{t,i}",
+			"meaning": "The weight on location i at step t; the weights sum to one over i.",
+			"shape": "scalar",
+			"analogy": "How much you look at each patch right now."
+		},
+		"eti": {
+			"name": "e: attention score",
+			"tex": "e_{t,i}",
+			"meaning": "The raw score for location i at step t, before softmax.",
+			"shape": "scalar",
+			"analogy": "A rating before it becomes a share."
+		},
+		"beta": {
+			"name": "beta: gate",
+			"tex": "\\beta_t",
+			"meaning": "A gate between 0 and 1 that scales the soft context.",
+			"shape": "scalar",
+			"analogy": "A dimmer on the context."
+		},
+		"st": {
+			"name": "s_t: sampled location",
+			"tex": "s_t",
+			"meaning": "A one-hot choice of one location at step t, used by hard attention.",
+			"shape": "one-hot vector of size L",
+			"analogy": "The patch you pick at random."
 		},
 		"lam": {
-			"name": "Penalty weight",
+			"name": "lambda: penalty weight",
 			"tex": "\\lambda",
-			"meaning": "Strength of the doubly stochastic regularizer.",
+			"meaning": "The weight of the doubly stochastic penalty.",
 			"shape": "scalar",
-			"analogy": "How hard to push coverage."
+			"analogy": "How hard to push for even coverage."
+		},
+		"Lo": {
+			"name": "L_o: output weights",
+			"tex": "\\mathbf{L}_o",
+			"meaning": "Maps the sum of embedding, state and context to vocabulary scores.",
+			"shape": "matrix K by m",
+			"analogy": "The final scorer for words."
 		}
 	},
 	"equations": {
-		"ctx": {
+		"score": {
 			"number": 1,
-			"caption": "Soft context vector",
-			"tex": "\\htmlClass{s-z}{\\hat z_t}=\\sum_{i=1}^{L}\\htmlClass{s-al}{\\alpha_{ti}}\\,\\htmlClass{s-a}{a_i}",
-			"plain": "The context is the average of the region features, weighted by attention.",
-			"symbols": ["z", "al", "a"],
-			"inPaper": "This is the soft version: because it is a plain weighted sum, the whole model trains with ordinary gradients. The hard version instead samples one region from the same weights."
+			"caption": "Attention score for one location",
+			"tex": "\\htmlClass{s-eti}{e}_{t,i} = f_{\\mathrm{att}}\\big(\\htmlClass{s-a}{\\mathbf{a}}_i, \\htmlClass{s-ht}{\\mathbf{h}}_{t-1}\\big)",
+			"plain": "Each image location gets a score that depends on its features and on the previous decoder state.",
+			"symbols": ["eti", "a", "ht"],
+			"inPaper": "The attention model is a small multilayer perceptron. It is conditioned on the previous state, so where the model looks depends on the words it has already written."
 		},
-		"reg": {
+		"alpha": {
 			"number": 2,
-			"caption": "Coverage penalty",
-			"tex": "\\mathcal{L}=-\\log p(y\\mid x)+\\htmlClass{s-lam}{\\lambda}\\sum_{i}\\Bigl(1-\\sum_{t}\\htmlClass{s-al}{\\alpha_{ti}}\\Bigr)^{2}",
-			"plain": "Add a cost whenever a region is looked at much more or less than once overall.",
-			"symbols": ["al", "lam"],
-			"inPaper": "This penalty is what the paper calls doubly stochastic attention. It nudges the model to describe every part of the picture, which improved caption quality."
+			"caption": "Attention weights as a softmax",
+			"tex": "\\htmlClass{s-alpha}{\\alpha}_{t,i} = \\frac{\\exp(\\htmlClass{s-eti}{e}_{t,i})}{\\sum_{k=1}^{\\htmlClass{s-L}{L}} \\exp(e_{t,k})}",
+			"plain": "The scores become positive weights over the locations that add up to one.",
+			"symbols": ["alpha", "eti", "L"],
+			"inPaper": "A softmax over the L = 196 locations. The paper says the weights sum to one, so they can be read as probabilities or as a blend."
+		},
+		"soft": {
+			"number": 5,
+			"caption": "Soft context as an expected value",
+			"tex": "\\mathbb{E}_{p(s_t \\mid a)}[\\htmlClass{s-zt}{\\hat{\\mathbf{z}}}_t] = \\sum_{i=1}^{\\htmlClass{s-L}{L}} \\htmlClass{s-alpha}{\\alpha}_{t,i}\\, \\htmlClass{s-a}{\\mathbf{a}}_i",
+			"plain": "The soft context is the weighted average of the annotation vectors, using the attention weights.",
+			"symbols": ["zt", "alpha", "a", "L"],
+			"inPaper": "The deterministic (soft) model uses this expectation directly, so the whole model stays smooth. The paper calls it a Bahdanau-style soft attention."
+		},
+		"deep": {
+			"number": 3,
+			"caption": "Deep output layer",
+			"tex": "p(\\htmlClass{s-y}{\\mathbf{y}}_t \\mid \\htmlClass{s-a}{\\mathbf{a}}, \\mathbf{y}_{1}^{t-1}) \\propto \\exp\\big(\\htmlClass{s-Lo}{\\mathbf{L}_o}(\\mathbf{E}\\,\\mathbf{y}_{t-1} + \\mathbf{L}_h \\htmlClass{s-ht}{\\mathbf{h}}_t + \\mathbf{L}_z \\htmlClass{s-zt}{\\hat{\\mathbf{z}}}_t)\\big)",
+			"plain": "The next word is scored from the previous word, the LSTM state and the context, then turned into a probability.",
+			"symbols": ["y", "a", "Lo", "ht", "zt"],
+			"inPaper": "This is the deep output layer the paper uses, after Pascanu and colleagues. It is an exponential of a linear map of the three inputs."
+		},
+		"ls": {
+			"number": 4,
+			"caption": "Hard attention objective as a lower bound",
+			"tex": "L_s = \\sum_s p(\\htmlClass{s-st}{s} \\mid \\htmlClass{s-a}{\\mathbf{a}})\\log p(\\htmlClass{s-y}{\\mathbf{y}} \\mid \\htmlClass{s-st}{s}, \\htmlClass{s-a}{\\mathbf{a}}) \\leq \\log p(\\htmlClass{s-y}{\\mathbf{y}} \\mid \\htmlClass{s-a}{\\mathbf{a}})",
+			"plain": "The hard model maximises a sum over sampled locations, which is a lower bound on the log-likelihood of the caption.",
+			"symbols": ["st", "a", "y"],
+			"inPaper": "The paper's objective for hard attention. It is a variational lower bound, so training it pushes the real log-likelihood up as well."
+		},
+		"ld": {
+			"number": 7,
+			"caption": "Doubly stochastic penalised loss",
+			"tex": "L_d = -\\log P(\\htmlClass{s-y}{\\mathbf{y}} \\mid \\mathbf{x}) + \\htmlClass{s-lam}{\\lambda} \\sum_{i}^{L}\\Big(1 - \\sum_{t}^{C} \\htmlClass{s-alpha}{\\alpha}_{t,i}\\Big)^2",
+			"plain": "The loss is the usual caption loss, plus a penalty that pushes each location's total attention toward one over the whole caption.",
+			"symbols": ["y", "lam", "alpha"],
+			"inPaper": "The paper's doubly stochastic regularisation. It encourages the model to attend equally to every part of the image over the course of the caption."
+		},
+		"gate": {
+			"number": 6,
+			"caption": "Soft context with a gate",
+			"tex": "\\phi(\\{\\htmlClass{s-a}{\\mathbf{a}}_i\\}, \\{\\htmlClass{s-alpha}{\\alpha}_i\\}) = \\htmlClass{s-beta}{\\beta_t} \\sum_i^{L} \\htmlClass{s-alpha}{\\alpha}_i\\, \\htmlClass{s-a}{\\mathbf{a}}_i, \\qquad \\htmlClass{s-beta}{\\beta_t} = \\sigma\\big(f_\\beta(\\htmlClass{s-ht}{\\mathbf{h}}_{t-1})\\big)",
+			"plain": "The soft context is scaled by a gate that the model learns from the previous state.",
+			"symbols": ["beta", "a", "alpha", "ht"],
+			"inPaper": "The paper says the gate lets the weights put more emphasis on the objects in the picture. The paper reports this as a qualitative observation."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Captions need focus",
-			"paragraphs": [
-				"Earlier captioners squeezed an image into one vector, so every word saw the same summary. Humans look at what they are describing, and the authors wanted the model to do likewise."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The model writes a caption while it attends to different parts of the image, and it reaches state of the art on three datasets.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors introduce an {{attention|attention}}-based model that learns to describe the content of images. It can be trained in a deterministic way with standard backpropagation, or stochastically by maximising a {{elbo|variational lower bound}}."
+				},
+				{
+					"type": "p",
+					"text": "The authors show through visualisation that the model learns to fix its gaze on salient objects while it writes the matching words. They validate it on three benchmarks: Flickr8k, Flickr30k and MS COCO."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Two attention models share one framework: a soft deterministic one and a hard stochastic one.",
+						"Visualisations show where and what the model attended to.",
+						"Quantitative results are state of the art on the three benchmarks, from a single model without an ensemble."
+					]
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: captioning as translation of an image",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Captioning needs both good vision and good language. Attention lets the model keep detail that a single global vector would lose.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Generating a caption is close to the heart of scene understanding. A caption model must find the objects in an image and express their relations in natural language. Captioning has long been seen as hard."
+				},
+				{
+					"type": "p",
+					"text": "Recent work has used a {{convnet|convolutional network}} to turn the image into a vector and a recurrent network to decode that vector into a sentence. Many of these models compress the image into one top-layer vector, which can lose information useful for richer captions."
+				},
+				{
+					"type": "p",
+					"text": "The authors take a different route. They use features from a lower convolutional layer and steer the decoder to the useful parts with attention, which was inspired by translation and object recognition work."
+				},
+				{
+					"type": "p",
+					"text": "The model's choice to attend is a learned behaviour, not a fixed rule. The paper's attention is recomputed at every word, so the picture is revisited as the caption grows."
+				},
+				{
+					"type": "p",
+					"text": "The paper lists three contributions. It introduces two attention captioners in one framework. It shows how the visualisations explain the model's choices. And it validates attention quantitatively, with state of the art results on three datasets."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (paper): the proposed model learns a word-to-image alignment",
+					"text": "The caption says the model learns an alignment between words and image regions, and that the visualised attention maps are explained in the model and visualisation sections. The paper's text describes the figure only at this level."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: a person describing a photo looks at the dog, then the ball, then the grass. The model does the same, one location at a time."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Earlier captioners used templates, retrieval or detectors. Neural captioners replaced these, and this paper learns its alignments from scratch instead of using detectors.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reviews neural caption generation. Many methods use an RNN inspired by sequence-to-sequence translation. Some early models fed the image at every step, while others showed it only at the start."
+				},
+				{
+					"type": "p",
+					"text": "Some methods use object detections. The authors' model does not use an object detector. It learns latent alignments from scratch, so the authors argue it can go beyond objects to attend to abstract concepts."
+				},
+				{
+					"type": "p",
+					"text": "Before neural captioners, two approaches were common: filling caption templates from detections and attributes, and retrieving similar captioned images and editing their captions. The authors note that both have fallen out of favour."
+				},
+				{
+					"type": "p",
+					"text": "The paper extends the attention work of its predecessors, which used attention in translation and in vision tasks."
+				},
+				{
+					"type": "p",
+					"text": "The paper names three attention works as direct extensions: the translation attention of Bahdanau and colleagues, and two vision attention works by Mnih and colleagues and by Ba and colleagues. It states that the stochastic learning rule for {{hard|hard attention}} is related to the variance-reduction methods of those works."
+				},
+				{
+					"type": "p",
+					"text": "The authors also cite earlier studies of attention in the human visual system, which describe how salient features come forward when needed. The paper uses this as motivation, not as a model of human vision."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper does not compare with every method in its related-work section in a controlled experiment. Its results table reports the published numbers of other methods, with footnotes about splits and feature extractors."
+				}
+			]
 		},
 		{
 			"id": "model",
-			"title": "Encoder and attention",
-			"paragraphs": [
-				"A CNN produces one {{annot|annotation vector}} per region. At each word an {{lstm}} decoder scores the regions and forms a {{ctx|context vector}}."
-			],
-			"equation": "ctx",
-			"callout": null
+			"title": "Image caption generation with attention",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "A common framework has an encoder that makes annotation vectors, a decoder LSTM, and an attention module. The two variants differ only in how the context is formed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The model takes a single raw image and generates a caption y, a sequence of one-hot word vectors from a vocabulary of K words. The caption has C words. Bias terms are omitted for readability."
+				},
+				{
+					"type": "p",
+					"text": "The two variants share the encoder and decoder. The main difference is the function phi, which turns the annotation vectors and their weights into one context vector for the decoder."
+				}
+			]
 		},
 		{
-			"id": "variants",
-			"title": "Soft versus hard",
-			"paragraphs": [
-				"{{soft|Soft attention}} averages all regions and is trained end to end by backprop. {{hard|Hard attention}} samples one region and is trained with a sampling-based estimate of the gradient.",
-				"The {{doubly|doubly stochastic}} penalty is added to the loss so that no region is ignored."
-			],
-			"equation": "reg",
-			"callout": null
+			"id": "encoder",
+			"title": "Encoder: convolutional features",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The image goes through a convolutional network, and the output is 196 vectors of size 512, one per location.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The encoder extracts L feature vectors, which the paper calls annotation vectors. Each is a D-dimensional representation of one part of the image. The paper uses a lower convolutional layer rather than a fully connected layer, so that each vector corresponds to a place in the 2-D image."
+				},
+				{
+					"type": "p",
+					"text": "This choice lets the decoder selectively focus on parts of the image by selecting a subset of the vectors. A fully connected layer would mix all locations together."
+				},
+				{
+					"type": "p",
+					"text": "In the paper's experiments the features are the 14 by 14 by 512 feature map of the fourth convolutional layer before max pooling. The decoder therefore works on a flattened 196 by 512 encoding."
+				},
+				{
+					"type": "example",
+					"title": "Size of the encoding (ours)",
+					"steps": [
+						"The encoding has L = 14 × 14 = 196 locations, each of size D = 512.",
+						"That is 100,352 numbers per image, from the paper's stated shapes."
+					]
+				}
+			]
+		},
+		{
+			"id": "decoder",
+			"title": "Decoder: long short-term memory network",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "The LSTM writes one word at a time, using the previous word, its own state and the current image context.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The decoder is an {{lstm|LSTM}} that generates one word per step, conditioned on a context vector, the previous hidden state and the previous words. The paper follows the LSTM design of earlier work, and writes the cell update as a forget-gated memory plus an input-gated candidate."
+				},
+				{
+					"type": "p",
+					"text": "The cell and hidden updates are the usual ones. The memory is the forget gate times the old memory plus the input gate times the candidate, and the hidden state is the output gate times the tanh of the memory."
+				},
+				{
+					"type": "p",
+					"text": "The paper initialises the memory and the hidden state from the average of the annotation vectors, passed through two separate multilayer perceptrons."
+				},
+				{
+					"type": "p",
+					"text": "The attention score uses the previous state, so the model's next look depends on the words it has already written. Equations 1 and 2 give the score and the weights."
+				},
+				{
+					"type": "eq",
+					"id": "score"
+				},
+				{
+					"type": "eq",
+					"id": "alpha"
+				},
+				{
+					"type": "p",
+					"text": "To predict a word, the paper uses a deep output layer that combines the previous word, the hidden state and the context. Equation 3 gives this form."
+				},
+				{
+					"type": "eq",
+					"id": "deep"
+				},
+				{
+					"type": "example",
+					"title": "Attention weights by hand (ours)",
+					"steps": [
+						"Suppose three scores are (1.0, 0.0, 2.0). The {{softmax|softmax}} gives weights [0.2447, 0.09, 0.6652], which sum to one. These numbers are ours.",
+						"The largest score gets the largest weight, so the decoder attends mostly to the third location."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's decoder works on a 196-location grid. When you visualise the weights, upsample the 14 by 14 map by a factor of 16 to match the 224 by 224 input, as the paper does before applying a Gaussian filter."
+				},
+				{
+					"type": "example",
+					"title": "One LSTM unit by hand (ours)",
+					"steps": [
+						"Old memory c = 0.8, forget gate 0.9, input gate 0.5, candidate 0.4. These numbers are ours, for illustration.",
+						"New memory c = 0.9 × 0.8 + 0.5 × 0.4 = 0.92.",
+						"Output gate 0.7 times tanh(0.92) gives the hidden state h = 0.5081.",
+						"The forget gate sets how much of the old memory survives, which is why the decoder can keep track of the caption so far."
+					]
+				}
+			]
+		},
+		{
+			"id": "soft-hard",
+			"title": "Learning stochastic hard versus deterministic soft attention",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Hard attention samples one location and needs a special learning rule. Soft attention is an average and trains with backpropagation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper discusses two ways to learn the attention function. The stochastic hard version samples a location at each step. The deterministic soft version uses the expected context."
+				}
+			]
+		},
+		{
+			"id": "hard-attention",
+			"title": "Stochastic hard attention",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Hard attention treats the location as a random variable and trains with a sampled gradient, a moving-average baseline and an entropy bonus.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The location s_t is a one-hot variable that says which location was used to extract the features at step t. It is drawn from a multinoulli distribution with probabilities alpha. The context is then the chosen {{annotation|annotation vector}}."
+				},
+				{
+					"type": "p",
+					"text": "Why use a sampled rule at all? A hard choice is a discrete event, so the gradient cannot pass through it. The paper's answer is to treat the choice as a random variable and to use a Monte Carlo estimate of the gradient. This is a common route for models with discrete choices."
+				},
+				{
+					"type": "p",
+					"text": "The paper defines the objective as a variational lower bound on the marginal log-likelihood, shown in equation 4. Its gradient is estimated with Monte Carlo samples of the location."
+				},
+				{
+					"type": "eq",
+					"id": "ls"
+				},
+				{
+					"type": "p",
+					"text": "The paper reduces the variance of the estimator with a {{baseline|moving-average baseline}}, updated with decay 0.9. It also adds an entropy term on the distribution, and with probability 0.5 it replaces the sampled location by its expected value alpha."
+				},
+				{
+					"type": "p",
+					"text": "The authors note that this learning rule is equivalent to {{reinforce|REINFORCE}}, where the reward is proportional to the log likelihood of the target caption under the sampled trajectory."
+				},
+				{
+					"type": "example",
+					"title": "Sampling and probability (ours)",
+					"steps": [
+						"Take alpha = (0.2, 0.5, 0.3) over three locations. Sampling picks location 2 with probability 0.5.",
+						"Each sampled location gives one reward, the log likelihood of the caption, and the baseline subtracts the average reward."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper writes the hard-attention gradient in several steps, with intermediate expressions. A reader should follow the final learning rule, which the paper states as one expression."
+				}
+			]
+		},
+		{
+			"id": "soft-attention",
+			"title": "Deterministic soft attention",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Soft attention uses the expected context, which is smooth and trains end to end with backpropagation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Instead of sampling, the soft model uses the expected context vector, as equation 5 shows. This is the weighted average of the annotations, and the whole model is then differentiable."
+				},
+				{
+					"type": "eq",
+					"id": "soft"
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that learning the soft model approximates optimising the marginal likelihood, using a first-order argument and the fact that the softmax of expectations approximates the expectation of softmax outputs. The argument is the authors' and is not tested separately in the paper."
+				},
+				{
+					"type": "p",
+					"text": "The soft model also predicts a gate beta from the previous state. Equation 6 gives the scaled context. The authors note that the gate puts more emphasis on objects in the image."
+				},
+				{
+					"type": "eq",
+					"id": "gate"
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the gate lets the model turn the context up or down. A low gate reduces the image's effect on a word, which can help for words like 'a' that do not depend on the picture."
+				}
+			]
+		},
+		{
+			"id": "doubly-stochastic",
+			"title": "Doubly stochastic regularisation",
+			"ref": "§4.2.1",
+			"depth": 2,
+			"simple": "A penalty asks each location's total attention over the caption to be about one, so the model covers the whole image.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "By construction the weights over locations sum to one at each step. The doubly stochastic regulariser also encourages the sum over steps to be about one for each location. This encourages equal attention to every part of the image over the whole caption."
+				},
+				{
+					"type": "p",
+					"text": "The authors say this penalty was important for {{bleu|BLEU}} in their experiments, and that it gives richer captions. It is added to the caption loss as equation 7."
+				},
+				{
+					"type": "eq",
+					"id": "ld"
+				},
+				{
+					"type": "example",
+					"title": "Coverage penalty by hand (ours)",
+					"steps": [
+						"Take 4 words and 3 locations with these weights: column sums are [1.0, 1.0, 2.0], which are the totals over the 4 steps.",
+						"The penalty sums (1 − total)² over locations: 0 + 0 + (1 − 2.0)² = 1.0. The third location is over-attended, which the penalty punishes.",
+						"This table is a toy example of ours, not from the paper."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper calls this a doubly stochastic constraint, but it is a penalty, not a hard constraint. Coverage is encouraged, not enforced, so totals can be above or below one."
+				}
+			]
+		},
+		{
+			"id": "comparison",
+			"title": "Soft and hard attention side by side",
+			"ref": "§4 (overview)",
+			"depth": 2,
+			"simple": "The two attention models share everything except how the context is formed, and that one choice changes how they are trained.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors present the two models under one framework. Both encode the image with the same convolutional features, decode with the same LSTM, and use the same attention score. The only difference is whether the context is an expected average or a sampled annotation."
+				},
+				{
+					"type": "table",
+					"caption": "Soft and hard attention compared (summary of the paper's description)",
+					"head": ["Aspect", "Soft (deterministic)", "Hard (stochastic)"],
+					"rows": [
+						[
+							"Context vector",
+							"Weighted average of all annotations",
+							"One annotation, sampled from alpha"
+						],
+						[
+							"Training",
+							"Standard backpropagation",
+							"Sampled gradient with a baseline (REINFORCE-style)"
+						],
+						[
+							"Extra terms in the loss",
+							"Doubly stochastic penalty",
+							"Entropy term and a moving-average baseline"
+						],
+						["Differentiable", "Yes, end to end", "No, needs the sampled rule"],
+						["BLEU-4 on MS COCO", "24.3", "25.0"],
+						["BLEU-4 on Flickr8k", "19.5", "21.3"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The table is a summary of the paper's description and results, not a new experiment. The BLEU numbers are copied from the results table in the paper."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: {{soft|soft attention}} is like listening to the whole room and forming a blurred impression. Hard attention is like glancing at one person at a time and guessing what they are doing. The first is smoother to learn, the second can be sharper but noisier."
+				},
+				{
+					"type": "p",
+					"text": "The paper does not give a run-time comparison of the two models in its text, so any claim about speed is our reading, not a result of the paper."
+				}
+			]
+		},
+		{
+			"id": "training",
+			"title": "Training procedure",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Two adaptive optimisers were used, a convolutional encoder from VGG was kept frozen, and models were selected by validation BLEU.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Both variants are trained with stochastic gradient descent using adaptive learning rates. {{rmsprop|RMSProp}} worked best for Flickr8k, and {{adam|Adam}} was used for Flickr30k and MS COCO."
+				},
+				{
+					"type": "p",
+					"text": "The annotations come from the Oxford {{vgg|VGG network}} pre-trained on {{imagenet|ImageNet}}, with no fine-tuning. The paper says the encoder could be trained or fine-tuned if data are plentiful."
+				},
+				{
+					"type": "p",
+					"text": "Training time is proportional to the longest caption in a {{minibatch|minibatch}}. To reduce waste, the paper groups captions by length, samples a length, and draws a minibatch of 64 captions of that length. The authors say this improved convergence speed without a noticeable loss in performance."
+				},
+				{
+					"type": "p",
+					"text": "On MS COCO the soft model took less than 3 days on an NVIDIA Titan Black GPU. Besides {{dropout|dropout}}, the only other regularisation was early stopping on validation BLEU, because the authors saw log likelihood and BLEU diverge late in training."
+				},
+				{
+					"type": "p",
+					"text": "Our implementation checklist, drawn only from the paper's stated settings:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Cut the image so that the encoder output is 14 by 14 by 512, from a lower layer before max pooling.",
+						"Compute 196 scores per word from the previous decoder state, then a softmax over the 196 locations.",
+						"Use a minibatch of 64 captions of one length, and sample the length each time.",
+						"Use RMSProp for Flickr8k and Adam for Flickr30k and COCO, and stop early on validation BLEU.",
+						"For the soft model, add the doubly stochastic penalty; for the hard model, use the sampled rule with the baseline and entropy term."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper also used a hyperparameter search service in its Flickr8k experiments. The text says some lessons from that search carried over to Flickr30k and COCO, so the hyperparameters are not all fitted on each dataset."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments: datasets and evaluation",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The experiments use three public caption datasets with a 10 thousand word vocabulary and report BLEU-1 to BLEU-4 and METEOR.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports results on Flickr8k with 8,000 images, Flickr30k with 30,000 images and MS COCO with 82,783 images. Each Flickr dataset has five references per image. MS COCO images with more than five references have their extra references discarded for consistency."
+				},
+				{
+					"type": "p",
+					"text": "BLEU counts how many short word sequences (1 to 4 words long) in a generated caption also appear in the reference captions. BLEU-1 counts single words and BLEU-4 counts four-word sequences. Four-word matches are harder to get right, so BLEU-4 is the strictest of the four numbers (our explanation of the metric)."
+				},
+				{
+					"type": "p",
+					"text": "All experiments use a fixed vocabulary of 10,000 words. The paper reports BLEU from 1 to 4 without a brevity penalty, and it also reports {{meteor|METEOR}}, because BLEU has been criticised."
+				},
+				{
+					"type": "p",
+					"text": "The authors discuss three comparison problems. The first is the choice of convolutional feature extractor, since GoogLeNet and VGG outperform AlexNet with the same decoder. The second is single model versus ensemble. The third is that the splits for Flickr30k and COCO are not standard, so they use the public splits from earlier work."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The results table marks the Google NIC row on COCO as an ensemble, while this paper reports single models. The authors note the difference, but a reader should not compare the two as equals."
+				}
+			]
 		},
 		{
 			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"Both variants beat prior systems on {{bleu}} on Flickr8k, Flickr30k and MS COCO. Visualising the weights shows the model glancing at the object it is naming."
-			],
-			"equation": null,
-			"callout": "Attention maps are a free, rough form of explanation for each word."
+			"title": "Quantitative results",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "The hard model is best on all three datasets, and the soft model is close behind, with BLEU-4 of 25.0 and 24.3 on COCO.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's results table reports BLEU from 1 to 4 and METEOR. The authors describe their results as state of the art on all three datasets, obtained by a single model."
+				},
+				{
+					"type": "table",
+					"caption": "BLEU-1 to BLEU-4 and METEOR for the two attention models (from the paper's results table)",
+					"head": ["Dataset", "Model", "BLEU-1", "BLEU-2", "BLEU-3", "BLEU-4", "METEOR"],
+					"rows": [
+						["Flickr8k", "Soft-attention", "67.0", "44.8", "29.9", "19.5", "18.93"],
+						["Flickr8k", "Hard-attention", "67.0", "45.7", "31.4", "21.3", "20.30"],
+						["Flickr30k", "Soft-attention", "66.7", "43.4", "28.8", "19.1", "18.49"],
+						["Flickr30k", "Hard-attention", "66.9", "43.9", "29.6", "19.9", "18.46"],
+						["MS COCO", "Soft-attention", "70.7", "49.2", "34.4", "24.3", "23.90"],
+						["MS COCO", "Hard-attention", "71.8", "50.4", "35.7", "25.0", "23.04"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "On MS COCO the hard model beats the soft model by 0.7 BLEU-4 points, and on Flickr8k by 1.8 points. The gap is smaller on Flickr30k, and the soft model has the higher METEOR on COCO, 23.90 against 23.04."
+				},
+				{
+					"type": "p",
+					"text": "The paper also compares with earlier methods, including a log-bilinear model that reaches BLEU-4 of 24.3 and METEOR of 20.03 on COCO. The authors say they significantly improve the METEOR state of the art on COCO, which they link to their regularisation and lower-level features."
+				},
+				{
+					"type": "p",
+					"text": "Across datasets, the hard model's BLEU-4 is 21.3 on Flickr8k, 19.9 on Flickr30k and 25.0 on COCO (the paper's numbers). The COCO score is the highest, but the datasets differ in size and in how many references each image has, so the three numbers are not a ranking of model quality across datasets (our reading)."
+				},
+				{
+					"type": "p",
+					"text": "The paper's own comparison of soft and hard models is consistent across the three datasets in one respect: the hard model has the higher BLEU-4 each time. The margin is 1.8 points on Flickr8k and 0.7 on COCO."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you quote a result, name the table row. The COCO hard model is the best BLEU-4 in the paper, but its METEOR is lower than the soft model's on the same dataset."
+				}
+			]
+		},
+		{
+			"id": "qualitative",
+			"title": "Qualitative analysis: learning to attend",
+			"ref": "§6.2",
+			"depth": 2,
+			"simple": "The visualised attention maps match human intuition, and they help explain mistakes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The model's attention can be visualised, which adds a layer of interpretation to the output. Other systems did this with object detectors, while this model can attend to salient regions that are not objects."
+				},
+				{
+					"type": "p",
+					"text": "The paper upsamples the 14 by 14 attention maps by a factor of 16 and applies a Gaussian filter before overlaying them on the image. It notes that the receptive fields of the 14 by 14 units overlap heavily."
+				},
+				{
+					"type": "p",
+					"text": "The authors say the learned alignments correspond strongly with human intuition, and that the mistake examples show why the model made them."
+				},
+				{
+					"type": "p",
+					"text": "The alignment figure's caption says white marks the attended regions, and underlines mark the corresponding word. So the reader can see, for each word, which part of the picture the model was looking at when it wrote that word."
+				},
+				{
+					"type": "p",
+					"text": "The paper's examples show that the model attends to the right object when it names it. The authors are careful to say that these are examples they chose, so they illustrate the method and do not measure it."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Attention maps are a view of the model, not a proof of its reasoning. A high weight on a region shows where the model looked, not necessarily why it wrote a given word."
+				},
+				{
+					"type": "figure",
+					"caption": "Attention over time, soft (top row) and hard (bottom row) (paper figure)",
+					"text": "The caption says the figure shows the attention as the model generates each word, with soft attention in the top row and hard attention in the bottom row. Both models generated the same caption in that example."
+				},
+				{
+					"type": "figure",
+					"caption": "Examples of mistakes that attention helps explain (paper figure)",
+					"text": "The caption says the figure shows examples of mistakes, where attention helps gain intuition into what the model saw."
+				}
+			]
+		},
+		{
+			"id": "worked-soft",
+			"title": "Worked example: one soft attention step (ours)",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "A tiny numerical example of the soft context vector, with the numbers checked in code, to make the weighted sum concrete.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's soft attention is a weighted average of image region features. The weights come from a softmax over alignment scores, so they are positive and sum to one. The example below uses three regions with two-number features. It is our illustration, not a result from the paper."
+				},
+				{
+					"type": "example",
+					"title": "Three regions, one context vector (ours)",
+					"steps": [
+						"Attention weights: region 1 = 0.1, region 2 = 0.6, region 3 = 0.3. They sum to 1.0, as a softmax requires.",
+						"Region features: region 1 = (0, 1), region 2 = (2, 0), region 3 = (1, 1).",
+						"Context vector = 0.1 × (0, 1) + 0.6 × (2, 0) + 0.3 × (1, 1) = (1.5, 0.4).",
+						"The context is pulled toward region 2 because it has the largest weight. Words that look at the left side of the image get a context close to that side's features."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you read the paper's attention figures, a bright patch means a large weight. The context is the weighted average of the patch features, which is why the caption word can change while the image stays the same."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Attention gives state of the art captioning and interpretable alignments, and the authors hope the results encourage more work.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors propose an attention-based approach with state of the art results on three benchmarks in BLEU and METEOR. They show that learned attention can be used to interpret the generation process, and that the alignments correspond well to human intuition."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one soft attention step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One step of the soft-attention captioner, using the paper's equations in order.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For one caption word at step t, with L = 196 locations and D = 512:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Score every annotation a_i with the previous state h_(t-1), which is equation 1.",
+						"Softmax the scores over the 196 locations to get alpha_t, which is equation 2.",
+						"Form the context z_t as the alpha-weighted average of the annotations, optionally scaled by the gate beta_t, which is equations 5 and 6.",
+						"Update the LSTM with the input word and z_t, giving h_t.",
+						"Score every word with the deep output layer, which is equation 3, and pick or sample the next word.",
+						"For training, add the doubly stochastic penalty of equation 7 to the caption loss."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "If you can explain why step 2 uses a softmax and why step 4 changes the attention at the next step, you have the paper's central idea."
+				}
+			]
 		}
 	]
 }

@@ -1,218 +1,727 @@
 {
-	"readMinutes": 18,
+	"readMinutes": 20,
 	"level": "Advanced",
-	"summary": "A structured state space layer works as a convolution during training and a recurrence during generation, handling extremely long dependencies.",
-	"problem": "Sequences of thousands of steps overwhelm RNNs, CNNs and Transformers.",
-	"idea": "Parameterise the state matrix stably so the kernel is cheap to compute.",
-	"result": "Top results on the Long Range Arena including the hardest task, and on raw speech.",
+	"summary": "S4 is a structured state space model that can be trained as a convolution and run as a recurrence, and it handles sequences of tens of thousands of steps.",
+	"problem": "State space models are a principled way to capture long-range dependencies, but the earlier LSSL was too slow and too unstable in memory and compute.",
+	"idea": "Write the state matrix as a diagonal plus low-rank term, which lets the convolution kernel be computed with a Cauchy kernel in near-linear time and stable memory.",
+	"result": "S4 solves the Path-X task of length 16,384, where the paper's appendix table reports 96.35 percent accuracy, against about 50 percent for prior work that the paper compares.",
 	"prerequisites": [
 		{
-			"id": "ode",
-			"title": "Linear state space",
-			"revision": "A hidden state changes by a linear differential equation driven by the input."
+			"id": "ssm",
+			"title": "State space models",
+			"revision": "A state space model updates a hidden vector from an input, then reads an output from the vector. Its behaviour depends on a few matrices.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
 			"id": "conv",
 			"title": "Convolution",
-			"revision": "Output is the input slid against a kernel, computable quickly with the FFT."
+			"revision": "A convolution applies a fixed kernel to a sequence, so each output mixes nearby inputs. A long kernel can reach far back.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "eig",
+			"title": "Diagonalisation",
+			"revision": "A matrix is diagonalisable when it can be written as a change of basis times a diagonal matrix. Diagonal matrices are easy to power.",
+			"context": null,
+			"sectionId": "method"
 		},
 		{
 			"id": "rnn",
-			"title": "Recurrence",
-			"revision": "A state updated step by step with constant memory per step."
-		},
-		{
-			"id": "hippo",
-			"title": "HiPPO",
-			"revision": "A special state matrix that lets the state keep a compressed history of the whole input."
+			"title": "Recurrent neural networks",
+			"revision": "A recurrent network carries a hidden state forward one step at a time. Training it over very long sequences is slow and can lose early information.",
+			"context": null,
+			"sectionId": "background"
 		}
 	],
 	"glossary": {
 		"ssm": {
 			"term": "State space model",
 			"abbr": "SSM",
-			"definition": "A linear dynamical system used as a sequence layer.",
-			"why": null
+			"definition": "A model with a hidden state that is updated by a linear equation and read out by another.",
+			"why": "The family S4 belongs to."
+		},
+		"lssl": {
+			"term": "Linear state space layer",
+			"abbr": "LSSL",
+			"definition": "The earlier SSM layer that S4 improves on, which was accurate but too slow and memory-hungry.",
+			"why": "The baseline S4 replaces."
 		},
 		"hippo": {
-			"term": "HiPPO matrix",
-			"abbr": null,
-			"definition": "A particular state matrix built so the state tracks a polynomial approximation of the past.",
-			"why": "Used as the initial A."
+			"term": "HiPPO",
+			"abbr": "HiPPO",
+			"definition": "A family of special state matrices that help an SSM remember the history of its input.",
+			"why": "The matrices S4 is built around."
 		},
-		"dplr": {
-			"term": "Diagonal plus low-rank",
-			"abbr": "DPLR",
-			"definition": "A matrix written as a diagonal plus a rank-one correction, enabling fast and stable computation.",
-			"why": null
+		"lrd": {
+			"term": "Long-range dependencies",
+			"abbr": "LRD",
+			"definition": "Relations between inputs that are far apart in a sequence.",
+			"why": "What S4 is designed to capture."
 		},
-		"kernel": {
-			"term": "SSM convolution kernel",
-			"abbr": null,
-			"definition": "The sequence of weights that turns the whole system into one long convolution.",
-			"why": null
+		"nplr": {
+			"term": "Normal plus low-rank",
+			"abbr": "NPLR",
+			"definition": "A matrix written as a well-behaved (normal) matrix plus a low-rank correction.",
+			"why": "The parameterisation S4 uses."
 		},
-		"fft": {
-			"term": "Fast Fourier transform",
-			"abbr": "FFT",
-			"definition": "An algorithm that performs long convolutions in n log n time.",
-			"why": null
+		"cauchy": {
+			"term": "Cauchy kernel",
+			"abbr": "Cauchy",
+			"definition": "A matrix whose entries are one over a difference of two node values. It has fast and stable algorithms.",
+			"why": "The computational core of S4."
 		},
-		"zoh": {
-			"term": "Discretization",
-			"abbr": null,
-			"definition": "Converting the continuous system to one step per sample.",
-			"why": null
+		"bilinear": {
+			"term": "Bilinear discretisation",
+			"abbr": "bilinear",
+			"definition": "A way to turn a continuous SSM into a discrete one by averaging the two ends of the step.",
+			"why": "The rule S4 uses; also called Tustin."
 		},
 		"lra": {
 			"term": "Long Range Arena",
-			"abbr": null,
-			"definition": "A benchmark of tasks with sequences from 1,000 to 16,000 steps.",
-			"why": null
+			"abbr": "LRA",
+			"definition": "A benchmark of six tasks with lengths from 1K to 16K, testing long-range reasoning.",
+			"why": "The main benchmark for S4."
 		},
-		"path": {
+		"pathx": {
 			"term": "Path-X",
+			"abbr": "Path-X",
+			"definition": "The hardest LRA task, a 128 by 128 image flattened to a sequence of 16,384 steps.",
+			"why": "The task S4 is the first to solve."
+		},
+		"convview": {
+			"term": "Convolutional view",
 			"abbr": null,
-			"definition": "A task of 16,384 steps asking whether two dots are linked, unsolved before S4.",
-			"why": null
+			"definition": "Writing the SSM as a convolution with a fixed kernel, so training can run in parallel.",
+			"why": "How S4 is trained."
+		},
+		"kernel": {
+			"term": "Convolution kernel",
+			"abbr": "kernel",
+			"definition": "The fixed filter that an SSM is equivalent to when it is unrolled over time.",
+			"why": "The object S4 computes efficiently."
+		},
+		"transformer": {
+			"term": "Transformer",
+			"abbr": null,
+			"definition": "An attention-based sequence model that processes all positions at once, the main rival S4 is compared with.",
+			"why": "The baseline for long-sequence results."
+		},
+		"statematrix": {
+			"term": "State matrix",
+			"abbr": "A",
+			"definition": "The matrix A that decides how the hidden state changes from one step to the next.",
+			"why": "The part HiPPO and NPLR shape."
+		},
+		"lowrank": {
+			"term": "Low-rank matrix",
+			"abbr": "low-rank",
+			"definition": "A matrix that can be written as a product of two thin matrices, so it has few independent directions.",
+			"why": "Used for the correction in NPLR."
+		},
+		"bpd": {
+			"term": "Bits per dimension",
+			"abbr": "BPD",
+			"definition": "The average number of bits needed to encode each value of the data. Lower is better.",
+			"why": "The score used for image generation."
+		},
+		"wikitext": {
+			"term": "WikiText-103",
+			"abbr": "WikiText",
+			"definition": "A language modelling corpus of long Wikipedia articles, used to test next-word prediction.",
+			"why": "The text benchmark in the generation section."
 		}
 	},
 	"symbols": {
-		"A": {
-			"name": "State matrix",
-			"tex": "A",
-			"meaning": "Rule of how the state evolves.",
-			"shape": "N by N",
-			"analogy": "How memory flows."
-		},
-		"B": {
-			"name": "Input matrix",
-			"tex": "B",
-			"meaning": "How input enters the state.",
-			"shape": "N",
-			"analogy": "Write port."
-		},
-		"C": {
-			"name": "Output matrix",
-			"tex": "C",
-			"meaning": "How output reads the state.",
-			"shape": "N",
-			"analogy": "Read port."
-		},
-		"Ab": {
-			"name": "Discrete state matrix",
-			"tex": "\\bar A",
-			"meaning": "Discretised A.",
-			"shape": "N by N",
-			"analogy": "Decay per step."
-		},
-		"Bb": {
-			"name": "Discrete input",
-			"tex": "\\bar B",
-			"meaning": "Discretised B.",
-			"shape": "N",
-			"analogy": "Write per step."
-		},
-		"K": {
-			"name": "Kernel",
-			"tex": "\\bar K",
-			"meaning": "The convolution kernel.",
-			"shape": "vector, length L",
-			"analogy": "The response to a single pulse."
-		},
-		"L": {
-			"name": "Length",
-			"tex": "L",
-			"meaning": "Sequence length.",
-			"shape": "integer",
-			"analogy": "Number of steps."
-		},
 		"x": {
-			"name": "Input",
-			"tex": "x",
-			"meaning": "Input signal.",
-			"shape": "vector",
-			"analogy": "The data."
+			"name": "x_k: state",
+			"tex": "x_k",
+			"meaning": "The hidden state at step k.",
+			"shape": "vector of size N",
+			"analogy": "The model's memory."
+		},
+		"u": {
+			"name": "u_k: input",
+			"tex": "u_k",
+			"meaning": "The input at step k.",
+			"shape": "scalar or vector",
+			"analogy": "What arrives."
 		},
 		"y": {
-			"name": "Output",
-			"tex": "y",
-			"meaning": "Output signal.",
+			"name": "y_k: output",
+			"tex": "y_k",
+			"meaning": "The output at step k.",
+			"shape": "scalar or vector",
+			"analogy": "What the model says."
+		},
+		"A": {
+			"name": "A: state matrix",
+			"tex": "A",
+			"meaning": "The continuous state matrix.",
+			"shape": "N by N",
+			"analogy": "How the state evolves."
+		},
+		"Ab": {
+			"name": "A-bar: discrete state matrix",
+			"tex": "\\overline{A}",
+			"meaning": "The discretised state matrix.",
+			"shape": "N by N",
+			"analogy": "How the state evolves per step."
+		},
+		"Bb": {
+			"name": "B-bar: discrete input matrix",
+			"tex": "\\overline{B}",
+			"meaning": "The discretised input matrix.",
+			"shape": "N vector",
+			"analogy": "How input enters per step."
+		},
+		"Cb": {
+			"name": "C-bar: output matrix",
+			"tex": "\\overline{C}",
+			"meaning": "Reads the state, equal to C.",
 			"shape": "vector",
-			"analogy": "The result."
+			"analogy": "How the state is read."
+		},
+		"dt": {
+			"name": "Delta: step size",
+			"tex": "\\Delta",
+			"meaning": "The resolution of the input.",
+			"shape": "scalar",
+			"analogy": "How much time one step covers."
+		},
+		"Lam": {
+			"name": "Lambda: diagonal",
+			"tex": "\\Lambda",
+			"meaning": "The diagonal part of the state matrix.",
+			"shape": "diagonal",
+			"analogy": "The well-behaved part."
+		},
+		"PQ": {
+			"name": "P, Q: low-rank factors",
+			"tex": "P, Q",
+			"meaning": "The low-rank correction factors.",
+			"shape": "N vectors",
+			"analogy": "The correction."
 		}
 	},
 	"equations": {
-		"rec": {
+		"cont": {
 			"number": 1,
-			"caption": "Recurrent view",
-			"tex": "h_k=\\htmlClass{s-Ab}{\\bar A}h_{k-1}+\\htmlClass{s-Bb}{\\bar B}\\htmlClass{s-x}{x_k},\\qquad \\htmlClass{s-y}{y_k}=\\htmlClass{s-C}{C}h_k",
-			"plain": "Each step decays the state and adds the new input, then reads the output.",
-			"symbols": ["Ab", "Bb", "x", "y", "C"],
-			"inPaper": "This form is used for autoregressive generation. It needs only the current state, so each new sample costs constant time."
+			"caption": "Continuous state space model",
+			"tex": "\\htmlClass{s-x}{x}'(t) = \\htmlClass{s-A}{A}\\htmlClass{s-x}{x}(t) + B\\,u(t), \\qquad y(t) = C\\,\\htmlClass{s-x}{x}(t) + D\\,u(t)",
+			"plain": "The state changes with the input through A, and the output reads the state.",
+			"symbols": ["A", "x"],
+			"inPaper": "This is the form in the paper's abstract. D is a direct skip from input to output."
 		},
-		"ker": {
+		"bilin": {
 			"number": 2,
-			"caption": "Kernel",
-			"tex": "\\htmlClass{s-K}{\\bar K}=(\\htmlClass{s-C}{C}\\htmlClass{s-Bb}{\\bar B},\\ \\htmlClass{s-C}{C}\\htmlClass{s-Ab}{\\bar A}\\htmlClass{s-Bb}{\\bar B},\\ \\ldots,\\ \\htmlClass{s-C}{C}\\htmlClass{s-Ab}{\\bar A}^{\\htmlClass{s-L}{L}-1}\\htmlClass{s-Bb}{\\bar B})",
-			"plain": "Unrolling the recurrence gives a list of weights, one for each lag.",
-			"symbols": ["K", "C", "Ab", "Bb", "L"],
-			"inPaper": "Computing this list naively is slow. The paper's algebra with a diagonal-plus-low-rank A makes it cheap."
+			"caption": "Bilinear discretisation",
+			"tex": "\\htmlClass{s-Ab}{\\overline{A}} = (I - \\tfrac{\\htmlClass{s-dt}{\\Delta}}{2}\\htmlClass{s-A}{A})^{-1}(I + \\tfrac{\\htmlClass{s-dt}{\\Delta}}{2}\\htmlClass{s-A}{A}), \\qquad \\htmlClass{s-Bb}{\\overline{B}} = (I - \\tfrac{\\htmlClass{s-dt}{\\Delta}}{2}\\htmlClass{s-A}{A})^{-1}\\htmlClass{s-dt}{\\Delta}\\,B",
+			"plain": "The discrete matrices average the two ends of the step, using the step size Delta.",
+			"symbols": ["Ab", "Bb", "dt", "A"],
+			"inPaper": "The paper uses this bilinear rule, not the zero-order hold used in some other SSM papers."
 		},
-		"conv": {
+		"recur": {
 			"number": 3,
-			"caption": "Convolutional view",
-			"tex": "\\htmlClass{s-y}{y}=\\htmlClass{s-K}{\\bar K}*\\htmlClass{s-x}{x}",
-			"plain": "The whole output equals the input convolved with the kernel.",
-			"symbols": ["y", "K", "x"],
-			"inPaper": "Training uses this form with an FFT, so all steps run in parallel. Both views compute the same function."
+			"caption": "Discrete recurrence and its unrolled form",
+			"tex": "\\htmlClass{s-x}{x_k} = \\htmlClass{s-Ab}{\\overline{A}}\\,\\htmlClass{s-x}{x_{k-1}} + \\htmlClass{s-Bb}{\\overline{B}}\\,\\htmlClass{s-u}{u_k}, \\qquad \\htmlClass{s-y}{y_k} = \\htmlClass{s-Cb}{\\overline{C}}\\,\\htmlClass{s-x}{x_k}",
+			"plain": "The discrete model can run as a recurrence, one step at a time, or be unrolled into a convolution over the inputs.",
+			"symbols": ["x", "Ab", "Bb", "u", "y", "Cb"],
+			"inPaper": "Unrolling with zero initial state gives y_k as a sum of C-bar times A-bar to the power j times B-bar times u_{k-j}. This is the convolution used for training."
+		},
+		"nplr": {
+			"number": 4,
+			"caption": "Normal plus low-rank state matrix",
+			"tex": "\\htmlClass{s-A}{A} = \\htmlClass{s-Lam}{\\Lambda} - \\htmlClass{s-PQ}{P}\\htmlClass{s-PQ}{Q}^{*}",
+			"plain": "The state matrix is a diagonal matrix minus a low-rank correction.",
+			"symbols": ["A", "Lam", "PQ"],
+			"inPaper": "The paper writes this as diagonal plus low-rank. With this form the matrix can be diagonalised stably, which the LSSL could not do."
+		},
+		"cauchy": {
+			"number": 5,
+			"caption": "Cauchy kernel",
+			"tex": "\\frac{1}{\\omega_j - \\zeta_k}",
+			"plain": "Entries of a Cauchy matrix are one over the difference between two node values.",
+			"symbols": [],
+			"inPaper": "The paper reduces the convolution kernel to a small number of Cauchy products. The node values here are generic labels, not the paper's exact notation."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Very long dependencies",
-			"paragraphs": [
-				"Sequences like raw audio or long images have thousands of steps. RNNs forget and Transformers become costly, and benchmarks such as the {{lra}} showed all models failing."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "S4 is a structured state space model that handles sequences of ten thousand steps or more, with near-linear cost and strong benchmark results.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes the Structured State Space sequence model, S4, based on a new parameterisation of the {{ssm|SSM}}. The authors say the earlier method, the {{lssl|LSSL}}, had prohibitive computation and memory costs. S4 conditions the {{statematrix|state matrix}} with a {{lowrank|low-rank}} correction, which allows stable diagonalisation and reduces the problem to a {{cauchy|Cauchy kernel}}."
+				},
+				{
+					"type": "p",
+					"text": "The abstract reports 91 percent accuracy on sequential CIFAR-10 with no data augmentation, near a larger 2-D ResNet, generation about 60 times faster than a {{transformer|Transformer}} on images and language, and state of the art on every {{lra|Long Range Arena}} task, including {{pathx|Path-X}} at length 16K."
+				}
+			]
 		},
 		{
-			"id": "ssm",
-			"title": "The state space layer",
-			"paragraphs": [
-				"An {{ssm}} with a good initial matrix, such as the {{hippo}} matrix, can in principle remember a very long history. The trouble was that running it is slow and numerically unstable."
-			],
-			"equation": "rec",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: long-range dependencies",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Many real sequences need reasoning over tens of thousands of steps, and the paper argues that state space models can do this if they are computed efficiently.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper starts from the long-range arena benchmark, where sequence models perform poorly. On Path-X, the authors say no model performed better than random guessing before this work."
+				},
+				{
+					"type": "p",
+					"text": "State space models are a foundational tool in control theory and neuroscience, but they had not been practical in deep learning. The LSSL showed they could handle {{lrd|long-range dependencies}} in principle, with special state matrices derived from {{hippo|HiPPO}} theory. But the LSSL needs O(N^2 L) operations and O(NL) memory for state dimension N and length L."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: the LSSL was a correct recipe that needed a kitchen too big to use. S4 keeps the recipe and changes how the ingredients are prepared, so it fits in an ordinary kitchen."
+				}
+			]
 		},
 		{
-			"id": "struct",
-			"title": "Structure makes it fast",
-			"paragraphs": [
-				"S4 writes A in {{dplr}} form. This yields a stable, cheap way to compute the {{kernel}}."
-			],
-			"equation": "ker",
-			"callout": null
+			"id": "background",
+			"title": "Background: continuous, discrete and convolutional views",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "A state space model has a continuous form, a discrete recurrent form and a convolutional form, and the paper's work is about switching between them cheaply.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The continuous model maps an input u(t) to an output y(t) through a latent state x(t). Equation 1 gives the form, with A, B, C and D."
+				},
+				{
+					"type": "eq",
+					"id": "cont"
+				},
+				{
+					"type": "p",
+					"text": "To use discrete tokens, the continuous model is discretised with a step size Delta. The paper uses the {{bilinear|bilinear}} rule, which gives the matrices in equation 2."
+				},
+				{
+					"type": "eq",
+					"id": "bilin"
+				},
+				{
+					"type": "p",
+					"text": "With the discrete matrices, the model is a recurrence over the states, as equation 3 shows. Unrolling the recurrence from a zero initial state gives a convolution over the inputs. Training uses the convolutional form, because a convolution can run in parallel over the sequence."
+				},
+				{
+					"type": "eq",
+					"id": "recur"
+				}
+			]
 		},
 		{
-			"id": "views",
-			"title": "Two views",
-			"paragraphs": [
-				"Training uses the convolution with the {{fft}}, and generation uses the recurrence."
-			],
-			"equation": "conv",
-			"callout": null
+			"id": "method",
+			"title": "Why naive diagonalisation fails",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "A diagonal state matrix would be easy to compute with, but the HiPPO matrices are not normal, so the paper writes them as diagonal plus low rank.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The bottleneck is repeated multiplication by the discrete state matrix. Diagonalising it would make powers cheap, but the spectral theorem only allows perfectly conditioned diagonalisation for normal matrices, and the HiPPO matrices are not normal. Naive diagonalisation is therefore numerically unstable, which the paper shows for the LSSL."
+				},
+				{
+					"type": "p",
+					"text": "The paper's answer is the {{nplr|normal plus low-rank}} form in equation 4. The normal part can be diagonalised stably, and the low-rank part is corrected with the Woodbury identity."
+				},
+				{
+					"type": "eq",
+					"id": "nplr"
+				},
+				{
+					"type": "p",
+					"text": "Once the matrix has this form, the {{kernel|convolution kernel}} can be computed by a constant number of Cauchy kernel products, as equation 5 gives for one entry. Cauchy products have fast, stable algorithms, which gives near-linear cost in theory. The paper says its released code does not use this fastest route, as the implementation section explains."
+				},
+				{
+					"type": "eq",
+					"id": "cauchy"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's full algorithm and its proofs are in the appendix. This guide describes the structure, but it does not reproduce the derivation of the Woodbury step."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"S4 gets the best average on the {{lra}} and is the first to solve {{path}}. It also models raw speech and does well on image and language benchmarks."
-			],
-			"equation": null,
-			"callout": "Same weights, two ways to run them."
+			"id": "worked",
+			"title": "A worked discretisation (ours)",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "A scalar example with A = -1 and step 0.1 shows the bilinear matrices and the first few outputs.",
+			"blocks": [
+				{
+					"type": "example",
+					"title": "Scalar bilinear example (ours, checked in code)",
+					"steps": [
+						"With A = -1 and step Delta = 0.1, A-bar = (1 − 0.05)/(1 + 0.05) = 0.95/1.05, about 0.9048, and B-bar = 0.1/1.05, about 0.0952.",
+						"The zero-order hold would give exp(-0.1), which is also about 0.9048. For small steps the two rules agree closely.",
+						"With input (1, 0, 0) and C = 1, the outputs are B-bar, then A-bar times B-bar, and the code asserts the lag-two tap equals A-bar squared times B-bar."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Compute the bilinear matrices by hand for a scalar case first. Once the scalar case works, the matrix case is the same formula with matrix inverses."
+				}
+			]
+		},
+		{
+			"id": "lra",
+			"title": "Long Range Arena results",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "On the Long Range Arena, the updated table reports S4 above every baseline on every task, including Path-X.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares S4 against eleven Transformer variants from the LRA paper and against later work. The table in the appendix is the updated one, which uses results from follow-up papers that call the same model S4-LegS."
+				},
+				{
+					"type": "table",
+					"caption": "Long Range Arena accuracy, updated table (from the paper's appendix)",
+					"head": ["Task", "S4 accuracy"],
+					"rows": [
+						["ListOps", "59.60"],
+						["Text", "86.82"],
+						["Retrieval", "90.90"],
+						["Image", "88.65"],
+						["Pathfinder", "94.20"],
+						["Path-X", "96.35"],
+						["Average", "86.09"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Checking the average (ours)",
+					"steps": [
+						"The six updated task scores average to 86.09, which matches the table's average row.",
+						"The main text says the average is 80.48 percent, which is the original version of the table. The updated table is higher, so quote the version you are reading."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text still describes the earlier LRA results, including a Path-X accuracy of 88 percent against 50 percent random guessing. The appendix table is the updated one. Check which version of the paper you have."
+				}
+			]
+		},
+		{
+			"id": "versions",
+			"title": "Version notes: Speech Commands and LRA",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "The paper's Speech Commands results use a 10-class subset that the authors later renamed SC10, and the full 35-class set is now recommended.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's Speech Commands experiments use a 10-class subset that earlier papers introduced. The authors say they have since moved to the original 35-class dataset, and they call the subset SC10. For citing S4 as a Speech Commands baseline, the paper recommends the table in a later S4D paper instead of its own table."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Speech Commands numbers from this version are not comparable to the full 35-class results. Use the paper's version note before quoting one."
+				}
+			]
+		},
+		{
+			"id": "images",
+			"title": "Sequential images and generation speed",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "S4 reaches 91 percent on sequential CIFAR-10 with no augmentation, and generates pixels and tokens about 60 times faster than an autoregressive Transformer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract reports 91 percent accuracy on sequential CIFAR-10 with no data augmentation or auxiliary losses, on a par with a larger 2-D ResNet. The paper also reports that S4 closes much of the gap to Transformers on image and language modelling."
+				},
+				{
+					"type": "p",
+					"text": "Because the state can be carried forward like an RNN, generation is about 60 times faster than standard autoregressive Transformers on CIFAR-10 and {{wikitext|WikiText-103}}, according to the paper's efficiency section."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the speed-up at generation time comes from carrying a fixed-size state instead of attending over the whole prefix. The training speed comes from the convolution view."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limits and what to check",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The main limits are the complexity of the derivation, the version differences in the reported numbers, and the appendix dependence for the efficient algorithm.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The efficient algorithm depends on a chain of identities: diagonalisation, a low-rank correction, and a Cauchy kernel. The paper's appendix proves each step, and a reader who wants to implement it should read those proofs."
+				},
+				{
+					"type": "p",
+					"text": "The paper's numbers change between versions, and the authors note that the LRA and Speech Commands results were updated. Always state the version when you quote a number."
+				}
+			]
+		},
+		{
+			"id": "efficiency",
+			"title": "Efficiency: against the LSSL and efficient Transformers",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "S4 cuts training step time and memory by orders of magnitude relative to the LSSL, and matches the fastest efficient Transformer variants.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper benchmarks the training step of S4 against the LSSL, using the same layer sizes. At dimension 512 the LSSL takes 140.7 ms per step and S4 takes 4.75 ms, a ratio of about 29.6. Memory drops from 13,140 MB to 33.5 MB, a ratio of about 392."
+				},
+				{
+					"type": "table",
+					"caption": "Deep SSM benchmark (from the paper)",
+					"head": [
+						"Dimension",
+						"LSSL step (ms)",
+						"S4 step (ms)",
+						"LSSL memory (MB)",
+						"S4 memory (MB)"
+					],
+					"rows": [
+						["128", "9.32", "4.77", "222.1", "5.3"],
+						["256", "20.6", "3.07", "1685", "12.6"],
+						["512", "140.7", "4.75", "13140", "33.5"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper also compares against efficient Transformer variants on the long-range benchmark. At length 4096, the Linear Transformer is 5.35 times faster than the standard Transformer and uses 0.067 times the memory, and the Performer is 3.79 times faster with 0.086 times the memory. The authors say S4 is competitive with these."
+				},
+				{
+					"type": "example",
+					"title": "Reading the benchmark (ours, checked in code)",
+					"steps": [
+						"At dimension 512, 140.7 divided by 4.75 is about 29.6, which matches the paper's ratio row.",
+						"At dimension 512, 13,140 divided by 33.5 is about 392, which matches the memory ratio row.",
+						"The speed ratio at dimension 128 is only 1.9 times, so the gap grows quickly with layer size. That matches the paper's point that the LSSL scales badly."
+					]
+				}
+			]
+		},
+		{
+			"id": "image-speech",
+			"title": "Sequential images and speech",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "On sequential images S4 reaches 99.63 percent on MNIST, 98.70 on permuted MNIST and 91.13 on sequential CIFAR-10, and on speech it reaches 98.3 percent on raw Speech Commands 10.",
+			"blocks": [
+				{
+					"type": "table",
+					"caption": "Sequential image classification, S4 row of the updated table (from the paper)",
+					"head": ["Dataset", "S4 accuracy"],
+					"rows": [
+						["Sequential MNIST (sMNIST)", "99.63"],
+						["Permuted MNIST (pMNIST)", "98.70"],
+						["Sequential CIFAR-10 (sCIFAR)", "91.13"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The sequential CIFAR-10 figure matches the 91 percent in the abstract. The paper says S4 is on a par with a larger 2-D ResNet, although the ResNet uses 2-D inductive bias and S4 sees the pixels as a one-dimensional sequence."
+				},
+				{
+					"type": "p",
+					"text": "On speech, the paper reports 98.3 percent on raw audio from the 10-class subset. It says this beats every baseline that uses the 100 times shorter MFCC features, which suggests the model extracts more information from the raw waveform. The authors also note a baseline with 90 times more parameters that S4 beats."
+				},
+				{
+					"type": "p",
+					"text": "Because S4 is a continuous-time model, the paper also changes the sampling rate without retraining. At half the frequency, S4 reaches 96.3 percent on Speech Commands 10, by changing only its internal step size."
+				},
+				{
+					"type": "example",
+					"title": "The sampling-rate change (ours, checked in code)",
+					"steps": [
+						"With A = -1 and step 0.1, the bilinear A-bar is about 0.9048. With step 0.05, it is about 0.9512.",
+						"A smaller step means the state decays more slowly per sample, so the model's memory per sample is longer. Halving the step is how the same weights are run on data sampled at a different rate."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The speech numbers are on the 10-class subset. The paper says the full 35-class dataset is now preferred, so do not compare these to full Speech Commands results."
+				}
+			]
+		},
+		{
+			"id": "ablation",
+			"title": "Ablation: HiPPO initialisation matters more than NPLR",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "On sequential CIFAR-10 with at most 100K parameters, the HiPPO initialisation is the main source of S4's gain, and random NPLR matrices still perform poorly.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors ask three questions: how important the HiPPO initialisation is, whether training the SSM on top of HiPPO matters, and whether the NPLR parameterisation alone explains the gains. The testbed is sequential CIFAR-10, with at most 100K trainable parameters, a plateau learning rate schedule and no regularisation."
+				},
+				{
+					"type": "p",
+					"text": "For unconstrained real-valued SSMs, the paper compares a random Gaussian initialisation, a random diagonal Gaussian and the HiPPO initialisation, with and without training A. Training the SSM improves every method. When A is trained, every initialisation reaches perfect training accuracy, but their validation accuracies differ by more than 15 percentage points."
+				},
+				{
+					"type": "p",
+					"text": "For NPLR matrices, the paper finds that random NPLR matrices still do not perform well. The authors conclude that S4's effectiveness comes mainly from the HiPPO initialisation, and that the NPLR form is what makes it computable."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the NPLR form is a way to compute with HiPPO efficiently, not a source of memory by itself. If you ever try a random NPLR initialisation, expect to be disappointed, which is the point of the ablation."
+				}
+			]
+		},
+		{
+			"id": "generation",
+			"title": "Generation: images and language",
+			"ref": "§5.4",
+			"depth": 2,
+			"simple": "S4 generates images and text about 60 times faster than attention-based models, while staying close to their quality.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates generation on two tasks: density estimation on CIFAR-10 pixels, reported in {{bpd|bits per dimension}}, and word-level language modelling on WikiText-103. For CIFAR-10 the authors say S4 is competitive with previous autoregressive models while using no two-dimensional inductive bias, which the other strong models rely on."
+				},
+				{
+					"type": "table",
+					"caption": "CIFAR-10 density estimation (bits per dimension, lower is better, from the paper)",
+					"head": ["Model", "Bits per dim", "2-D bias", "Images per second"],
+					"rows": [
+						["Transformer", "3.47", "None", "0.32"],
+						["PixelCNN++", "2.92", "2-D conv.", "19.19"],
+						["PixelSNAIL", "2.85", "2-D conv. + attn.", "0.13"],
+						["S4 (base)", "2.92", "None", "20.84"],
+						["S4 (large)", "2.85", "None", "3.36"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The S4 base model matches PixelCNN++ at 2.92 bits per dimension, and the large model matches PixelSNAIL at 2.85. Those models use two-dimensional convolutions or attention. The paper's generation speed for the base model is 20.84 images per second, which is about 65 times the Transformer's 0.32."
+				},
+				{
+					"type": "p",
+					"text": "On WikiText-103, the paper's Transformer baseline reaches a test perplexity of 20.51, and S4 reaches 20.95 with 249 million parameters. S4 generates 48,000 tokens per second, against 0.8 thousand for the Transformer, which is about 60 times faster. The authors describe S4 as approaching Transformer performance with much faster generation."
+				},
+				{
+					"type": "example",
+					"title": "Speed ratios from the tables (ours, checked in code)",
+					"steps": [
+						"On CIFAR-10, 20.84 divided by 0.32 is about 65.1, which matches the paper's ratio for the base model.",
+						"On WikiText-103, 48,000 divided by 800 is 60, which matches the paper's 60 times figure.",
+						"The perplexity gap on WikiText-103 is 20.95 minus 20.51, which is 0.44 points, so the quality cost is small in this table."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The speed gain comes from carrying a fixed-size state at generation time. The paper's comparison is against its own Transformer implementation and hardware, so the ratio is a measure of this setup, not a universal constant."
+				}
+			]
+		},
+		{
+			"id": "scope",
+			"title": "Scope: what the paper claims as a general model",
+			"ref": "§5.5",
+			"depth": 2,
+			"simple": "The paper frames S4 as a general sequence model that handles irregular and resampled data, and it supports the claim with the tasks above rather than with a separate benchmark.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors list the capabilities they want from a general sequence model: efficient training, fast generation, handling irregular sampling, and performance across images, text, audio and time series. They argue that S4 covers these, and they point to the generation and sampling-rate results as evidence for the last two."
+				},
+				{
+					"type": "p",
+					"text": "The paper describes the approach as one family for many domains, with the same architecture and the same state matrix initialisation across tasks. The ablation shows that the initialisation carries most of the effect, so the same idea transfers across modalities."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: a single state matrix initialisation working across images, audio and text is the strongest evidence for the general-model claim. The paper's own ablation is what makes that claim credible."
+				}
+			]
+		},
+		{
+			"id": "lineage",
+			"title": "Related work: where S4 comes from",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "S4 builds on a line of SSM work that fixed a special state matrix and built RNNs around it, and the LSSL that first used a deep SSM directly.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper places itself in a line of work that started from a biologically inspired SSM. One earlier model was a non-trainable SSM motivated by a neuromorphic spiking model, and a later paper showed it could be sped up at training time with a {{convview|convolutional view}}. The HiPPO framework generalised that special case to a family of matrices for long-range dependencies."
+				},
+				{
+					"type": "p",
+					"text": "Those works fixed a choice of A and built RNNs around it. The LSSL was the first to use the full SSM as a deep model and to train A. The paper's contribution is a parameterisation and algorithms that make that deep SSM practical, and the authors note these techniques apply to the wider family, including the earlier models."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the lineage explains why HiPPO matrices keep appearing. They were designed for memory, so an SSM initialised with them starts with a good memory before any training."
+				}
+			]
+		},
+		{
+			"id": "implementation",
+			"title": "Implementation: the Cauchy kernel in practice",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "The released implementation computes the Cauchy kernel with a naive O(NL) algorithm on GPUs, while faster algorithms exist but are not implemented there.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The computational core of S4 training is the Cauchy kernel. The paper says there are many algorithms for it with different complexity and sophistication, and that the asymptotically faster ones are numerically stable."
+				},
+				{
+					"type": "p",
+					"text": "The authors' implementation uses the naive O(NL) algorithm. It is easy to parallelise on GPUs, and it has accessible libraries, including a memory-efficient kernel library. The authors say a dedicated CUDA implementation of the faster algorithms could be more efficient, and they believe SSMs in general have room for further improvement."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "This is the main gap between the theory and the released code. When you quote S4's efficiency, say whether you mean the asymptotic bound or the timed implementation in the paper's benchmark."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: from continuous model to fast convolution",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The S4 pipeline, from the continuous SSM to the convolution kernel, in the order the paper uses.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Start from the continuous SSM with matrices A, B, C and D (equation 1).",
+						"Discretise with the bilinear rule for the step size Delta (equation 2).",
+						"Write the state matrix as diagonal minus low rank (equation 4), so it can be diagonalised stably.",
+						"Compute the convolution kernel with Cauchy products (equation 5), then train it as a convolution and run it as a recurrence (equation 3)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Work through the scalar bilinear example before the matrix case. The formulas are the same, and the scalar case lets you check each number."
+				}
+			]
 		}
 	]
 }

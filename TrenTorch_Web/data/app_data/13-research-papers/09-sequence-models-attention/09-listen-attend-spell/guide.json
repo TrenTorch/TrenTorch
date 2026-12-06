@@ -1,155 +1,755 @@
 {
-	"readMinutes": 15,
-	"level": "Intermediate",
-	"summary": "A speech recognizer maps audio straight to characters using a pyramidal listener and an attention-based speller.",
-	"problem": "Speech pipelines chain many separately trained parts.",
-	"idea": "One encoder-decoder with attention, with a listener that shortens the audio.",
-	"result": "Competitive word error rates on a Google voice search task without a language model.",
+	"readMinutes": 25,
+	"level": "Advanced",
+	"summary": "Listen, Attend and Spell is an end-to-end speech recogniser that writes characters with an attention decoder, learning every part of the system jointly.",
+	"problem": "Hybrid speech systems have many separate parts, each trained with its own assumptions, and they match phonemes to frames instead of sequences.",
+	"idea": "A pyramidal BLSTM listener shortens the input in time, and an attention-based LSTM speller emits characters without assuming they are independent.",
+	"result": "On a Google voice search subset, LAS reaches 14.1 percent word error without a dictionary or language model, and 10.3 percent with language model rescoring, against 8.0 percent for the CLDNN-HMM baseline.",
 	"prerequisites": [
 		{
-			"id": "seq2seq",
-			"title": "Encoder-decoder with attention",
-			"revision": "An encoder summarises the input and a decoder emits tokens while attending to it."
+			"id": "rnn",
+			"title": "Recurrent networks",
+			"revision": "An RNN carries a hidden state through a sequence. An LSTM adds gates that help it keep information over longer spans.",
+			"context": null,
+			"sectionId": "model-overview"
 		},
 		{
-			"id": "blstm",
-			"title": "Bidirectional LSTM",
-			"revision": "Run an LSTM forwards and backwards so each step sees past and future."
+			"id": "attention",
+			"title": "Attention",
+			"revision": "Attention weights a set of inputs by relevance, then averages them. The weights sum to one.",
+			"context": null,
+			"sectionId": "attend"
 		},
 		{
-			"id": "logprob",
-			"title": "Log-likelihood",
-			"revision": "Sum of log probabilities of the correct outputs. Training minimises its negative."
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "A softmax turns scores into probabilities that add to one. It is how a network picks among many classes.",
+			"context": null,
+			"sectionId": "attend"
+		},
+		{
+			"id": "fbank",
+			"title": "Filter bank features",
+			"revision": "A filter bank splits a short audio frame into energy in frequency bands. The result is a compact picture of the sound at each moment.",
+			"context": null,
+			"sectionId": "model-overview"
 		}
 	],
 	"glossary": {
-		"listener": {
-			"term": "Listener",
-			"abbr": null,
-			"definition": "The encoder that turns audio frames into higher-level features.",
-			"why": null
+		"las": {
+			"term": "Listen, Attend and Spell",
+			"abbr": "LAS",
+			"definition": "An end-to-end model that maps filter-bank audio to characters with a listener and an attention speller.",
+			"why": "The whole paper's model."
 		},
-		"speller": {
-			"term": "Speller",
-			"abbr": null,
-			"definition": "The attention decoder that spells out characters one at a time.",
-			"why": null
+		"dnnhmm": {
+			"term": "DNN-HMM",
+			"abbr": "DNN-HMM",
+			"definition": "A hybrid speech system that uses a neural network for sounds and a hidden Markov model for timing.",
+			"why": "The baseline style the paper moves away from."
 		},
-		"pyramid": {
+		"ctc": {
+			"term": "CTC",
+			"abbr": "CTC",
+			"definition": "A training loss for sequences of unaligned labels, which assumes the outputs are independent given the input.",
+			"why": "The earlier end-to-end approach the paper improves on."
+		},
+		"pblstm": {
 			"term": "Pyramidal BLSTM",
-			"abbr": null,
-			"definition": "Stacked bidirectional LSTMs where each layer joins consecutive pairs of outputs, halving the length.",
-			"why": "Shortens the audio before attention."
+			"abbr": "pBLSTM",
+			"definition": "A bidirectional LSTM layer that joins pairs of consecutive outputs, halving the time resolution.",
+			"why": "The listener's core layer."
 		},
-		"beam": {
-			"term": "Beam search",
+		"blstm": {
+			"term": "Bidirectional LSTM",
+			"abbr": "BLSTM",
+			"definition": "An LSTM that reads the sequence forwards and backwards.",
+			"why": "Used in the listener."
+		},
+		"attention": {
+			"term": "Attention",
 			"abbr": null,
-			"definition": "Keep the k best partial outputs at every step instead of only one.",
-			"why": null
+			"definition": "A weighting over input positions, so the decoder can focus on the parts that matter for the next output.",
+			"why": "The speller's way of reading the listener's output."
 		},
 		"wer": {
 			"term": "Word error rate",
 			"abbr": "WER",
-			"definition": "Share of words that are wrong, counting substitutions, insertions and deletions.",
-			"why": null
+			"definition": "The share of words a recogniser gets wrong, counting substitutions, deletions and insertions. Lower is better.",
+			"why": "The main score in the paper."
 		},
-		"ctc": {
-			"term": "Connectionist temporal classification",
-			"abbr": "CTC",
-			"definition": "A loss that assumes outputs are independent given the audio.",
-			"why": null
+		"lm": {
+			"term": "Language model",
+			"abbr": "LM",
+			"definition": "A model of which word sequences are likely, used to rescore transcripts.",
+			"why": "Used in the rescoring step."
 		},
-		"nll": {
-			"term": "Negative log-likelihood",
+		"beam": {
+			"term": "Beam search",
+			"abbr": "beam",
+			"definition": "A decoder that keeps the best few partial outputs at each step, instead of one.",
+			"why": "The decoding method, with width 32."
+		},
+		"teacher": {
+			"term": "Teacher forcing",
 			"abbr": null,
-			"definition": "Loss equal to minus the log probability the model gives to the true output.",
-			"why": null
+			"definition": "Training with the correct previous output as input, instead of the model's own guess.",
+			"why": "The default training setting in the paper."
+		},
+		"fbank": {
+			"term": "Filter bank features",
+			"abbr": "filter bank",
+			"definition": "Energy in frequency bands of a short audio frame, a compact view of the sound.",
+			"why": "The listener's input, 40 log-mel values every 10 ms."
+		},
+		"asgd": {
+			"term": "Asynchronous SGD",
+			"abbr": "ASGD",
+			"definition": "Distributed training where many workers update shared weights without waiting for each other.",
+			"why": "How the model was trained on 32 replicas."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "A function that turns a list of scores into probabilities that add to one.",
+			"why": "How the speller picks each character."
+		},
+		"decoder": {
+			"term": "Decoder",
+			"abbr": null,
+			"definition": "The part of the model that produces the output sequence one item at a time.",
+			"why": "The speller in this paper."
+		},
+		"encoder": {
+			"term": "Encoder",
+			"abbr": null,
+			"definition": "The part of the model that turns the input into a sequence of internal states.",
+			"why": "The listener in this paper."
+		},
+		"lstm": {
+			"term": "Long short-term memory",
+			"abbr": "LSTM",
+			"definition": "A recurrent cell with gates that help it keep information over longer spans.",
+			"why": "The cell type used in every layer."
+		},
+		"phoneme": {
+			"term": "Phoneme",
+			"abbr": null,
+			"definition": "The smallest unit of sound that distinguishes one word from another.",
+			"why": "The unit that older speech systems predicted."
 		}
 	},
 	"symbols": {
-		"y": {
-			"name": "Character",
+		"T": {
+			"name": "T: input frames",
+			"tex": "T",
+			"meaning": "The number of acoustic frames.",
+			"shape": "integer",
+			"analogy": "How long the audio is."
+		},
+		"U": {
+			"name": "U: listener length",
+			"tex": "U",
+			"meaning": "The number of listener steps after the pyramid.",
+			"shape": "integer",
+			"analogy": "The shorter sequence the attention reads."
+		},
+		"S": {
+			"name": "S: output length",
+			"tex": "S",
+			"meaning": "The number of output characters.",
+			"shape": "integer",
+			"analogy": "How long the transcript is."
+		},
+		"h": {
+			"name": "h: listener features",
+			"tex": "\\mathbf{h}",
+			"meaning": "The encoder outputs, one per listener step.",
+			"shape": "vectors",
+			"analogy": "A summary of the audio."
+		},
+		"si": {
+			"name": "s_i: decoder state",
+			"tex": "s_i",
+			"meaning": "The speller's LSTM state at step i.",
+			"shape": "vector",
+			"analogy": "What the speller remembers."
+		},
+		"ci": {
+			"name": "c_i: context",
+			"tex": "c_i",
+			"meaning": "The attention-weighted sum of the listener features.",
+			"shape": "vector",
+			"analogy": "The audio evidence for the next character."
+		},
+		"ai": {
+			"name": "alpha: attention",
+			"tex": "\\alpha_{i,u}",
+			"meaning": "Attention weight on listener step u at output step i.",
+			"shape": "scalar in [0,1]",
+			"analogy": "How much to look at each frame."
+		},
+		"eiu": {
+			"name": "e: energy",
+			"tex": "e_{i,u}",
+			"meaning": "The match score between the decoder state and listener step u.",
+			"shape": "scalar",
+			"analogy": "A raw relevance score."
+		},
+		"yi": {
+			"name": "y_i: character",
 			"tex": "y_i",
 			"meaning": "The i-th output character.",
 			"shape": "symbol",
-			"analogy": "One letter."
-		},
-		"x": {
-			"name": "Audio",
-			"tex": "x",
-			"meaning": "The input filterbank frames.",
-			"shape": "sequence of vectors",
-			"analogy": "The recording."
-		},
-		"T": {
-			"name": "Frames",
-			"tex": "T",
-			"meaning": "Length of the input after the pyramid.",
-			"shape": "integer",
-			"analogy": "Number of listening steps."
-		},
-		"k": {
-			"name": "Beam width",
-			"tex": "k",
-			"meaning": "Number of hypotheses kept in beam search.",
-			"shape": "integer",
-			"analogy": "How many candidates stay alive."
+			"analogy": "The letter being written."
 		}
 	},
 	"equations": {
-		"nll": {
-			"number": 1,
-			"caption": "Sequence loss",
-			"tex": "\\max_\\theta\\sum_i\\log P(\\htmlClass{s-y}{y_i}\\mid \\htmlClass{s-x}{x},y_{<i};\\theta)",
-			"plain": "Train the net to give the true next character high probability given the audio and the characters before it.",
-			"symbols": ["y", "x"],
-			"inPaper": "Each character conditions on earlier characters, so the speller implicitly learns a language model. This differs from losses that treat outputs as independent."
+		"teacher": {
+			"number": 7,
+			"caption": "Maximum likelihood with ground-truth previous characters",
+			"tex": "\\max_\\theta \\sum_i \\log P(y_i \\mid \\mathbf{x}, y^*_{<i}; \\theta)",
+			"plain": "Training maximises the log probability of each correct character, given the correct characters before it.",
+			"symbols": [],
+			"inPaper": "The paper says this default setting leaves the decoder unready for its own mistakes at test time."
 		},
-		"len": {
+		"sampled": {
+			"number": 8,
+			"caption": "Training with sampled previous characters",
+			"tex": "\\tilde{y}_i \\sim \\operatorname{CharacterDistribution}(s_i, c_i), \\qquad \\max_\\theta \\sum_i \\log P(y_i \\mid \\mathbf{x}, \\tilde{y}_{<i}; \\theta)",
+			"plain": "With some probability the previous character is sampled from the model, not copied from the transcript.",
+			"symbols": [],
+			"inPaper": "The paper uses a constant sampling rate of 10 percent from the start, with no schedule."
+		},
+		"argmax": {
+			"number": 9,
+			"caption": "Decoding objective",
+			"tex": "\\hat{\\mathbf{y}} = \\arg\\max_{\\mathbf{y}} \\log P(\\mathbf{y} \\mid \\mathbf{x})",
+			"plain": "Decoding looks for the most likely character sequence given the audio.",
+			"symbols": [],
+			"inPaper": "The paper cannot search this exactly, so it uses a left-to-right beam search of width beta."
+		},
+		"blstm": {
+			"number": 1,
+			"caption": "Standard deep BLSTM layer",
+			"tex": "h_i^{j} = \\operatorname{BLSTM}(h_{i-1}^{j}, h_i^{j-1})",
+			"plain": "Each layer reads the previous layer at the same time step, at full resolution.",
+			"symbols": [],
+			"inPaper": "The paper's baseline form. It keeps the full length T at every layer, which the paper found too slow."
+		},
+		"pblstm": {
 			"number": 2,
-			"caption": "Pyramid length",
-			"tex": "T'=\\frac{\\htmlClass{s-T}{T}}{2^{j}}",
-			"plain": "Each pyramid layer halves the sequence length, so j layers shorten it by 2 to the j.",
-			"symbols": ["T"],
-			"inPaper": "The paper uses three pyramid layers for an eightfold reduction. This shrinks the sequence the speller must attend over, which makes attention learnable."
+			"caption": "Pyramidal BLSTM layer",
+			"tex": "h_i^{j} = \\operatorname{pBLSTM}(h_{i-1}^{j}, [h_{2i}^{j-1}, h_{2i+1}^{j-1}])",
+			"plain": "Each pyramid layer joins two consecutive outputs of the layer below, so it has half as many steps.",
+			"symbols": [],
+			"inPaper": "The paper stacks 3 of these layers, reducing the time resolution by 2^3 = 8."
+		},
+		"energy": {
+			"number": 4,
+			"caption": "Attention energy",
+			"tex": "\\htmlClass{s-eiu}{e_{i,u}} = \\langle \\phi(\\htmlClass{s-si}{s_i}), \\psi(h_u) \\rangle",
+			"plain": "The energy is the inner product of a transformed decoder state and a transformed listener step.",
+			"symbols": ["eiu", "si"],
+			"inPaper": "phi and psi are MLPs. The energy scores how relevant each listener step is to the next character."
+		},
+		"alpha": {
+			"number": 5,
+			"caption": "Attention weights",
+			"tex": "\\htmlClass{s-ai}{\\alpha_{i,u}} = \\frac{\\exp(\\htmlClass{s-eiu}{e_{i,u}})}{\\sum_{u'} \\exp(\\htmlClass{s-eiu}{e_{i,u'}})}",
+			"plain": "A softmax over the energies gives weights that are positive and sum to one.",
+			"symbols": ["ai", "eiu"],
+			"inPaper": "The paper says these weights are typically very sharp on convergence, focusing on a few frames."
+		},
+		"context": {
+			"number": 6,
+			"caption": "Context vector",
+			"tex": "\\htmlClass{s-ci}{c_i} = \\sum_{u} \\htmlClass{s-ai}{\\alpha_{i,u}}\\,h_u",
+			"plain": "The context is the weighted average of the listener features.",
+			"symbols": ["ci", "ai"],
+			"inPaper": "The context is a continuous bag of weighted listener features for the next character."
+		},
+		"charprob": {
+			"number": 3,
+			"caption": "Decoder recurrence and character distribution",
+			"tex": "\\htmlClass{s-si}{s_i} = \\operatorname{RNN}(\\htmlClass{s-si}{s_{i-1}}, \\htmlClass{s-yi}{y_{i-1}}, \\htmlClass{s-ci}{c_{i-1}}), \\quad P(\\htmlClass{s-yi}{y_i} \\mid \\mathbf{x}, y_{<i}) = \\operatorname{CharacterDistribution}(\\htmlClass{s-si}{s_i}, \\htmlClass{s-ci}{c_i})",
+			"plain": "The decoder state depends on the previous state, the previous character and the previous context. The next character comes from a softmax over characters.",
+			"symbols": ["si", "yi", "ci"],
+			"inPaper": "The paper's RNN is a two-layer LSTM, and the character distribution is an MLP with a softmax."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Many parts, one goal",
-			"paragraphs": [
-				"Classical systems separate acoustic, pronunciation and language models. {{ctc}} removes some of these but still assumes outputs are independent."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "A single neural network learns the whole recogniser, and reaches 10.3 percent word error on voice search with rescoring.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents {{las|Listen, Attend and Spell}}, which transcribes speech utterances to characters. Unlike {{dnnhmm|DNN-HMM}} systems, the model learns all the components jointly. It has two parts: a pyramidal recurrent listener that reads {{fbank|filter bank}} spectra, and an {{attention|attention}}-based recurrent speller that emits characters."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the speller produces character sequences without independence assumptions between characters, which it calls the key improvement over earlier {{ctc|CTC}} models. On a subset of Google voice search, LAS reaches 14.1 percent word error without a dictionary or {{lm|language model}}, and 10.3 percent with language model rescoring."
+				}
+			]
 		},
 		{
-			"id": "listener",
-			"title": "The listener",
-			"paragraphs": [
-				"A {{listener}} reads filterbank frames with a {{pyramid}}. Each layer halves the length, so a long utterance becomes a short sequence of features."
-			],
-			"equation": "len",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: why drop the hybrid",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Hybrid speech systems hold many assumptions and separate parts, so the paper learns everything jointly instead.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Strong speech recognisers were hybrid DNN-HMM systems. The paper points to two problems. The acoustic model assumes that phonemes are independent, and the {{phoneme|phoneme}} frame accuracy is disconnected from the {{wer|word error rate}} that matters."
+				},
+				{
+					"type": "p",
+					"text": "End-to-end CTC models remove the hybrid structure, but they still assume the outputs are conditionally independent given the input. LAS drops that assumption, because each character is predicted from the characters before it."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: a CTC model writes each letter as if it were chosen alone, while LAS writes each letter knowing what it already wrote. The second is closer to how a person spells a word aloud."
+				}
+			]
 		},
 		{
-			"id": "speller",
-			"title": "The speller",
-			"paragraphs": [
-				"The {{speller}} is an attention LSTM that emits one character at a time, conditioned on the characters so far. Training minimises the {{nll}}."
-			],
-			"equation": "nll",
-			"callout": null
+			"id": "model-overview",
+			"title": "The model: listener and speller",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The listener turns filter banks into a shorter sequence of features, and the speller uses attention over them to write characters.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The listener is the Listen function, a pyramid of bidirectional LSTMs. The speller is the Attend and Spell function, an attention-based {{lstm|LSTM}} transducer. The transducer produces a probability over the next character, conditioned on all previous characters."
+				},
+				{
+					"type": "p",
+					"text": "The paper does not train a separate language model. Its character {{decoder|decoder}} can learn spelling, acoustics and some syntax jointly, though the paper notes the decoder does not model whole words."
+				}
+			]
 		},
 		{
-			"id": "decode",
-			"title": "Decoding and results",
-			"paragraphs": [
-				"At test time {{beam}} finds a likely transcript, optionally reranked with a language model. On a voice-search task the model reaches competitive {{wer}} with no dictionary."
-			],
-			"equation": null,
-			"callout": "Without the pyramid, attention over long audio is hard to train."
+			"id": "listen",
+			"title": "Listen: the pyramidal encoder",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "A plain BLSTM over thousands of frames is slow to converge, so the listener halves the time resolution at each layer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reduces the length U of the listener output from the input length T, because speech can be hundreds to thousands of frames. A direct {{blstm|BLSTM}} converged slowly and gave worse results, even after a month of training. The authors suspect the attention had trouble finding the relevant information among many steps."
+				},
+				{
+					"type": "p",
+					"text": "The fix is a pyramid BLSTM, similar to the Clockwork RNN. A standard deep BLSTM keeps every step at every layer, as in equation 1."
+				},
+				{
+					"type": "eq",
+					"id": "blstm"
+				},
+				{
+					"type": "p",
+					"text": "In a pyramid layer, consecutive outputs of the layer below are concatenated before being fed upward, as in equation 2. The paper stacks three pBLSTMs on a bottom BLSTM, which reduces the time resolution by 8."
+				},
+				{
+					"type": "eq",
+					"id": "pblstm"
+				},
+				{
+					"type": "example",
+					"title": "Pyramid length and attention cost (ours)",
+					"steps": [
+						"A 10-second utterance at 10 ms frames has 1,000 frames. After three halvings it has 125 listener steps.",
+						"For an output of 100 characters, attention costs O(U × S). Without the pyramid that is 100,000 operations, and with it 12,500, which is a factor of 8 less.",
+						"The paper states the complexity as O(US) and says the reduction in U speeds up learning and inference."
+					]
+				}
+			]
+		},
+		{
+			"id": "attend",
+			"title": "Attend and Spell: the decoder",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "The speller is a two-layer LSTM that uses content-based attention over the listener features to predict the next character.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "At each output step, the decoder state s_i is matched against the listener features. Equation 3 gives the state update and the character distribution, which is an MLP with a {{softmax|softmax}} over characters. The RNN is a two-layer LSTM."
+				},
+				{
+					"type": "eq",
+					"id": "charprob"
+				},
+				{
+					"type": "p",
+					"text": "The attention is content-based. For each listener step u, an energy e_{i,u} is computed from the decoder state and the listener feature, as in equation 4. A softmax over the energies gives the attention weights in equation 5."
+				},
+				{
+					"type": "eq",
+					"id": "energy"
+				},
+				{
+					"type": "eq",
+					"id": "alpha"
+				},
+				{
+					"type": "p",
+					"text": "The context vector c_i is the weighted sum of the listener features in equation 6. The paper describes it as a continuous bag of weighted features. On convergence the weights are typically sharp and focus on a few frames."
+				},
+				{
+					"type": "eq",
+					"id": "context"
+				},
+				{
+					"type": "example",
+					"title": "A three-frame softmax (ours, checked in code)",
+					"steps": [
+						"Take energies (1.0, 2.0, 0.5) for three listener steps. The exponentials are about (2.718, 7.389, 1.649).",
+						"The attention weights are about (0.23, 0.63, 0.14) after dividing by their sum. They add to one.",
+						"The context is then mostly the second frame. That is the sharpness the paper describes."
+					]
+				}
+			]
+		},
+		{
+			"id": "training",
+			"title": "Learning and the sampling trick",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The model is trained by maximum likelihood with the correct previous characters, then with 10 percent sampled characters to narrow the train-test gap.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Training maximises the likelihood of the correct transcript. By default the decoder is conditioned on the correct previous characters, which is {{teacher|teacher forcing}}. At test time, however, its own mistakes feed into future predictions, so the two settings differ."
+				},
+				{
+					"type": "p",
+					"text": "The paper trains a second model that samples the previous character from the model's own distribution with probability 10 percent. It uses no schedule, as in later work. This is the 'sampling' row in the results table, and it closes part of the gap between training and inference."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The sampling trick changes what the decoder sees during training. It is a reported result of this paper, not a general rule, so do not assume it helps every decoder."
+				}
+			]
+		},
+		{
+			"id": "decoding",
+			"title": "Decoding and language model rescoring",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The paper decodes with beam width 32, then rescores the top beams with an n-gram language model at weight 0.008.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The model is decoded with {{beam|beam}} width 32, and the authors found that constraining the beam with a dictionary had no effect on WER. Rescoring the top 32 beams with the n-gram model used by the CLDNN baseline, at a language model weight of 0.008, improves both test sets."
+				},
+				{
+					"type": "p",
+					"text": "The authors note that they rescored beams rather than decoding with the language model. The paper says further gains may be possible by using the language model during decoding."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments: data and setup",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "About 3 million voice search utterances, 2,000 hours, augmented 20 times with noise and reverberation, and tested on 22K utterances.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The training data is about three million Google voice search utterances, about 2,000 hours. About 10 hours are a held-out validation set. A room simulator adds noise and reverberation and multiplies the audio data by 20. The features are 40-dimensional log-mel filter banks every 10 milliseconds."
+				},
+				{
+					"type": "p",
+					"text": "The test set is 22K utterances, about 16 hours, with a noisy version made with the same corruption. The text is lower-cased, digits are kept, and only space, comma, period and apostrophe are kept as punctuation. Other tokens become an unknown token."
+				},
+				{
+					"type": "p",
+					"text": "The listener has three {{pblstm|pBLSTM}} layers with 512 nodes in total, which is 256 per direction, on top of a BLSTM. The speller is a two-layer LSTM with 512 nodes each. Training used {{asgd|asynchronous SGD}} with 32 replicas, a learning rate of 0.2 and a geometric decay of 0.98 per 3 million utterances. Training took about two weeks."
+				}
+			]
+		},
+		{
+			"id": "results",
+			"title": "Results: word error rate",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "LAS trails the CLDNN-HMM baseline on raw decoding, but with sampling and rescoring it gets within 2.5 points on clean speech.",
+			"blocks": [
+				{
+					"type": "table",
+					"caption": "WER on the Google voice search task (from the paper)",
+					"head": ["Model", "Clean WER", "Noisy WER"],
+					"rows": [
+						["CLDNN-HMM (baseline)", "8.0", "8.9"],
+						["LAS", "16.2", "19.0"],
+						["LAS + LM rescoring", "12.6", "14.7"],
+						["LAS + sampling", "14.1", "16.5"],
+						["LAS + sampling + LM rescoring", "10.3", "12.0"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Without a language model, LAS reaches 16.2 and 19.0 percent. Sampling improves these to 14.1 and 16.5 percent. With rescoring, the best model reaches 10.3 and 12.0 percent. The paper says that on the clean set this is within 2.5 absolute points of the state-of-the-art CLDNN-HMM system."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper compares against a CLDNN-HMM that uses unidirectional layers. The authors say a bidirectional CLDNN would benefit further, so the baseline is not the strongest possible hybrid."
+				}
+			]
+		},
+		{
+			"id": "analysis",
+			"title": "Analyses in the paper",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "The paper also studies attention plots, beam width, utterance length and word frequency, which this guide only lists.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments section also contains analyses of attention visualisation, the effect of beam width, the effect of utterance length, and word frequency, plus some decoding examples. This guide does not reproduce those figures, so check the paper for the exact findings before quoting them."
+				}
+			]
+		},
+		{
+			"id": "learning",
+			"title": "Learning: teacher forcing and the 10 percent sampling",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "Training maximises the likelihood of each correct character given the correct ones before it, then mixes in model-sampled characters at a constant 10 percent rate.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The Listen and Attend and Spell functions are trained jointly, end to end. The sequence model conditions each prediction on the previous characters and maximises the log probability of the correct character, as equation 7 gives. This uses the ground-truth previous characters."
+				},
+				{
+					"type": "eq",
+					"id": "teacher"
+				},
+				{
+					"type": "p",
+					"text": "At inference the ground truth is missing, so errors compound. The paper uses a trick from earlier work: during training it sometimes samples the previous character from the model's own distribution, as equation 8 gives. Unlike that earlier work, the authors use a constant 10 percent rate from the start, with no schedule."
+				},
+				{
+					"type": "eq",
+					"id": "sampled"
+				},
+				{
+					"type": "p",
+					"text": "The paper says the system is very deep, so one might expect pretraining to be needed. The authors report they found no need for it, and that they tried pretraining the listener with context-independent and context-dependent targets without a clear benefit."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The 10 percent sampling is a result of this paper. It improved WER here, and the paper does not claim it is a general rule for other decoders."
+				}
+			]
+		},
+		{
+			"id": "decoding-search",
+			"title": "Decoding: beam search and pruning",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "The decoder keeps a fixed number of partial hypotheses at each step, extends each with every character, and removes the end token into a set of complete hypotheses.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Inference seeks the most likely character sequence given the audio, as equation 9 states. The paper says exact search is not feasible, so it uses a simple left-to-right beam search. It keeps beta partial hypotheses, starting from the start token, and at each step expands each with every possible character and keeps the beta most likely."
+				},
+				{
+					"type": "eq",
+					"id": "argmax"
+				},
+				{
+					"type": "p",
+					"text": "When the end-of-sentence token is produced, it is removed from the beam and the hypothesis is stored as complete. A dictionary can optionally constrain the search, and the authors report that doing so had no effect on WER."
+				},
+				{
+					"type": "example",
+					"title": "Beam pruning with beta = 2 (ours, checked in code)",
+					"steps": [
+						"Three partial hypotheses have log probabilities -1.2 for 'ca', -0.9 for 'co' and -2.5 for 'ka'.",
+						"Keeping the two most likely leaves 'co' and 'ca'. 'ka' is pruned, and the search never extends it.",
+						"A larger beam keeps more candidates, which costs more time. The paper's beam-width study is next."
+					]
+				}
+			]
+		},
+		{
+			"id": "analysis-detail",
+			"title": "Analysis: attention, beam width, length and rare words",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "The paper's analyses show a clean monotonic attention alignment, a plateau in beam width near 16, errors that shift from deletions on long utterances to insertions and substitutions on short ones, and weak recall for rare words.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Attention visualisation shows an explicit alignment between characters and the filter bank frames. For the utterance 'how much would a woodchuck chuck', the model learned a monotonic alignment without any location priors. It was slightly confused on 'woodchuck', where the distribution is diluted, and it found the start and end of the utterance correctly."
+				},
+				{
+					"type": "p",
+					"text": "For beam width, the paper finds consistent WER gains up to a width of 16, and no significant benefit after that. At width 32 the WER is 14.1 percent, and 10.3 percent after language model rescoring. Rescoring the top 32 beams with an oracle gives 4.3 percent on clean speech and 5.5 percent on noisy speech, which is the best the candidates allow."
+				},
+				{
+					"type": "p",
+					"text": "For utterance length, longer utterances have higher error, and deletions dominate, which suggests words are being dropped. Very short utterances of two words or fewer do poorly, mostly from substitutions and insertions, which suggests the model splits words apart. The authors also find that training on short utterances does not generalise well to long ones."
+				},
+				{
+					"type": "p",
+					"text": "For word frequency, the paper uses recall, which asks whether a word appears regardless of position. Rare words have higher variance and lower recall. The word 'and' occurs 85 thousand times in training yet has only 80 percent recall after rescoring, and it is often mis-transcribed as 'in', which has 95 percent recall. The authors take this as a sign that the language model needs improvement."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the length and frequency results point at the decoder's language knowledge, not only the acoustics. A short word such as 'and' fails because the model's sense of likely words is weak, which rescoring only partly fixes."
+				}
+			]
+		},
+		{
+			"id": "background",
+			"title": "Background: DNNs in speech and why end-to-end",
+			"ref": "§1.1",
+			"depth": 2,
+			"simple": "The paper contrasts hybrid DNN-HMM systems, where acoustic, pronunciation and language models are trained separately, with end-to-end training from speech to transcripts.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "DNNs are commonly used in hybrid DNN-HMM systems for acoustic modelling, and they also improve pronunciation models. Recurrent language models improve recognition by rescoring n-best lists. The paper's point is that these components are trained separately, each with a different objective, so they are not trained to work well together."
+				},
+				{
+					"type": "p",
+					"text": "End-to-end models try to fix this by training from speech directly to transcripts. The two main approaches are connectionist temporal classification (CTC) and sequence-to-sequence models with attention. The paper says both have limits that it tries to address: CTC assumes the outputs are conditionally independent, and sequence-to-sequence models had only been applied to phoneme sequences, not trained end-to-end for speech."
+				}
+			]
+		},
+		{
+			"id": "seq2seq-lineage",
+			"title": "Related work: sequence-to-sequence with attention",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Attention gives the decoder access to the encoder at every step, which the paper uses for speech after several earlier applications in translation and captioning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Neural networks were first used mainly for classification, mapping a fixed-length vector to a category. Structured problems that map one variable-length sequence to another were handled by combining networks with models such as HMMs and CRFs. The paper says that approach is hard to train end-to-end and makes simple assumptions about the data distribution."
+				},
+				{
+					"type": "p",
+					"text": "In the sequence-to-sequence framework, the attention vector is recomputed at every output step from the decoder state, rather than used once, as in the original model. The authors describe it as skip connections that let information and gradients flow more effectively."
+				},
+				{
+					"type": "p",
+					"text": "The framework has been applied to machine translation, image captioning, parsing and conversational modelling, which suggests that speech recognition is a natural next application. The paper builds on this with a pyramidal {{encoder|encoder}}, because long speech inputs of thousands of frames are hard for attention to focus on."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the pyramid is the paper's answer to the attention focus problem. Fewer listener steps means each attention step covers more of the audio, which is easier to search."
+				}
+			]
+		},
+		{
+			"id": "wer-worked",
+			"title": "Word error rate: a worked count (ours)",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "Word error rate counts substitutions, deletions and insertions against the number of reference words, so one error in a short sentence weighs heavily.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports word error rate, which the reader should be able to recompute from an alignment. It counts the substitutions, deletions and insertions needed to turn the hypothesis into the reference, and divides by the number of reference words. The numbers here are ours, to show the arithmetic."
+				},
+				{
+					"type": "example",
+					"title": "A ten-word reference (ours, checked in code)",
+					"steps": [
+						"Take a reference of 10 words with 1 substitution, 1 deletion and 1 insertion.",
+						"The errors add to 3, so WER = 3 divided by 10 = 30 percent.",
+						"A single extra word in a short utterance moves the score a lot. This is one reason the paper reports separate results for short and long utterances."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "WER can exceed 100 percent when there are many insertions, so it is not a percentage of correct words. Read it as errors per reference word."
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"title": "What the evidence supports",
+			"ref": "§5.4",
+			"depth": 2,
+			"simple": "The paper's main claim, that LAS is a competitive end-to-end recogniser, rests on one voice search test set with and without rescoring, and on the ablations listed above.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The headline claim is that LAS is a competitive end-to-end recogniser. The evidence is the voice search test table, with and without rescoring, plus the sampling and beam studies. The paper does not report a comparison on other languages or other datasets in the parts of the text this guide covers."
+				},
+				{
+					"type": "p",
+					"text": "The comparison to CLDNN-HMM is the central one. The paper says LAS is within 2.5 absolute points on the clean set after sampling and rescoring, and the authors state that a bidirectional CLDNN would benefit further. So the gap is measured against a baseline the authors themselves describe as not the strongest hybrid."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the paper shows that a single trained model can come close to a strong hybrid on one task. It does not show that LAS beats hybrids in general."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limits the paper names",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper's own comparison is with a unidirectional CLDNN, and the best numbers need rescoring with an external language model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The best WER comes from rescoring with a separate language model, so the end-to-end model alone does not reach the best number. The authors also say that the training mismatch between teacher forcing and inference is real, which is why the sampling step matters."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: LAS is simpler than a hybrid system because it has fewer parts. The price is that the decoder can drift when its own early mistakes feed into later characters, which the sampling trick tries to reduce."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: from audio to characters",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The LAS pipeline, from filter banks to a transcript, in the order the paper uses.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Compute 40-dimensional log-mel filter banks every 10 milliseconds.",
+						"Run the BLSTM and three pyramid layers, halving the time resolution at each (equations 1 and 2).",
+						"At each output step, compute attention energies, weights and the context vector (equations 4 to 6).",
+						"Update the decoder state and take a softmax over characters (equation 3).",
+						"Decode with beam width 32, optionally rescore the top beams with a language model."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Work through the three-frame softmax example by hand first. The attention step is the part the rest of the model depends on."
+				}
+			]
 		}
 	]
 }
