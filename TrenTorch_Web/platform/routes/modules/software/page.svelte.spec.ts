@@ -5,8 +5,10 @@ import { softwareSilos } from '$data/software-silos';
 import SoftwarePage from './+page.svelte';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/modules/software') } }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/paths', () => ({
+	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
+}));
+vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$processes/progress-tracking/solved.svelte', () => ({
 	solved: { slugs: new Set<string>(), isSolved: () => false }
 }));

@@ -1,7 +1,10 @@
 /// <reference types="@sveltejs/kit" />
 /// <reference lib="webworker" />
 
-import { build, files, version } from '$service-worker';
+import { version } from '$app/env';
+import { assets, immutable } from '$app/manifest';
+import { asset } from '$app/paths';
+import type { AssetPath } from '$app/types';
 import { isLazyFile, shouldPrecache } from './service-worker-paths';
 
 // Two jobs:
@@ -30,7 +33,12 @@ const WHEELS_CACHE = 'wheels-v1';
 // Large files that only some questions need are left out of the install-time precache (see
 // service-worker-paths.ts). Without this, every first-time visitor downloaded about 100 MB of runtimes in the
 // background.
-const PRECACHE = [...build, ...files.filter(shouldPrecache)];
+// The manifest lists paths relative to the site root, with no leading slash, so each is resolved with `asset()`.
+const toUrl = (path: string) => asset(path.replace(/^\//, '') as AssetPath);
+const PRECACHE = [
+	...immutable.map(({ path }) => toUrl(path)),
+	...assets.map(({ path }) => toUrl(path)).filter(shouldPrecache)
+];
 
 sw.addEventListener('install', (event) => {
 	event.waitUntil(

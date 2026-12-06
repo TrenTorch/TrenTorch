@@ -2,7 +2,7 @@
 	import CudaFooter from '$components/cuda/CudaFooter.svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import { ArrowRight, BookOpen, Layers, RotateCcw } from '@lucide/svelte';
 	import DifficultyBadge from '$components/DifficultyBadge.svelte';
 	import FilterBar from '$components/FilterBar.svelte';

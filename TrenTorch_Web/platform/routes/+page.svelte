@@ -288,19 +288,19 @@
 			links: [
 				{
 					title: 'Follow a launch from host to thread',
-					href: resolve('/modules/gpu/theory/why-gpus-exist'),
+					href: resolve('modules/gpu/theory/why-gpus-exist'),
 					tag: 'figure',
 					kind: 'beginner'
 				},
 				{
 					title: 'Memory coalescing, live',
-					href: resolve('/modules/gpu/theory/global-memory-coalescing'),
+					href: resolve('modules/gpu/theory/global-memory-coalescing'),
 					tag: 'figure',
 					kind: 'beginner'
 				},
 				{
 					title: 'Bank conflicts grid',
-					href: resolve('/modules/gpu/theory/bank-conflicts'),
+					href: resolve('modules/gpu/theory/bank-conflicts'),
 					tag: 'figure',
 					kind: 'intermediate'
 				}
@@ -311,13 +311,13 @@
 			links: [
 				{
 					title: 'Ring AllReduce, step by step',
-					href: resolve('/modules/gpu/theory/multi-gpu-and-nccl'),
+					href: resolve('modules/gpu/theory/multi-gpu-and-nccl'),
 					tag: 'figure',
 					kind: 'advanced'
 				},
 				{
 					title: 'Topology, halo exchange, scaling curve',
-					href: resolve('/modules/gpu/theory/multi-gpu-cuda-programming'),
+					href: resolve('modules/gpu/theory/multi-gpu-cuda-programming'),
 					tag: 'figure',
 					kind: 'advanced'
 				},
@@ -340,7 +340,7 @@
 				},
 				{
 					title: 'The calculation workbook',
-					href: resolve('/modules/gpu/theory/the-calculation-workbook'),
+					href: resolve('modules/gpu/theory/the-calculation-workbook'),
 					tag: 'workbook',
 					kind: 'advanced'
 				}
@@ -1000,7 +1000,7 @@
 						</div>
 						<div class="paper-reader-footer">
 							<span>Read the original · annotate · understand</span><a
-								href={resolve('/papers/attention-is-all-you-need')}
+								href={resolve('papers/attention-is-all-you-need')}
 								>Open paper reader <ArrowRight class="size-3.5" /></a
 							>
 						</div>
@@ -1086,7 +1086,7 @@
 							</p>
 						</div>
 					</div>
-					<a class="learning-link" href={resolve('/papers/attention-is-all-you-need')}
+					<a class="learning-link" href={resolve('papers/attention-is-all-you-need')}
 						>Code the paper <ArrowRight class="size-4" /></a
 					>
 				</div>

@@ -6,7 +6,7 @@ vi.stubGlobal('localStorage', {
 	setItem: (k: string, v: string) => (store[k] = v),
 	removeItem: (k: string) => delete store[k]
 });
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 
 const recordPotdAttempt = vi.fn();
 const recordPotdOutcome = vi.fn();

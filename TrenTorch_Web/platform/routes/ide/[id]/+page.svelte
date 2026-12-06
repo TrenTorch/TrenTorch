@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import type { QuestionContent } from '$data/curriculum/types';
 	import { unifiedExecutor } from '$processes/code-execution/unified-executor';
 	import {

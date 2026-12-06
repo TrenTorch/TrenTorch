@@ -1,4 +1,4 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import { SvelteSet } from 'svelte/reactivity';
 import { session } from '$processes/auth/session.svelte';
 import { upsertAttempted, deleteAttempted } from './supabase-drafts-store';

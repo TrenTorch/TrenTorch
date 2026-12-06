@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import { ArrowRight, ChevronLeft, ChevronRight, RotateCcw } from '@lucide/svelte';
 	import FilterBar from '$components/FilterBar.svelte';
 	import PagePill from '$components/PagePill.svelte';
