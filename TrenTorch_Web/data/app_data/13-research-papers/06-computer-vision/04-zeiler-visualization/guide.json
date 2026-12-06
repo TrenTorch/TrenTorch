@@ -1,163 +1,842 @@
 {
-	"readMinutes": 18,
+	"readMinutes": 25,
 	"level": "Intermediate",
-	"summary": "Mapping activations back to pixels with a deconvolutional network shows what each layer detects and guides improvements.",
-	"problem": "CNNs worked well but nobody knew why.",
-	"idea": "Invert each layer (unpool, rectify, filter) to project features to pixels.",
-	"result": "Revealed hierarchical features and led to a better network than AlexNet.",
+	"summary": "Zeiler and Fergus project the activations of each convolutional layer back to image pixels with a deconvnet, which shows what each feature responds to and leads to a better ImageNet architecture.",
+	"problem": "Large convolutional networks classify well on ImageNet, but nobody could say what their intermediate features respond to, or how to improve the design.",
+	"idea": "Attach a deconvolutional network to each layer that reverses pooling with recorded switches, rectification and filtering, so a single strong activation can be traced back to a pattern in the input image.",
+	"result": "Their changed ImageNet model reaches 14.8 percent top-5 test error with six combined convnets, and an ImageNet-pretrained model with a retrained softmax reaches 86.5 percent on Caltech-101 with 30 images per class.",
 	"prerequisites": [
 		{
-			"id": "cnn",
-			"title": "Convolutional layers",
-			"revision": "Learned filters produce feature maps, followed by ReLU and often max pooling."
+			"id": "convnet",
+			"title": "Convolutional networks",
+			"revision": "A convolution slides a learned filter over an image and stacks many such filters. Each layer is followed by a non-linearity and pooling.",
+			"context": null,
+			"sectionId": "approach"
 		},
 		{
-			"id": "maxpool",
-			"title": "Max pooling",
-			"revision": "Keeps the largest value in each window and discards the rest, shrinking the map."
+			"id": "relu",
+			"title": "ReLU",
+			"revision": "ReLU keeps positive values and sets negative values to zero. It is the activation used throughout the model.",
+			"context": null,
+			"sectionId": "approach"
 		},
 		{
-			"id": "transpose",
-			"title": "Transposed convolution",
-			"revision": "Applying a filter in the opposite direction to grow a small map back toward image size."
+			"id": "pool",
+			"title": "Max pooling and switches",
+			"revision": "Max pooling keeps the largest value in each window of a feature map. The position of that value is the switch that the deconvnet needs.",
+			"context": null,
+			"sectionId": "visualization"
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax classifier",
+			"revision": "A softmax turns class scores into probabilities that add to 1. The paper retrains only this layer on new datasets.",
+			"context": null,
+			"sectionId": "generalisation"
 		}
 	],
 	"glossary": {
+		"convnet": {
+			"term": "Convolutional network",
+			"abbr": "ConvNet",
+			"definition": "A network whose layers slide learned filters over the image, followed by a non-linearity and pooling.",
+			"why": "Every model in the paper is a convnet."
+		},
 		"deconvnet": {
 			"term": "Deconvolutional network",
+			"abbr": "Deconvolutional network",
+			"definition": "A network that uses the same parts as a convnet in reverse, here used only as a probe of a trained model.",
+			"why": "The visualisation tool of the paper."
+		},
+		"relu": {
+			"term": "ReLU",
 			"abbr": null,
-			"definition": "A network that runs a trained CNN backwards, mapping a feature activation back to input pixels.",
-			"why": null
+			"definition": "A function that returns the input when it is positive and zero otherwise.",
+			"why": "Applied in both the convnet and the deconvnet."
 		},
 		"switches": {
-			"term": "Switch variables",
+			"term": "Pooling switches",
 			"abbr": null,
-			"definition": "Records of where the maximum sat in each pooling window, saved on the forward pass.",
-			"why": "They let unpooling put values back in the right place."
+			"definition": "The positions of the maximum value inside each pooling window, recorded during the forward pass.",
+			"why": "Used to place values back during unpooling."
 		},
 		"unpool": {
 			"term": "Unpooling",
 			"abbr": null,
-			"definition": "Approximate reverse of max pooling that places each value at its recorded switch location and fills the rest with zeros.",
-			"why": null
+			"definition": "Placing a value back at the position a max pool recorded, filling the rest of the window with zeros.",
+			"why": "The reverse of max pooling in the deconvnet."
 		},
-		"featmap": {
-			"term": "Feature map",
+		"softmax": {
+			"term": "Softmax",
+			"abbr": "Soft-max",
+			"definition": "Turns scores into positive values that sum to 1.",
+			"why": "The final classifier of the model."
+		},
+		"dropout": {
+			"term": "Dropout",
 			"abbr": null,
-			"definition": "The grid of responses a single filter produces over its input.",
-			"why": null
+			"definition": "A regulariser that randomly switches off units during training.",
+			"why": "Used in the fully connected layers at a rate of 0.5."
+		},
+		"contrast": {
+			"term": "Contrast normalisation",
+			"abbr": null,
+			"definition": "A layer that rescales each response using nearby responses across feature maps.",
+			"why": "Part of each convnet layer in the model."
 		},
 		"occlusion": {
-			"term": "Occlusion test",
+			"term": "Occlusion sensitivity",
 			"abbr": null,
-			"definition": "Sliding a grey patch over the image to see how the class score drops, revealing which regions matter.",
-			"why": null
+			"definition": "Measuring how the output changes when a grey square covers part of the image.",
+			"why": "The paper's test for whether the model localises the object."
 		},
-		"alexnet": {
-			"term": "AlexNet",
+		"corr": {
+			"term": "Hamming distance",
 			"abbr": null,
-			"definition": "The 2012 ImageNet-winning CNN the authors started from.",
-			"why": null
+			"definition": "The number of positions where two sign patterns disagree.",
+			"why": "The count used in the correspondence score."
 		},
-		"invariance": {
-			"term": "Invariance",
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": "ImageNet 2012",
+			"definition": "A large image dataset with 1000 object classes, used in the yearly challenge.",
+			"why": "The main training and test set of the paper."
+		},
+		"top5": {
+			"term": "Top-5 error",
 			"abbr": null,
-			"definition": "A feature staying unchanged when the input is shifted, rotated or scaled.",
-			"why": null
+			"definition": "The fraction of images where the correct class is not among the five best guesses.",
+			"why": "The headline ImageNet metric."
 		},
-		"relu": {
-			"term": "ReLU",
-			"abbr": "Rectified Linear Unit",
-			"definition": "Activation outputting max(0, x).",
-			"why": null
+		"top1": {
+			"term": "Top-1 error",
+			"abbr": null,
+			"definition": "The fraction of images where the best guess is wrong.",
+			"why": "Used in the replication and model size tables."
+		},
+		"caltech": {
+			"term": "Caltech-101 and Caltech-256",
+			"abbr": null,
+			"definition": "Image classification benchmarks with 101 and 256 object classes.",
+			"why": "Used to test feature generalisation."
+		},
+		"voc": {
+			"term": "PASCAL VOC 2012",
+			"abbr": null,
+			"definition": "A benchmark with 20 object classes for classification and detection.",
+			"why": "Used as a 20-way classification test."
+		},
+		"svm": {
+			"term": "Linear SVM",
+			"abbr": null,
+			"definition": "A linear classifier that separates classes with the widest margin.",
+			"why": "The classifier used on the frozen features in one analysis."
+		},
+		"hog": {
+			"term": "HOG descriptor",
+			"abbr": "Histogram of oriented gradients",
+			"definition": "A hand-designed feature built from gradient orientations in small image cells.",
+			"why": "The kind of hand-crafted feature the paper compares against."
+		},
+		"pretrain": {
+			"term": "Supervised pre-training",
+			"abbr": null,
+			"definition": "Training a model on a large labelled set, then reusing its features on a new task.",
+			"why": "The paper's form of pre-training."
+		},
+		"oneshot": {
+			"term": "One-shot learning",
+			"abbr": "One-shot",
+			"definition": "Learning a new category from very few examples.",
+			"why": "The paper shows six examples are enough with its features."
+		},
+		"gpu": {
+			"term": "GPU",
+			"abbr": null,
+			"definition": "A graphics processor that runs many arithmetic operations in parallel.",
+			"why": "One GTX580 was used for the 12-day training run."
+		},
+		"gradient": {
+			"term": "Back-propagation",
+			"abbr": null,
+			"definition": "A method that computes how each weight should change, from the output back to the input.",
+			"why": "How the convnet was trained."
 		}
 	},
 	"symbols": {
-		"p": {
-			"name": "Pooled map",
-			"tex": "p",
-			"meaning": "Output of max pooling.",
-			"shape": "tensor, H/2 × W/2",
-			"analogy": "The summary."
-		},
 		"x": {
-			"name": "Pre-pool map",
-			"tex": "x",
-			"meaning": "Feature map before pooling.",
-			"shape": "tensor, H × W",
-			"analogy": "The detailed original."
+			"name": "Input value",
+			"tex": "\\htmlClass{s-x}{x}",
+			"meaning": "A single input value to the rectifier.",
+			"shape": "scalar",
+			"analogy": "A number on the dial before it is clipped at zero."
 		},
-		"s": {
-			"name": "Switch",
-			"tex": "s",
-			"meaning": "Position of the maximum inside each pooling window.",
-			"shape": "integer map",
-			"analogy": "A bookmark."
+		"eps": {
+			"name": "Difference vector",
+			"tex": "\\htmlClass{s-eps}{\\epsilon}",
+			"meaning": "The change in the features when part of the image is masked.",
+			"shape": "vector",
+			"analogy": "The footprint the mask leaves on the features."
 		},
-		"u": {
-			"name": "Unpooled map",
-			"tex": "\\hat{x}",
-			"meaning": "Reconstruction with values at switch positions.",
-			"shape": "tensor, H × W",
-			"analogy": "The summary re-expanded."
+		"xv": {
+			"name": "Feature vector",
+			"tex": "\\htmlClass{s-xv}{x^{l}_{i}}",
+			"meaning": "The features at layer l for image i.",
+			"shape": "vector",
+			"analogy": "A snapshot of the layer for one photo."
+		},
+		"xt": {
+			"name": "Occluded features",
+			"tex": "\\htmlClass{s-xt}{\\tilde{x}^{l}_{i}}",
+			"meaning": "The features at layer l for the masked image i.",
+			"shape": "vector",
+			"analogy": "The same snapshot taken after masking."
+		},
+		"Dl": {
+			"name": "Consistency score",
+			"tex": "\\htmlClass{s-Dl}{\\Delta_{l}}",
+			"meaning": "The sum of Hamming distances between the sign patterns of the difference vectors.",
+			"shape": "scalar",
+			"analogy": "A count of how often the masks disagree."
+		},
+		"Hm": {
+			"name": "Hamming distance",
+			"tex": "\\htmlClass{s-Hm}{\\mathcal{H}}",
+			"meaning": "The number of positions where two sign patterns differ.",
+			"shape": "function",
+			"analogy": "A count of mismatched letters between two words."
+		},
+		"nin": {
+			"name": "Input width",
+			"tex": "\\htmlClass{s-nin}{n}",
+			"meaning": "The side length of the square input to a layer.",
+			"shape": "scalar",
+			"analogy": "The width of the photo."
+		},
+		"kf": {
+			"name": "Filter width",
+			"tex": "\\htmlClass{s-kf}{k}",
+			"meaning": "The side length of the square filter.",
+			"shape": "scalar",
+			"analogy": "The size of the window."
+		},
+		"st": {
+			"name": "Stride",
+			"tex": "\\htmlClass{s-st}{s}",
+			"meaning": "How far the filter moves at each step.",
+			"shape": "scalar",
+			"analogy": "The size of each step."
+		},
+		"pd": {
+			"name": "Padding",
+			"tex": "\\htmlClass{s-pd}{p}",
+			"meaning": "Extra pixels added on each side of the input.",
+			"shape": "scalar",
+			"analogy": "A border of blank paper."
+		},
+		"Ofm": {
+			"name": "Output width",
+			"tex": "\\htmlClass{s-Ofm}{o}",
+			"meaning": "The side length of the square output.",
+			"shape": "scalar",
+			"analogy": "The width of the result."
 		}
 	},
 	"equations": {
-		"pool": {
+		"relu": {
 			"number": 1,
-			"caption": "Max pooling with switches",
-			"tex": "\\htmlClass{s-p}{p}_{i,j}=\\max_{(a,b)\\in\\text{win}(i,j)}\\htmlClass{s-x}{x}_{a,b},\\quad \\htmlClass{s-s}{s}_{i,j}=\\arg\\max_{(a,b)}\\htmlClass{s-x}{x}_{a,b}",
-			"plain": "Pooling keeps each window's largest value and remembers where it came from.",
-			"symbols": ["p", "x", "s"],
-			"inPaper": "The forward pass stores the switches so that the reverse pass can restore each strong activation to its original location."
+			"caption": "Rectified linear function",
+			"tex": "\\mathrm{relu}(\\htmlClass{s-x}{x}) = \\max(\\htmlClass{s-x}{x}, 0)",
+			"plain": "The rectifier keeps a value when it is positive and sets it to zero otherwise.",
+			"symbols": ["x"],
+			"inPaper": "The paper states this as its activation function, used in every convolutional and fully connected layer."
 		},
-		"unpool": {
+		"outsize": {
 			"number": 2,
-			"caption": "Unpooling",
-			"tex": "\\htmlClass{s-u}{\\hat{x}}_{a,b}=\\begin{cases}\\htmlClass{s-p}{p}_{i,j}&(a,b)=\\htmlClass{s-s}{s}_{i,j}\\\\0&\\text{otherwise}\\end{cases}",
-			"plain": "Each pooled value returns to its recorded position and all other positions get zero.",
-			"symbols": ["u", "p", "s"],
-			"inPaper": "This is the paper's central trick. Chaining unpooling, ReLU and transposed filtering layer by layer projects any chosen activation back to pixel space."
+			"caption": "Output width of a convolution (ours, from the standard formula)",
+			"tex": "\\htmlClass{s-Ofm}{o} = \\left\\lfloor \\frac{\\htmlClass{s-nin}{n} + 2\\htmlClass{s-pd}{p} - \\htmlClass{s-kf}{k}}{\\htmlClass{s-st}{s}} \\right\\rfloor + 1",
+			"plain": "The output width depends on the input width, the padding, the filter width and the stride.",
+			"symbols": ["Ofm", "nin", "pd", "kf", "st"],
+			"inPaper": "The paper does not write this formula. We use it to check the first layer size, where the stated 7 by 7 stride 2 filter does not give the caption's 55 by 55 map."
+		},
+		"feat": {
+			"number": 4,
+			"caption": "Feature vector difference from masking",
+			"tex": "\\htmlClass{s-eps}{\\epsilon}^{l}_{i} = \\htmlClass{s-xv}{x^{l}_{i}} - \\htmlClass{s-xt}{\\tilde{x}^{l}_{i}}",
+			"plain": "The difference between the features of the original and masked image at one layer.",
+			"symbols": ["eps", "xv", "xt"],
+			"inPaper": "This is the quantity compared across pairs of images in the correspondence analysis."
+		},
+		"corr": {
+			"number": 5,
+			"caption": "Correspondence consistency score",
+			"tex": "\\htmlClass{s-Dl}{\\Delta_{l}} = \\sum_{i,j=1, i \\neq j}^{5} \\htmlClass{s-Hm}{\\mathcal{H}}\\left(\\mathrm{sign}(\\htmlClass{s-eps}{\\epsilon}^{l}_{i}), \\mathrm{sign}(\\htmlClass{s-eps}{\\epsilon}^{l}_{j})\\right)",
+			"plain": "Across five dog images, the score counts how often the sign changes disagree after the same part is masked.",
+			"symbols": ["Dl", "Hm", "eps"],
+			"inPaper": "A lower score means the masking changes the features in a more consistent way, which the paper reads as tighter correspondence of parts."
+		},
+		"pretrain": {
+			"number": 3,
+			"caption": "Feature count of the top layer",
+			"tex": "6 \\cdot 6 \\cdot 256 = 9216",
+			"plain": "The top convolutional layer gives 9216 numbers once flattened.",
+			"symbols": [],
+			"inPaper": "The paper's architecture caption gives this flattened size, which is the input to the first fully connected layer."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Opening the black box",
-			"paragraphs": [
-				"{{alexnet}}-style CNNs set records, but there was little insight into why they worked or how to improve them. The authors seek a way to see what each feature responds to."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper gives a way to see what each convnet layer responds to, and uses that view to design a better ImageNet model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Large convolutional networks had done well on ImageNet, but there was no clear account of why, or how to improve them. The paper introduces a visualisation that shows what drives the feature maps at each layer, and uses it as a diagnostic tool."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The visualisations help find architectures that beat the earlier ImageNet model by Krizhevsky and colleagues.",
+						"An ablation study shows how much each layer contributes to performance.",
+						"The ImageNet model generalises: with a retrained softmax it beats the state of the art on Caltech-101 and Caltech-256."
+					]
+				}
+			]
 		},
 		{
-			"id": "method",
-			"title": "Running the network backwards",
-			"paragraphs": [
-				"A {{deconvnet}} is attached to each layer. To invert a pooling step, it uses {{switches}} saved in the forward pass for {{unpool|unpooling}}, then applies {{relu}} and transposed versions of the learned filters.",
-				"The result is a pixel-space image showing the pattern that excited a chosen {{featmap}}."
-			],
-			"equation": "pool",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: why look inside the network",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Convnets had become much better at vision, but their internal workings were unclear, so the paper builds a probe to see them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{convnet|Convnets}} had worked since the early 1990s on digits and faces. In the last year, several papers had shown strong results on harder tasks, including a record ImageNet 2012 result with an error of 16.4 percent. The paper says three factors made this possible: larger labelled sets, GPU implementations, and better regularisation such as {{dropout|dropout}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that without understanding why these models work, better designs come from trial and error. It proposes a way to map feature activations back to the input pixel space, using a multi-layer deconvolutional network."
+				},
+				{
+					"type": "p",
+					"text": "The paper also measures sensitivity by covering parts of the input, which shows which parts of the scene matter for the classifier. Using these tools, the authors start from the architecture of Krizhevsky and colleagues, and find better designs on ImageNet."
+				},
+				{
+					"type": "p",
+					"text": "They then test generalisation: they keep the feature layers fixed and retrain only the softmax on other datasets. The paper calls this a form of {{pretrain|supervised pre-training}}, which differs from the unsupervised pre-training of earlier work."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The paper's key move is to treat the network as something to measure, not only something to train. Each probe answers a question about a layer, and the answers guide the design."
+				}
+			]
 		},
 		{
-			"id": "unpool",
-			"title": "What unpooling does",
-			"paragraphs": [
-				"Without switches, there is no way to know which pixel in a window won. Saving them makes the reconstruction faithful to the input structure."
-			],
-			"equation": "unpool",
-			"callout": null
+			"id": "related-work",
+			"title": "Related work",
+			"ref": "§1.1",
+			"depth": 2,
+			"simple": "Earlier methods found the best input for a unit by gradient ascent or by cropping patches, and each had a limit that this paper avoids.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Showing the first layer's filters as images is common, but a projection to pixel space is only possible easily at the first layer. Higher layers are harder to interpret."
+				},
+				{
+					"type": "p",
+					"text": "One method finds the optimal stimulus for each unit with gradient descent in image space. It needs careful initialisation and says nothing about the unit's invariances. A later method computed the Hessian around the optimal response, but for higher layers the invariances are too complex for a quadratic approximation."
+				},
+				{
+					"type": "p",
+					"text": "The paper's view is non-parametric. It shows which training patterns activate a feature map. Another method identified patches in the data that drive high layers, but those are crops of images. The paper's visualisations are top-down projections that show the structure inside each patch."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "What they saw",
-			"paragraphs": [
-				"Lower layers find edges and colours, middle layers textures and parts, upper layers whole objects, with growing {{invariance}}. An {{occlusion}} test confirmed the model really uses the object, not the background.",
-				"Inspecting early layers exposed problems in AlexNet's first-layer filters, and changing them improved accuracy."
-			],
-			"equation": null,
-			"callout": null
+			"id": "approach",
+			"title": "Approach: the standard convnet",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "A convnet uses learned filters, a rectifier, optional pooling and contrast normalisation, and the paper uses this standard model throughout.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses standard fully supervised convnets. Each layer convolves the previous output with learned filters, passes the responses through a {{relu|rectified linear function}}, optionally max pools over local neighbourhoods, and optionally applies a {{contrast|local contrast operation}} that normalises across feature maps."
+				},
+				{
+					"type": "eq",
+					"id": "relu"
+				},
+				{
+					"type": "p",
+					"text": "The top few layers are conventional fully connected networks, and the final layer is a {{softmax|softmax}} classifier. The model takes a colour image and outputs a probability vector over the classes."
+				},
+				{
+					"type": "p",
+					"text": "Training uses a cross-entropy loss, with back-propagation through the network and stochastic gradient descent. The paper gives the training details in its own section."
+				},
+				{
+					"type": "example",
+					"title": "A rectifier by hand",
+					"steps": [
+						"The rectifier of the value minus 1.5 is zero, because the value is negative.",
+						"The rectifier of the value 2.0 is 2.0, because the value is positive.",
+						"Applied to a whole feature map, this sets every negative response to zero, which keeps the maps positive."
+					]
+				}
+			]
+		},
+		{
+			"id": "deconvnet",
+			"title": "Visualisation with a deconvnet",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "A deconvnet reverses pooling with switches, rectification and filtering, and maps one activation back down to pixel space.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper maps activities back to the input pixel space with a {{deconvnet|deconvolutional network}}. The deconvnet uses the same components as the convnet, but in reverse. Here it is not used for learning, only as a probe of a trained model."
+				},
+				{
+					"type": "p",
+					"text": "To examine an activation, the paper sets all other activations in the layer to zero and passes the map into the attached deconvnet layer. It then repeats three steps: {{unpool|unpool}}, rectify and filter, until input pixel space is reached."
+				},
+				{
+					"type": "p",
+					"text": "Max pooling is not invertible, so the paper records the positions of the maxima in {{switches|switch variables}}. Unpooling places the values back at those positions, which preserves the structure of the stimulus."
+				},
+				{
+					"type": "p",
+					"text": "The rectification uses the same rule as the convnet, so the reconstructed feature maps are positive. The filtering uses the transposed versions of the same filters, applied to the rectified maps, which in practice means flipping each filter vertically and horizontally."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you implement this, the switches must come from the same image's forward pass. A switch from a different image puts the values in the wrong places."
+				},
+				{
+					"type": "p",
+					"text": "The paper stresses that these projections are not samples from the model, since no generative process is involved. Because the model is trained discriminatively, the projections show which parts of the image help the classification."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure: a deconvnet layer attached to a convnet layer, and unpooling with switches",
+					"text": "The caption shows the deconvnet layer beside the convnet layer, and the unpooling step that uses the recorded maxima. The guide describes the figure from its caption and text only."
+				}
+			]
+		},
+		{
+			"id": "training",
+			"title": "Training details of the ImageNet model",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The model is trained on ImageNet with cropping, flips, a learning rate of 0.01 and dropout, and the paper rescales its filters that grow too large.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The model was trained on the {{imagenet|ImageNet}} 2012 training set, with 1.3 million images over 1000 classes. The model follows Krizhevsky and colleagues, with one difference: the sparse connections in their layers 3, 4 and 5, which came from splitting across two GPUs, are replaced by dense connections."
+				},
+				{
+					"type": "p",
+					"text": "Each RGB image is resized so the smallest side is 256, the centre 256 by 256 region is cropped, and the per-pixel mean is subtracted. Ten sub-crops of 224 by 224 are taken, the corners and centre with and without horizontal flips."
+				},
+				{
+					"type": "p",
+					"text": "Training uses {{gradient|stochastic gradient descent}} with a mini-batch of 128, a starting learning rate of 0.01 and momentum of 0.9. The rate is annealed by hand when the validation error plateaus. {{dropout|Dropout}} with a rate of 0.5 is used in fully connected layers 6 and 7, and all weights start at 0.01 with biases at zero."
+				},
+				{
+					"type": "p",
+					"text": "The first-layer filters show that a few dominate. The paper rescales any filter in the convolutional layers whose root mean square value exceeds a radius of 0.1 back to that radius. The paper calls this crucial, especially in the first layer, where input values lie roughly in the range minus 128 to 128."
+				},
+				{
+					"type": "p",
+					"text": "Training stopped after 70 epochs. It took about 12 days on one GTX580 {{gpu|GPU}}, using an implementation based on Krizhevsky and colleagues."
+				},
+				{
+					"type": "eq",
+					"id": "outsize"
+				},
+				{
+					"type": "eq",
+					"id": "pretrain"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's model has 7 by 7 first-layer filters with stride 2, but the text says these give maps of 55 by 55. By the standard width formula, 224 with a 7 by 7 filter and stride 2 gives 109. The 55 matches an 11 by 11 filter with stride 4 and padding 2, which is the earlier layer. The caption number is probably carried over, so check it before you rely on the sizes."
+				}
+			]
+		},
+		{
+			"id": "visualization",
+			"title": "Convnet visualisation",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The deconvnet projections show the top nine activations of each feature map, and the features grow more invariant and more class-specific with depth.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The model is trained and then the deconvnet is used on the ImageNet validation set. For each feature map, the paper does not show the single strongest activation. It shows the top nine activations, each projected separately to pixel space."
+				},
+				{
+					"type": "p",
+					"text": "The projections show how a feature map is invariant to input deformations. Alongside them the paper shows the image patches, which vary more than the reconstructions, because the reconstructions focus on the discriminant structure within each patch."
+				},
+				{
+					"type": "p",
+					"text": "The projections show the hierarchy. Layer 2 responds to corners and edge and colour combinations. Layer 3 has more complex invariances, such as mesh patterns and text. Layer 4 is more class-specific, for example dog faces and bird legs. Layer 5 shows whole objects with significant pose variation."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure: visualisation of features in a fully trained model, layers 2 to 5",
+					"text": "The caption says the figure shows the top nine activations for a random subset of feature maps in layers 2 to 5, each with its image patches. The reconstructions are patterns from the validation set, not samples from the model."
+				},
+				{
+					"type": "p",
+					"text": "The paper also follows features during training. The lower layers converge within a few epochs, but the upper layers only develop after 40 to 50 epochs, which shows that training must continue until the model is fully converged."
+				},
+				{
+					"type": "p",
+					"text": "For invariance, the paper transforms images by small vertical translations, scalings and rotations, and tracks the feature vectors at the first and seventh layers. Small transformations have a large effect in the first layer, and a smaller effect at the top, where the change is almost linear for translation and scaling. The output is stable to translation and scaling, and not invariant to rotation except for objects with rotational symmetry."
+				}
+			]
+		},
+		{
+			"id": "architecture-selection",
+			"title": "Architecture selection",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Visualising the first two layers of the earlier model shows aliasing and missing mid frequencies, so the paper shrinks the first filter and the stride.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Visualisation can also guide the choice of architecture. The paper's first two layers of the Krizhevsky model show problems. The first-layer filters mix very high and very low frequencies, with little mid-frequency coverage. The second layer shows aliasing from the large stride of 4 in the first layer."
+				},
+				{
+					"type": "p",
+					"text": "The paper makes two changes: it reduces the first-layer filter from 11 by 11 to 7 by 7, and it sets the stride to 2 rather than 4. The new layers keep more information in the first and second layers, and the classification performance also improves."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of the stride as how far you jump between looks at the image. A big jump misses detail, and a small jump with a small window keeps the detail the next layer needs."
+				}
+			]
+		},
+		{
+			"id": "occlusion",
+			"title": "Occlusion sensitivity",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Covering parts of the image with a grey square shows the model localises objects, because the correct-class probability drops when the object is hidden.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A natural question is whether the model finds the object or only uses its context. The paper runs an {{occlusion|occlusion sensitivity}} test: it covers the image systematically with a grey square and monitors the classifier output."
+				},
+				{
+					"type": "p",
+					"text": "The correct-class probability drops significantly when the object is occluded, so the model localises the objects. The paper also plots the activity of the strongest top-layer feature map as the occluder moves, and this activity drops when the occluder covers the matching region."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure: three test examples with a grey square moved over the scene",
+					"text": "The caption describes the first column as the original, the second as the layer 5 activity and its projection, and the last two as the correct-class probability and the most probable label as the occluder moves."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives examples. In one, the dog's face is the strongest feature, and covering it makes the probability of the correct breed drop. In another, covering the face lets the model predict a tennis ball instead. Each example shows that the classifier and the strongest feature can point to different parts of the scene."
+				}
+			]
+		},
+		{
+			"id": "correspondence",
+			"title": "Correspondence analysis",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Masking the same facial part across dog images gives more consistent feature changes at layer 5 than masking random regions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Deep models do not have an explicit mechanism for matching object parts across images, such as eyes and nose. The paper asks whether they compute such matches implicitly."
+				},
+				{
+					"type": "p",
+					"text": "The paper takes five dog images with frontal pose and masks the same part of the face in each, for example all left eyes. It then compares the feature changes across pairs of images."
+				},
+				{
+					"type": "eq",
+					"id": "feat"
+				},
+				{
+					"type": "p",
+					"text": "The paper measures how consistent these difference vectors are across pairs. It compares the sign patterns with a {{corr|Hamming distance}}, and sums over pairs of images. A lower score means the change is more consistent, which suggests the same part is being matched."
+				},
+				{
+					"type": "eq",
+					"id": "corr"
+				},
+				{
+					"type": "example",
+					"title": "Hamming count on toy difference vectors (ours)",
+					"steps": [
+						"Take two difference vectors with signs plus, minus, zero and plus, plus, minus.",
+						"Positions one and two differ, and position three differs as well, because zero and minus are not the same sign.",
+						"The Hamming count is therefore 2 for this pair, which is our toy example and not a paper value."
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Mean sign-change consistency for facial parts and random regions (lower is more consistent)",
+					"head": ["Occlusion location", "Layer 5", "Layer 7"],
+					"rows": [
+						["Right eye", "0.067 ± 0.007", "0.069 ± 0.015"],
+						["Left eye", "0.069 ± 0.007", "0.068 ± 0.013"],
+						["Nose", "0.079 ± 0.017", "0.069 ± 0.011"],
+						["Random", "0.107 ± 0.017", "0.073 ± 0.014"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "At layer 5 the eyes and nose score lower than random regions, which the paper reads as some correspondence. At layer 7 the scores are closer, which the paper suggests is because upper layers discriminate between dog breeds."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The experiments test the ImageNet architecture, then how well its features transfer to Caltech and PASCAL datasets.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments cover three things: classification on ImageNet 2012, the generalisation of the features to other datasets, and an analysis of which layers carry the useful information."
+				}
+			]
+		},
+		{
+			"id": "imagenet-2012",
+			"title": "ImageNet 2012 classification",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "The changed model beats the earlier single model, and six combined models reach 14.8 percent top-5 test error.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Using the exact architecture of Krizhevsky and colleagues, the paper's replication gets within 0.1 percent of the reported validation error. The changed model of the visualisation section, with 7 by 7 first-layer filters and stride 2 in layers 1 and 2, beats the earlier single-model result by 1.7 points on the test {{top5|top-5}} error. Errors here are {{top1|top-1}} and top-5 error, as in the tables."
+				},
+				{
+					"type": "table",
+					"caption": "ImageNet 2012 classification error (%): replication and the changed model",
+					"head": ["Model", "Val top-1", "Val top-5", "Test top-5"],
+					"rows": [
+						["Krizhevsky, 1 convnet", "40.7", "18.2", "–"],
+						["Krizhevsky, 5 convnets", "38.1", "16.4", "16.4"],
+						["Krizhevsky, 7 convnets (trained on 2011 and 2012)", "36.7", "15.4", "15.3"],
+						["Our replication of Krizhevsky, 1 convnet", "40.5", "18.1", "–"],
+						["1 convnet as in the new architecture", "38.4", "16.5", "–"],
+						["5 convnets as in the new architecture (a)", "36.7", "15.3", "15.3"],
+						["1 convnet with layers 3, 4, 5 at 512, 1024, 512 maps (b)", "37.5", "16.0", "16.1"],
+						["6 convnets, (a) and (b) combined", "36.0", "14.7", "14.8"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that its 14.8 percent is almost half the error of the top non-convnet entry in the 2012 challenge, which reached 26.2 percent. The paper says this was the best published performance on this dataset, using only the 2012 training set."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's introduction gives the second-place error as 26.1 percent, but the ImageNet table lists the non-convnet entry at 26.2 percent. Use 26.2 from the table, and note that the two numbers disagree in the paper."
+				},
+				{
+					"type": "example",
+					"title": "Gains from the ImageNet table (ours)",
+					"steps": [
+						"The 5-convnet model of Krizhevsky and colleagues has 16.4 percent test top-5 error, and the 6-convnet combination in this paper has 14.8 percent.",
+						"The gap is 16.4 minus 14.8, which is 1.6 points.",
+						"The text quotes a 1.7 point gain over the single model of Krizhevsky and colleagues, so the combination gain is a separate comparison.",
+						"As a share of the baseline, 1.6 divided by 16.4 is about 9.8 percent, which is our arithmetic and not a number from the paper."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper also removes layers and changes their sizes. Each model is trained from scratch with its revised architecture. Removing the fully connected layers gives only a slight increase in error, which is surprising because they hold most of the parameters. Removing the two middle convolutional layers also changes the error only a little. Removing both the middle convolutions and the fully connected layers gives a four-layer model that is much worse, so the overall depth matters."
+				},
+				{
+					"type": "table",
+					"caption": "Model size changes for the replication model (train top-1, val top-1, val top-5, %)",
+					"head": ["Change", "Train top-1", "Val top-1", "Val top-5"],
+					"rows": [
+						["Replication of Krizhevsky, 1 convnet", "35.1", "40.5", "18.1"],
+						["Removed layers 3 and 4", "41.8", "45.4", "22.1"],
+						["Removed layer 7", "27.4", "40.0", "18.4"],
+						["Removed layers 6 and 7", "27.4", "44.8", "22.4"],
+						["Removed layers 3, 4, 6 and 7", "71.1", "71.3", "50.1"],
+						["Layers 6 and 7 at 2048 units", "40.3", "41.7", "18.8"],
+						["Layers 6 and 7 at 8192 units", "26.8", "40.0", "18.1"],
+						["Model as in the new architecture", "33.1", "38.4", "16.5"],
+						["Layers 3, 4, 5 at 512, 1024, 512 maps", "18.8", "37.5", "16.0"],
+						["Layers 6 and 7 at 8192 units, and layers 3, 4, 5 changed", "10.0", "38.3", "16.9"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Changing the size of the fully connected layers makes little difference. Increasing the middle convolutional layers gives a useful gain, but increasing them together with the fully connected layers overfits."
+				}
+			]
+		},
+		{
+			"id": "generalisation",
+			"title": "Feature generalisation",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "With the convolutional features frozen and only a softmax retrained, the ImageNet model beats the state of the art on Caltech-101 and Caltech-256, and it is competitive on PASCAL VOC.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper keeps layers 1 to 7 fixed and trains a new softmax on the training images of the target dataset. The softmax has few parameters, so it can be trained quickly from a small number of examples. The paper compares this with hand-crafted features such as {{hog|HOG}}, which were designed on other data too."
+				},
+				{
+					"type": "p",
+					"text": "The paper also trains a model from scratch on the target data. It removes the overlap images: 44 images of Caltech-101 (out of 9144) and 243 of Caltech-256 (out of 30607) also appear in ImageNet, so they were removed from the ImageNet training set and the models retrained."
+				},
+				{
+					"type": "p",
+					"text": "On {{caltech|Caltech-101}} the paper uses 15 or 30 images per class and reports average per-class accuracy over five splits. Its ImageNet-pretrained model is reported as beating the best result at 30 images per class from Bo and colleagues by 2.2 points. The model trained from scratch does poorly, reaching 46.5 percent at 30 images per class."
+				},
+				{
+					"type": "table",
+					"caption": "Caltech-101 accuracy (%) for the paper's model and two other approaches",
+					"head": ["Method", "15 per class", "30 per class"],
+					"rows": [
+						["Bo and colleagues", "–", "81.4 ± 0.33"],
+						["Yang and colleagues", "73.2", "84.3"],
+						["Non-pretrained convnet", "22.8 ± 1.5", "46.5 ± 1.7"],
+						["ImageNet-pretrained convnet", "83.8 ± 0.5", "86.5 ± 0.5"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "On Caltech-256 the paper uses 15, 30, 45 or 60 images per class. Its ImageNet-pretrained model beats the state of the art by a significant margin, reaching 74.2 percent at 60 images per class, against 55.2 for the earlier best. In the {{oneshot|one-shot}} regime, six training images per class already beat the best result that used ten times as many."
+				},
+				{
+					"type": "table",
+					"caption": "Caltech-256 accuracy (%) by number of training images per class",
+					"head": ["Method", "15", "30", "45", "60"],
+					"rows": [
+						["Sohn and colleagues", "35.1", "42.1", "45.7", "47.9"],
+						["Bo and colleagues", "40.5 ± 0.4", "48.0 ± 0.2", "51.9 ± 0.2", "55.2 ± 0.3"],
+						["Non-pretrained convnet", "9.0 ± 1.4", "22.5 ± 0.7", "31.2 ± 0.5", "38.8 ± 1.4"],
+						["ImageNet-pretrained convnet", "65.7 ± 0.2", "70.6 ± 0.2", "72.7 ± 0.4", "74.2 ± 0.3"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "On {{voc|PASCAL VOC 2012}} the paper trains a 20-way softmax on the ImageNet features. Since PASCAL images can hold several objects, a single exclusive prediction per image is a handicap. The paper compares with two leading methods, labelled A and B in its table."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "In the PASCAL table the column order matters. The paper's own model has mean 79.0 and wins 5 classes, while the middle column has mean 82.2 and wins 15 classes. The paper's text says its mean is 3.2 points lower than the leading result, which matches these columns. Read the table carefully before you copy the bold marks."
+				}
+			]
+		},
+		{
+			"id": "feature-analysis",
+			"title": "Feature analysis",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "Using more layers of the ImageNet model gives steadily better features, with all seven layers doing best.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper varies the number of layers kept from the ImageNet model and places a {{svm|linear SVM}} or softmax on top. The results rise steadily as the model goes deeper, and the best results come from using all layers."
+				},
+				{
+					"type": "table",
+					"caption": "Caltech-101 (30 per class) and Caltech-256 (60 per class) accuracy by layers kept (%)",
+					"head": ["Classifier and layers", "Caltech-101", "Caltech-256"],
+					"rows": [
+						["SVM on layer 1", "44.8 ± 0.7", "24.6 ± 0.4"],
+						["SVM on layers 1 to 2", "66.2 ± 0.5", "39.6 ± 0.3"],
+						["SVM on layers 1 to 3", "72.3 ± 0.4", "46.0 ± 0.3"],
+						["SVM on layers 1 to 4", "76.6 ± 0.4", "51.3 ± 0.1"],
+						["SVM on layers 1 to 5", "86.2 ± 0.8", "65.6 ± 0.3"],
+						["SVM on layers 1 to 7", "85.5 ± 0.4", "71.7 ± 0.2"],
+						["Softmax on layers 1 to 5", "82.9 ± 0.4", "65.7 ± 0.5"],
+						["Softmax on layers 1 to 7", "85.4 ± 0.4", "72.6 ± 0.1"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "On Caltech-101 the SVM is slightly better using five layers than seven, while the softmax is best using all seven. The paper says that as the hierarchy gets deeper, it learns increasingly powerful features."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "Discussion",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper's probe shows what the layers learn, and it turns that understanding into a better architecture and a transferable feature set.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says the visualisations make the operation of a convnet interpretable and help choose better models. The deconvnet probe, the occlusion test and the correspondence analysis each answer a different question about the same trained network."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The paper's practical lesson is that a diagnostic view of intermediate layers can point to design changes, such as a smaller first filter and a smaller stride."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one layer, as the paper's model describes it",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The first layer of the model, step by step, with the paper's sizes and the arithmetic check.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the forward pass of the first layer in the changed model, with the sizes the paper states and the arithmetic we checked."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Take a 224 by 224 crop with 3 colour planes, after mean subtraction.",
+						"Convolve with 96 filters of size 7 by 7, using a stride of 2 in both directions.",
+						"Apply the rectifier, relu(x) equals the maximum of x and 0.",
+						"Max pool within 3 by 3 regions with stride 2.",
+						"Contrast normalise across feature maps. The caption gives 96 maps of 55 by 55, which the paper's own filter does not give; see the warning in the training section.",
+						"The output of this layer feeds the second layer, and the same pattern repeats through layer 5."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Size check (ours)",
+					"steps": [
+						"A 7 by 7 filter with stride 2 on a 224 input gives 109, by the standard formula with no padding.",
+						"An 11 by 11 filter with stride 4 and padding 2 on the same input gives 55.",
+						"A 3 by 3 pool with stride 2 on a 55 map gives 27."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The recap is a pattern you can reuse: filter, rectify, pool, normalise. The paper's deconvnet runs the same pattern in reverse to find what drove a unit."
+				}
+			]
 		}
 	]
 }

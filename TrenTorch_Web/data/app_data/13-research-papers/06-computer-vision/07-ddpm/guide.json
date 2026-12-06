@@ -1,183 +1,859 @@
 {
-	"readMinutes": 24,
-	"level": "Advanced",
-	"summary": "A network trained to predict the noise in a corrupted image can generate sharp images by removing noise step by step.",
-	"problem": "Generative models were unstable or low quality.",
-	"idea": "Gradually add noise, then learn to reverse each small step.",
-	"result": "FID 3.17 on CIFAR-10, sample quality rivalling GANs.",
+	"readMinutes": 25,
+	"level": "Intermediate",
+	"summary": "Denoising diffusion models learn to undo a slow process that adds Gaussian noise to an image. Sampling starts from pure noise and removes it one small step at a time.",
+	"problem": "GANs give sharp images but are hard to train, and likelihood models give stable training but blurry or low-quality samples. The paper asks whether a simple probabilistic model can reach high sample quality.",
+	"idea": "Fix a forward chain that adds noise over T steps. Train a U-Net to predict the noise that was added at a random step, using a simple mean squared error. At sampling time, run the learned reverse chain from random noise down to an image.",
+	"result": "On unconditional CIFAR10 the model reaches an Inception score of 9.46 and an FID of 3.17, which the paper calls state of the art for that setting, and it gives high quality LSUN and CelebA-HQ samples.",
 	"prerequisites": [
 		{
 			"id": "gauss",
-			"title": "Gaussian distribution",
-			"revision": "A bell curve with a mean and variance. Sums of Gaussians are Gaussian, which keeps the maths closed-form."
+			"title": "Gaussian distributions",
+			"revision": "A Gaussian is a bell-shaped distribution set by a mean and a variance. Adding Gaussian noise to a value moves its mean and widens its spread.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
-			"id": "markov",
-			"title": "Markov chain",
-			"revision": "A sequence where each state depends only on the previous one."
+			"id": "latent",
+			"title": "Latent variable models",
+			"revision": "A latent variable model explains data through hidden variables. Training fits the hidden model so that the observed data becomes likely.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
-			"id": "unet",
-			"title": "U-Net",
-			"revision": "An encoder-decoder with skip connections that outputs an image the same size as its input."
+			"id": "denoise",
+			"title": "Denoising",
+			"revision": "A denoising model takes a noisy input and outputs a cleaner one. Training uses clean inputs with added noise as examples.",
+			"context": null,
+			"sectionId": "objective"
+		},
+		{
+			"id": "langevin",
+			"title": "Langevin dynamics",
+			"revision": "Langevin dynamics moves a point along the gradient of a density, plus some noise. It is a classic way to draw samples from a distribution.",
+			"context": null,
+			"sectionId": "reverse"
 		}
 	],
 	"glossary": {
-		"forward": {
-			"term": "Forward process",
-			"abbr": null,
-			"definition": "A fixed chain that adds a little Gaussian noise at each of T steps until the image is pure noise.",
-			"why": null
+		"diffusion": {
+			"term": "Diffusion model",
+			"abbr": "DDPM",
+			"definition": "A model that learns to reverse a process that gradually adds noise to data, so it can generate data from noise.",
+			"why": "The central model class of the paper."
 		},
-		"reverse": {
-			"term": "Reverse process",
+		"markov": {
+			"term": "Markov chain",
 			"abbr": null,
-			"definition": "The learned chain that removes noise one step at a time, starting from random noise.",
-			"why": null
+			"definition": "A sequence of random states where each state depends only on the one before it.",
+			"why": "Both the forward and the reverse process are Markov chains."
+		},
+		"latent": {
+			"term": "Latent variable",
+			"abbr": null,
+			"definition": "A hidden variable that is not observed in the data but helps explain it.",
+			"why": "The noisy images x_1 to x_T are latent variables."
+		},
+		"gaussian": {
+			"term": "Gaussian distribution",
+			"abbr": null,
+			"definition": "A bell-shaped probability distribution defined by a mean and a variance.",
+			"why": "Each step of both chains is a Gaussian."
 		},
 		"schedule": {
-			"term": "Noise schedule",
+			"term": "Variance schedule",
 			"abbr": null,
-			"definition": "The list of noise amounts β_t, rising linearly from 0.0001 to 0.02 over 1000 steps in this paper.",
-			"why": null
+			"definition": "The list of noise amounts beta_1 to beta_T that the forward chain uses.",
+			"why": "The paper fixes this list instead of learning it."
 		},
-		"alphabar": {
-			"term": "Cumulative signal",
+		"reparam": {
+			"term": "Reparameterisation",
 			"abbr": null,
-			"definition": "The product of (1 − β) up to step t. It says how much of the original image remains.",
-			"why": null
+			"definition": "Writing a random sample as a fixed function of noise, so gradients can flow through it.",
+			"why": "The paper uses it to write x_t as a mix of x_0 and noise."
 		},
-		"eps": {
-			"term": "Noise prediction",
+		"kl": {
+			"term": "KL divergence",
 			"abbr": null,
-			"definition": "Having the network output the noise that was added rather than the clean image.",
-			"why": "The simplification that made training work well."
-		},
-		"fid": {
-			"term": "FID",
-			"abbr": "Fréchet Inception Distance",
-			"definition": "A score for how close generated images are to real ones; lower is better.",
-			"why": null
+			"definition": "A measure of how far one probability distribution is from another.",
+			"why": "The variational bound is built from KL terms."
 		},
 		"elbo": {
 			"term": "Variational bound",
 			"abbr": null,
-			"definition": "A lower bound on the data likelihood that the model is trained to improve.",
-			"why": "The simple loss is a reweighted form of it."
+			"definition": "A lower bound on the log likelihood that can be optimised with gradients.",
+			"why": "The paper trains on a weighted form of this bound."
+		},
+		"score": {
+			"term": "Score matching",
+			"abbr": null,
+			"definition": "Training a model to predict the gradient of the log density of data.",
+			"why": "Predicting the noise is closely related to predicting this gradient."
 		},
 		"langevin": {
 			"term": "Langevin dynamics",
 			"abbr": null,
-			"definition": "Sampling by repeatedly nudging toward higher probability while adding small noise.",
-			"why": "The reverse chain resembles it."
+			"definition": "A sampling method that moves a point along a noisy gradient of the density to reach likely regions.",
+			"why": "The paper shows its sampler looks like this method."
+		},
+		"denoising": {
+			"term": "Denoising",
+			"abbr": null,
+			"definition": "Removing noise from an input to recover a cleaner version.",
+			"why": "The training task at every step is a denoising task."
+		},
+		"unet": {
+			"term": "U-Net",
+			"abbr": null,
+			"definition": "A convolutional network with an encoder, a decoder and skip connections between them.",
+			"why": "The paper's denoising network is a U-Net with attention."
+		},
+		"fid": {
+			"term": "Frechet Inception Distance",
+			"abbr": "FID",
+			"definition": "A score that compares the statistics of generated images with real images. Lower is better.",
+			"why": "The main sample quality measure in the paper."
+		},
+		"inception": {
+			"term": "Inception score",
+			"abbr": "IS",
+			"definition": "A score based on how confidently a classifier labels generated images, and how varied the labels are. Higher is better.",
+			"why": "The second sample quality measure in the paper."
+		},
+		"nll": {
+			"term": "Codelength",
+			"abbr": null,
+			"definition": "The number of bits needed to store data under a model. It is the negative log likelihood in base 2.",
+			"why": "The paper reports codelengths as a likelihood measure."
+		},
+		"bpd": {
+			"term": "Bits per dimension",
+			"abbr": "bits/dim",
+			"definition": "A codelength divided by the number of data values, such as pixel channels.",
+			"why": "The unit used for all codelength results in the paper."
+		},
+		"autoreg": {
+			"term": "Autoregressive model",
+			"abbr": null,
+			"definition": "A model that predicts each value from the values before it in some order.",
+			"why": "The paper compares its progressive decoding to this kind of model."
+		},
+		"gan": {
+			"term": "Generative adversarial network",
+			"abbr": "GAN",
+			"definition": "A model that learns by a game between a generator and a discriminator.",
+			"why": "The main competitor the paper measures against."
+		},
+		"pixelcnn": {
+			"term": "PixelCNN++",
+			"abbr": "PixelCNN",
+			"definition": "An autoregressive image model that predicts pixels one at a time with convolutions.",
+			"why": "The paper's U-Net is described as similar to this model's backbone."
 		}
 	},
 	"symbols": {
-		"L": {
-			"name": "Loss",
-			"tex": "L",
-			"meaning": "The training loss being minimised.",
-			"shape": "scalar",
-			"analogy": "The penalty."
-		},
 		"x0": {
-			"name": "Clean image",
-			"tex": "x_0",
-			"meaning": "The original training image.",
-			"shape": "tensor, C × H × W",
-			"analogy": "The photo."
+			"name": "Data",
+			"tex": "\\htmlClass{s-x0}{x_{0}}",
+			"meaning": "A data point, such as an image with pixel values scaled to [-1, 1].",
+			"shape": "vector",
+			"analogy": "The clean photo before any noise."
 		},
 		"xt": {
-			"name": "Noisy image",
-			"tex": "x_t",
-			"meaning": "The image after t noising steps.",
-			"shape": "tensor, C × H × W",
-			"analogy": "The photo, smudged."
+			"name": "Noisy image at step t",
+			"tex": "\\htmlClass{s-xt}{x_{t}}",
+			"meaning": "The latent image after t steps of the forward chain.",
+			"shape": "vector",
+			"analogy": "The photo after some amount of static."
 		},
-		"ab": {
+		"abar": {
 			"name": "Cumulative signal",
-			"tex": "\\bar{\\alpha}_t",
-			"meaning": "Fraction of signal variance left at step t.",
-			"shape": "scalar, 0 to 1",
-			"analogy": "Remaining ink."
+			"tex": "\\htmlClass{s-abar}{\\bar{\\alpha}_{t}}",
+			"meaning": "The product of one minus beta over the first t steps. It is the fraction of signal kept.",
+			"shape": "scalar",
+			"analogy": "How much of the photo is left after t fades."
 		},
-		"e": {
-			"name": "True noise",
-			"tex": "\\epsilon",
-			"meaning": "The standard Gaussian noise sample used to corrupt the image.",
-			"shape": "tensor, same as x",
-			"analogy": "The smudge."
+		"beta": {
+			"name": "Noise amount",
+			"tex": "\\htmlClass{s-beta}{\\beta_{t}}",
+			"meaning": "The variance of the noise added at step t.",
+			"shape": "scalar",
+			"analogy": "How much static is mixed in at one step."
 		},
-		"et": {
+		"alpha": {
+			"name": "Step keep factor",
+			"tex": "\\htmlClass{s-alpha}{\\alpha_{t}}",
+			"meaning": "One minus beta at step t.",
+			"shape": "scalar",
+			"analogy": "The share of the image kept in one step."
+		},
+		"eps": {
+			"name": "Noise",
+			"tex": "\\htmlClass{s-eps}{\\epsilon}",
+			"meaning": "A standard Gaussian noise vector used to build x_t.",
+			"shape": "vector",
+			"analogy": "The random static that is mixed in."
+		},
+		"epsth": {
 			"name": "Predicted noise",
-			"tex": "\\epsilon_\\theta",
-			"meaning": "The network's guess of the noise from x_t and t.",
-			"shape": "tensor, same as x",
-			"analogy": "The restorer's guess."
+			"tex": "\\htmlClass{s-epsth}{\\epsilon_{\\theta}}",
+			"meaning": "The network output that predicts the noise from x_t and t.",
+			"shape": "vector",
+			"analogy": "The network's guess of the static."
 		},
-		"t": {
-			"name": "Time step",
-			"tex": "t",
-			"meaning": "Which noising step, fed to the network.",
-			"shape": "integer, 1 to T",
-			"analogy": "Hours of weathering."
+		"Lsimple": {
+			"name": "Simplified loss",
+			"tex": "\\htmlClass{s-Lsimple}{L_{\\mathrm{simple}}}",
+			"meaning": "The average squared error between the true and predicted noise.",
+			"shape": "scalar",
+			"analogy": "The score for one guess of the static."
+		},
+		"sigma": {
+			"name": "Sampling noise scale",
+			"tex": "\\htmlClass{s-sigma}{\\sigma_{t}}",
+			"meaning": "The standard deviation of the fresh noise added during sampling.",
+			"shape": "scalar",
+			"analogy": "How much new static is added back."
 		}
 	},
 	"equations": {
-		"fwd": {
+		"closed": {
 			"number": 1,
-			"caption": "Noising in one jump",
-			"tex": "\\htmlClass{s-xt}{x_t}=\\sqrt{\\htmlClass{s-ab}{\\bar{\\alpha}_t}}\\,\\htmlClass{s-x0}{x_0}+\\sqrt{1-\\htmlClass{s-ab}{\\bar{\\alpha}_t}}\\,\\htmlClass{s-e}{\\epsilon},\\quad \\htmlClass{s-e}{\\epsilon}\\sim\\mathcal{N}(0,\\mathbf{I})",
-			"plain": "Any noise level can be reached directly by mixing the clean image with fresh noise.",
-			"symbols": ["xt", "ab", "x0", "e"],
-			"inPaper": "Because Gaussians add up, no step-by-step simulation is needed during training. We can pick a random t, jump to x_t, and ask the network to find the noise."
+			"caption": "Closed form of the forward marginal",
+			"tex": "q(\\htmlClass{s-xt}{x_{t}} \\mid \\htmlClass{s-x0}{x_{0}}) = \\mathcal{N}\\left(\\htmlClass{s-xt}{x_{t}}; \\sqrt{\\htmlClass{s-abar}{\\bar{\\alpha}_{t}}}\\,\\htmlClass{s-x0}{x_{0}}, (1-\\htmlClass{s-abar}{\\bar{\\alpha}_{t}})\\mathbf{I}\\right)",
+			"plain": "You can jump from the clean image to any step t in one draw. The mean shrinks the image, and the variance grows with the noise.",
+			"symbols": ["x0", "xt", "abar"],
+			"inPaper": "The paper states this as a closed form for the marginal distribution at an arbitrary step t."
 		},
-		"loss": {
+		"sample": {
 			"number": 2,
-			"caption": "Noise-prediction loss",
-			"tex": "\\htmlClass{s-L}{L}=\\mathbb{E}\\left\\|\\htmlClass{s-e}{\\epsilon}-\\htmlClass{s-et}{\\epsilon_\\theta}(\\sqrt{\\htmlClass{s-ab}{\\bar{\\alpha}_t}}\\htmlClass{s-x0}{x_0}+\\sqrt{1-\\htmlClass{s-ab}{\\bar{\\alpha}_t}}\\htmlClass{s-e}{\\epsilon},\\,\\htmlClass{s-t}{t})\\right\\|^2",
-			"plain": "Train the network to match the noise that was actually added, using mean squared error.",
-			"symbols": ["L", "e", "et", "ab", "x0", "t"],
-			"inPaper": "This simplified objective drops the weighting of the full bound and works better in practice. At sampling time the predicted noise is used to step from x_t toward x_{t-1}."
+			"caption": "Sampling step of the reverse chain",
+			"tex": "\\htmlClass{s-xt}{x_{t-1}} = \\frac{1}{\\sqrt{\\htmlClass{s-alpha}{\\alpha_{t}}}}\\left(\\htmlClass{s-xt}{x_{t}} - \\frac{\\htmlClass{s-beta}{\\beta_{t}}}{\\sqrt{1-\\htmlClass{s-abar}{\\bar{\\alpha}_{t}}}}\\htmlClass{s-epsth}{\\epsilon_{\\theta}}(\\htmlClass{s-xt}{x_{t}}, t)\\right) + \\htmlClass{s-sigma}{\\sigma_{t}}\\mathbf{z}",
+			"plain": "To take one step back, subtract the predicted noise, rescale, and add a small fresh noise z.",
+			"symbols": ["xt", "alpha", "beta", "abar", "epsth", "sigma"],
+			"inPaper": "The paper's sampling algorithm uses this update, and it notes that it resembles Langevin dynamics."
+		},
+		"weight": {
+			"number": 3,
+			"caption": "Weighted term of the variational bound",
+			"tex": "\\frac{\\htmlClass{s-beta}{\\beta_{t}}^{2}}{2\\htmlClass{s-sigma}{\\sigma_{t}}^{2}\\htmlClass{s-alpha}{\\alpha_{t}}(1-\\htmlClass{s-abar}{\\bar{\\alpha}_{t}})}\\left\\| \\htmlClass{s-eps}{\\epsilon} - \\htmlClass{s-epsth}{\\epsilon_{\\theta}}(\\sqrt{\\htmlClass{s-abar}{\\bar{\\alpha}_{t}}}\\htmlClass{s-x0}{x_{0}} + \\sqrt{1-\\htmlClass{s-abar}{\\bar{\\alpha}_{t}}}\\htmlClass{s-eps}{\\epsilon}, t) \\right\\|^{2}",
+			"plain": "Each step of the bound is a squared noise error with a weight. The weight depends on how much noise the step adds.",
+			"symbols": ["beta", "sigma", "alpha", "abar", "x0", "eps", "epsth"],
+			"inPaper": "The paper derives this term from the variational bound and calls it the bound for the Langevin-like reverse process."
+		},
+		"lsimple": {
+			"number": 4,
+			"caption": "Simplified training objective",
+			"tex": "\\htmlClass{s-Lsimple}{L_{\\mathrm{simple}}}(\\theta) = \\mathbb{E}_{t, \\htmlClass{s-x0}{x_{0}}, \\htmlClass{s-eps}{\\epsilon}}\\left[\\left\\| \\htmlClass{s-eps}{\\epsilon} - \\htmlClass{s-epsth}{\\epsilon_{\\theta}}(\\sqrt{\\htmlClass{s-abar}{\\bar{\\alpha}_{t}}}\\htmlClass{s-x0}{x_{0}} + \\sqrt{1-\\htmlClass{s-abar}{\\bar{\\alpha}_{t}}}\\htmlClass{s-eps}{\\epsilon}, t)\\right\\|^{2}\\right]",
+			"plain": "Pick a random image, a random step t and random noise. Train the network to guess the noise from the noisy image.",
+			"symbols": ["Lsimple", "x0", "eps", "abar", "epsth"],
+			"inPaper": "The paper's training algorithm samples t uniformly from 1 to T and takes a gradient step on this squared error."
+		},
+		"abarT": {
+			"number": 5,
+			"caption": "Cumulative signal at the last step (ours)",
+			"tex": "\\htmlClass{s-abar}{\\bar{\\alpha}_{T}} = \\prod_{t=1}^{T}\\left(1-\\htmlClass{s-beta}{\\beta_{t}}\\right)",
+			"plain": "Multiply the keep factor over all T steps. A small value means almost no signal is left.",
+			"symbols": ["abar", "beta"],
+			"inPaper": "The paper uses a linear schedule from 0.0001 to 0.02 over T equal to 1000 steps. The product is our computation from that schedule."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "A new kind of generator",
-			"paragraphs": [
-				"GANs and autoregressive models produced good images but were hard to train or slow. The authors revive diffusion models and show they can match top quality."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper shows that diffusion probabilistic models can generate high quality images.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents diffusion probabilistic models, which are latent variable models inspired by ideas from nonequilibrium thermodynamics. The paper reports that its best results come from training on a weighted variational bound. The weighting is linked to denoising score matching with Langevin dynamics."
+				},
+				{
+					"type": "p",
+					"text": "On unconditional CIFAR10, the paper reports an Inception score of 9.46 and an FID of 3.17. The paper also reports good 256 by 256 results on LSUN and CelebA-HQ. The models also allow a progressive lossy decompression scheme, which the paper describes as a generalisation of autoregressive decoding."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction: why diffusion models",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Earlier generative models were strong, but diffusion models had not yet shown high sample quality.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Deep generative models such as GANs, autoregressive models, flows and VAEs had already produced striking images and audio. Energy based models and score matching had also produced images comparable to GANs. The paper asks whether a diffusion model can do the same."
+				},
+				{
+					"type": "p",
+					"text": "A {{diffusion|diffusion model}} is a parameterised {{markov|Markov chain}} trained with variational inference. It learns to reverse a process that gradually adds noise to the data until the signal is destroyed. The paper calls this process the forward or diffusion process."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of a photo that is slowly covered by static. Learning to undo one small step of static is easy. Repeating that many times turns noise into a picture."
+				},
+				{
+					"type": "p",
+					"text": "The paper makes three claims. First, diffusion models can produce high quality samples. Second, a specific parameterisation links them to denoising score matching and to annealed Langevin dynamics. Third, the models do not have competitive log likelihoods, but the codelength they assign is spent mostly on fine detail that people cannot see."
+				}
+			]
+		},
+		{
+			"id": "background",
+			"title": "Background: the two chains",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "A diffusion model has a fixed forward chain that adds noise and a learned reverse chain that removes it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The model is a {{latent|latent variable}} model. The data is x_0, and the latents x_1 to x_T have the same size as the data. The reverse process is a Markov chain starting from a standard normal prior. Each reverse step is a {{gaussian|Gaussian}} with a learned mean and a covariance."
+				},
+				{
+					"type": "p",
+					"text": "The forward process is fixed. It adds Gaussian noise at each step according to a {{schedule|variance schedule}}. The paper trains the model with the usual {{elbo|variational bound}} on negative log likelihood. The paper also notes that the forward variances could be learned, but it fixes them."
+				},
+				{
+					"type": "eq",
+					"id": "closed"
+				},
+				{
+					"type": "p",
+					"text": "A useful property is that the forward process can be sampled at any step t in closed form. Let alpha_t be one minus beta_t, and let the cumulative product be the signal fraction. Equation 1 then gives the distribution of x_t directly from x_0."
+				},
+				{
+					"type": "example",
+					"title": "Noising one pixel (ours)",
+					"steps": [
+						"Take a pixel value x_0 equal to 0.5 and the step t equal to 500.",
+						"The cumulative signal at step 500 is computed from the linear schedule in the script, and the mean of x_t is the square root of that value times 0.5.",
+						"The variance of x_t is one minus the cumulative signal, so the two numbers always add to one."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The fact that x_t can be drawn in one step is what makes training cheap. Each training step picks a random t and draws x_t directly, instead of running the whole chain. This is a form of {{reparam|reparameterisation}}, since x_t is written as a fixed function of x_0 and noise."
+				}
+			]
 		},
 		{
 			"id": "forward",
-			"title": "Destroying an image",
-			"paragraphs": [
-				"The {{forward}} adds Gaussian noise on a {{schedule}} until nothing of the image is left. The {{alphabar}} gives a closed form to reach any step directly."
-			],
-			"equation": "fwd",
-			"callout": null
+			"title": "Forward process and the fixed schedule",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The paper keeps the forward noise schedule fixed and uses a linear rise in noise over 1000 steps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper fixes the forward variances as constants. The approximate posterior therefore has no learnable parameters, so the first term of the bound is a constant during training and can be ignored. This simplifies the implementation."
+				},
+				{
+					"type": "p",
+					"text": "In the experiments, the variances rise linearly from 0.0001 at step 1 to 0.02 at step T, with T equal to 1000. The paper chose the values to be small relative to data scaled to the range minus one to one. This keeps the signal-to-noise ratio at x_T as small as possible."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The schedule is a design choice, not a law of nature. The paper's numbers are the authors' choice for images, and other data may need a different schedule."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that the last term, which compares x_T with the standard normal prior, is about 10 to the minus 5 bits per dimension. That means the final step is almost exactly the prior. The {{kl|KL divergence}} in that term is close to zero for the same reason."
+				}
+			]
 		},
 		{
 			"id": "reverse",
-			"title": "Learning to undo it",
-			"paragraphs": [
-				"A {{reverse|reverse process}} starts at pure noise and denoises step by step using a network, with weights shared across steps and a U-Net conditioned on $t$.",
-				"Training uses {{eps}}, a reweighted version of the {{elbo}}. Sampling resembles {{langevin}}."
-			],
-			"equation": "loss",
-			"callout": null
+			"title": "Reverse process and the sampler",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "The network can predict the noise instead of the mean, and this gives a sampler that looks like Langevin dynamics.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper fixes the reverse covariance to an untrained constant, sigma_t squared equal to beta_t or to the posterior variance. The paper reports that both choices gave similar results. The mean is the part the network learns."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares several ways to write the mean. The simplest is to predict the forward posterior mean. The paper then rewrites the bound in terms of the noise. This leads to a parameterisation where the network predicts the noise epsilon from x_t and t."
+				},
+				{
+					"type": "eq",
+					"id": "sample"
+				},
+				{
+					"type": "p",
+					"text": "The sampler in Equation 2 starts from pure noise and repeats this step from t equal to T down to 1. At the last step, the paper displays the mean without adding noise."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that this update resembles {{langevin|Langevin dynamics}} with the learned noise estimate acting as a gradient of the data density. The paper uses this to link the model to {{score|score matching}} over several noise scales."
+				},
+				{
+					"type": "eq",
+					"id": "weight"
+				},
+				{
+					"type": "p",
+					"text": "Equation 3 is one term of the bound written in terms of the noise prediction. The paper derives it and shows that optimising the bound is equivalent to fitting the finite-time marginal of a sampling chain that looks like Langevin dynamics. The weight depends on the noise scale at each step."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The network does not have to predict a clean image. It only has to say which static was added. Subtracting that estimate moves the image one step toward clean."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"On CIFAR-10 the model reaches an {{fid}} of 3.17 and produces sharp 256×256 samples. A drawback is slow generation, needing about a thousand network passes per image."
-			],
-			"equation": null,
-			"callout": null
+			"id": "objective",
+			"title": "Simplified training objective",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "The paper drops the per-step weight and trains with a plain mean squared error on the noise.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper found that training on a variant of the bound gives better sample quality, and it is also simpler to implement. The variant drops the weight from Equation 3, which the paper describes as a weighted variational bound. It puts less weight on the terms for very small noise."
+				},
+				{
+					"type": "eq",
+					"id": "lsimple"
+				},
+				{
+					"type": "p",
+					"text": "In Equation 4, the step t is sampled uniformly from 1 to T. The paper's training algorithm draws an image, a step and a noise vector, forms the noisy image in closed form, and takes a gradient step on the squared error. The paper reports that the unweighted version gives the best sample quality. This is a {{denoising|denoising}} task at every step."
+				},
+				{
+					"type": "example",
+					"title": "One noise prediction (ours)",
+					"steps": [
+						"Suppose the true noise value is 0.3 and the network predicts 0.1.",
+						"The error is 0.3 minus 0.1, which is 0.2.",
+						"The squared error is 0.2 squared, which is 0.04. Training averages this kind of term over random steps and images."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The simplified loss is not a true likelihood bound. The paper says so, and it reports that the true bound gives better codelengths while the simplified loss gives better samples."
+				},
+				{
+					"type": "p",
+					"text": "The paper calls this down-weighting useful. The terms with very small t train the network to remove tiny amounts of noise, which is an easy task. The reweighting lets the network focus on harder denoising tasks at larger t."
+				}
+			]
+		},
+		{
+			"id": "setup",
+			"title": "Experimental setup",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The paper uses T equal to 1000, a U-Net with group normalisation, and self-attention at one resolution.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper sets T to 1000 for all experiments. This matches the number of network evaluations used by earlier work, which makes the sampling cost comparable."
+				},
+				{
+					"type": "p",
+					"text": "The reverse process uses a {{unet|U-Net}} backbone similar to an unmasked {{pixelcnn|PixelCNN++}} with group normalisation throughout. Parameters are shared across time, and the time step is given to the network with a Transformer style sinusoidal position embedding. The paper uses self-attention at the 16 by 16 feature map resolution."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's appendix gives the full architecture details. The main text gives only the choices above, so use the appendix for exact layer sizes."
+				},
+				{
+					"type": "eq",
+					"id": "abarT"
+				},
+				{
+					"type": "p",
+					"text": "Equation 5 is our computation of the signal left at the last step, using the linear schedule. Because it is tiny, the last step carries almost no information about x_0. That is why sampling can start from a standard normal prior."
+				}
+			]
+		},
+		{
+			"id": "decoder",
+			"title": "Data scaling and the discrete decoder",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "The last reverse step is a discrete decoder, so the codelength counts whole pixel values.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper assumes image data are integers from 0 to 255 scaled linearly to the range minus one to one. This makes the network see inputs on a consistent scale, starting from the standard normal prior."
+				},
+				{
+					"type": "p",
+					"text": "To get discrete log likelihoods, the last reverse term is an independent decoder derived from a Gaussian. Each pixel value is given the probability mass of a small bin around its scaled value. The bins are half a step wide on each side, which is one over 255."
+				},
+				{
+					"type": "p",
+					"text": "The paper says this choice makes the bound a lossless codelength of discrete data. It needs no noise added to the data and no Jacobian term from the scaling. Similar discretised Gaussian decoders are used in VAEs and autoregressive models."
+				},
+				{
+					"type": "example",
+					"title": "Bin width for one pixel (ours)",
+					"steps": [
+						"A pixel has 256 possible integer values, so the scaled range from minus one to one is split into 255 gaps.",
+						"Each gap has width 2 divided by 255, which is about 0.0078.",
+						"Half of that width on each side gives a bin of about 0.0078 around each scaled value."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you implement this decoder, check that the scale of the input is the same at training and sampling time. A mismatch shifts every pixel and is easy to miss."
+				}
+			]
+		},
+		{
+			"id": "procedure",
+			"title": "Training and sampling procedures",
+			"ref": "§3.5",
+			"depth": 2,
+			"simple": "The paper gives two short algorithms: one for training and one for sampling.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The training algorithm repeats four steps until the model converges. It draws a data point, draws a random step t uniformly, draws a noise vector, and takes a gradient step on the squared error between the noise and its prediction. The paper notes that this is the simplified objective of Equation 4."
+				},
+				{
+					"type": "p",
+					"text": "The sampling algorithm starts from a draw of standard normal noise. It then loops from step T down to step 1. At each step it draws fresh noise, except at step 1 where the noise is set to zero. It applies the update of Equation 2 and returns the final mean as the sample."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The sampler has the same shape as a loop that repeatedly denoises a noisy image. The only extra part is the small fresh noise, which the paper links to Langevin dynamics."
+				},
+				{
+					"type": "p",
+					"text": "The paper's sampler uses T equal to 1000 network evaluations for one sample. This is the main cost of the method, and it is why the paper compares its step count with earlier work."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Sampling is much slower than a GAN, which needs one forward pass. Later methods reduce the number of steps, but those are later work, not results in this paper."
+				}
+			]
+		},
+		{
+			"id": "langevin",
+			"title": "Connection to score matching and Langevin dynamics",
+			"ref": "§3.6",
+			"depth": 2,
+			"simple": "The noise predictor can be read as a score estimate, which links diffusion models to earlier energy based work.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper argues that the noise predictor is closely tied to a gradient of the log density of the data at each noise scale. Predicting the noise is therefore similar to predicting the {{score|score}} of a noisy distribution."
+				},
+				{
+					"type": "p",
+					"text": "Annealed Langevin dynamics runs a sampler at a sequence of decreasing noise levels. The paper shows that its sampler has the same form as this procedure, with the learned noise estimate playing the role of the score."
+				},
+				{
+					"type": "p",
+					"text": "The paper states that the link is an equivalence of objectives for one choice of weights. It says that optimising the variational bound for this sampler is the same as fitting the marginal of a chain that resembles Langevin dynamics."
+				},
+				{
+					"type": "example",
+					"title": "Score sign check (ours)",
+					"steps": [
+						"Take a noisy value x_t and a predicted noise of 0.1, with a noise scale of 1.",
+						"A score estimate is the negative of the noise divided by the scale, which is minus 0.1 for this case.",
+						"A step against the score therefore moves x_t in the direction of the predicted noise removal."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A score points uphill in the log density. Predicting noise gives a score that points back toward the clean image, so following it removes the static."
+				}
+			]
+		},
+		{
+			"id": "appendix",
+			"title": "Appendix and extra information",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "The paper's appendix gives derivations, experiment details and extra samples.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper includes an extended derivations section, which shows how each term of the bound is computed. It also includes experimental details such as the network sizes and training settings. Those details are in the appendix, so the main text leaves some numbers out."
+				},
+				{
+					"type": "p",
+					"text": "The appendix also discusses related work at more length, and it includes many extra samples for CIFAR10, CelebA-HQ and LSUN. The paper also shows nearest neighbour images to check that the model does not copy training data."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Read the appendix's derivations before implementing the bound. The main text skips steps, and the appendix fills them in."
+				}
+			]
+		},
+		{
+			"id": "samples",
+			"title": "Sample quality on CIFAR10 and LSUN",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "The model reaches an FID of 3.17 and an Inception score of 9.46 on unconditional CIFAR10.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports an {{inception|Inception score}} of 9.46 with a standard deviation of 0.11, and an {{fid|FID}} of 3.17 against the training set. The FID computed against the test set is 5.24. The paper calls the unconditional result better than most models in the literature, including several class conditional models."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares against {{gan|GAN}} models, energy based models, score matching models and autoregressive models. The paper's own model with the fixed isotropic covariance has an Inception score of 7.67 and an FID of 13.51, so the simplified objective is the main source of the gain."
+				},
+				{
+					"type": "p",
+					"text": "On 256 by 256 LSUN, the paper shows church and bedroom samples. The paper gives an FID of 7.89 for the church samples and 4.90 for the bedroom samples. The paper notes that these are sample quality results and not likelihood results."
+				},
+				{
+					"type": "example",
+					"title": "Test and train FID gap (ours)",
+					"steps": [
+						"The paper reports a train FID of 3.17 and a test FID of 5.24.",
+						"The difference is 5.24 minus 3.17, which is 2.07.",
+						"This gap is a reminder that the FID depends on which reference set is used."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "FID and Inception score are measures of sample quality. They do not measure whether a model covers the data well, and the paper says that its likelihoods are not competitive."
+				}
+			]
+		},
+		{
+			"id": "ablation",
+			"title": "Ablation of the training objective",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "The paper shows that predicting the noise with the simplified loss gives the best sample quality.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares two ways to parameterise the mean, predicting the posterior mean or predicting the noise, and two objectives, the true bound or the simplified loss. Predicting the posterior mean works well only with the true bound, not with plain mean squared error."
+				},
+				{
+					"type": "p",
+					"text": "Predicting the noise performs about as well as predicting the mean when trained on the true bound with fixed variances. It performs much better when trained on the simplified objective. The paper also reports that learning the reverse variances is unstable and gives poorer samples."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The noise target has the same scale at every step, so a plain squared error treats every step fairly. The posterior mean target changes scale across t, which makes plain error a poor match."
+				}
+			]
+		},
+		{
+			"id": "coding",
+			"title": "Progressive coding and lossy compression",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Most of the codelength goes to fine detail, which the paper views as lossy compression.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports train and test {{nll|codelengths}} on CIFAR10. The gap between them is at most 0.03 {{bpd|bits per dimension}}, which the paper says is comparable to other likelihood models and suggests the model does not overfit."
+				},
+				{
+					"type": "p",
+					"text": "The paper treats the terms L_1 to L_T as a rate and L_0 as a distortion. Its best sample quality model has a rate of 1.78 bits per dimension and a distortion of 1.97 bits per dimension. The paper says this is a root mean squared error of 0.95 on a scale from 0 to 255."
+				},
+				{
+					"type": "p",
+					"text": "The paper then interprets the sampling process as a progressive decoder. Large steps decide coarse content first, and small steps add fine detail. The paper says this is like {{autoreg|autoregressive}} decoding along a bit ordering that is more general than usual."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Codelength numbers depend on the discrete decoder and the scaling of the data. Compare them only with other results that use the same setup."
+				}
+			]
+		},
+		{
+			"id": "interp",
+			"title": "Interpolation and other results",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "The paper also reports interpolation between samples, which the model can produce from latent noise.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports interpolation experiments in its appendix and main text. It interpolates between two latent noise vectors and decodes the path, which gives smooth changes in the images. The paper presents these as a sign of a structured latent space."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports that the model does not simply copy training images. It shows nearest neighbour visualisations in the appendix, which the paper uses to support its claim of no strong overfitting."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The paper ties diffusion models to score matching, annealed Langevin sampling and autoregressive models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper relates its work to earlier diffusion models and to denoising score matching with annealed Langevin dynamics. The paper states that its objective is closely related to that work, but its weighting and parameterisation differ."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares its progressive decoding to autoregressive models and says that diffusion decoding can use a bit ordering far more general than autoregressive decoding. It presents this as a conceptual link rather than a measured advantage."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion and broader impact",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper concludes that diffusion models can produce high quality samples with a simple training rule.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that diffusion models can generate high quality images. It credits a specific parameterisation and a simplified loss as the key ingredients. It also argues that the models are good lossy compressors."
+				},
+				{
+					"type": "p",
+					"text": "The paper includes a broader impact statement about the risks of generative image models, such as misuse and the need for care in releasing them. Read that section in the paper for the authors' full wording."
+				}
+			]
+		},
+		{
+			"id": "posterior",
+			"title": "The forward posterior and the KL terms",
+			"ref": "§3.7",
+			"depth": 2,
+			"simple": "The bound compares two Gaussians at each step, and the forward posterior gives the target for that comparison.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The bound uses {{kl|KL divergences}} to compare each reverse step with the forward posterior. The forward posterior is the distribution of x_{t-1} given both x_t and x_0. It is tractable because the chain is Gaussian at every step."
+				},
+				{
+					"type": "p",
+					"text": "The paper writes the posterior as a Gaussian with a mean that depends on x_0 and x_t, and a fixed variance. Because both sides are Gaussians, each KL term has a closed form. The paper says this avoids high variance Monte Carlo estimates."
+				},
+				{
+					"type": "p",
+					"text": "The paper then notes that the mean of the posterior can be written in terms of the noise. This is why the noise prediction is a natural target. The posterior mean and the noise carry the same information once x_t is known."
+				},
+				{
+					"type": "example",
+					"title": "Closed form KL between two steps (ours)",
+					"steps": [
+						"Suppose both Gaussians have the same variance, and their means differ by 0.2.",
+						"For two Gaussians with equal variance sigma squared, the KL is the squared mean difference divided by twice the variance.",
+						"With a variance of 1, the KL is 0.2 squared divided by 2, which is 0.02. Each term of the bound is a small number like this."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep the two KL terms and the reconstruction term separate when you debug. A bug in the mean formula shows up as a large KL at one step, which is easier to find than a single loss value."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limitations and open questions",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "The paper is honest that the models are not strong likelihood models and that sampling is slow.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper states that diffusion models do not have competitive log likelihoods compared with other likelihood based models. It says the majority of the codelength is spent on imperceptible detail, which is useful for compression but not for the likelihood metric."
+				},
+				{
+					"type": "p",
+					"text": "The paper relies on a long chain of 1000 steps, so sampling needs 1000 network evaluations. The paper treats this as a known cost of the approach and does not claim a fast sampler."
+				},
+				{
+					"type": "p",
+					"text": "The paper also leaves some design choices open, such as the fixed schedule, the choice of covariance and the decoder. It suggests that a more powerful decoder, such as a conditional autoregressive model, could be used in future work."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The results are for a fixed dataset, a fixed architecture and a fixed schedule. A new domain may need a new schedule and new tuning before the numbers transfer."
+				}
+			]
+		},
+		{
+			"id": "table",
+			"title": "Reading the CIFAR10 results table",
+			"ref": "§4.1 table",
+			"depth": 2,
+			"simple": "The table mixes conditional and unconditional models, so a student must compare rows within the same group.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The main table lists models with and without class labels. The paper places its unconditional model in the unconditional group, and compares it with other unconditional models such as NCSN and the SNGAN variants."
+				},
+				{
+					"type": "p",
+					"text": "Inception score and FID point in opposite directions. A higher Inception score is better, and a lower FID is better. The paper marks the best value in each column, which is why a bold number can sit in a different row for each column."
+				},
+				{
+					"type": "p",
+					"text": "The table also reports a codelength column for likelihood based models. The paper's diffusion row shows a bound of at most 3.75 bits per dimension, with a value in brackets. Read the bracketed value as the paper's own estimate."
+				},
+				{
+					"type": "example",
+					"title": "Comparing two unconditional rows (ours)",
+					"steps": [
+						"The paper's fixed isotropic model has an FID of 13.51, and the simplified objective model has an FID of 3.17.",
+						"The difference is 13.51 minus 3.17, which is 10.34.",
+						"Lower FID is better, so the simplified objective lowers the FID by about 10.34 points in this comparison."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Do not compare a conditional row with an unconditional row. The label information makes the conditional task easier, so the numbers are not on the same footing."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The paper trains a network to predict noise, then runs a learned reverse chain from pure noise to an image.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"A fixed forward chain adds noise over 1000 steps, and the forward distribution has a closed form.",
+						"The network predicts the noise that was added, and the training loss is a plain squared error on that noise.",
+						"The sampler removes a small amount of predicted noise at each step, and it looks like Langevin dynamics.",
+						"The paper reports an FID of 3.17 and an Inception score of 9.46 on unconditional CIFAR10.",
+						"The paper also argues that diffusion models are good lossy compressors, since most codelength goes to fine detail."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Next steps for a student: implement the forward closed form in a few lines, check that x_T is close to noise, and then train a tiny network on the simplified loss."
+				}
+			]
 		}
 	]
 }
