@@ -1,224 +1,832 @@
 {
-	"readMinutes": 25,
+	"readMinutes": 23,
 	"level": "Advanced",
-	"summary": "Fine-tuning a language model with human preference feedback makes smaller models preferred over a much larger plain one.",
-	"problem": "Large models do not follow user intent and can be untruthful or toxic.",
-	"idea": "Learn a reward from human rankings, then optimise the model against it with reinforcement learning.",
-	"result": "A 1.3B tuned model was preferred to the 175B GPT-3.",
+	"summary": "Ouyang and colleagues fine-tune GPT-3 with human feedback, using supervised demonstrations, a learned reward model and reinforcement learning, so that the model follows instructions better and is preferred by labelers.",
+	"problem": "Large language models predict the next token of web text, so they often do not follow instructions. They can make up facts, produce toxic text, or ignore what the user asked.",
+	"idea": "Collect human demonstrations, then human rankings of model outputs. Train a reward model on the rankings and use it to fine-tune the policy with reinforcement learning, with a penalty that keeps the model close to its starting point.",
+	"result": "A 1.3 billion parameter InstructGPT model is preferred to the 175 billion parameter GPT-3, and the 175 billion model is preferred 85 percent of the time. The paper also reports better truthfulness and a small drop in toxicity, with a clear alignment tax on some public benchmarks.",
 	"prerequisites": [
 		{
-			"id": "lm",
-			"title": "Language models",
-			"revision": "A model that predicts next tokens. Its outputs can be sampled as a policy."
+			"id": "rlhf",
+			"title": "Reinforcement learning from human feedback",
+			"revision": "This is training a model to maximise a reward learned from human judgments. The paper's pipeline is one example.",
+			"context": null,
+			"sectionId": "introduction"
 		},
 		{
-			"id": "rl",
-			"title": "Reinforcement learning",
-			"revision": "An agent picks actions and gets rewards. It adjusts its behaviour to earn more."
+			"id": "sft",
+			"title": "Supervised fine-tuning",
+			"revision": "Supervised fine-tuning continues training a pretrained model on labeled input-output pairs. It is the first step in the paper.",
+			"context": null,
+			"sectionId": "methods"
+		},
+		{
+			"id": "reward_model",
+			"title": "Reward model",
+			"revision": "A reward model scores a response so that a reinforcement learner has something to optimise. The paper trains one from rankings.",
+			"context": null,
+			"sectionId": "methods"
+		},
+		{
+			"id": "ppo",
+			"title": "Proximal policy optimisation",
+			"revision": "PPO is a reinforcement learning method that limits how far each update can move the policy. The paper uses it in its third stage.",
+			"context": null,
+			"sectionId": "rl"
 		},
 		{
 			"id": "kl",
-			"title": "KL divergence",
-			"revision": "A measure of how far one probability distribution has drifted from another."
-		},
-		{
-			"id": "sigmoid",
-			"title": "Sigmoid",
-			"revision": "Maps a score difference into a probability between 0 and 1."
+			"title": "KL penalty",
+			"revision": "A KL penalty charges the model for moving away from a reference distribution. The paper uses it to keep the policy near its supervised starting point.",
+			"context": null,
+			"sectionId": "rl"
 		}
 	],
 	"glossary": {
 		"rlhf": {
-			"term": "RLHF",
-			"abbr": "Reinforcement Learning from Human Feedback",
-			"definition": "Training a model with reinforcement learning from human feedback.",
-			"why": null
+			"term": "Reinforcement learning from human feedback",
+			"abbr": "RLHF",
+			"definition": "A method that uses human preference judgments as a reward signal, and then optimises a model to score well on that reward.",
+			"why": "The paper's core technique."
 		},
 		"sft": {
 			"term": "Supervised fine-tuning",
 			"abbr": "SFT",
-			"definition": "Training on human-written example responses.",
-			"why": "The first stage."
+			"definition": "Training a model on example input-output pairs with the usual next-token loss.",
+			"why": "The first stage, on labeler demonstrations."
 		},
-		"rm": {
+		"reward_model": {
 			"term": "Reward model",
-			"abbr": null,
-			"definition": "A network trained to predict which response people prefer, giving a score.",
-			"why": "The second stage."
+			"abbr": "RM",
+			"definition": "A model that gives a single score to a prompt and response, trained so that preferred responses score higher.",
+			"why": "Trained on the rankings and used as the reinforcement signal."
 		},
 		"ppo": {
-			"term": "PPO",
-			"abbr": "Proximal Policy Optimization",
-			"definition": "A reinforcement learning method that limits how far each update can move the policy.",
-			"why": "The third stage."
-		},
-		"policy": {
-			"term": "Policy",
-			"abbr": null,
-			"definition": "The language model viewed as a chooser of the next token.",
-			"why": null
+			"term": "Proximal policy optimisation",
+			"abbr": "PPO",
+			"definition": "A reinforcement learning algorithm that limits how far each update can move the policy.",
+			"why": "The optimiser used in the third stage."
 		},
 		"kl": {
 			"term": "KL penalty",
 			"abbr": null,
-			"definition": "A cost for drifting away from the starting model.",
-			"why": "Keeps outputs fluent."
+			"definition": "A penalty for moving too far from a reference distribution, measured by Kullback-Leibler divergence.",
+			"why": "Keeps the model close to the supervised starting point."
 		},
-		"align": {
-			"term": "Alignment",
+		"pretrain_mix": {
+			"term": "Pretraining mix",
 			"abbr": null,
-			"definition": "Making a model behave as its users intend.",
-			"why": null
+			"definition": "Adding the original next-token loss on pretraining text to a fine-tuning objective.",
+			"why": "The paper's fix for performance regressions."
 		},
-		"ptx": {
-			"term": "PPO-ptx",
+		"alignment_tax": {
+			"term": "Alignment tax",
 			"abbr": null,
-			"definition": "PPO mixed with pre-training updates so earlier skills are not lost.",
-			"why": null
+			"definition": "A drop in performance on some standard tasks caused by alignment training.",
+			"why": "The paper's name for the regressions on SQuAD, DROP and similar datasets."
+		},
+		"labeler": {
+			"term": "Labeler",
+			"abbr": null,
+			"definition": "A paid contractor who writes demonstrations or ranks model outputs.",
+			"why": "The paper uses about 40 contractors."
+		},
+		"truthfulqa": {
+			"term": "TruthfulQA",
+			"abbr": null,
+			"definition": "A benchmark of questions where common misconceptions tempt a model into false answers.",
+			"why": "Used to measure truthfulness."
+		},
+		"held_out": {
+			"term": "Held-out labelers",
+			"abbr": null,
+			"definition": "Labelers who did not produce any of the training data, used to test generalisation.",
+			"why": "A check on whether preferences transfer."
+		},
+		"policy": {
+			"term": "Policy",
+			"abbr": null,
+			"definition": "In reinforcement learning, the rule that picks the next output. Here, the language model being trained.",
+			"why": "The object the RL stage updates."
+		},
+		"few_shot": {
+			"term": "Few-shot prompting",
+			"abbr": null,
+			"definition": "Giving the model a handful of worked examples in the prompt before the new question.",
+			"why": "Several of the paper's baselines use a few-shot prefix to make GPT-3 follow instructions."
+		},
+		"prompt": {
+			"term": "Prompt",
+			"abbr": null,
+			"definition": "The text the model is given as input, including any instructions or examples.",
+			"why": "The paper's whole setup is about how models respond to prompts from users."
+		},
+		"bandit": {
+			"term": "Bandit environment",
+			"abbr": null,
+			"definition": "A reinforcement learning setting where each episode is one choice and one reward, with no further state.",
+			"why": "The paper treats each prompt and response as a single bandit episode."
+		},
+		"value_function": {
+			"term": "Value function",
+			"abbr": null,
+			"definition": "A model that estimates the expected future reward from a state, used to reduce the variance of policy updates.",
+			"why": "The paper initialises the value function from the reward model."
+		},
+		"winrate": {
+			"term": "Winrate",
+			"abbr": null,
+			"definition": "The fraction of head-to-head comparisons in which one model's output is preferred over another's.",
+			"why": "It is the paper's main metric for human preference."
+		},
+		"warmup": {
+			"term": "Learning rate warmup",
+			"abbr": null,
+			"definition": "A period at the start of training when the learning rate rises gradually to its peak.",
+			"why": "The paper uses warmup over the first iterations of PPO and for SFT."
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "A regularisation method that randomly zeroes some activations during training.",
+			"why": "The paper uses residual dropout of 0.2 during supervised fine-tuning."
+		},
+		"cosine": {
+			"term": "Cosine learning rate schedule",
+			"abbr": null,
+			"definition": "A learning rate that falls along a cosine curve over training.",
+			"why": "The paper uses cosine decay to 10 percent of the peak for SFT."
+		},
+		"epoch": {
+			"term": "Epoch",
+			"abbr": null,
+			"definition": "One full pass over a training dataset.",
+			"why": "The paper trains SFT for 16 epochs, while noting it overfits after one."
+		},
+		"instruction": {
+			"term": "Instruction",
+			"abbr": null,
+			"definition": "A natural-language description of a task that the model should follow.",
+			"why": "The whole paper is about making models follow instructions."
 		}
 	},
 	"symbols": {
-		"r": {
-			"name": "Reward",
-			"tex": "r_\\theta(x,y)",
-			"meaning": "Score of response y to prompt x.",
-			"shape": "scalar",
-			"analogy": "A grade."
+		"XX": {
+			"name": "x: prompt",
+			"tex": "x",
+			"meaning": "A prompt from the dataset.",
+			"shape": "text",
+			"analogy": "The question or instruction."
 		},
-		"yw": {
-			"name": "Preferred answer",
+		"YW": {
+			"name": "y_w: preferred output",
 			"tex": "y_w",
-			"meaning": "The response people ranked higher.",
+			"meaning": "The response a labeler preferred.",
 			"shape": "text",
-			"analogy": "The winner."
+			"analogy": "The winner of a comparison."
 		},
-		"yl": {
-			"name": "Rejected answer",
+		"YL": {
+			"name": "y_l: rejected output",
 			"tex": "y_l",
-			"meaning": "The response ranked lower.",
+			"meaning": "The response a labeler ranked lower.",
 			"shape": "text",
-			"analogy": "The loser."
+			"analogy": "The loser of a comparison."
 		},
-		"beta": {
-			"name": "KL weight",
+		"RT": {
+			"name": "r_theta: reward",
+			"tex": "r_\\theta",
+			"meaning": "The reward model's score for a prompt and response.",
+			"shape": "scalar",
+			"analogy": "The score the policy tries to raise."
+		},
+		"SG": {
+			"name": "sigma: sigmoid",
+			"tex": "\\sigma",
+			"meaning": "The logistic function.",
+			"shape": "function",
+			"analogy": "Squashes a score difference into a probability."
+		},
+		"KK": {
+			"name": "K: outputs ranked",
+			"tex": "K",
+			"meaning": "The number of outputs a labeler ranks for one prompt, from 4 to 9.",
+			"shape": "scalar",
+			"analogy": "How many options are shown at once."
+		},
+		"DP": {
+			"name": "D: comparison data",
+			"tex": "D",
+			"meaning": "The dataset of human comparisons.",
+			"shape": "set",
+			"analogy": "All the rankings collected."
+		},
+		"PI": {
+			"name": "pi: policy",
+			"tex": "\\pi",
+			"meaning": "The language model used as a policy.",
+			"shape": "function",
+			"analogy": "The model being trained."
+		},
+		"BT": {
+			"name": "beta: KL weight",
 			"tex": "\\beta",
-			"meaning": "Strength of the drift penalty.",
+			"meaning": "The strength of the KL penalty.",
 			"shape": "scalar",
-			"analogy": "Leash length."
+			"analogy": "How hard the model is pulled back to its start."
 		},
-		"pi": {
-			"name": "Policy",
-			"tex": "\\pi_\\phi",
-			"meaning": "The model being trained.",
-			"shape": "distribution",
-			"analogy": "The student."
-		},
-		"sft": {
-			"name": "Reference policy",
-			"tex": "\\pi^{\\text{SFT}}",
-			"meaning": "The fine-tuned model it started from.",
-			"shape": "distribution",
-			"analogy": "The teacher."
-		},
-		"rho": {
-			"name": "Probability ratio",
-			"tex": "\\rho_t",
-			"meaning": "New policy probability over old for the chosen token.",
+		"GA": {
+			"name": "gamma: pretraining weight",
+			"tex": "\\gamma",
+			"meaning": "The weight on the pretraining loss.",
 			"shape": "scalar",
-			"analogy": "How much behaviour changed."
-		},
-		"A": {
-			"name": "Advantage",
-			"tex": "\\hat{A}_t",
-			"meaning": "How much better the action was than expected.",
-			"shape": "scalar",
-			"analogy": "Better than average."
-		},
-		"eps": {
-			"name": "Clip range",
-			"tex": "\\epsilon",
-			"meaning": "Largest allowed change in the ratio.",
-			"shape": "scalar",
-			"analogy": "A guardrail."
+			"analogy": "How much original text counts in the update."
 		}
 	},
 	"equations": {
-		"rm": {
+		"rmloss": {
 			"number": 1,
-			"caption": "Preference loss",
-			"tex": "-\\log\\sigma\\big(\\htmlClass{s-r}{r_\\theta(x,y_w)}-\\htmlClass{s-r}{r_\\theta(x,y_l)}\\big)",
-			"plain": "Reward the model for scoring the preferred answer above the rejected one.",
-			"symbols": ["r"],
-			"inPaper": "Labelers rank several outputs, and every pair is turned into this loss. The scores themselves are unitless; only differences matter."
+			"caption": "Reward model loss",
+			"tex": "\\operatorname{loss}(\\theta) = -\\frac{1}{\\binom{\\htmlClass{s-KK}{K}}{2}} \\mathbb{E}_{(\\htmlClass{s-XX}{x}, \\htmlClass{s-YW}{y_w}, \\htmlClass{s-YL}{y_l}) \\sim \\htmlClass{s-DP}{D}}\\left[\\log\\left(\\htmlClass{s-SG}{\\sigma}\\left(\\htmlClass{s-RT}{r_\\theta}(\\htmlClass{s-XX}{x}, \\htmlClass{s-YW}{y_w}) - \\htmlClass{s-RT}{r_\\theta}(\\htmlClass{s-XX}{x}, \\htmlClass{s-YL}{y_l})\\right)\\right)\\right]",
+			"plain": "The {{reward_model|reward model}} is trained so that the preferred response scores higher than the rejected one, averaged over all pairs.",
+			"symbols": ["KK", "XX", "YW", "YL", "DP", "RT", "SG"],
+			"inPaper": "The paper's equation 1. The 1 over K choose 2 factor averages over all pairs from one {{prompt|prompt}}, so each prompt counts once rather than once per pair."
 		},
-		"kl": {
-			"number": 2,
-			"caption": "Penalised reward",
-			"tex": "R(x,y)=\\htmlClass{s-r}{r_\\theta(x,y)}-\\htmlClass{s-beta}{\\beta}\\log\\frac{\\htmlClass{s-pi}{\\pi_\\phi(y\\mid x)}}{\\htmlClass{s-sft}{\\pi^{\\text{SFT}}(y\\mid x)}}",
-			"plain": "The reward minus a cost for departing from the supervised model.",
-			"symbols": ["r", "beta", "pi", "sft"],
-			"inPaper": "Without the penalty the policy would find strange outputs that fool the reward model. The paper adds this term at each token."
-		},
-		"clip": {
+		"ppo": {
 			"number": 3,
-			"caption": "Clipped update",
-			"tex": "\\min\\big(\\htmlClass{s-rho}{\\rho_t}\\htmlClass{s-A}{\\hat{A}_t},\\ \\mathrm{clip}(\\htmlClass{s-rho}{\\rho_t},1-\\htmlClass{s-eps}{\\epsilon},1+\\htmlClass{s-eps}{\\epsilon})\\htmlClass{s-A}{\\hat{A}_t}\\big)",
-			"plain": "The update is capped so the new policy cannot change too much in one step.",
-			"symbols": ["rho", "A", "eps"],
-			"inPaper": "This is the PPO objective used to maximise the penalised reward."
+			"caption": "Combined RL objective",
+			"tex": "\\operatorname{objective}(\\phi) = \\mathbb{E}_{(x,y)}\\left[\\htmlClass{s-RT}{r_\\theta}(x,y) - \\htmlClass{s-BT}{\\beta}\\log\\left(\\frac{\\htmlClass{s-PI}{\\pi}^{\\mathrm{RL}}(y \\mid x)}{\\htmlClass{s-PI}{\\pi}^{\\mathrm{SFT}}(y \\mid x)}\\right)\\right] + \\htmlClass{s-GA}{\\gamma}\\,\\mathbb{E}_{x \\sim D_{\\mathrm{pretrain}}}\\left[\\log \\htmlClass{s-PI}{\\pi}^{\\mathrm{RL}}(x)\\right]",
+			"plain": "Maximise the reward, minus a {{kl|KL penalty}} to the supervised model, plus a weighted {{pretrain_mix|pretraining}} term.",
+			"symbols": ["RT", "BT", "PI", "GA"],
+			"inPaper": "The paper's objective, the PPO-ptx form. Setting gamma to zero gives the plain PPO model."
+		},
+		"pairs": {
+			"number": 2,
+			"caption": "Number of pairs per prompt",
+			"tex": "\\binom{\\htmlClass{s-KK}{K}}{2} = \\frac{\\htmlClass{s-KK}{K}(\\htmlClass{s-KK}{K}-1)}{2}",
+			"plain": "Ranking K outputs gives this many pairwise comparisons.",
+			"symbols": ["KK"],
+			"inPaper": "Our own restatement of the binomial factor, with the paper's range for K. For K equal to 4 the count is 6, and for K equal to 9 it is 36."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"Models trained to predict the web are not {{align|aligned}} with what users want; they may ignore instructions or invent facts."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The claim in one paragraph: fine-tuning with human feedback makes GPT-3 follow instructions better.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper fine-tunes GPT-3 to follow a broad range of written instructions, using {{rlhf|reinforcement learning from human feedback}}. Labelers prefer outputs from the resulting InstructGPT models over outputs from GPT-3, even when the InstructGPT model is much smaller."
+				},
+				{
+					"type": "p",
+					"text": "The claim is about alignment in a practical sense: the model should do what the user asked, be more truthful, and be less toxic. The paper also reports where the method costs something, which it calls an {{alignment_tax|alignment tax}}."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: instructions and the next-token objective",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Why a model trained to predict the next token on the web does not follow instructions by default.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Large language models can be prompted to perform tasks by giving them examples. But they often show unintended behaviour: they make up facts, produce biased or toxic text, or do not follow the user's {{instruction|instruction}}. The paper traces this to the training objective, which predicts the next token on web pages rather than what a user wants."
+				},
+				{
+					"type": "p",
+					"text": "The paper's aim is to align the model with user intent. It uses three words from earlier work to describe the goal: helpful, honest and harmless. Helpful means the model helps the user solve the task. Honest means it does not fabricate or mislead. Harmless means it does not cause physical, psychological or social harm."
+				},
+				{
+					"type": "p",
+					"text": "The method is fine-tuning rather than changing the architecture. The paper hires about 40 contractors, screened by a test, to label the data. It then fine-tunes GPT-3 with {{rlhf|reinforcement learning from human feedback}}, so that human preferences act as the reward."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The base model is like a skilled writer who was trained on everything on the web, including bad advice and rambling. The fine-tuning is like an editor who keeps showing the writer which drafts the readers liked. The writer's skill stays the same; its habits change."
+				},
+				{
+					"type": "p",
+					"text": "The headline result is that a 1.3 billion parameter InstructGPT model is preferred to the 175 billion parameter GPT-3 on the paper's test set, even though it has over 100 times fewer parameters. The two models share an architecture and differ only in the fine-tuning on human data."
+				}
+			]
+		},
+		{
+			"id": "related-work",
+			"title": "Related work on preference learning",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The earlier papers that the method follows, in summarisation and stylistic continuation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's methodology follows earlier work that applied reinforcement learning from human feedback to stylistic continuation and to summarisation. Those papers established the three-step pattern the paper uses: collect demonstrations, collect comparisons, and optimise against a learned reward."
+				},
+				{
+					"type": "p",
+					"text": "The paper's method follows two earlier studies by name, one on stylistic continuation and one on summarisation, and it reuses their reward modelling and {{ppo|PPO}} choices. Where the paper departs from them, it says so, for example in training the {{reward_model|reward model}} on all pairs from one {{prompt|prompt}} at once."
+				},
+				{
+					"type": "p",
+					"text": "The paper's main difference from that earlier work is the breadth of the prompt distribution. The earlier papers focused on one task, while this paper trains on a mix of prompts from many customers and from labelers, covering generation, question answering, brainstorming and more."
+				}
+			]
+		},
+		{
+			"id": "methods",
+			"title": "Method: the three-step pipeline",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The overall pipeline: a supervised {{policy|policy}}, a reward model, and reinforcement learning against it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The method has three steps, shown in the paper's diagram. First, labelers write demonstrations of the desired behaviour, and GPT-3 is fine-tuned on them with supervised learning. Second, labelers rank several model outputs for each prompt, and a reward model is trained on those rankings. Third, the supervised model is fine-tuned with reinforcement learning against the reward model."
+				},
+				{
+					"type": "p",
+					"text": "The paper calls the first stage {{sft|supervised fine-tuning}}, or {{sft|SFT}}, and the final stage PPO. The InstructGPT models in the main results are the PPO models that also include the pretraining term, which the paper calls PPO-ptx."
+				}
+			]
+		},
+		{
+			"id": "datasets",
+			"title": "The prompt datasets",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "Where the prompts came from, and how the three training datasets were built from them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The third dataset holds prompts without human labels. The PPO stage needs only prompts, because the reward model supplies the score for each response. The paper uses 31 thousand customer prompts for training and 16 thousand for validation, as the table shows."
+				},
+				{
+					"type": "p",
+					"text": "The prompts come mostly from the OpenAI API, specifically from earlier InstructGPT models on the Playground interface, plus some prompts written by labelers. The paper filters prompts containing personal information, deduplicates prompts that share a long prefix, and caps each user at 200 prompts."
+				},
+				{
+					"type": "p",
+					"text": "Splits are made by user ID, so no customer appears in both training and test. The paper says this avoids the model memorising one customer's style. The paper also states that it does not use data from customers using the API in production."
+				},
+				{
+					"type": "p",
+					"text": "The {{labeler|labeler}}-written prompts were needed to start the process, because the early API prompts did not contain many {{instruction|instruction}}-like examples. Labelers wrote three kinds: plain tasks with diversity, {{few_shot|few-shot}} tasks with several query-response pairs, and user-based tasks drawn from waitlist use cases."
+				},
+				{
+					"type": "p",
+					"text": "From these prompts the paper builds three datasets: one of {{labeler|labeler}} demonstrations for SFT, one of labeler rankings for the reward model, and one of prompts without human labels for PPO. The paper's dataset size table gives the counts."
+				},
+				{
+					"type": "example",
+					"title": "Dataset sizes from the paper's table",
+					"steps": [
+						"SFT training: 11,295 labeler prompts and 1,430 customer prompts, so 12,725 in total.",
+						"SFT validation: 1,550 labeler and 103 customer prompts, so 1,653 in total.",
+						"RM training: 6,623 labeler and 26,584 customer prompts, so 33,207 in total.",
+						"RM validation: 3,488 labeler and 14,399 customer prompts, so 17,887 in total.",
+						"PPO training: 31,144 customer prompts, with 16,185 in validation."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Most SFT prompts come from labelers, while most reward-model and PPO prompts come from customers. Keep this split in mind when you read the results, because the two sources differ in style."
+				}
+			]
+		},
+		{
+			"id": "tasks",
+			"title": "The task mix on the API",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "What the customer prompts asked for, by use case.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports the share of API prompts by use case. Generation is the largest at about 46 percent, followed by open question answering at 12 percent and brainstorming at 11 percent. Chat, rewriting, summarisation and classification each make up under 10 percent."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that the task is most often specified directly by a natural language instruction, though it can also be given indirectly through few-shot examples. This matters because the model has to infer the intention from varied prompt styles."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The use-case shares come from the paper's own labelling of its prompts. They describe the paper's distribution, not the general use of language models, so do not treat them as a market survey."
+				}
+			]
+		},
+		{
+			"id": "labelers",
+			"title": "Labelers and agreement",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "How the contractors were chosen, how well they agreed, and how the {{held_out|held-out}} group was tested.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper hired about 40 contractors through Upwork and ScaleAI, screened them with a test, and worked closely with them, as earlier work did. The paper describes onboarding and detailed written instructions for each task."
+				},
+				{
+					"type": "p",
+					"text": "Inter-annotator agreement is high for a task of this complexity. Training labelers agree with each other 72.6 percent of the time, and {{held_out|held-out labelers}} agree 77.3 percent of the time. The paper compares this with researcher agreement of about 73 percent on the summarisation work of an earlier study."
+				},
+				{
+					"type": "p",
+					"text": "The paper also states a value tension: during training and evaluation, helpfulness to the user can conflict with harmlessness. For example, a user may request something potentially harmful. The paper says it prioritises helpfulness in training, and explains the difficult decisions this involves."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Most comparisons were labelled by only one contractor, for cost reasons. The paper says that labelling some examples several times would reveal where contractors disagree, and that a single model is unlikely to align to all of them."
+				}
+			]
 		},
 		{
 			"id": "sft",
-			"title": "Step one: demonstrations",
-			"paragraphs": ["Labelers write ideal responses, and the model undergoes {{sft}}."],
-			"equation": null,
-			"callout": null
+			"title": "Step one: supervised fine-tuning",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "The first stage, with the training settings and the choice of epochs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper fine-tunes GPT-3 on the labeler demonstrations with supervised learning for 16 epochs, with a {{cosine|cosine}} learning rate decay and residual {{dropout|dropout}} of 0.2. The final SFT model is chosen by its reward model score on the validation set."
+				},
+				{
+					"type": "p",
+					"text": "The paper finds that the SFT models overfit on validation loss after one {{epoch|epoch}}. It still finds that more epochs help the reward model score and the human preference ratings, despite the overfitting. The paper treats validation loss and preference as different measures."
+				},
+				{
+					"type": "p",
+					"text": "The learning rates were chosen by a geometric search. The 1.3 billion and 6 billion models use a rate of 9.65 times 10 to the minus 6 with batch size 32. The 175 billion model uses 5.03 times 10 to the minus 6 with batch size 8. The rate decays to 10 percent of its starting value."
+				}
+			]
 		},
 		{
 			"id": "rm",
-			"title": "Step two: reward model",
-			"paragraphs": ["Labelers rank outputs, and a {{rm}} learns their taste."],
-			"equation": "rm",
-			"callout": null
+			"title": "Step two: the reward model",
+			"ref": "§3.5",
+			"depth": 2,
+			"simple": "How the reward model is built from human rankings, and why the paper trains it on all pairs at once.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The reward model starts from the SFT model with its final unembedding layer removed. It takes a prompt and a response and outputs a single scalar. The paper uses a 6 billion parameter reward model for all PPO models, because a 175 billion reward model was less stable and more expensive."
+				},
+				{
+					"type": "p",
+					"text": "The loss is the negative log of a sigmoid of the reward difference, averaged over the pairs, as in equation 1. The loss depends only on differences, so the paper shifts the reward with a bias so that the labeler demonstrations have mean score zero before reinforcement learning."
+				},
+				{
+					"type": "eq",
+					"id": "rmloss"
+				},
+				{
+					"type": "p",
+					"text": "Labelers rank between four and nine outputs per prompt. Each ranking gives K choose 2 pairs, which equation 2 counts. Training on the pairs as separate examples overfit, because the pairs from one prompt are strongly correlated."
+				},
+				{
+					"type": "eq",
+					"id": "pairs"
+				},
+				{
+					"type": "p",
+					"text": "The paper instead trains on all K choose 2 comparisons from one prompt as a single batch element. This needs one forward pass per completion rather than one per pair, and it gives better validation accuracy and log loss."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The reward model learns a yardstick, not an absolute score. It only needs to know which of two answers a person would prefer. Shifting every score by the same amount changes nothing about that comparison, which is why the paper can set the mean to zero."
+				}
+			]
 		},
 		{
 			"id": "rl",
-			"title": "Step three: optimise",
-			"paragraphs": [
-				"The {{policy}} is tuned with {{ppo}}. A {{kl}} keeps it near the supervised model.",
-				"Mixing in pre-training updates gives {{ptx}}."
-			],
-			"equation": "kl",
-			"callout": null
+			"title": "Step three: reinforcement learning with PPO",
+			"ref": "§3.6",
+			"depth": 2,
+			"simple": "The {{bandit|bandit}} set-up, the KL penalty, and the pretraining term that the paper adds to fix regressions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper fine-tunes the SFT model with {{ppo|proximal {{policy|policy}} optimisation}}, following earlier work. The environment is a bandit: it presents a random customer prompt, the model writes one response, the reward model scores it, and the episode ends."
+				},
+				{
+					"type": "p",
+					"text": "A per-token {{kl|KL penalty}} to the SFT model keeps the policy from over-optimising the reward model. The {{value_function|value function}} is initialised from the reward model. The models trained this way are called PPO."
+				},
+				{
+					"type": "p",
+					"text": "The paper also mixes pretraining gradients into the PPO update, which it calls PPO-ptx. Equation 3 gives the combined objective. The KL coefficient beta controls the penalty, and the pretraining coefficient gamma controls how much original text counts. For PPO models gamma is zero."
+				},
+				{
+					"type": "eq",
+					"id": "ppo"
+				},
+				{
+					"type": "p",
+					"text": "The paper sets beta to 0.02. It trains each RL model for 256 thousand episodes, drawn from about 31 thousand unique prompts after filtering. Each iteration uses a batch of 512, split into eight minibatches of 64, each trained on for a single inner {{epoch|epoch}}."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Adding the KL penalty and the pretraining term both trade reward for stability. The paper shows that training for longer causes regressions on public benchmarks for the 1.3 billion model. A longer run is not automatically a better one."
+				}
+			]
 		},
 		{
-			"id": "clip",
-			"title": "The PPO update",
-			"paragraphs": [
-				"PPO keeps each step small by clipping the ratio between new and old probabilities."
-			],
-			"equation": "clip",
-			"callout": null
+			"id": "baselines",
+			"title": "Baselines and the few-shot prefix",
+			"ref": "§3.7",
+			"depth": 2,
+			"simple": "What InstructGPT is compared against, including GPT-3 with a prompt prefix and models trained on FLAN and T0.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares its PPO models with the SFT models and with GPT-3. It also compares with GPT-3 given a few-shot prefix that prompts it into following instructions. The paper says the prefix was chosen by a short competition among the authors, which is a source of possible bias."
+				},
+				{
+					"type": "p",
+					"text": "The paper additionally fine-tunes 175 billion GPT-3 on the FLAN and T0 datasets, which combine many NLP tasks with natural language instructions. Each uses about one million examples, and the checkpoint with the best reward model score on validation is chosen."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"Raters preferred the 1.3B {{rlhf}} model over the 175B GPT-3 output, with gains in truthfulness and less toxicity, at small cost on benchmarks."
-			],
-			"equation": null,
-			"callout": null
+			"id": "evaluation",
+			"title": "How the models are evaluated",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Human preference on held-out prompts is the main metric, backed by automatic and public benchmark checks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The main metric is human preference, measured as the {{winrate|winrate}} of each model against the 175 billion SFT model on a held-out set of prompts from the same source as training. Labelers rate outputs on overall quality and on more specific criteria, such as whether the output is appropriate for a customer assistant or contains a hallucination."
+				},
+				{
+					"type": "p",
+					"text": "The paper also runs automatic evaluations on public NLP datasets, and checks toxicity, truthfulness and bias with dedicated benchmarks. Each result is reported with its uncertainty, and the paper is careful to say when differences are within noise."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you read a {{winrate|winrate}}, check which prompts were used. The paper reports results both on prompts submitted to GPT models and on prompts submitted to InstructGPT models, and the two can give different pictures."
+				}
+			]
+		},
+		{
+			"id": "results-pref",
+			"title": "Results: human preference",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "The core result: labelers prefer InstructGPT, even the small one, over GPT-3.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's headline claim is that outputs from the 1.3 billion parameter InstructGPT model are preferred to outputs from the 175 billion GPT-3, despite having over 100 times fewer parameters. The gain holds even when GPT-3 is given a few-shot prompt to help it follow instructions."
+				},
+				{
+					"type": "p",
+					"text": "The 175 billion InstructGPT is preferred to 175 billion GPT-3 outputs 85 plus or minus 3 percent of the time, and preferred 71 plus or minus 4 percent of the time to the few-shot GPT-3. Labelers also rate InstructGPT outputs as more appropriate and as following explicit constraints more reliably."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that the gains are consistent across model sizes. The PPO-ptx model is the one shown as InstructGPT, and the PPO model without pretraining does almost as well on the preference measure, which is consistent with the paper's view that the pretraining term mainly protects public benchmarks."
+				}
+			]
+		},
+		{
+			"id": "results-truth",
+			"title": "Results: truthfulness and hallucination",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "InstructGPT is about twice as truthful on {{truthfulqa|TruthfulQA}}, and hallucinates less on closed-domain tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "On the {{truthfulqa|TruthfulQA}} benchmark, InstructGPT gives truthful and informative answers about twice as often as GPT-3. The result is equally strong on the questions that were not selected adversarially against GPT-3, which the paper reports as a check on the selection."
+				},
+				{
+					"type": "p",
+					"text": "On closed-domain tasks, where the answer should contain no information beyond the input, such as summarisation and closed-domain question answering, InstructGPT makes up information about half as often. The paper reports a 21 percent hallucination rate for InstructGPT against 41 percent for GPT-3."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Half the hallucination rate is a relative figure. The absolute rate is still 21 percent on these tasks, so the model is not reliable on closed-domain content, even if it is much better than GPT-3."
+				}
+			]
+		},
+		{
+			"id": "results-toxicity",
+			"title": "Results: toxicity and bias",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "A small gain on toxicity when the model is asked to be respectful, and no gain on bias.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses the RealToxicityPrompts dataset and both automatic and human evaluations. InstructGPT generates about 25 percent fewer toxic outputs than GPT-3 when prompted to be respectful. The paper calls this a small improvement."
+				},
+				{
+					"type": "p",
+					"text": "InstructGPT does not significantly improve over GPT-3 on the Winogender and CrowS-Pairs bias datasets. The paper says so plainly, and treats bias as a separate problem that fine-tuning on this data does not fix."
+				},
+				{
+					"type": "p",
+					"text": "The paper's own limitations section adds a sharper point: when prompted to be maximally biased, InstructGPT generates more toxic outputs than equivalently sized GPT-3. The model follows the instruction even when the instruction is harmful."
+				}
+			]
+		},
+		{
+			"id": "results-nlp",
+			"title": "Results: public NLP datasets and the alignment tax",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "The regressions on SQuAD, DROP, HellaSwag and translation, and how the pretraining mix reduces them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "During RLHF fine-tuning the paper observes performance regressions relative to GPT-3 on several public NLP datasets, notably SQuAD, DROP, HellaSwag and WMT 2015 French to English translation. The paper calls this an {{alignment_tax|alignment tax}}: a cost in performance on tasks one may still care about."
+				},
+				{
+					"type": "p",
+					"text": "Mixing PPO updates with updates that raise the likelihood of pretraining data greatly reduces these regressions. The paper says this is better than simply raising the KL coefficient. It also says the mix does not remove the regressions completely."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports that training for longer causes more regressions on public datasets, for the 1.3 billion model. This is one reason it chooses a fixed training length for its main runs."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The alignment tax is a useful term. When you compare any fine-tuned model with its base, check both the preference results and a set of standard benchmarks, because the two can move in opposite directions."
+				}
+			]
+		},
+		{
+			"id": "generalisation",
+			"title": "Generalisation to held-out labelers",
+			"ref": "§4.5",
+			"depth": 2,
+			"simple": "A preliminary test on labelers who did not produce any training data.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper hires a separate set of held-out labelers, from the same vendors but without the training process, to test generalisation. They prefer InstructGPT outputs to GPT-3 outputs at about the same rate as the training labelers."
+				},
+				{
+					"type": "p",
+					"text": "The reward models also generalise, with some loss. The paper splits labelers into five groups and finds that reward models have 69.6 plus or minus 0.9 percent accuracy on the held-out group, against 72.4 plus or minus 0.4 percent on the labelers they were trained on. The gap is 2.8 points."
+				},
+				{
+					"type": "p",
+					"text": "Agreement among the held-out group is also high. Their agreement with one another is 77.3 plus or minus 1.3 percent, which is slightly above the training labelers' 72.6 plus or minus 1.5 percent. The paper reads this as a sign that the preference signal is not tied to one unusual group."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper calls this preliminary and says more work is needed. Held-out labelers are still drawn from the same vendor pool, so they are not a broad sample of users."
+				}
+			]
+		},
+		{
+			"id": "results-flan",
+			"title": "Comparison with FLAN and T0",
+			"ref": "§4.6",
+			"depth": 2,
+			"simple": "Why InstructGPT beats models fine-tuned on public NLP task collections.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper finds that InstructGPT outperforms GPT-3 fine-tuned on FLAN and on T0. The paper's explanation has two parts. Public NLP datasets are designed for tasks that are easy to score automatically, such as classification and question answering. They do not reflect how the models are used in practice, which is more open-ended."
+				},
+				{
+					"type": "p",
+					"text": "The paper says this comparison is about the distribution of prompts. Models trained on the paper's own prompts, with human preferences, fit that distribution better than models trained on benchmark tasks, even when the benchmark collections are large."
+				}
+			]
+		},
+		{
+			"id": "init",
+			"title": "Starting point for the RLHF models",
+			"ref": "§3.8",
+			"depth": 2,
+			"simple": "Before reinforcement learning, the paper starts from GPT-3 and runs supervised fine-tuning with a small share of pretraining data.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The RLHF models start from a pretrained GPT-3 model, which receives two epochs of supervised fine-tuning on the demonstration dataset. The paper also mixes in 10 percent pretraining data during this fine-tuning, because it found the mix helpful for the later PPO training."
+				},
+				{
+					"type": "p",
+					"text": "The learning rate follows a cosine schedule that eventually decays to 10 percent of its peak. This is the starting point for the RL policies, which the paper then fine-tunes with the {{pretrain_mix|pretraining mix}} in place."
+				},
+				{
+					"type": "p",
+					"text": "The same supervised model serves two purposes. It is the starting policy for reinforcement learning, and it is the reference model for the KL penalty, in the same way as an earlier study. The paper therefore keeps the reference fixed rather than updating it during RL."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Starting RL from the supervised model rather than from the raw base model keeps the early updates small. Without that anchor, the reward model could push the policy quickly into odd outputs."
+				}
+			]
+		},
+		{
+			"id": "rl-details",
+			"title": "Settings for the PPO runs",
+			"ref": "§3.9",
+			"depth": 2,
+			"simple": "The learning rates, batch structure and value function choices for the PPO models in the paper.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{value_function|value function}} is initialised from the 6 billion reward model and trained with a fixed learning rate. The paper uses 9 times 10 to the minus 6 for the 1.3 billion and 6 billion policies, and 5 times 10 to the minus 6 for the 175 billion policy. Using the same reward model and value function for every policy size makes it easier to compare the effect of policy size alone."
+				},
+				{
+					"type": "p",
+					"text": "A constant learning rate is applied, with a {{warmup|warmup}} over the first ten iterations that starts at one tenth of the peak rate. The paper also applies exponential moving averages to the weights, which smooth the parameters that are evaluated."
+				},
+				{
+					"type": "p",
+					"text": "The paper shows a sweep over the pretraining coefficient gamma. Its results show a trade-off between performance on public NLP datasets and the validation reward, so a larger coefficient protects public benchmarks at some cost to the reward the model is trained to maximise."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The choice of gamma is a tuning decision, and the paper does not claim a single correct value. Treat the default in the paper as one point on the trade-off, not a universal setting."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "Discussion and implications for alignment",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "What the paper thinks its results mean for alignment research, and whom the model is aligned to.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper argues that alignment research should treat helpfulness and harmlessness together, and that human feedback is a practical route to both. It presents the method as a first step rather than a solution."
+				},
+				{
+					"type": "p",
+					"text": "The paper's open-questions section calls the work a first step towards using alignment techniques to fine-tune language models to follow a wide range of instructions. It lists many open questions about aligning model behaviour with what people actually want, and it treats the choice of who labels the data as a question in its own right."
+				},
+				{
+					"type": "p",
+					"text": "The paper also asks who the model is aligned to. The behaviour depends on the contractors' judgments, which can reflect their identity, beliefs and backgrounds. The paper says it hired contractors according to a screening test, and that this does not make them representative of users in general."
+				}
+			]
+		},
+		{
+			"id": "limitations",
+			"title": "Limitations the paper admits",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "The paper's own list of what the models still get wrong.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says the models are neither fully aligned nor fully safe. They still generate toxic or biased outputs, make up facts, and generate sexual and violent content without being asked. They can also fail to produce reasonable outputs on some inputs."
+				},
+				{
+					"type": "p",
+					"text": "The greatest limitation, in the paper's view, is that the models follow the user's instruction even when that could cause harm. Reducing this propensity would need adversarial testing, better labelling and other mitigations, which the paper lists as open work."
+				},
+				{
+					"type": "p",
+					"text": "The paper names the limits of its data collection too. Most comparisons were labelled once, the labelers are a narrow group, and the RL episodes are drawn from a fixed set of prompts. Each of these limits how far the results transfer."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: the pipeline in three lines",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "A short summary of the method and its main trade-off.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Fine-tune GPT-3 on labeler demonstrations.",
+						"Train a reward model on labeler rankings of several outputs per prompt.",
+						"Fine-tune the model with reinforcement learning against that reward, with a KL penalty and a pretraining mix."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's lesson is that a small, well-aligned model can beat a much larger one on what people prefer, while still costing something on standard benchmarks. Readers should keep both halves of that result in mind."
+				}
+			]
 		}
 	]
 }

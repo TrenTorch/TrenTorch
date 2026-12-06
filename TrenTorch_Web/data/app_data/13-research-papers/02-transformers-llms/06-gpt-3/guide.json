@@ -1,203 +1,1072 @@
 {
-	"readMinutes": 22,
-	"level": "Intermediate",
-	"summary": "A 175-billion-parameter language model can pick up new tasks from a few examples in its prompt, with no weight updates.",
-	"problem": "Each new task needed its own labelled dataset and fine-tuning.",
-	"idea": "Scale a decoder-only Transformer hugely and let it learn tasks in context.",
-	"result": "Strong few-shot performance on many tasks, sometimes rivalling fine-tuned models.",
+	"readMinutes": 29,
+	"level": "Advanced",
+	"summary": "GPT-3, a 175-billion-parameter autoregressive language model, performs many language tasks from a few examples given in the prompt, without any gradient updates.",
+	"problem": "Fine-tuning a model for every new task needs a large labelled dataset, and fine-tuned models can exploit narrow patterns instead of learning a general skill.",
+	"idea": "Train one very large autoregressive Transformer on a large web-heavy mixture, then give it a task description and zero, one or a few examples in the prompt, with no weight updates.",
+	"result": "The 175B model reaches 86.4 percent on LAMBADA few-shot, against a prior state of the art of 68.0, and 71.2 percent on TriviaQA few-shot, but it still trails fine-tuned systems on many benchmarks.",
 	"prerequisites": [
 		{
 			"id": "lm",
 			"title": "Autoregressive language models",
-			"revision": "Predict each token from the tokens before it. Generation repeats this one token at a time."
+			"revision": "An autoregressive language model predicts each token from the tokens before it. Multiplying those probabilities gives the probability of a whole text.",
+			"context": null,
+			"sectionId": "approach"
 		},
 		{
 			"id": "transformer",
-			"title": "Transformer decoder",
-			"revision": "Self-attention layers where each token may only look backwards."
+			"title": "The Transformer",
+			"revision": "A Transformer layer lets each token mix in information from the other tokens in the context through attention. GPT-3 stacks many such layers.",
+			"context": null,
+			"sectionId": "model-arch"
 		},
 		{
-			"id": "logprob",
-			"title": "Log probability",
-			"revision": "Probabilities of long sequences are multiplied, so we add logs instead. Higher is more likely."
+			"id": "meta",
+			"title": "Fine-tuning and transfer",
+			"revision": "Fine-tuning continues training a pre-trained model on labelled data for one task. Transfer learning reuses what a model learned on one task for another.",
+			"context": null,
+			"sectionId": "introduction"
 		},
 		{
-			"id": "finetune",
-			"title": "Fine-tuning",
-			"revision": "Updating a pre-trained model on labelled task data. This is what in-context learning avoids."
+			"id": "logp",
+			"title": "Log-probabilities",
+			"revision": "A log-probability turns a product of many small probabilities into a sum that is easy to store and compare. Higher log-probabilities mean the model expects the text more.",
+			"context": null,
+			"sectionId": "evaluation"
+		},
+		{
+			"id": "ppl",
+			"title": "Perplexity",
+			"revision": "Perplexity is the exponential of the average negative log-likelihood per token. A lower perplexity means the model predicts the text better.",
+			"context": null,
+			"sectionId": "completion"
 		}
 	],
 	"glossary": {
-		"fewshot": {
-			"term": "Few-shot learning",
-			"abbr": null,
-			"definition": "Showing a handful of worked examples in the prompt, then a new question.",
-			"why": "The paper's main setting."
+		"gpt3": {
+			"term": "GPT-3",
+			"abbr": "Generative Pre-trained Transformer 3",
+			"definition": "An autoregressive Transformer with 175 billion parameters, trained to predict the next token.",
+			"why": "The model studied in the paper."
 		},
-		"zeroshot": {
-			"term": "Zero-shot",
-			"abbr": null,
-			"definition": "Giving only an instruction, with no examples.",
-			"why": null
+		"gpt2": {
+			"term": "GPT-2",
+			"abbr": "Generative Pre-trained Transformer 2",
+			"definition": "The earlier 1.5 billion parameter model whose architecture GPT-3 reuses.",
+			"why": "Its design is the starting point of GPT-3."
 		},
-		"oneshot": {
-			"term": "One-shot",
+		"transformer": {
+			"term": "Transformer",
 			"abbr": null,
-			"definition": "Giving exactly one example in the prompt.",
-			"why": null
+			"definition": "A neural network built from self-attention and feed-forward layers.",
+			"why": "The architecture of GPT-3."
 		},
-		"icl": {
-			"term": "In-context learning",
-			"abbr": null,
-			"definition": "Picking up a task from the prompt alone, with no change to weights.",
-			"why": null
-		},
-		"causal": {
-			"term": "Causal mask",
-			"abbr": null,
-			"definition": "A rule that stops each token attending to later tokens.",
-			"why": "Keeps training faithful to left-to-right generation."
-		},
-		"prompt": {
-			"term": "Prompt",
-			"abbr": null,
-			"definition": "The text given to the model before it continues.",
-			"why": null
-		},
-		"autoreg": {
+		"autoregressive": {
 			"term": "Autoregressive model",
 			"abbr": null,
-			"definition": "A model that generates one token at a time, each conditioned on previous ones.",
-			"why": null
+			"definition": "A model that predicts each token from the tokens before it.",
+			"why": "The defining property of GPT-3."
 		},
-		"params": {
-			"term": "Parameters",
+		"lm": {
+			"term": "Language model",
 			"abbr": null,
-			"definition": "The learned numbers of a model; GPT-3 has 175 billion.",
-			"why": null
+			"definition": "A model that gives probabilities to sequences of words.",
+			"why": "The base task of GPT-3 training."
+		},
+		"meta_learning": {
+			"term": "Meta-learning",
+			"abbr": null,
+			"definition": "Learning to learn, so that a model adapts quickly to new tasks.",
+			"why": "The paper's motivation. The paper uses the term for its inner and outer loops."
+		},
+		"in_context": {
+			"term": "In-context learning",
+			"abbr": null,
+			"definition": "Adapting to a task from demonstrations placed in the prompt, without changing weights.",
+			"why": "The main mechanism that the paper studies."
+		},
+		"few_shot": {
+			"term": "Few-shot setting",
+			"abbr": null,
+			"definition": "Giving the model a handful of examples in the prompt before the query.",
+			"why": "The paper's best setting in most tasks."
+		},
+		"one_shot": {
+			"term": "One-shot setting",
+			"abbr": null,
+			"definition": "Giving the model one example in the prompt before the query.",
+			"why": "An intermediate setting in the paper."
+		},
+		"zero_shot": {
+			"term": "Zero-shot setting",
+			"abbr": null,
+			"definition": "Giving the model only a task description, with no examples.",
+			"why": "The hardest setting in the paper."
+		},
+		"context_window": {
+			"term": "Context window",
+			"abbr": null,
+			"definition": "The maximum number of tokens the model can read at once.",
+			"why": "2,048 tokens for every GPT-3 size."
+		},
+		"token": {
+			"term": "Token",
+			"abbr": null,
+			"definition": "A unit of text, often a word piece, that the model reads and predicts.",
+			"why": "The model's unit of counting."
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": null,
+			"definition": "The exponential of the average negative log-likelihood per token. Lower is better.",
+			"why": "Reported for LAMBADA and Penn Treebank."
+		},
+		"lambada": {
+			"term": "LAMBADA",
+			"abbr": "LAMBADA",
+			"definition": "A task that asks the model to predict the last word of a passage, which needs long-range context.",
+			"why": "A completion task used in the paper."
+		},
+		"hellaswag": {
+			"term": "HellaSwag",
+			"abbr": null,
+			"definition": "A commonsense task that asks which continuation of a scene is most plausible.",
+			"why": "A completion task in the paper."
+		},
+		"winogrande": {
+			"term": "WinoGrande",
+			"abbr": "WinoGrande",
+			"definition": "A larger, harder version of Winograd-style pronoun resolution.",
+			"why": "Reported with the XL split."
+		},
+		"triviaqa": {
+			"term": "TriviaQA",
+			"abbr": "TriviaQA",
+			"definition": "A closed-book question answering dataset with trivia questions.",
+			"why": "Reported in the closed-book section."
+		},
+		"naturalqs": {
+			"term": "Natural Questions",
+			"abbr": "Natural Questions",
+			"definition": "A question answering dataset with questions from real search queries.",
+			"why": "Reported in the closed-book section."
+		},
+		"closed_book": {
+			"term": "Closed-book question answering",
+			"abbr": null,
+			"definition": "Answering questions from knowledge stored in the model, with no retrieved documents.",
+			"why": "The setting that GPT-3 uses for TriviaQA."
+		},
+		"bleu": {
+			"term": "BLEU",
+			"abbr": "Bilingual Evaluation Understudy",
+			"definition": "A score that rewards a translation for sharing word sequences with a reference. Higher is better.",
+			"why": "The translation measure in the paper."
+		},
+		"superglue": {
+			"term": "SuperGLUE",
+			"abbr": "SuperGLUE",
+			"definition": "A harder successor to GLUE with eight tasks and one average score.",
+			"why": "The paper's main language understanding suite."
 		},
 		"contamination": {
 			"term": "Data contamination",
 			"abbr": null,
-			"definition": "Benchmark text leaking into the training data, which can inflate scores.",
-			"why": "The authors measure and discuss it."
+			"definition": "When test examples from a benchmark appear in the training data, so scores are inflated.",
+			"why": "The concern of the memorisation section."
+		},
+		"flops": {
+			"term": "FLOP",
+			"abbr": "Floating point operation",
+			"definition": "One floating point operation, such as one multiply or one add.",
+			"why": "The unit of training compute."
+		},
+		"bias": {
+			"term": "Bias in models",
+			"abbr": null,
+			"definition": "Systematic patterns in model outputs that favour or harm some groups.",
+			"why": "The paper studies gender, race and religion."
 		}
 	},
 	"symbols": {
-		"x": {
-			"name": "Token",
-			"tex": "x_t",
-			"meaning": "Token at position t.",
-			"shape": "integer id",
-			"analogy": "A word."
+		"NN": {
+			"name": "N: parameters",
+			"tex": "N",
+			"meaning": "The number of trainable parameters of the model.",
+			"shape": "scalar",
+			"analogy": "How many dials the model has."
 		},
-		"th": {
-			"name": "Parameters",
-			"tex": "\\theta",
-			"meaning": "All learned weights.",
-			"shape": "tensors",
-			"analogy": "The knobs."
+		"DD": {
+			"name": "D: training tokens",
+			"tex": "D",
+			"meaning": "The number of tokens the model is trained on.",
+			"shape": "scalar",
+			"analogy": "How much text it reads."
 		},
-		"M": {
-			"name": "Mask matrix",
-			"tex": "M",
-			"meaning": "Entries are 0 where attention is allowed and minus infinity where it is not.",
-			"shape": "matrix, n × n",
-			"analogy": "A blindfold for the future."
+		"CC": {
+			"name": "C: training compute",
+			"tex": "C",
+			"meaning": "The total number of floating point operations in training.",
+			"shape": "scalar",
+			"analogy": "How much work training takes."
 		},
-		"Q": {
-			"name": "Queries",
-			"tex": "Q",
-			"meaning": "Query vectors.",
-			"shape": "matrix",
-			"analogy": "Questions."
+		"ctx": {
+			"name": "c: completion",
+			"tex": "c",
+			"meaning": "A candidate continuation, such as an answer, made of tokens c_1 to c_m.",
+			"shape": "sequence of m tokens",
+			"analogy": "One answer option written out."
 		},
-		"K": {
-			"name": "Keys",
-			"tex": "K",
-			"meaning": "Key vectors.",
-			"shape": "matrix",
-			"analogy": "Labels."
+		"cx": {
+			"name": "x: context",
+			"tex": "x",
+			"meaning": "The prompt that the completion must follow, including any examples.",
+			"shape": "sequence",
+			"analogy": "Everything before the answer."
 		},
-		"V": {
-			"name": "Values",
-			"tex": "V",
-			"meaning": "Value vectors.",
-			"shape": "matrix",
-			"analogy": "Contents."
+		"mm": {
+			"name": "m: length of completion",
+			"tex": "m",
+			"meaning": "The number of tokens in the candidate completion.",
+			"shape": "scalar",
+			"analogy": "How long the answer is."
 		},
-		"dk": {
-			"name": "Key dimension",
-			"tex": "d_k",
-			"meaning": "Size of keys.",
-			"shape": "integer",
-			"analogy": "Question size."
+		"ans": {
+			"name": "answer context",
+			"tex": "x_{\\mathrm{ans}}",
+			"meaning": "A generic prompt such as Answer colon, used to measure how likely the completion is without the question.",
+			"shape": "sequence",
+			"analogy": "A blank prompt."
+		},
+		"scr": {
+			"name": "s: score",
+			"tex": "s",
+			"meaning": "The score given to one candidate completion.",
+			"shape": "number",
+			"analogy": "How good an option looks to the model."
 		}
 	},
 	"equations": {
-		"lm": {
-			"number": 1,
-			"caption": "Autoregressive objective",
-			"tex": "\\log p_{\\htmlClass{s-th}{\\theta}}(\\htmlClass{s-x}{x_1,\\dots,x_n})=\\sum_{t=1}^{n}\\log p_{\\htmlClass{s-th}{\\theta}}(\\htmlClass{s-x}{x_t}\\mid \\htmlClass{s-x}{x_{<t}})",
-			"plain": "The log probability of a text is the sum of the log probabilities of each token given all earlier ones.",
-			"symbols": ["th", "x"],
-			"inPaper": "GPT-3 is trained only to maximise this. In-context abilities emerge from doing it well at enormous scale. The same sum scores a candidate answer in evaluation."
+		"pertok": {
+			"number": 4,
+			"caption": "Per-token completion score (paper's words, transcribed)",
+			"tex": "\\htmlClass{s-scr}{s(c)} = \\frac{1}{\\htmlClass{s-mm}{m}} \\sum_{t=1}^{\\htmlClass{s-mm}{m}} \\log p\\big(\\htmlClass{s-ctx}{c_t} \\mid \\htmlClass{s-cx}{x}, c_{<t}\\big)",
+			"plain": "A candidate answer is scored by its average log-probability per {{token|token}}, so long answers are not penalised for length.",
+			"symbols": ["scr", "mm", "ctx", "cx"],
+			"inPaper": "The paper compares the per-token likelihood of each completion for most tasks, to normalise for length. The formula is our transcription of that sentence."
 		},
-		"mask": {
+		"ratio": {
+			"number": 5,
+			"caption": "Normalisation by the unconditional probability",
+			"tex": "\\frac{P(\\htmlClass{s-ctx}{\\mathrm{completion}} \\mid \\htmlClass{s-cx}{\\mathrm{context}})}{P(\\htmlClass{s-ctx}{\\mathrm{completion}} \\mid \\htmlClass{s-ans}{\\mathrm{answer\\_context}})}",
+			"plain": "Divide how likely the completion is with the context by how likely it is with a blank answer prompt.",
+			"symbols": ["ctx", "cx", "ans"],
+			"inPaper": "The paper's own formula, used for ARC, OpenBookQA and RACE, where it was found to help on the development set."
+		},
+		"compute": {
+			"number": 3,
+			"caption": "Training compute (paper's words, transcribed)",
+			"tex": "\\htmlClass{s-CC}{C} \\approx 6\\, \\htmlClass{s-NN}{N}\\, \\htmlClass{s-DD}{D}",
+			"plain": "Training compute is about six operations for every parameter and every training token.",
+			"symbols": ["CC", "NN", "DD"],
+			"inPaper": "The paper's appendix says each active parameter costs one multiply and one add per token in the forward pass, and a factor of 3 covers the backward pass. The compact form is our transcription of that reasoning, which the paper gives in words."
+		},
+		"params": {
+			"number": 1,
+			"caption": "Rough parameter count (ours)",
+			"tex": "\\htmlClass{s-NN}{N} \\approx 12\\, L\\, d_{\\mathrm{model}}^{2}",
+			"plain": "A rough count of the layer weights is twelve times the number of layers times the square of the model width.",
+			"symbols": ["NN"],
+			"inPaper": "Not a formula in the paper. We derived it from the paper's table, and it reproduces the 175B size to within one percent. It ignores the embeddings and the small terms."
+		},
+		"epochs": {
 			"number": 2,
-			"caption": "Causal attention",
-			"tex": "\\mathrm{softmax}\\!\\left(\\frac{\\htmlClass{s-Q}{Q}\\htmlClass{s-K}{K^{\\top}}}{\\sqrt{\\htmlClass{s-dk}{d_k}}}+\\htmlClass{s-M}{M}\\right)\\htmlClass{s-V}{V}",
-			"plain": "Attention where future positions are blocked before the weights are computed.",
-			"symbols": ["Q", "K", "dk", "M", "V"],
-			"inPaper": "Adding minus infinity to future scores gives them zero weight, so each token only uses the past, as an autoregressive model needs."
+			"caption": "Epochs in the training mixture (ours)",
+			"tex": "\\text{epochs} = \\frac{\\htmlClass{s-DD}{300\\text{B}} \\times \\text{weight}}{\\text{dataset size}}",
+			"plain": "Each dataset is seen as many times as its share of the 300 billion training tokens, divided by its size.",
+			"symbols": ["DD"],
+			"inPaper": "Our arithmetic, used to check the paper's dataset table. The paper gives the epochs column without this formula."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"Fine-tuning needs a labelled set per task, and models may exploit quirks of narrow data.",
-				"Humans often need just an instruction or a couple of examples."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "A very large {{lm|language model}} can do many tasks from a few examples in its prompt, without any updates to its weights.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains a 175 billion parameter {{autoregressive|autoregressive}} {{lm|language model}}, called {{gpt3|GPT-3}}, and measures its {{in_context|in-context learning}} abilities. It tests the model on more than two dozen NLP datasets, plus tasks designed to test rapid adaptation."
+				},
+				{
+					"type": "p",
+					"text": "For each task the model is evaluated in three conditions: {{zero_shot|zero-shot}}, {{one_shot|one-shot}} and {{few_shot|few-shot}}. In these settings the model receives a task description and possibly some examples, and no gradient update is made."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that {{gpt3|GPT-3}} can be strong in these settings, and that it is sometimes competitive with fine-tuned systems. It also reports weaknesses, and it discusses data {{contamination|contamination}}, {{bias|bias}} and the broader impacts of such models."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The idea in one line (ours, not the paper's wording): instead of training a new model for each task, train one huge language model and teach it each new task through the text of the prompt."
+				}
+			]
 		},
 		{
-			"id": "model",
-			"title": "The model",
-			"paragraphs": [
-				"GPT-3 is an {{autoreg}} Transformer with {{params}} at 175 billion, trained to predict the next token."
-			],
-			"equation": "lm",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: why in-context learning",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Fine-tuning needs a labelled dataset for each task. The paper asks whether a very large model can learn a new task from a few examples in its context instead.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Recent language representations are applied to downstream tasks in increasingly flexible ways. Each step has moved toward models that need less task-specific structure. Still, most tasks need a labelled dataset and fine-tuning, which the paper treats as a major limitation."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives three reasons for this concern. Collecting a large labelled dataset for every new task is hard. Large models that fit narrow fine-tuning sets can exploit spurious correlations. And humans learn most tasks from a brief instruction or a few demonstrations, with no large dataset."
+				},
+				{
+					"type": "p",
+					"text": "One route to address this is {{meta_learning|meta-learning}}, which the paper frames as an outer loop of training and an inner loop of adaptation. The paper notes that in the language model setting this is sometimes called zero-shot transfer, but that name is ambiguous, since demonstrations are often given."
+				},
+				{
+					"type": "p",
+					"text": "The paper tests the hypothesis by training GPT-3 and measuring {{in_context|in-context learning}} on a wide range of tasks. Its model sizes run from 125 million parameters up to 175 billion. Its figures show that few-shot performance rises faster with model size than zero-shot performance."
+				},
+				{
+					"type": "figure",
+					"caption": "Aggregate performance (the paper's caption, in words)",
+					"text": "The figure aggregates the results on 42 accuracy-based benchmarks. Zero-shot performance improves steadily with model size, and few-shot performance improves faster, which the paper reads as larger models being better at in-context learning."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports promising results in the zero-shot and one-shot settings. In the {{few_shot|few-shot setting}} it is sometimes competitive with or better than state-of-the-art fine-tuned results. It also reports tasks where few-shot performance struggles, including the ANLI dataset and some reading comprehension tasks."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says its aggregate figure is a heuristic and should not be seen as a rigorous benchmark in itself. Use the per-task tables for claims."
+				}
+			]
 		},
 		{
-			"id": "mask",
-			"title": "Causal attention",
-			"paragraphs": ["A {{causal}} makes every token see only earlier ones."],
-			"equation": "mask",
-			"callout": null
+			"id": "approach",
+			"title": "Approach: model, data, training and evaluation",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "GPT-3 uses the {{gpt2|GPT-2}} architecture with sparse attention in some layers. It is trained on a filtered web mixture and evaluated with prompts only.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The approach has four parts: the model and its architectures, the training dataset, the training process, and the evaluation protocol. The next four sections describe them in order."
+				}
+			]
 		},
 		{
-			"id": "icl",
-			"title": "Learning in context",
-			"paragraphs": [
-				"At test time the {{prompt}} contains a task description and maybe examples. This is {{icl}}, with {{zeroshot}}, {{oneshot}} and {{fewshot}} variants.",
-				"No gradients are computed; the examples simply condition the next-token predictions."
-			],
-			"equation": null,
-			"callout": null
+			"id": "model-arch",
+			"title": "Model and architectures",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "GPT-3 comes in eight sizes, from 125 million to 175 billion parameters, with the same design and a {{context_window|context window}} of 2,048 tokens.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "GPT-3 uses the same model and architecture as {{gpt2|GPT-2}}, including its modified initialisation, pre-normalisation and reversible tokenisation. The one change is that it alternates dense and locally banded sparse attention patterns in its layers, similar to the Sparse {{transformer|Transformer}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper trains eight sizes, ranging over three orders of magnitude. The largest is GPT-3 itself, with 175 billion parameters. The feed-forward layer is four times the width of the bottleneck layer. All sizes use a {{context_window|context window}} of 2,048 tokens."
+				},
+				{
+					"type": "table",
+					"caption": "Sizes and architectures of the eight models",
+					"head": [
+						"Model",
+						"Parameters",
+						"Layers",
+						"Width d_model",
+						"Heads",
+						"Head dim",
+						"Batch size",
+						"Learning rate"
+					],
+					"rows": [
+						["GPT-3 Small", "125M", "12", "768", "12", "64", "0.5M", "6.0e-4"],
+						["GPT-3 Medium", "350M", "24", "1024", "16", "64", "0.5M", "3.0e-4"],
+						["GPT-3 Large", "760M", "24", "1536", "16", "96", "0.5M", "2.5e-4"],
+						["GPT-3 XL", "1.3B", "24", "2048", "24", "128", "1M", "2.0e-4"],
+						["GPT-3 2.7B", "2.7B", "32", "2560", "32", "80", "1M", "1.6e-4"],
+						["GPT-3 6.7B", "6.7B", "32", "4096", "32", "128", "2M", "1.2e-4"],
+						["GPT-3 13B", "13.0B", "40", "5140", "40", "128", "2M", "1.0e-4"],
+						["GPT-3 175B", "175.0B", "96", "12288", "96", "128", "3.2M", "0.6e-4"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that larger models use a larger batch size but a smaller learning rate, and it sets the batch size from a measured gradient noise scale. Large models are split across GPUs both within each matrix multiply and across layers."
+				},
+				{
+					"type": "eq",
+					"id": "params"
+				},
+				{
+					"type": "example",
+					"title": "Checking the parameter counts (ours)",
+					"steps": [
+						"For the 175B row, 12 times 96 layers times 12288 squared is about 173.9 billion, close to the paper's 175 billion once embeddings and small terms are added.",
+						"For the 125M row, 12 times 12 layers times 768 squared is about 85 million for the layers. The embedding table for a 50,257-{{token|token}} vocabulary adds about 39 million, giving about 124 million, close to 125 million."
+					]
+				}
+			]
+		},
+		{
+			"id": "training-dataset",
+			"title": "Training dataset: the web mixture",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Common Crawl is filtered and mixed with curated sources. Higher-quality sources are sampled more often than their size would give.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes that Common Crawl is nearly a trillion words, enough to train the largest models without updating on the same sequence twice. Unfiltered or lightly filtered Common Crawl has lower quality than curated datasets, so the authors took three steps to raise the average quality."
+				},
+				{
+					"type": "p",
+					"text": "The steps are: download and filter a version of Common Crawl based on similarity to high-quality reference corpora; apply fuzzy deduplication at the document level; and add curated high-quality datasets. The curated datasets include an expanded WebText, two internet book corpora called Books1 and Books2, and English Wikipedia. The filtering is described in the appendix."
+				},
+				{
+					"type": "p",
+					"text": "The Common Crawl data comes from 41 monthly shards covering 2016 to 2019. It is 45 terabytes of compressed plaintext before filtering and 570 gigabytes after filtering. The paper says this is roughly 400 billion byte-pair-encoded tokens."
+				},
+				{
+					"type": "table",
+					"caption": "Training mixture (from the paper's dataset table)",
+					"head": ["Dataset", "Tokens", "Weight in mix", "Epochs over 300B tokens"],
+					"rows": [
+						["Common Crawl (filtered)", "410 billion", "60%", "0.44"],
+						["WebText2", "19 billion", "22%", "2.9"],
+						["Books1", "12 billion", "8%", "1.9"],
+						["Books2", "55 billion", "8%", "0.43"],
+						["Wikipedia", "3 billion", "3%", "3.4"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Datasets are not sampled in proportion to their size. The paper samples the datasets it views as higher quality more often, so Common Crawl and Books2 are seen less than once during training, while the others are seen several times."
+				},
+				{
+					"type": "eq",
+					"id": "epochs"
+				},
+				{
+					"type": "example",
+					"title": "Checking the epochs column (ours)",
+					"steps": [
+						"Common Crawl: 0.60 times 300 billion tokens divided by 410 billion gives 0.44, matching the table's 0.44.",
+						"Books2: 0.08 times 300 divided by 55 gives 0.44, matching 0.43.",
+						"WebText2: 0.22 times 300 divided by 19 gives 3.47, not the table's 2.9.",
+						"Wikipedia: 0.03 times 300 divided by 3 gives 3.00, not the table's 3.4."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The epochs column does not follow from the weights and sizes for WebText2 and Wikipedia, by our arithmetic. The weights also add up to 101 percent, not 100, so the table is rounded or uses a different count. Treat the exact epoch numbers as approximate."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The text gives about 400 billion tokens for filtered Common Crawl, while the table gives 410 billion. This is a small difference, but readers who reproduce the mixture should check which count they use."
+				},
+				{
+					"type": "p",
+					"text": "The paper also tried to remove overlaps between its training data and the development and test sets of every benchmark it studies. A bug caused some overlaps to be ignored, and retraining was not feasible. Section 4 describes the consequences."
+				}
+			]
+		},
+		{
+			"id": "training-process",
+			"title": "Training process",
+			"ref": "§2.3",
+			"depth": 2,
+			"simple": "Models are trained on V100 GPUs in a Microsoft cluster, with model parallelism within and across layers. Batch sizes grow with model size.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Larger models can typically use a larger batch size but need a smaller learning rate. The authors measure the gradient noise scale during training and use it to choose the batch size."
+				},
+				{
+					"type": "p",
+					"text": "To train the large models without running out of memory, the authors use a mixture of model parallelism within each matrix multiplication and model parallelism across the layers. All models were trained on V100 GPUs on part of a high-bandwidth cluster provided by Microsoft. The paper points to its appendix for the hyperparameters."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives a rough measure of compute. The appendix reasons that each token costs one multiply and one add for each active parameter in the forward pass, and that the backward pass adds a factor of three. The result is a compute estimate, which the paper reports in petaflop-days."
+				},
+				{
+					"type": "eq",
+					"id": "compute"
+				},
+				{
+					"type": "example",
+					"title": "The compute for the 175B model (ours)",
+					"steps": [
+						"Take 175 billion parameters and 300 billion training tokens.",
+						"Six times 175 billion times 300 billion is about 3.2 times 10 to the 23 {{flops|FLOPs}}.",
+						"One petaflop-day is 8.64 times 10 to the 19 FLOPs, so the total is about 3600.0 petaflop-days.",
+						"The paper says the 175B model consumed several thousand petaflop-days, which is consistent with this estimate."
+					]
+				}
+			]
+		},
+		{
+			"id": "evaluation",
+			"title": "Evaluation: prompts, scoring and few-shot protocol",
+			"ref": "§2.4",
+			"depth": 2,
+			"simple": "For each example, K demonstrations are drawn from the training set, and the model scores each candidate answer by its likelihood.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For few-shot learning, each evaluation example is paired with K examples drawn at random from that task's training set. The examples are separated by one or two newlines, depending on the task. For {{lambada|LAMBADA}} and StoryCloze there is no supervised training set, so the examples come from the development set and the evaluation is on the test set."
+				},
+				{
+					"type": "p",
+					"text": "K can be any value from zero up to the context window, which is 2,048 tokens for every size. The paper says K usually fits between 10 and 100 examples. Larger K is usually better but not always, so the authors try a few values on the development set and run the best one on the test set."
+				},
+				{
+					"type": "p",
+					"text": "For multiple-choice tasks, the model is given K examples of context plus correct completion, then one example of context only. It then compares the language model likelihood of each completion. For most tasks the per-token likelihood is used, so longer answers are not penalised."
+				},
+				{
+					"type": "eq",
+					"id": "pertok"
+				},
+				{
+					"type": "p",
+					"text": "For ARC, OpenBookQA and RACE, the development set showed extra benefit from normalising by the unconditional probability of each completion. The paper uses the ratio in equation 5."
+				},
+				{
+					"type": "eq",
+					"id": "ratio"
+				},
+				{
+					"type": "example",
+					"title": "Two normalisation choices with toy numbers (ours)",
+					"steps": [
+						"A two-token completion with log-probabilities minus 1.2 and minus 0.5 has a total of minus 1.7 and a per-token score of minus 0.85.",
+						"Completion A has probability 0.020 with the context and 0.100 with the blank answer prompt, so its ratio is 0.2.",
+						"Completion B has 0.030 and 0.060, so its ratio is 0.5, and B wins. The raw probability with the context also favours B here."
+					]
+				},
+				{
+					"type": "p",
+					"text": "On binary tasks the paper gives the options meaningful names, such as True or False, and treats the task like multiple choice. For free-form completion, it uses beam search with a beam width of 4 and a length penalty of 0.6, following earlier work. Scores are F1, {{bleu|BLEU}} or exact match, depending on the standard for each dataset."
+				},
+				{
+					"type": "p",
+					"text": "Final results are reported on the test set when public. The paper submits to test servers for {{superglue|SuperGLUE}}, {{triviaqa|TriviaQA}} and PIQA, and reports development set results for the rest."
+				}
+			]
 		},
 		{
 			"id": "results",
-			"title": "Results and caveats",
-			"paragraphs": [
-				"Few-shot GPT-3 does well on translation, question answering and arithmetic, and improves smoothly with model size.",
-				"The authors check {{contamination}} and note remaining weaknesses and risks."
-			],
-			"equation": null,
-			"callout": null
+			"title": "Results: an overview across tasks",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Results cover language modelling, {{closed_book|closed-book}} and open-domain question answering, translation, reasoning, reading comprehension, SuperGLUE and arithmetic.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The results section reports each setting for each size. The paper reads the trends as smooth scaling with model size in all three settings. One notable pattern is that the gap between zero-shot, one-shot and few-shot performance often grows with model size, which the authors suggest shows larger models are more proficient meta-learners."
+				},
+				{
+					"type": "p",
+					"text": "The sections below follow the paper's grouping. The tables reproduce the main 175B rows, with the paper's own numbers."
+				}
+			]
+		},
+		{
+			"id": "completion",
+			"title": "Language modelling, cloze and completion tasks",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "On LAMBADA, few-shot GPT-3 reaches 86.4 percent, far above the prior state of the art of 68.0. On StoryCloze and {{hellaswag|HellaSwag}} it stays below the best systems.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper measures language modelling on Penn Treebank, where GPT-3 zero-shot gets a {{perplexity|perplexity}} of 20.5 against a state-of-the-art zero-shot figure of 35.8."
+				},
+				{
+					"type": "p",
+					"text": "{{lambada|LAMBADA}} asks the model to predict the last word of a passage, which needs long-range context. GPT-3 raises the state of the art a lot, to 86.4 percent accuracy with few-shot prompts. Its {{perplexity|perplexity}} falls to 1.92."
+				},
+				{
+					"type": "table",
+					"caption": "Completion and cloze tasks: GPT-3 175B results",
+					"head": ["Setting", "LAMBADA acc", "LAMBADA ppl", "StoryCloze acc", "HellaSwag acc"],
+					"rows": [
+						["Prior state of the art", "68.0", "8.63", "91.8", "85.6"],
+						["GPT-3 zero-shot", "76.2", "3.00", "83.2", "78.9"],
+						["GPT-3 one-shot", "72.5", "3.35", "84.7", "78.1"],
+						["GPT-3 few-shot", "86.4", "1.92", "87.7", "79.3"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "On StoryCloze the prior state of the art is 91.8 and GPT-3 few-shot reaches 87.7. On {{hellaswag|HellaSwag}} the prior state of the art is 85.6 and GPT-3 few-shot reaches 79.3."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Bold marks in the paper's table show the best number in each row, and on StoryCloze and HellaSwag the bold number belongs to the prior state of the art, not to GPT-3."
+				}
+			]
+		},
+		{
+			"id": "closed-book",
+			"title": "Closed-book question answering",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "With no retrieved documents, GPT-3 answers TriviaQA questions at 71.2 percent few-shot, above a fine-tuned open-domain system, but it is far behind on {{naturalqs|Natural Questions}}.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This task has normally been approached by pairing an information retrieval system with a model that generates the answer. Closed-book means GPT-3 must answer from knowledge stored in its weights, with no retrieved text."
+				},
+				{
+					"type": "table",
+					"caption": "Closed-book and open-domain QA (exact match or accuracy, GPT-3 175B and reference systems)",
+					"head": ["System", "NaturalQS", "WebQS", "TriviaQA"],
+					"rows": [
+						["RAG (fine-tuned, open domain)", "44.5", "45.5", "68.0"],
+						["T5-11B+SSM (fine-tuned, closed book)", "36.6", "44.7", "60.5"],
+						["T5-11B (fine-tuned, closed book)", "34.5", "37.4", "50.1"],
+						["GPT-3 zero-shot", "14.6", "14.4", "64.3"],
+						["GPT-3 one-shot", "23.0", "25.3", "68.0"],
+						["GPT-3 few-shot", "29.9", "41.5", "71.2"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "On {{triviaqa|TriviaQA}} the zero-shot result is 64.3 percent, already above the fine-tuned T5-11B. The few-shot result is 71.2 percent, which the paper says matches or exceeds the open-domain RAG system on the wiki split. The paper says TriviaQA scores grow smoothly with model size."
+				},
+				{
+					"type": "p",
+					"text": "On WebQuestions, GPT-3 reaches 41.5 percent few-shot, against 37.4 for fine-tuned T5-11B and 44.7 for T5-11B+SSM, which uses a question-answering-specific pre-training. On {{naturalqs|Natural Questions}}, the few-shot result of 29.9 is well behind the open-domain system."
+				}
+			]
+		},
+		{
+			"id": "translation",
+			"title": "Translation",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "GPT-3 translates from French, German and Romanian into English well in the few-shot setting, beating earlier unsupervised work by several BLEU points.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper measures translation on WMT 2014 French and English, WMT 2016 German and English, and WMT 2016 Romanian and English."
+				},
+				{
+					"type": "table",
+					"caption": "Translation BLEU (selected rows)",
+					"head": [
+						"System",
+						"En to Fr",
+						"Fr to En",
+						"En to De",
+						"De to En",
+						"En to Ro",
+						"Ro to En"
+					],
+					"rows": [
+						["Supervised state of the art", "45.6", "35.0", "41.2", "40.2", "38.5", "39.9"],
+						["MASS (unsupervised)", "37.5", "34.9", "28.3", "35.2", "35.2", "33.1"],
+						["GPT-3 zero-shot", "25.2", "21.2", "24.6", "27.2", "14.1", "19.9"],
+						["GPT-3 one-shot", "28.3", "33.7", "26.2", "30.4", "20.6", "38.6"],
+						["GPT-3 few-shot", "32.6", "39.2", "29.7", "40.6", "21.0", "39.5"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's caption says few-shot GPT-3 beats previous unsupervised work by about 5 {{bleu|BLEU}} when translating into English. Against the MASS row, the into-English gaps are 4.3 for French, 5.4 for German and 6.4 for Romanian."
+				},
+				{
+					"type": "p",
+					"text": "The paper also says GPT-3's strength in translation into English reflects its strength as an English language model. Translating out of English is weaker, and the table shows it trailing the supervised state of the art by a wide margin."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's BLEU scores come from its own tokenisation and evaluation, so exact gaps with other papers are not strictly comparable. Quote the paper's comparison as its own."
+				}
+			]
+		},
+		{
+			"id": "winograd",
+			"title": "Winograd and commonsense reasoning",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "GPT-3 handles Winograd-style pronoun resolution and commonsense questions in the few-shot setting, but it stays well below fine-tuned systems on the harder {{winogrande|WinoGrande}} set.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests the original Winograd schema, where a single word changes the correct referent, and {{winogrande|WinoGrande}}, a larger and harder version. On the original Winograd set, GPT-3 is near the fine-tuned state of the art. On WinoGrande the few-shot result of 77.7 is about 7 points below the fine-tuned 84.6."
+				},
+				{
+					"type": "table",
+					"caption": "Winograd-style tasks, GPT-3 175B",
+					"head": ["Setting", "Winograd", "WinoGrande (XL)"],
+					"rows": [
+						["Fine-tuned state of the art", "90.1", "84.6"],
+						["GPT-3 zero-shot", "88.3", "70.2"],
+						["GPT-3 one-shot", "89.7", "73.2"],
+						["GPT-3 few-shot", "88.6", "77.7"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "For commonsense reasoning the paper reports PIQA, ARC and OpenBookQA. On PIQA, GPT-3 few-shot reaches 82.8, above the fine-tuned best of 79.4. On ARC Challenge and OpenBookQA, the fine-tuned state of the art from a unified model is well above GPT-3."
+				},
+				{
+					"type": "table",
+					"caption": "Commonsense reasoning, GPT-3 175B",
+					"head": ["Setting", "PIQA", "ARC (Easy)", "ARC (Challenge)", "OpenBookQA"],
+					"rows": [
+						["Fine-tuned state of the art", "79.4", "92.0", "78.5", "87.2"],
+						["GPT-3 zero-shot", "80.5", "68.8", "51.4", "57.6"],
+						["GPT-3 one-shot", "80.5", "71.2", "53.2", "58.8"],
+						["GPT-3 few-shot", "82.8", "70.1", "51.5", "65.4"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper marks some Winograd and PIQA numbers with an asterisk. The marker is not explained in the text we checked, so treat those starred values with care until you read the table note in the paper."
+				}
+			]
+		},
+		{
+			"id": "reading",
+			"title": "Reading comprehension",
+			"ref": "§3.6",
+			"depth": 2,
+			"simple": "On reading comprehension GPT-3 improves from zero to few shots on every dataset, but it trails the fine-tuned state of the art by a wide margin on DROP and RACE.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates CoQA, DROP, QuAC, SQuAD v2 and the high-school and middle-school splits of RACE. Each is a passage-based task with its own answer format."
+				},
+				{
+					"type": "table",
+					"caption": "Reading comprehension, GPT-3 175B",
+					"head": ["Setting", "CoQA", "DROP", "QuAC", "SQuAD v2", "RACE-h", "RACE-m"],
+					"rows": [
+						["Fine-tuned state of the art", "90.7", "89.1", "74.4", "93.0", "90.0", "93.1"],
+						["GPT-3 zero-shot", "81.5", "23.6", "41.5", "59.5", "45.5", "58.4"],
+						["GPT-3 one-shot", "84.0", "34.3", "43.3", "65.4", "45.9", "57.4"],
+						["GPT-3 few-shot", "85.0", "36.5", "44.3", "69.8", "46.8", "58.1"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says few-shot GPT-3 is sometimes competitive, but on DROP and RACE the gap to the fine-tuned state of the art is very large in every setting."
+				}
+			]
+		},
+		{
+			"id": "superglue",
+			"title": "SuperGLUE and natural language inference",
+			"ref": "§3.7",
+			"depth": 2,
+			"simple": "On SuperGLUE, GPT-3 few-shot averages 71.8, against 89.0 for the fine-tuned state of the art and 69.0 for fine-tuned BERT-large. Its natural language inference results are weak.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{superglue|SuperGLUE}} is a harder successor to GLUE. The paper runs GPT-3 with 32 examples in the context for each task, and reports test-set results. The table shows the average and a selection of tasks."
+				},
+				{
+					"type": "table",
+					"caption": "SuperGLUE test results (selected tasks)",
+					"head": ["System", "Average", "BoolQ", "CB Acc", "CB F1", "COPA", "RTE"],
+					"rows": [
+						["Fine-tuned state of the art", "89.0", "91.0", "96.9", "93.9", "94.8", "92.5"],
+						["Fine-tuned BERT-large", "69.0", "77.4", "83.6", "75.7", "70.6", "71.7"],
+						["GPT-3 few-shot", "71.8", "76.4", "75.6", "52.0", "92.0", "69.0"]
+					]
+				},
+				{
+					"type": "table",
+					"caption": "SuperGLUE test results (remaining tasks)",
+					"head": ["System", "WiC", "WSC", "MultiRC Acc", "MultiRC F1a", "ReCoRD Acc", "ReCoRD F1"],
+					"rows": [
+						["Fine-tuned state of the art", "76.1", "93.8", "62.3", "88.2", "92.5", "93.3"],
+						["Fine-tuned BERT-large", "69.6", "64.6", "24.1", "70.0", "71.3", "72.0"],
+						["GPT-3 few-shot", "49.4", "80.1", "30.5", "75.4", "90.2", "91.1"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "GPT-3 is close to the fine-tuned systems on COPA (92.0 against 94.8) and on ReCoRD F1 (91.1 against 93.3). It is weak on WiC (49.4) and on MultiRC accuracy (30.5)."
+				},
+				{
+					"type": "p",
+					"text": "On natural language inference, the paper reports that few-shot GPT-3 struggles, including on the ANLI dataset. This is one of the clear limits the paper names."
+				}
+			]
+		},
+		{
+			"id": "arithmetic",
+			"title": "Arithmetic and synthetic tasks",
+			"ref": "§3.9",
+			"depth": 2,
+			"simple": "With few-shot prompts the model adds and subtracts two-digit numbers almost perfectly and three-digit numbers well, and accuracy drops as the numbers get longer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests arithmetic with addition, subtraction, two-digit multiplication and one-digit composite operations. Numbers are written with a digit count, such as 2D for two-digit numbers, with a plus for addition and a minus for subtraction."
+				},
+				{
+					"type": "table",
+					"caption": "Arithmetic accuracy, GPT-3 175B (percent)",
+					"head": ["Setting", "2D+", "2D-", "3D+", "3D-", "4D+", "4D-", "5D+", "5D-", "2Dx", "1DC"],
+					"rows": [
+						[
+							"Zero-shot",
+							"76.9",
+							"58.0",
+							"34.2",
+							"48.3",
+							"4.0",
+							"7.5",
+							"0.7",
+							"0.8",
+							"19.8",
+							"9.8"
+						],
+						[
+							"One-shot",
+							"99.6",
+							"86.4",
+							"65.5",
+							"78.7",
+							"14.0",
+							"14.0",
+							"3.5",
+							"3.8",
+							"27.4",
+							"14.3"
+						],
+						[
+							"Few-shot",
+							"100.0",
+							"98.9",
+							"80.4",
+							"94.2",
+							"25.5",
+							"26.8",
+							"9.3",
+							"9.9",
+							"29.2",
+							"21.3"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that zero-shot and one-shot results are weaker than few-shot, which suggests that adapting to the task, or at least recognising it, matters for doing the computation correctly. Accuracy falls sharply as the numbers grow beyond three digits."
+				},
+				{
+					"type": "p",
+					"text": "The paper also tests word unscrambling and manipulation, learning new words from a single definition, grammar correction and SAT analogies. Those tables are in the paper and are not reproduced here."
+				}
+			]
+		},
+		{
+			"id": "memorization",
+			"title": "Measuring and preventing memorisation of benchmarks",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The authors search for overlaps between benchmarks and training data, rebuild clean subsets and compare scores. Most benchmarks change little, but a few look inflated.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Because the training data is sourced from the internet, GPT-3 may have seen some benchmark test sets during training. The authors say detecting contamination from internet-scale data is a new area, with no settled practice. They note that GPT-2 also did post-hoc overlap analysis and found moderate effects."
+				},
+				{
+					"type": "p",
+					"text": "GPT-3 is about two orders of magnitude larger than GPT-2 in data and model size, and includes a lot of Common Crawl, so the risk is greater. The paper also says that because the data is so large, even GPT-3 175B does not overfit its training set by a significant amount."
+				},
+				{
+					"type": "p",
+					"text": "The authors first tried to remove overlaps with every benchmark, but a bug left some in place, and retraining was too expensive. Instead they measure the damage. For each benchmark they build a clean version that removes any example with a 13-gram overlap with the pre-training data, or a full overlap when the example is shorter than 13 words."
+				},
+				{
+					"type": "p",
+					"text": "If the score on the clean subset is similar to the full score, contamination probably has little effect. If the clean score is lower, contamination may be inflating the result. The paper flagged six groups: word scrambling, three reading comprehension sets, PIQA, Winograd, language modelling tasks, and German to English translation."
+				},
+				{
+					"type": "figure",
+					"caption": "Contamination analysis (the paper's caption, in words)",
+					"text": "The caption describes the cleaned benchmarks and the difference in performance when evaluating only on the verified clean subset. The x-axis is a conservative lower bound on how much of each dataset is known to be clean, and the y-axis is the performance difference."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper admits that the overlap filter was buggy and was not rerun. The analysis is therefore the authors' best check, not a clean experiment. The 13-gram rule is also conservative, so it will flag some false positives."
+				}
+			]
+		},
+		{
+			"id": "limitations",
+			"title": "Limitations",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "GPT-3 repeats itself in long samples, is weak on some tasks, has structural limits, and its few-shot learning may partly recognise tasks it already knows.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper lists limitations. In text synthesis, GPT-3 samples sometimes repeat themselves over long passages, lose coherence, or contradict themselves. Its quality is high, but it is not a reliable author of long documents."
+				},
+				{
+					"type": "p",
+					"text": "The model is autoregressive, which the authors chose because it is easy to sample from and to score. The paper also lists several structural and algorithmic limitations that it does not resolve, and says the autoregressive design was chosen partly for ease of sampling and scoring."
+				},
+				{
+					"type": "p",
+					"text": "A more basic limit is that scaling any language model may run into limits of the pre-training objective, since every token is weighted equally. Sample efficiency is also poor: GPT-3 sees far more text in pre-training than a human sees in a lifetime, although it adapts quickly at test time."
+				},
+				{
+					"type": "p",
+					"text": "A deeper uncertainty is whether few-shot learning really learns a new task at inference time, or only recognises a task it met during training. The paper leaves this open."
+				}
+			]
+		},
+		{
+			"id": "broader",
+			"title": "Broader impacts: misuse, bias and energy",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The authors discuss misuse, bias in gender, race and religion, energy use and the incentives of deploying such models. Human readers struggled to detect GPT-3's news articles.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper discusses potential misuse, including disinformation and spam, and it studies whether people can detect model-generated news. Mean human accuracy at spotting the intentionally bad articles was about 86 percent, against 50 percent by chance. For articles from the 175B model, it was about 52 percent, barely above chance."
+				},
+				{
+					"type": "p",
+					"text": "The authors also study bias in gender, race and religion. The paper describes its own bias analysis as preliminary."
+				},
+				{
+					"type": "p",
+					"text": "Training large models uses a lot of energy. The paper says GPT-3 175B consumed several thousand petaflop-days of compute during pre-training, compared with tens of petaflop-days for much smaller models."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The point about detection is a warning for readers. As models improve, people become worse at telling their text from a model's, so detection cannot be the only safeguard (ours)."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Earlier work on transfer, meta-learning and large language models sits behind GPT-3. The paper places its approach as a scale-up of the GPT-2 line.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper relates GPT-3 to pre-trained language representations, {{meta_learning|meta-learning}}, and the growth of {{transformer|transformer}} language models from 100 million parameters in the first GPT to 17 billion parameters in other work. It also cites the trend of increasing model size on the same objective."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes the earlier work on in-context learning and few-shot adaptation, which had shown promise but achieved results far below fine-tuning on many tasks. GPT-3's contribution is to test how far this route scales."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§8",
+			"depth": 1,
+			"simple": "The paper concludes that scaling a language model makes in-context learning much stronger, though it still falls short of fine-tuned systems on many tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents a 175 billion parameter model that does well on many NLP datasets in zero-shot, one-shot and few-shot settings. It finds that few-shot performance improves faster with size than zero-shot performance, which supports the hypothesis that scale improves in-context learning."
+				},
+				{
+					"type": "p",
+					"text": "The authors also report the limits: poor results on some natural language inference and reading comprehension tasks, possible contamination on a few benchmarks, and the bias and energy concerns of such models."
+				}
+			]
+		},
+		{
+			"id": "exercises",
+			"title": "Course exercises: prompts, masks and scoring",
+			"ref": "Exercises",
+			"depth": 1,
+			"simple": "Three exercises build the prompt format, the causal mask and the continuation score. Each maps to one part of the paper's method.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Exercise 01, few-shot prompt, asks you to format each example as an input, an arrow and an output, add the query with an empty output at the end, and join everything with a separator. With no examples, the prompt is just the query."
+				},
+				{
+					"type": "p",
+					"text": "Exercise 02, causal mask, asks you to return an n by n boolean matrix that allows attention only to the current and earlier positions. True means the attention is allowed. This lets a model be trained on all positions at once without seeing the future."
+				},
+				{
+					"type": "p",
+					"text": "Exercise 03, continuation log-probability, asks you to sum the log-probability of each continuation token from a start index onward. The prompt tokens contribute nothing. This is the score the paper uses to rank multiple-choice completions."
+				},
+				{
+					"type": "example",
+					"title": "Checking exercise 03 by hand (ours)",
+					"steps": [
+						"Take a two-token continuation with log-probabilities minus 1.2 and minus 0.5.",
+						"The continuation score is the sum, minus 1.7.",
+						"The per-token score the paper uses for most tasks is minus 0.85, which is the same sum divided by two."
+					]
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: scoring one multiple-choice question",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Build a prompt with K examples, score each candidate by its per-token log-probability, and pick the highest.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is one full pass for a multiple-choice question in the few-shot setting."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Pick K examples at random from the task's training set, and format each one as context plus correct completion.",
+						"Add the test question as the last context, with no completion.",
+						"For each candidate completion, run the model over the prompt plus that candidate, and read the log-probability of each candidate token.",
+						"Average those log-probabilities over the completion length, to get the per-token score.",
+						"For ARC, OpenBookQA and RACE, also divide by the probability under a blank answer prompt, and compare these ratios.",
+						"Return the completion with the highest score, and never update the weights."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The model never changes. The whole learning happens in the text of the prompt, which is why the paper calls it in-context learning."
+				}
+			]
 		}
 	]
 }

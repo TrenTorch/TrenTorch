@@ -1,229 +1,1530 @@
 {
-	"readMinutes": 20,
+	"readMinutes": 47,
 	"level": "Intermediate",
-	"summary": "Letting a translator look back at every source word, with learned weights, removes the fixed-size bottleneck of encoder-decoder models.",
-	"problem": "Squeezing a whole sentence into one vector hurts long sentences.",
-	"idea": "Score every source position for each output word and take a weighted average.",
-	"result": "Translation quality no longer collapses on long sentences.",
+	"summary": "Instead of squeezing a whole source sentence into one fixed-length vector, the decoder learns to look back at every source word each time it writes a word, which fixed long-sentence translation and introduced attention for neural machine translation.",
+	"problem": "Encoder-decoder translators compress an entire source sentence into one fixed-length vector, and their quality drops quickly as sentences get longer.",
+	"idea": "Encode the sentence as one annotation vector per word, and let the decoder compute, for each word it writes, a softmax-weighted average of those annotations using a small learned alignment network.",
+	"result": "On WMT 2014 English-to-French, RNNsearch-50 scores 26.75 BLEU against 17.82 for the plain encoder-decoder, and the longer-trained RNNsearch-50 reaches 36.15 against Moses's 35.63 on sentences without unknown words.",
 	"prerequisites": [
 		{
 			"id": "rnn",
-			"title": "Recurrent networks",
-			"revision": "An RNN reads a sequence one step at a time and carries a hidden state forward. That state summarises everything read so far."
+			"title": "Recurrent networks and hidden state",
+			"revision": "An RNN reads a sequence one element at a time and updates a hidden vector at each step. That vector is the network's memory of what it has read so far.",
+			"context": null,
+			"sectionId": "rnn-encdec"
 		},
 		{
-			"id": "encdec",
-			"title": "Encoder-decoder models",
-			"revision": "An encoder turns the input sentence into numbers and a decoder writes the output from them. Both are usually recurrent."
+			"id": "chain",
+			"title": "Conditional probability and the chain rule",
+			"revision": "The probability of a sentence is the product of the probability of each word given the words before it. This is how a decoder that writes one word at a time still models whole sentences.",
+			"context": null,
+			"sectionId": "rnn-encdec"
 		},
 		{
 			"id": "softmax",
 			"title": "Softmax",
-			"revision": "Softmax turns any list of scores into positive numbers that sum to 1. Larger scores get larger shares."
+			"revision": "Softmax exponentiates a list of scores and divides by their sum, producing positive weights that add up to 1. A larger score gets a larger share.",
+			"context": null,
+			"sectionId": "decoder"
 		},
 		{
-			"id": "tanh",
-			"title": "Feed-forward layers",
-			"revision": "A layer multiplies by weights and applies a nonlinearity such as tanh. A tiny two-layer net can score how well two vectors match."
+			"id": "wavg",
+			"title": "Weighted averages",
+			"revision": "A weighted average multiplies each item by a weight and adds them up, with the weights summing to 1. Putting all the weight on one item copies it; spreading the weights blends the items.",
+			"context": null,
+			"sectionId": "decoder"
+		},
+		{
+			"id": "gates",
+			"title": "Sigmoid gates",
+			"revision": "A sigmoid squashes a number into the range 0 to 1, so it can act as a dial that lets a fraction of something through. Gated RNN units use such dials to decide what to keep and what to rewrite.",
+			"context": null,
+			"sectionId": "gated-unit"
 		}
 	],
 	"glossary": {
-		"encoder": {
-			"term": "Encoder",
+		"nmt": {
+			"term": "Neural machine translation",
 			"abbr": null,
-			"definition": "The part of the model that reads the source sentence and turns it into vectors.",
-			"why": null
+			"definition": "Translating with a single neural network trained end to end, instead of many separately tuned components.",
+			"why": "The whole paper is about improving this approach."
 		},
-		"decoder": {
-			"term": "Decoder",
+		"smt": {
+			"term": "Phrase-based statistical MT",
 			"abbr": null,
-			"definition": "The part that writes the translation one word at a time.",
-			"why": null
+			"definition": "The older translation approach built from many small parts, such as phrase tables and language models, each tuned separately.",
+			"why": "The paper's quality yardstick (Moses) is a system of this kind."
 		},
-		"bottleneck": {
-			"term": "Fixed-length bottleneck",
+		"encdec": {
+			"term": "Encoder-decoder",
 			"abbr": null,
-			"definition": "The habit of forcing a sentence of any length through one vector of constant size, so detail is lost.",
-			"why": "The weakness the paper attacks."
+			"definition": "A two-part network: an encoder reads the source sentence, and a decoder writes the translation from what the encoder produced.",
+			"why": "The family of models the paper extends."
+		},
+		"rnn": {
+			"term": "RNN",
+			"abbr": "Recurrent Neural Network",
+			"definition": "A network that reads a sequence one element at a time and carries a hidden state forward from each step to the next.",
+			"why": "Both the encoder and the decoder here are RNNs."
+		},
+		"lstm": {
+			"term": "LSTM",
+			"abbr": "Long Short-Term Memory",
+			"definition": "A kind of RNN unit with gates that help it remember information over long stretches.",
+			"why": "The paper uses a similar gated unit and says LSTM units could be swapped in."
+		},
+		"hidden_state": {
+			"term": "Hidden state",
+			"abbr": null,
+			"definition": "The vector an RNN keeps between steps, summarising what it has read so far.",
+			"why": "Decoder states and encoder states are the inputs to the alignment score."
+		},
+		"fixed_vector": {
+			"term": "Fixed-length vector",
+			"abbr": null,
+			"definition": "A summary of the same size no matter how long the sentence is.",
+			"why": "The bottleneck the paper blames for poor long-sentence translation."
 		},
 		"birnn": {
 			"term": "Bidirectional RNN",
-			"abbr": "RNN: Recurrent Neural Network",
-			"definition": "Two recurrent nets, one reading left to right and one right to left, whose states are joined at each word.",
-			"why": "Gives every source word context from both sides."
+			"abbr": "BiRNN",
+			"definition": "Two RNNs, one reading the sentence left to right and one right to left, whose states are joined.",
+			"why": "Lets each word's annotation know about the words on both sides."
 		},
 		"annotation": {
 			"term": "Annotation",
 			"abbr": null,
-			"definition": "The vector the encoder produces for one source position, summarising that word and its surroundings.",
-			"why": null
-		},
-		"alignment": {
-			"term": "Alignment",
-			"abbr": null,
-			"definition": "A soft link between a target word and the source words it is translated from.",
-			"why": "Learned as a by-product, not supervised."
+			"definition": "The encoder's vector for one source word: the forward and backward states joined together.",
+			"why": "The decoder attends over these."
 		},
 		"context": {
 			"term": "Context vector",
 			"abbr": null,
-			"definition": "A weighted average of annotations, rebuilt for every output word.",
-			"why": null
+			"definition": "The summary of the source sentence handed to the decoder at one step.",
+			"why": "In this paper it is rebuilt for every target word instead of being fixed."
+		},
+		"alignment_model": {
+			"term": "Alignment model",
+			"abbr": null,
+			"definition": "A small neural network that scores how well a source position matches the current decoding step.",
+			"why": "Its scores become the attention weights."
+		},
+		"soft_alignment": {
+			"term": "Soft alignment",
+			"abbr": null,
+			"definition": "Spreading a target word's link over all source words with weights that sum to 1, instead of picking one source word.",
+			"why": "Makes alignment differentiable, so it can be trained by gradient descent."
+		},
+		"hard_alignment": {
+			"term": "Hard alignment",
+			"abbr": null,
+			"definition": "Linking each target word to exactly one source word, or to nothing.",
+			"why": "The traditional choice the paper contrasts itself with."
+		},
+		"attention": {
+			"term": "Attention",
+			"abbr": null,
+			"definition": "Letting a network choose, at each step, which parts of its input to weight most.",
+			"why": "The name later work gave to the mechanism introduced here."
 		},
 		"softmax": {
 			"term": "Softmax",
 			"abbr": null,
-			"definition": "A function turning scores into weights that are positive and sum to one.",
-			"why": null
+			"definition": "Turns a list of scores into positive weights that add up to 1, by exponentiating and normalising.",
+			"why": "Converts alignment scores into weights."
+		},
+		"expectation": {
+			"term": "Expected value",
+			"abbr": null,
+			"definition": "The average of a quantity over possibilities, each counted by its probability.",
+			"why": "The context vector is read as an expected annotation."
 		},
 		"bleu": {
 			"term": "BLEU",
 			"abbr": "Bilingual Evaluation Understudy",
-			"definition": "A score that counts how many short word sequences in a translation also appear in a human reference.",
-			"why": "The metric used to compare systems."
+			"definition": "A score that rewards a machine translation for sharing word sequences with human reference translations. Higher is better.",
+			"why": "The paper's quality measure."
 		},
-		"nmt": {
-			"term": "Neural machine translation",
-			"abbr": "NMT",
-			"definition": "Translating text with one large neural network trained end to end.",
-			"why": null
+		"unk": {
+			"term": "UNK token",
+			"abbr": null,
+			"definition": "A placeholder that stands in for any word outside the model's vocabulary.",
+			"why": "The paper reports BLEU with and without sentences that contain it."
+		},
+		"wmt": {
+			"term": "WMT",
+			"abbr": "Workshop on Machine Translation",
+			"definition": "The yearly Workshop on Machine Translation, which publishes standard translation datasets and test sets.",
+			"why": "The paper trains and tests on the 2014 English-French data."
+		},
+		"moses": {
+			"term": "Moses",
+			"abbr": null,
+			"definition": "A widely used open-source phrase-based translation system.",
+			"why": "The paper's reference point for state-of-the-art quality."
+		},
+		"beam_search": {
+			"term": "Beam search",
+			"abbr": null,
+			"definition": "Generating text by keeping the few most probable partial translations at each step instead of just one.",
+			"why": "How translations are produced at test time."
+		},
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "Stochastic gradient descent: update the weights using the gradient computed on a small random batch.",
+			"why": "How all models are trained."
+		},
+		"adadelta": {
+			"term": "Adadelta",
+			"abbr": null,
+			"definition": "An optimiser that adapts the step size of each parameter automatically.",
+			"why": "Used on top of SGD in the experiments."
+		},
+		"maxout": {
+			"term": "Maxout unit",
+			"abbr": null,
+			"definition": "A unit that outputs the largest of several linear pieces.",
+			"why": "Forms the hidden layer in front of the output softmax."
+		},
+		"nll": {
+			"term": "Negative log-likelihood",
+			"abbr": "NLL",
+			"definition": "Minus the log of the probability the model gave the correct answer. Lower is better.",
+			"why": "The training loss; reported per model in the appendix."
+		},
+		"gated_unit": {
+			"term": "Gated hidden unit",
+			"abbr": null,
+			"definition": "A recurrent unit whose update and reset gates decide how much of the old state to keep and how much to rewrite.",
+			"why": "The unit used for every RNN in the paper."
+		},
+		"sigmoid": {
+			"term": "Logistic sigmoid",
+			"abbr": null,
+			"definition": "A function σ(x) = 1/(1 + e⁻ˣ) that squashes any number into the range 0 to 1.",
+			"why": "Produces the gate values."
+		},
+		"one_of_k": {
+			"term": "1-of-K vector",
+			"abbr": null,
+			"definition": "A vector with a 1 in the position of the word and 0 everywhere else.",
+			"why": "How words enter the model before the embedding lookup."
+		},
+		"embedding": {
+			"term": "Word embedding",
+			"abbr": null,
+			"definition": "A learned vector standing for a word.",
+			"why": "Each input word is looked up as an m-dimensional embedding."
+		},
+		"orthogonal": {
+			"term": "Orthogonal matrix",
+			"abbr": null,
+			"definition": "A square matrix whose rows are perpendicular unit vectors, so multiplying by it does not stretch or shrink a vector.",
+			"why": "How recurrent weights are initialised."
+		},
+		"grad_clip": {
+			"term": "Gradient norm clipping",
+			"abbr": null,
+			"definition": "Rescaling the gradient whenever its length exceeds a threshold.",
+			"why": "Used with threshold 1 to keep training stable."
+		},
+		"minibatch": {
+			"term": "Minibatch",
+			"abbr": null,
+			"definition": "A small group of training examples whose gradients are averaged for one update.",
+			"why": "80 sentences per update here."
+		},
+		"shortlist": {
+			"term": "Shortlist vocabulary",
+			"abbr": null,
+			"definition": "A fixed list of the most frequent words; everything else is mapped to UNK.",
+			"why": "30,000 words per language here."
+		},
+		"monotonic": {
+			"term": "Monotonic alignment",
+			"abbr": null,
+			"definition": "An alignment where the pointer in the source only ever moves forward.",
+			"why": "What an earlier handwriting model enforced and translation cannot afford."
 		}
 	},
 	"symbols": {
-		"e": {
-			"name": "Alignment score",
-			"tex": "e_{ij}",
-			"meaning": "How well source position j matches the output word being written at step i.",
-			"shape": "scalar",
-			"analogy": "A relevance grade for each source word."
+		"x": {
+			"name": "x: source sentence",
+			"tex": "\\mathbf{x}",
+			"meaning": "The source sentence as a sequence of word vectors x₁ to x_Tx.",
+			"shape": "sequence of T_x vectors",
+			"analogy": "The sentence you are translating from."
 		},
-		"a": {
-			"name": "Attention weight",
-			"tex": "\\alpha_{ij}",
-			"meaning": "The share of attention source position j gets at step i. Weights over j sum to 1.",
-			"shape": "scalar, 0 to 1",
-			"analogy": "A slice of the reader's focus."
+		"y": {
+			"name": "y: target sentence",
+			"tex": "\\mathbf{y}",
+			"meaning": "The translation, a sequence of word vectors y₁ to y_Ty.",
+			"shape": "sequence of T_y vectors",
+			"analogy": "The sentence you are writing."
 		},
-		"h": {
-			"name": "Annotation",
-			"tex": "h_j",
-			"meaning": "Encoder vector for source position j.",
-			"shape": "vector",
-			"analogy": "A note taken on word j."
-		},
-		"s": {
-			"name": "Decoder state",
-			"tex": "s_{i-1}",
-			"meaning": "Decoder memory just before writing output word i.",
-			"shape": "vector",
-			"analogy": "What the writer has composed so far."
-		},
-		"c": {
-			"name": "Context vector",
-			"tex": "c_i",
-			"meaning": "The attention-weighted blend of annotations used to write word i.",
-			"shape": "vector",
-			"analogy": "The notes that matter right now."
-		},
-		"v": {
-			"name": "Score parameters",
-			"tex": "v_a, W_a, U_a",
-			"meaning": "Learned weights of the small scoring network.",
-			"shape": "vector and matrices",
-			"analogy": "The grader's rubric."
-		},
-		"T": {
-			"name": "Source length",
+		"Tx": {
+			"name": "T_x: source length",
 			"tex": "T_x",
 			"meaning": "Number of words in the source sentence.",
-			"shape": "integer",
-			"analogy": "How long the text is."
+			"shape": "scalar",
+			"analogy": "How many words you have to read."
+		},
+		"hh": {
+			"name": "h: hidden state or annotation",
+			"tex": "h",
+			"meaning": "A hidden state of an encoder RNN; in the new model, the annotation of one source word.",
+			"shape": "vector, n (or 2n for an annotation)",
+			"analogy": "A note the encoder leaves about one position."
+		},
+		"hf": {
+			"name": "→h: forward state",
+			"tex": "\\overrightarrow{h}",
+			"meaning": "Hidden state of the RNN that reads the sentence left to right.",
+			"shape": "vector, n",
+			"analogy": "What you know after reading up to this word."
+		},
+		"hb": {
+			"name": "←h: backward state",
+			"tex": "\\overleftarrow{h}",
+			"meaning": "Hidden state of the RNN that reads the sentence right to left.",
+			"shape": "vector, n",
+			"analogy": "What you know from reading from the end back to this word."
+		},
+		"s": {
+			"name": "s: decoder state",
+			"tex": "s",
+			"meaning": "Hidden state of the decoder RNN.",
+			"shape": "vector, n",
+			"analogy": "The translator's current train of thought."
+		},
+		"c": {
+			"name": "c: context vector",
+			"tex": "c",
+			"meaning": "A summary of the source handed to the decoder.",
+			"shape": "vector, 2n in the new model",
+			"analogy": "The notes you consult while writing the next word."
+		},
+		"alpha": {
+			"name": "α: attention weight",
+			"tex": "\\alpha",
+			"meaning": "How much target step i attends to source word j. Weights over j sum to 1.",
+			"shape": "scalar per (i, j)",
+			"analogy": "How hard you glance at each source word."
+		},
+		"e": {
+			"name": "e: alignment score",
+			"tex": "e",
+			"meaning": "The raw score of source word j for target step i, before softmax.",
+			"shape": "scalar per (i, j)",
+			"analogy": "A relevance rating before it is turned into a share."
+		},
+		"a": {
+			"name": "a: alignment model",
+			"tex": "a",
+			"meaning": "The small network that produces a score from a decoder state and an annotation.",
+			"shape": "function",
+			"analogy": "The judge that rates relevance."
+		},
+		"Wa": {
+			"name": "W_a: alignment weights for s",
+			"tex": "W_a",
+			"meaning": "Projects the decoder state into the alignment network's hidden layer.",
+			"shape": "matrix, n′ × n",
+			"analogy": "A lens for the question."
+		},
+		"Ua": {
+			"name": "U_a: alignment weights for h",
+			"tex": "U_a",
+			"meaning": "Projects an annotation into the alignment network's hidden layer.",
+			"shape": "matrix, n′ × 2n",
+			"analogy": "A lens for each candidate."
+		},
+		"va": {
+			"name": "v_a: alignment output vector",
+			"tex": "v_a",
+			"meaning": "Collapses the hidden layer of the alignment network into one score.",
+			"shape": "vector, n′",
+			"analogy": "The rule that turns a comparison into a single rating."
+		},
+		"z": {
+			"name": "z: update gate",
+			"tex": "z",
+			"meaning": "Per-unit number in 0 to 1: how much of the state to rewrite.",
+			"shape": "vector, n",
+			"analogy": "How much of your notes you replace."
+		},
+		"r": {
+			"name": "r: reset gate",
+			"tex": "r",
+			"meaning": "Per-unit number in 0 to 1: how much of the old state to use when proposing a new one.",
+			"shape": "vector, n",
+			"analogy": "How much of the old notes you let influence a rewrite."
+		},
+		"st": {
+			"name": "s̃: proposed state",
+			"tex": "\\tilde{s}",
+			"meaning": "The candidate new decoder state before the update gate mixes it with the old one.",
+			"shape": "vector, n",
+			"analogy": "A draft of the new notes."
+		},
+		"W": {
+			"name": "W, U, C: gated-unit weights",
+			"tex": "W",
+			"meaning": "Weights applying to the embedded previous word (W), the previous state (U) and the context (C) in the gated unit.",
+			"shape": "n × m, n × n, n × 2n",
+			"analogy": "Three dials: word, memory, context."
+		},
+		"Eb": {
+			"name": "E: target embedding matrix",
+			"tex": "E",
+			"meaning": "Lookup table from target words to m-dimensional embeddings.",
+			"shape": "matrix, m × K_y",
+			"analogy": "A dictionary of word vectors."
+		},
+		"Ebar": {
+			"name": "Ē: source embedding matrix",
+			"tex": "\\overline{E}",
+			"meaning": "Lookup table from source words to m-dimensional embeddings, shared by forward and backward RNNs.",
+			"shape": "matrix, m × K_x",
+			"analogy": "A dictionary of word vectors."
+		},
+		"Ws": {
+			"name": "W_s: initial-state weights",
+			"tex": "W_s",
+			"meaning": "Maps the first backward annotation to the decoder's starting state.",
+			"shape": "matrix, n × n",
+			"analogy": "How the decoder starts out."
+		},
+		"Wo": {
+			"name": "W_o: output weights",
+			"tex": "W_o",
+			"meaning": "Maps the maxout vector to one score per target word.",
+			"shape": "matrix, K_y × l",
+			"analogy": "The final scoreboard."
+		},
+		"Uo": {
+			"name": "U_o, V_o, C_o: output-layer weights",
+			"tex": "U_o",
+			"meaning": "Feed the previous decoder state (U_o), previous word (V_o) and context (C_o) into the pre-maxout layer.",
+			"shape": "2l × n, 2l × m, 2l × 2n",
+			"analogy": "Three inputs to the word chooser."
+		},
+		"tt": {
+			"name": "t̃: pre-maxout vector",
+			"tex": "\\tilde{t}",
+			"meaning": "The 2l numbers that maxout reduces to l.",
+			"shape": "vector, 2l",
+			"analogy": "Twice as many candidates as needed."
+		},
+		"t": {
+			"name": "t: maxout vector",
+			"tex": "t",
+			"meaning": "The l numbers after taking the max of each pair.",
+			"shape": "vector, l",
+			"analogy": "The winners of each pair."
+		},
+		"f": {
+			"name": "f: recurrent update",
+			"tex": "f",
+			"meaning": "The function that produces the next hidden state from the previous state and the input.",
+			"shape": "function",
+			"analogy": "The rule for updating your notes."
+		},
+		"g": {
+			"name": "g: output function",
+			"tex": "g",
+			"meaning": "The function that produces the probability of the next target word.",
+			"shape": "function",
+			"analogy": "The word chooser."
+		},
+		"q": {
+			"name": "q: state summariser",
+			"tex": "q",
+			"meaning": "The function that turns all encoder states into one vector c.",
+			"shape": "function",
+			"analogy": "The step that writes the final summary."
 		}
 	},
 	"equations": {
-		"score": {
+		"map": {
 			"number": 1,
-			"caption": "Additive alignment score",
-			"tex": "\\htmlClass{s-e}{e_{ij}}=\\htmlClass{s-v}{v_a^{\\top}}\\tanh\\!\\big(\\htmlClass{s-v}{W_a}\\htmlClass{s-s}{s_{i-1}}+\\htmlClass{s-v}{U_a}\\htmlClass{s-h}{h_j}\\big)",
-			"plain": "A small network compares the decoder state with one annotation and returns a single relevance number.",
-			"symbols": ["e", "v", "s", "h"],
-			"inPaper": "This learned scorer replaces any fixed matching rule, so the model itself decides which source words matter. It is run for every source position at every output step."
+			"caption": "Translation as finding the most probable target",
+			"tex": "\\hat{\\mathbf{y}} = \\arg\\max_{\\htmlClass{s-y}{\\mathbf{y}}}\\; p\\big(\\htmlClass{s-y}{\\mathbf{y}} \\mid \\htmlClass{s-x}{\\mathbf{x}}\\big)",
+			"plain": "Translate by choosing the target sentence that the model rates as most probable given the source.",
+			"symbols": ["x", "y"],
+			"inPaper": "States the goal of neural machine translation: learn the conditional probability, then search for its maximum. Every later formula is a way of modelling that probability."
+		},
+		"encstate": {
+			"number": 2,
+			"caption": "A recurrent encoder",
+			"tex": "\\htmlClass{s-hh}{h}_t = \\htmlClass{s-f}{f}\\big(x_t,\\; \\htmlClass{s-hh}{h}_{t-1}\\big)",
+			"plain": "Each hidden state is computed from the current word and the previous hidden state.",
+			"symbols": ["hh", "f"],
+			"inPaper": "The basic encoder reads one word at a time and updates its state. In the basic encoder-decoder, the last state ends up standing for the whole sentence."
+		},
+		"summary": {
+			"number": 3,
+			"caption": "Collapsing the states into one vector",
+			"tex": "\\htmlClass{s-c}{c} = \\htmlClass{s-q}{q}\\big(\\{h_1, \\dots, h_{\\htmlClass{s-Tx}{T_x}}\\}\\big)",
+			"plain": "The encoder boils all of its states down to one vector.",
+			"symbols": ["c", "q", "Tx"],
+			"inPaper": "Defines the single vector c that the basic decoder sees. One cited model used the last state for this, which is the fixed-length bottleneck the paper attacks."
+		},
+		"joint": {
+			"number": 4,
+			"caption": "Chain rule for the translation",
+			"tex": "p(\\htmlClass{s-y}{\\mathbf{y}}) = \\prod_{t=1}^{T} p\\big(y_t \\mid \\{y_1, \\dots, y_{t-1}\\},\\, \\htmlClass{s-c}{c}\\big)",
+			"plain": "The probability of the whole sentence is the product of the probabilities of each word given the earlier ones and the summary.",
+			"symbols": ["y", "c"],
+			"inPaper": "Lets the decoder write one word at a time while still modelling a probability over complete sentences."
+		},
+		"cond": {
+			"number": 5,
+			"caption": "The basic decoder's per-word probability",
+			"tex": "p\\big(y_t \\mid \\{y_1, \\dots, y_{t-1}\\},\\, \\htmlClass{s-c}{c}\\big) = \\htmlClass{s-g}{g}\\big(y_{t-1},\\, \\htmlClass{s-s}{s}_t,\\, \\htmlClass{s-c}{c}\\big)",
+			"plain": "Each next-word probability comes from the previous word, the decoder state and the one shared summary.",
+			"symbols": ["c", "g", "s"],
+			"inPaper": "Shows that the same c feeds every step in the basic model. The next equation is the paper's one change."
+		},
+		"newcond": {
+			"number": 6,
+			"caption": "The new decoder: a different context for every word",
+			"tex": "p\\big(y_i \\mid y_1, \\dots, y_{i-1}, \\htmlClass{s-x}{\\mathbf{x}}\\big) = \\htmlClass{s-g}{g}\\big(y_{i-1},\\, \\htmlClass{s-s}{s}_i,\\, \\htmlClass{s-c}{c}_i\\big), \\qquad \\htmlClass{s-s}{s}_i = \\htmlClass{s-f}{f}\\big(\\htmlClass{s-s}{s}_{i-1},\\, y_{i-1},\\, \\htmlClass{s-c}{c}_i\\big)",
+			"plain": "The same structure as before, but the summary now has an index i and changes with every target word.",
+			"symbols": ["x", "g", "s", "c", "f"],
+			"inPaper": "The central architectural change. Everything else in the paper explains how c_i is built."
+		},
+		"ctxvec": {
+			"number": 7,
+			"caption": "Context vector as a weighted sum of annotations",
+			"tex": "\\htmlClass{s-c}{c}_i = \\sum_{j=1}^{\\htmlClass{s-Tx}{T_x}} \\htmlClass{s-alpha}{\\alpha}_{ij}\\, \\htmlClass{s-hh}{h}_j",
+			"plain": "Blend all the source annotations, giving each a share.",
+			"symbols": ["c", "Tx", "alpha", "hh"],
+			"inPaper": "Builds the per-step summary. The paper reads it as an expected annotation, with the weights as alignment probabilities."
 		},
 		"weights": {
-			"number": 2,
-			"caption": "Normalise to weights",
-			"tex": "\\htmlClass{s-a}{\\alpha_{ij}}=\\frac{\\exp(\\htmlClass{s-e}{e_{ij}})}{\\sum_{k=1}^{\\htmlClass{s-T}{T_x}}\\exp(\\htmlClass{s-e}{e_{ik}})}",
-			"plain": "Scores are turned into shares that add up to one.",
-			"symbols": ["a", "e", "T"],
-			"inPaper": "The weights make the alignment soft, so gradients flow back to the scorer and it can be trained with the rest of the network."
+			"number": 8,
+			"caption": "Attention weights from alignment scores",
+			"tex": "\\htmlClass{s-alpha}{\\alpha}_{ij} = \\frac{\\exp\\big(\\htmlClass{s-e}{e}_{ij}\\big)}{\\sum_{k=1}^{\\htmlClass{s-Tx}{T_x}} \\exp\\big(\\htmlClass{s-e}{e}_{ik}\\big)}, \\qquad \\htmlClass{s-e}{e}_{ij} = \\htmlClass{s-a}{a}\\big(\\htmlClass{s-s}{s}_{i-1},\\, \\htmlClass{s-hh}{h}_j\\big)",
+			"plain": "Score every source word against the decoder's state, then turn the scores into shares that add up to one.",
+			"symbols": ["alpha", "e", "Tx", "a", "s", "hh"],
+			"inPaper": "A softmax over source positions. Because it is differentiable, the gradient of the translation loss flows into the alignment model and trains it jointly with everything else."
 		},
-		"ctx": {
-			"number": 3,
-			"caption": "Weighted context",
-			"tex": "\\htmlClass{s-c}{c_i}=\\sum_{j=1}^{\\htmlClass{s-T}{T_x}}\\htmlClass{s-a}{\\alpha_{ij}}\\,\\htmlClass{s-h}{h_j}",
-			"plain": "The context is the average of annotations, weighted by attention.",
-			"symbols": ["c", "T", "a", "h"],
-			"inPaper": "The decoder gets a fresh context for each output word instead of one fixed summary, which removes the bottleneck."
+		"annot": {
+			"number": 9,
+			"caption": "Annotation from a bidirectional encoder",
+			"tex": "\\htmlClass{s-hh}{h}_j = \\Big[\\, \\htmlClass{s-hf}{\\overrightarrow{h}}_j^{\\top} \\,;\\, \\htmlClass{s-hb}{\\overleftarrow{h}}_j^{\\top} \\,\\Big]^{\\top}",
+			"plain": "Stack the forward summary and the backward summary of word j into one longer vector.",
+			"symbols": ["hh", "hf", "hb"],
+			"inPaper": "Gives every word an annotation that reflects the words before and after it."
+		},
+		"gate": {
+			"number": 10,
+			"caption": "The gated hidden unit",
+			"tex": "\\htmlClass{s-s}{s}_i = (1 - \\htmlClass{s-z}{z}_i) \\circ \\htmlClass{s-s}{s}_{i-1} + \\htmlClass{s-z}{z}_i \\circ \\htmlClass{s-st}{\\tilde{s}}_i, \\qquad \\htmlClass{s-st}{\\tilde{s}}_i = \\tanh\\big(\\htmlClass{s-W}{W}\\, e(y_{i-1}) + \\htmlClass{s-W}{U}\\,[\\htmlClass{s-r}{r}_i \\circ \\htmlClass{s-s}{s}_{i-1}] + \\htmlClass{s-W}{C}\\, \\htmlClass{s-c}{c}_i\\big)",
+			"plain": "The new state is a per-unit blend of the old state and a freshly proposed one.",
+			"symbols": ["s", "z", "st", "W", "r", "c"],
+			"inPaper": "The concrete choice of f used in all the experiments. The additive form gives gradients a short path backwards, which is why it handles long sequences better than a plain tanh unit."
+		},
+		"gates": {
+			"number": 11,
+			"caption": "The update and reset gates",
+			"tex": "\\htmlClass{s-z}{z}_i = \\sigma\\big(W_z\\, e(y_{i-1}) + U_z\\, \\htmlClass{s-s}{s}_{i-1} + C_z\\, \\htmlClass{s-c}{c}_i\\big), \\qquad \\htmlClass{s-r}{r}_i = \\sigma\\big(W_r\\, e(y_{i-1}) + U_r\\, \\htmlClass{s-s}{s}_{i-1} + C_r\\, \\htmlClass{s-c}{c}_i\\big)",
+			"plain": "Both gates look at the previous word, the previous state and the context, and output numbers between 0 and 1.",
+			"symbols": ["z", "s", "r", "c"],
+			"inPaper": "Defines the two gates of the previous equation. The encoder uses the same formulas with the context terms left out."
+		},
+		"alignnet": {
+			"number": 12,
+			"caption": "The alignment model",
+			"tex": "\\htmlClass{s-a}{a}\\big(\\htmlClass{s-s}{s}_{i-1},\\, \\htmlClass{s-hh}{h}_j\\big) = \\htmlClass{s-va}{v_a}^{\\top} \\tanh\\big(\\htmlClass{s-Wa}{W_a}\\, \\htmlClass{s-s}{s}_{i-1} + \\htmlClass{s-Ua}{U_a}\\, \\htmlClass{s-hh}{h}_j\\big)",
+			"plain": "Combine the decoder state and one annotation through a small one-hidden-layer network to get a single score.",
+			"symbols": ["a", "s", "hh", "va", "Wa", "Ua"],
+			"inPaper": "The concrete choice of a. It is kept cheap because it must be evaluated for every pair of source and target positions."
+		},
+		"encfwd": {
+			"number": 13,
+			"caption": "The forward encoder state in detail",
+			"tex": "\\htmlClass{s-hf}{\\overrightarrow{h}}_i = (1 - \\overrightarrow{z}_i) \\circ \\htmlClass{s-hf}{\\overrightarrow{h}}_{i-1} + \\overrightarrow{z}_i \\circ \\overrightarrow{\\underline{h}}_i, \\qquad \\overrightarrow{\\underline{h}}_i = \\tanh\\big(\\overrightarrow{W}\\, \\htmlClass{s-Ebar}{\\overline{E}}\\, x_i + \\overrightarrow{U}\\,[\\overrightarrow{r}_i \\circ \\htmlClass{s-hf}{\\overrightarrow{h}}_{i-1}]\\big)",
+			"plain": "Run the gated unit over the source words left to right, starting from a zero state.",
+			"symbols": ["hf", "Ebar"],
+			"inPaper": "Spells out the encoder's forward pass. The gates →z and →r follow the same pattern as the decoder's gates with no context term, and the backward RNN is computed the same way in reverse."
+		},
+		"init": {
+			"number": 14,
+			"caption": "Initial decoder state",
+			"tex": "\\htmlClass{s-s}{s}_0 = \\tanh\\big(\\htmlClass{s-Ws}{W_s}\\, \\htmlClass{s-hb}{\\overleftarrow{h}}_1\\big)",
+			"plain": "Start the decoder from a transformed copy of the backward encoder's final state.",
+			"symbols": ["s", "Ws", "hb"],
+			"inPaper": "The paper does not say why this state. A natural reading (ours): the backward RNN has just finished reading the whole sentence when it reaches word 1, so its state there summarises everything."
+		},
+		"output": {
+			"number": 15,
+			"caption": "Output word probabilities",
+			"tex": "p\\big(y_i \\mid \\htmlClass{s-s}{s}_i, y_{i-1}, \\htmlClass{s-c}{c}_i\\big) \\propto \\exp\\big(y_i^{\\top}\\, \\htmlClass{s-Wo}{W_o}\\, \\htmlClass{s-t}{t}_i\\big)",
+			"plain": "Score every target word with a linear layer and normalise, so the scores become probabilities.",
+			"symbols": ["s", "c", "Wo", "t"],
+			"inPaper": "A softmax over the target vocabulary, fed by the maxout vector t."
+		},
+		"maxout": {
+			"number": 16,
+			"caption": "The maxout layer in front of the output",
+			"tex": "\\htmlClass{s-t}{t}_i = \\Big[\\max\\{\\htmlClass{s-tt}{\\tilde{t}}_{i,2j-1},\\, \\htmlClass{s-tt}{\\tilde{t}}_{i,2j}\\}\\Big]_{j=1,\\dots,l}^{\\top}, \\qquad \\htmlClass{s-tt}{\\tilde{t}}_i = \\htmlClass{s-Uo}{U_o}\\, \\htmlClass{s-s}{s}_{i-1} + \\htmlClass{s-Uo}{V_o}\\, \\htmlClass{s-Eb}{E}\\, y_{i-1} + \\htmlClass{s-Uo}{C_o}\\, \\htmlClass{s-c}{c}_i",
+			"plain": "Mix the previous state, previous word and context linearly, then keep the larger of each consecutive pair.",
+			"symbols": ["t", "tt", "Uo", "s", "Eb", "c"],
+			"inPaper": "Defines the deep output layer. The paper describes it as a single hidden layer of maxout units in front of the softmax."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The bottleneck",
-			"paragraphs": [
-				"Earlier {{nmt}} systems used an {{encoder}} to compress a sentence into one vector for the {{decoder}}. This {{bottleneck}} gets worse as sentences grow.",
-				"The authors argue the decoder should be able to choose which source words to consult."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Translators that squeeze a sentence into one vector struggle with long sentences. This paper lets the decoder look back at the whole sentence every time it writes a word.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In 2014, {{nmt|neural machine translation}} was a new idea: one network, trained as a whole, instead of the many separately tuned parts of {{smt|phrase-based systems}}. Most such models were {{encdec|encoders and decoders}} that turn the source sentence into a {{fixed_vector|fixed-length vector}} and write the translation from it."
+				},
+				{
+					"type": "p",
+					"text": "The authors suspect that this fixed-length vector is the bottleneck. They propose letting the model (soft-)search the source sentence for the parts that matter to the word it is about to write, without cutting the sentence into hard segments."
+				},
+				{
+					"type": "p",
+					"text": "They make three claims:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"A single network that learns to align and translate jointly, so the alignment is trained together with the rest of the system.",
+						"On English-to-French translation, quality comparable to the existing state-of-the-art phrase-based system.",
+						"Soft alignments that agree well with human intuition, checked by inspecting them."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A mental model (ours, not the paper's): a human translator does not memorise the whole source sentence and then write. They glance back at the source as they go. This paper gives the network the same ability."
+				}
+			]
 		},
 		{
-			"id": "encode",
-			"title": "Encoding with annotations",
-			"paragraphs": [
-				"The encoder is a {{birnn}}, so each source word gets an {{annotation}} $h_j$ that sees context on both sides.",
-				"The sentence is therefore stored as a list of vectors, not one."
-			],
-			"equation": null,
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: the fixed-vector bottleneck",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Neural translators were new in 2014 and had a weak spot: one fixed-size vector in the middle. This paper removes it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper introduces neural machine translation as a newly emerging approach, proposed by Kalchbrenner and Blunsom, by Sutskever and colleagues, and by Cho and colleagues. Unlike a {{smt|phrase-based system}} with many parts tuned separately, it trains one large network that reads a sentence and outputs a translation."
+				},
+				{
+					"type": "p",
+					"text": "Most proposed models are {{encdec|encoder-decoders}}. An encoder reads the source and encodes it as a {{fixed_vector|fixed-length vector}}, and a decoder writes the translation from that vector. The whole pair is trained jointly to maximise the probability of the correct translation."
+				},
+				{
+					"type": "p",
+					"text": "The worry is that the network must squeeze all the information of a sentence into that one vector. That may be especially hard for sentences longer than those seen in training. The paper cites earlier work showing that the basic encoder-decoder deteriorates rapidly as the input gets longer."
+				},
+				{
+					"type": "p",
+					"text": "The proposed fix is to learn to align and translate jointly. Every time the model writes a word it (soft-)searches for the source positions where the relevant information is concentrated. It then predicts the word from the context vectors for those positions and from the target words written so far."
+				},
+				{
+					"type": "table",
+					"caption": "The difference in one table (from the introduction's description)",
+					"head": ["Aspect", "Basic encoder-decoder", "This paper"],
+					"rows": [
+						[
+							"What the encoder produces",
+							"One fixed-length vector for the whole sentence",
+							"One vector per source word"
+						],
+						[
+							"What the decoder sees",
+							"The same vector at every step",
+							"A different mix of the vectors at every step"
+						],
+						[
+							"Who decides what matters",
+							"Nothing is chosen; everything is compressed",
+							"The model, adaptively, while decoding"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper reports three outcomes. The new approach beats the basic encoder-decoder, most clearly on long sentences but also at any length. A single model gets close to a conventional phrase-based system on English-to-French. And the soft alignments it finds are linguistically plausible."
+				}
+			]
 		},
 		{
-			"id": "score",
-			"title": "Scoring the source",
-			"paragraphs": [
-				"For each output word, a small network scores every annotation against the decoder state, then {{softmax}} turns the scores into weights."
-			],
-			"equation": "score",
-			"callout": null
+			"id": "background",
+			"title": "Background: neural machine translation",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Translation means choosing the most probable target sentence given the source. Neural networks learn that probability directly from pairs of sentences.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "From a probabilistic view, translating means finding the target sentence $\\mathbf{y}$ that maximises its probability given the source sentence $\\mathbf{x}$."
+				},
+				{
+					"type": "eq",
+					"id": "map"
+				},
+				{
+					"type": "p",
+					"text": "In neural machine translation a parameterised model is fitted to maximise the conditional probability of sentence pairs from a parallel corpus. Once it is learned, translating means searching for the sentence that maximises it."
+				},
+				{
+					"type": "p",
+					"text": "Such models typically have two parts, one that encodes the source and one that decodes into the target. Two {{rnn|RNNs}} were used by Cho and colleagues and by Sutskever and colleagues to turn a variable-length source into a fixed-length vector and back into a variable-length target."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that early results were promising. An {{lstm|LSTM}}-based model by Sutskever and colleagues came close to a conventional phrase-based system on English-to-French, where conventional means one without any neural component. Adding neural parts to existing systems, for example to score phrase pairs or to re-rank candidate translations, had even beaten the previous state of the art."
+				}
+			]
 		},
 		{
-			"id": "norm",
-			"title": "Weights and context",
-			"paragraphs": [
-				"The weights say how the decoder is {{alignment|aligned}} to the source at this step.",
-				"Averaging annotations with those weights gives the {{context}} vector used to predict the next word."
-			],
-			"equation": "weights",
-			"callout": null
+			"id": "rnn-encdec",
+			"title": "RNN encoder-decoder: the framework it builds on",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "An encoder RNN reads the source into one vector c. A decoder RNN then writes the translation one word at a time using c.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper builds on the RNN encoder-decoder of Cho and of Sutskever and their colleagues. The encoder reads the input, a sequence of vectors $x = (x_1, \\dots, x_{T_x})$, into a vector $c$. The usual way is an RNN:"
+				},
+				{
+					"type": "eq",
+					"id": "encstate"
+				},
+				{
+					"type": "p",
+					"text": "Here $h_t \\in \\mathbb{R}^n$ is the {{hidden_state|hidden state}} at step $t$, and $f$ is a nonlinear function. The vector $c$ is then built from all the states:"
+				},
+				{
+					"type": "eq",
+					"id": "summary"
+				},
+				{
+					"type": "p",
+					"text": "with $q$ another nonlinear function. Sutskever and colleagues used an LSTM for $f$ and $q(\\{h_1, \\dots, h_T\\}) = h_T$, the last state."
+				},
+				{
+					"type": "example",
+					"title": "Reading three numbers into one",
+					"steps": [
+						"Toy RNN with a single number as its state: h_t = tanh(0.5·x_t + 0.5·h_(t−1)), starting at h_0 = 0. Inputs x = (1, −1, 2). These numbers are ours, to show the idea.",
+						"h_1 = tanh(0.5) = 0.4621. h_2 = tanh(−0.5 + 0.5·0.4621) = -0.2626.",
+						"h_3 = tanh(1 + 0.5·(-0.2626)) = 0.7007.",
+						"If c = h_3, then the single number 0.7007 has to stand for all three inputs. A real sentence has far more than three words and c has only n entries, which is the squeeze the paper worries about."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The decoder is trained to predict the next word $y_{t'}$ from the context vector $c$ and the words already predicted. It therefore splits the probability of a translation into ordered conditional probabilities:"
+				},
+				{
+					"type": "eq",
+					"id": "joint"
+				},
+				{
+					"type": "p",
+					"text": "with $\\mathbf{y} = (y_1, \\dots, y_{T_y})$. With an RNN, each conditional probability is modelled as follows, where $g$ is a nonlinear, possibly multi-layered function giving the probability of $y_t$ and $s_t$ is the RNN's hidden state:"
+				},
+				{
+					"type": "eq",
+					"id": "cond"
+				},
+				{
+					"type": "p",
+					"text": "The paper adds that other architectures could be used, such as an RNN combined with a de-convolutional network."
+				},
+				{
+					"type": "example",
+					"title": "The chain rule in numbers",
+					"steps": [
+						"Suppose a decoder gives p(first word) = 0.5, p(second word | first) = 0.4 and p(third word | first two) = 0.8. These numbers are ours.",
+						"The probability of the three-word translation is the product: 0.5 × 0.4 × 0.8 = 0.16."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Look at the argument list of g: it contains c, and c is the same at every step. Everything in the next section is about replacing that single c with one that changes from word to word."
+				}
+			]
 		},
 		{
-			"id": "ctx",
-			"title": "Building the context",
-			"paragraphs": [
-				"The decoder state, previous word and context together predict the next word."
-			],
-			"equation": "ctx",
-			"callout": null
+			"id": "architecture",
+			"title": "Learning to align and translate: the big picture",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The new design has two changes: a bidirectional encoder that produces one vector per word, and a decoder that re-weights those vectors at every step.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The new architecture has two parts: a bidirectional RNN as the encoder, described in §3.2, and a decoder that emulates searching through the source sentence while it translates, described in §3.1."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: the proposed model generating the t-th target word",
+					"text": "The caption says the figure illustrates the proposed model generating the t-th target word y_t from a source sentence (x_1, ..., x_T). The paper's text only refers the reader to it. The next two sections describe the same wiring in words."
+				}
+			]
+		},
+		{
+			"id": "decoder",
+			"title": "Decoder: a fresh context vector for every word",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "At each step the decoder builds a new context vector as a weighted average of all source annotations. A small network scores how well each source word matches what the decoder is doing.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper redefines each conditional probability so that it depends on a distinct context vector $c_i$ for each target word $y_i$, where $s_i$ is the decoder RNN's state at step $i$:"
+				},
+				{
+					"type": "eq",
+					"id": "newcond"
+				},
+				{
+					"type": "p",
+					"text": "The context vector depends on a sequence of {{annotation|annotations}} $(h_1, \\dots, h_{T_x})$ that the encoder produces. Each annotation $h_j$ holds information about the whole input but focuses on the parts around word $j$. How they are computed comes in §3.2."
+				},
+				{
+					"type": "p",
+					"text": "The {{context|context vector}} is a weighted sum of the annotations:"
+				},
+				{
+					"type": "eq",
+					"id": "ctxvec"
+				},
+				{
+					"type": "p",
+					"text": "The weights come from a {{softmax|softmax}} over scores, where $e_{ij}$ comes from an {{alignment_model|alignment model}} $a$ that rates how well the inputs around position $j$ and the output at position $i$ match:"
+				},
+				{
+					"type": "eq",
+					"id": "weights"
+				},
+				{
+					"type": "p",
+					"text": "The score uses the decoder state just before writing $y_i$, namely $s_{i-1}$, and the $j$-th annotation."
+				},
+				{
+					"type": "p",
+					"text": "The alignment model is a feedforward network trained jointly with all the other parts. Unlike in traditional translation, the alignment is not a hidden variable to be inferred. The model computes a {{soft_alignment|soft alignment}} directly, so the gradient of the cost can flow through it and train it together with the whole translation model."
+				},
+				{
+					"type": "example",
+					"title": "Attention by hand, three source words",
+					"steps": [
+						"Toy setting (ours): n′ = 2, so everything has two numbers, with W_a and U_a both the identity, v_a = (1, 1), and the decoder state s_(i−1) = (1, 0). Annotations: h_1 = (1, 0), h_2 = (0, 1), h_3 = (1, 1).",
+						"Inside the tanh we add the state to each annotation: (2, 0), (1, 1), (2, 1). Applying tanh: (0.9640, 0.0000), (0.7616, 0.7616), (0.9640, 0.7616).",
+						"Dot with v_a gives the scores e = (0.9640, 1.5232, 1.7256).",
+						"Softmax: the exponentials are 2.622, 4.587, 5.616, which sum to 12.825. The weights are α = (0.2045, 0.3576, 0.4379), and they add to 1.",
+						"Context: c = 0.2045·(1, 0) + 0.3576·(0, 1) + 0.4379·(1, 1) = (0.6424, 0.7955).",
+						"Annotation 3 got the largest share because its tanh outputs were big in both coordinates. In a trained model the network learns which comparisons should score high."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper offers a probabilistic reading. Take $\\alpha_{ij}$ as the probability that target word $y_i$ is aligned to, or translated from, source word $x_j$. Then $c_i$ is the {{expectation|expected annotation}} over all possible alignments."
+				},
+				{
+					"type": "p",
+					"text": "The weight $\\alpha_{ij}$, or its energy $e_{ij}$, reflects how important annotation $h_j$ is given the previous decoder state $s_{i-1}$ in deciding the next state and the next word. This is the mechanism the paper calls {{attention|attention}} in the decoder. It relieves the encoder of the burden of packing the whole sentence into one vector, because information can be spread across the annotations and picked out selectively."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Exercises 1 to 3 implement these three steps in order: additive scores e_j (Exercise 1), the softmax weights α (Exercise 2, with the usual subtract-the-maximum trick for stability) and the context vector as the weighted sum (Exercise 3)."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Mind the index. The paper scores each source word against s_(i−1), the decoder state just before y_i is emitted, not against s_i. Later work (Luong et al., 2015) used the current decoder state instead, so some tutorials differ from this paper on this one detail."
+				}
+			]
+		},
+		{
+			"id": "encoder",
+			"title": "Encoder: a bidirectional RNN for annotations",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Read the sentence forwards and backwards and glue the two states together, so each word's annotation knows both what comes before and after it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A normal RNN reads from the first word to the last. But here each word's annotation should summarise both the words before it and the words after it. So the paper uses a {{birnn|bidirectional RNN}}, which had been used successfully in speech recognition."
+				},
+				{
+					"type": "p",
+					"text": "It has a forward RNN that reads from $x_1$ to $x_{T_x}$ and produces forward states, and a backward RNN that reads from $x_{T_x}$ back to $x_1$ and produces backward states. The annotation of word $x_j$ joins the two:"
+				},
+				{
+					"type": "eq",
+					"id": "annot"
+				},
+				{
+					"type": "p",
+					"text": "So $h_j$ summarises the preceding words and the following words. Because RNNs tend to represent recent inputs better, $h_j$ ends up focused on the words around $x_j$."
+				},
+				{
+					"type": "example",
+					"title": "Shapes of the annotations",
+					"steps": [
+						"With n = 1000 hidden units in each direction (the paper's setting), each of the forward and backward states has 1000 numbers, so an annotation h_j has 2000 numbers.",
+						"That is why the alignment matrix U_a in the appendix has 2n columns, and why the context vector c_i also has 2n entries.",
+						"A 30-word sentence therefore becomes 30 annotations, a 30 × 2000 table."
+					]
+				}
+			]
+		},
+		{
+			"id": "exp-settings",
+			"title": "Experiment settings",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The test is English-to-French on the WMT 2014 data, against the basic encoder-decoder trained in exactly the same way.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The approach is evaluated on English-to-French translation with the parallel data from {{wmt|WMT}} 2014. For comparison the paper also reports the RNN encoder-decoder of Cho and colleagues, trained with the same procedure and data. Implementations were released as GroundHog."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: BLEU against sentence length",
+					"text": "The caption says the figure plots the BLEU scores of the generated translations on the test set against sentence length, on the full test set including sentences with unknown words. The paper's reading of the trend is given in §5.1."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3: four sample alignments from RNNsearch-50",
+					"text": "The caption says the x-axis and y-axis of each plot are the words of the English source and the French translation, each pixel shows the weight α_ij in grayscale (0 is black, 1 is white), panel (a) is an arbitrary sentence and panels (b to d) are random samples of 10 to 20 words without unknown words. The paper's discussion is in §5.2.1."
+				}
+			]
+		},
+		{
+			"id": "dataset",
+			"title": "Dataset",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "About 850 million words of English-French text, cut to 348 million by data selection, with a 30,000-word vocabulary per language.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "WMT 2014 provides several English-French parallel corpora:"
+				},
+				{
+					"type": "table",
+					"caption": "Training corpora listed in §4.1 (millions of words)",
+					"head": ["Corpus", "Words (millions)"],
+					"rows": [
+						["Europarl", "61"],
+						["News commentary", "5.5"],
+						["UN", "421"],
+						["Crawled corpus 1", "90"],
+						["Crawled corpus 2", "272.5"],
+						["Total", "850"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Following Cho and colleagues, the paper uses a data-selection method by Axelrod and colleagues to shrink the combined corpus to 348 million words. No monolingual data beyond these parallel corpora is used, though a larger monolingual corpus could be used to pretrain an encoder."
+				},
+				{
+					"type": "p",
+					"text": "The development set joins news-test-2012 and news-test-2013. The test set is news-test-2014, which has 3003 sentences that are not in the training data."
+				},
+				{
+					"type": "p",
+					"text": "After normal tokenisation with the Moses script, the {{shortlist|shortlist}} keeps the 30,000 most frequent words of each language. Every other word becomes the {{unk|UNK}} token. There is no lowercasing or stemming."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The 30,000-word shortlist is why the results report both a column for all sentences and a column for sentences with no unknown words. Rare words are the weakness the paper names at the end as future work."
+				}
+			]
+		},
+		{
+			"id": "models",
+			"title": "Models and training setup",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Two model families, each trained on sentences up to 30 words and up to 50 words, with 1000 hidden units everywhere.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Two model types are trained. The first is the basic RNN encoder-decoder, called RNNencdec. The second is the proposed model, called RNNsearch. Each is trained twice: once on sentences of up to 30 words (RNNencdec-30, RNNsearch-30) and once on up to 50 words (RNNencdec-50, RNNsearch-50)."
+				},
+				{
+					"type": "p",
+					"text": "The RNNencdec encoder and decoder have 1000 hidden units each. The RNNsearch encoder has forward and backward RNNs with 1000 hidden units each, and its decoder has 1000. In the paper, a hidden unit always means the {{gated_unit|gated hidden unit}} of Appendix A. Both models use a multilayer network with a single {{maxout|maxout}} hidden layer to compute each target word's probability."
+				},
+				{
+					"type": "p",
+					"text": "Training uses minibatch {{sgd|SGD}} with {{adadelta|Adadelta}}, with 80 sentences per minibatch, and each model trains for about 5 days. At test time a {{beam_search|beam search}} approximately finds the translation with the highest conditional probability, as Sutskever and colleagues did."
+				}
+			]
 		},
 		{
 			"id": "results",
 			"title": "Results",
-			"paragraphs": [
-				"On English to French, the attention model beats a plain encoder-decoder on {{bleu}} and stays good on long sentences.",
-				"Plots of the weights show sensible, mostly monotone word alignments."
-			],
-			"equation": null,
-			"callout": "Attention costs one score per source-target pair, so cost grows with sentence length squared."
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The new model beats the basic encoder-decoder everywhere, especially on long sentences, and matches the phrase-based system on sentences without unknown words.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The results have two parts: BLEU scores, and a look at what the model actually learned."
+				}
+			]
+		},
+		{
+			"id": "quantitative",
+			"title": "Quantitative results",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "RNNsearch scores 7 to 9 BLEU higher than the basic model and, on sentences without unknown words, reaches the level of the phrase-based Moses system.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{bleu|BLEU}} scores on the test set, with the column on the right restricted to sentences with no unknown words in the source or reference:"
+				},
+				{
+					"type": "table",
+					"caption": "Table 1: BLEU scores on the test set",
+					"head": ["Model", "All", "No UNK"],
+					"rows": [
+						["RNNencdec-30", "13.93", "24.19"],
+						["RNNsearch-30", "21.50", "31.44"],
+						["RNNencdec-50", "17.82", "26.71"],
+						["RNNsearch-50", "26.75", "34.16"],
+						["RNNsearch-50*", "28.45", "36.15"],
+						["Moses", "33.30", "35.63"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "RNNsearch-50* is the same model trained much longer, until the development-set score stopped improving. For the No UNK column the models were not allowed to generate the UNK token."
+				},
+				{
+					"type": "example",
+					"title": "Reading the table",
+					"steps": [
+						"Same-length comparison, 30 words: RNNsearch-30 minus RNNencdec-30 is 21.50 − 13.93 = 7.57 on All and 31.44 − 24.19 = 7.25 on No UNK.",
+						"At 50 words: 26.75 − 17.82 = 8.93 on All and 34.16 − 26.71 = 7.45 on No UNK.",
+						"Against Moses, No UNK: 36.15 − 35.63 = 0.52 in RNNsearch-50*'s favour. On All, Moses is ahead by 33.30 − 28.45 = 4.85."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper calls matching {{moses|Moses}} a significant achievement because Moses also uses a separate monolingual corpus of 418 million words, in addition to the parallel corpora the neural models use."
+				},
+				{
+					"type": "p",
+					"text": "The paper then looks at sentence length. Fig. 2 shows RNNencdec dropping dramatically as sentences get longer. RNNsearch-30 and RNNsearch-50 are both more robust, and RNNsearch-50 shows no deterioration even at 50 words or more. Further evidence is that RNNsearch-30 (21.50 and 31.44) beats RNNencdec-50 (17.82 and 26.71) in both columns."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Read the claim carefully. Parity with Moses holds in the No UNK column only. On all sentences, Moses is clearly ahead, which the paper itself shows in Table 1 and attributes to the unknown-word problem."
+				}
+			]
+		},
+		{
+			"id": "qualitative",
+			"title": "Qualitative analysis",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "Beyond scores, the paper looks at the alignment weights and at translations of long sentences.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A side benefit of the design is that it can be inspected. Plotting the weights $\\alpha_{ij}$ as a grid, as in Fig. 3, shows which source positions mattered for each target word. Each row of a grid holds the weights for one target word."
+				}
+			]
+		},
+		{
+			"id": "alignment",
+			"title": "Alignment",
+			"ref": "§5.2.1",
+			"depth": 2,
+			"simple": "The alignments are mostly diagonal, but the model also handles word reordering and prefers soft links to hard ones.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In Fig. 3 the alignment between English and French is largely monotonic, with strong weights along the diagonal. There are also clearly non-monotonic cases. Adjectives and nouns are ordered differently in French and English, and panel (a) shows this."
+				},
+				{
+					"type": "p",
+					"text": "In panel (a) the model translates the phrase European Economic Area into French. It correctly aligns the French word for area with Area, jumping over the two words before it, and then looks back one word at a time to finish the phrase."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A small slip in the paper: the same French phrase is written with two different endings of its last word (européen in one sentence and européenne in the next). The paper does not comment on it. The ending that agrees with the feminine word for area is européenne, so the first looks like a typo."
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that soft alignment beats {{hard_alignment|hard alignment}} with panel (d). Take the source phrase the man, translated into French as l' homme. A hard alignment maps the to l' and man to homme. That is not helpful, because to choose between le, la, les and l' you must look at the word after the. The soft alignment solves this by letting the model look at both words, and in this example the model correctly translated the into l'."
+				},
+				{
+					"type": "p",
+					"text": "A further benefit is that soft alignment copes with source and target phrases of different lengths without the awkward trick of linking some words to or from nowhere (NULL), which traditional alignment needs."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Soft alignment means the model is never forced to choose. For l' homme it can say something like: for this word I need the and man together."
+				}
+			]
+		},
+		{
+			"id": "long-sentences",
+			"title": "Long sentences",
+			"ref": "§5.2.2",
+			"depth": 2,
+			"simple": "On long test sentences the basic model drifts off the meaning part-way through, while the new model keeps translating the whole sentence.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "As Fig. 2 shows, RNNsearch is much better than RNNencdec on long sentences. The paper's explanation is that RNNsearch does not need to encode a long sentence into a fixed-length vector perfectly. It only needs to encode accurately the parts around each word."
+				},
+				{
+					"type": "p",
+					"text": "The first example is a long English sentence about the right of a doctor to admit a patient to a hospital. RNNencdec-50 translates it correctly up to a medical centre. From there it drifts, for instance replacing the phrase about the person's status as a health care worker with one meaning their state of health. RNNsearch-50 keeps the whole meaning without omitting details."
+				},
+				{
+					"type": "p",
+					"text": "The second example is a sentence about Disney's efforts to extend the lifetime of its series. RNNencdec-50 starts deviating after about 30 words and even loses the closing quotation mark. RNNsearch-50 translates it correctly."
+				},
+				{
+					"type": "p",
+					"text": "Together with the quantitative results, the paper takes these as confirming that RNNsearch handles long sentences far more reliably. Appendix C gives more examples, including Google Translate outputs."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "Earlier work aligned outputs to inputs in one direction only, and earlier neural translation work used networks as add-on parts of other systems.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares itself with two lines of earlier work."
+				}
+			]
+		},
+		{
+			"id": "related-align",
+			"title": "Learning to align",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "A handwriting model had a similar idea but could only move forward through its input, which translation cannot allow.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Graves (2013) aligned output symbols with input symbols for handwriting synthesis, using a mixture of Gaussian kernels whose location, width and mixture weight were predicted by an alignment model. His alignment could only move forward: the location increased monotonically."
+				},
+				{
+					"type": "p",
+					"text": "{{monotonic|Monotonic}} alignment is a severe limit for translation, since long-distance reordering is often needed to produce grammatical output, for example from English to German."
+				},
+				{
+					"type": "p",
+					"text": "The paper's approach has a price. It must compute a weight for every source word for each target word. For translation this is not severe because most sentences are only 15 to 40 words long, but the paper notes it may limit use on other tasks."
+				},
+				{
+					"type": "example",
+					"title": "What that cost looks like",
+					"steps": [
+						"With a source of T_x = 40 words and a target of T_y = 40 words, the alignment model produces T_x × T_y = 1,600 weights per sentence pair.",
+						"That is why the appendix pre-computes the part U_a·h_j that does not depend on the target position: 40 of those products instead of 1,600."
+					]
+				}
+			]
+		},
+		{
+			"id": "related-nmt",
+			"title": "Neural networks for machine translation",
+			"ref": "§6.2",
+			"depth": 2,
+			"simple": "Before this, neural networks in translation were mostly one feature inside a larger system. This paper builds the whole translator from a network.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Since Bengio and colleagues introduced a neural language model in 2003, neural networks have been widely used in machine translation. Their role was mostly limited to providing a feature to a statistical translation system or re-ranking its candidate translations."
+				},
+				{
+					"type": "p",
+					"text": "Examples the paper gives are a feedforward network scoring phrase pairs (Schwenk, 2012) and neural sub-components in existing systems (Kalchbrenner and Blunsom, 2013; Devlin and colleagues, 2014). Target-side language models had traditionally been used to rescore lists of candidates."
+				},
+				{
+					"type": "p",
+					"text": "Those approaches improved existing systems, but the authors aim at something more ambitious: a completely new translation system based on neural networks. The model works on its own and generates a translation directly from the source."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "A model that searches the source while it translates handles long sentences far better and matches phrase-based systems on known words, for an approach that had only just been proposed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The conventional encoder-decoder squeezes a sentence into a fixed-length vector. The authors conjectured this is a problem for long sentences, based on earlier empirical work, and they extended the model so that it (soft-)searches the encoder's annotations for each target word."
+				},
+				{
+					"type": "p",
+					"text": "This frees the model from encoding the whole source into one vector and lets it focus on what is needed for the next word. Unlike traditional systems, all the pieces, including the alignment, are trained jointly toward a better log-probability of correct translations."
+				},
+				{
+					"type": "p",
+					"text": "On English-to-French, RNNsearch clearly beats the basic encoder-decoder regardless of sentence length and is much more robust to length. The inspected alignments match the relevant source words. Its quality is comparable to the existing phrase-based statistical system, which the authors find striking for an approach proposed only that year."
+				},
+				{
+					"type": "p",
+					"text": "One challenge left for the future is better handling of unknown or rare words, which the model needs for wider use and to match the state of the art in all settings."
+				}
+			]
+		},
+		{
+			"id": "appendix-a",
+			"title": "Appendix A: model architecture",
+			"ref": "Appendix A",
+			"depth": 1,
+			"simple": "The main text is a general framework. The appendix pins down the exact networks used in the experiments.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The scheme of §3 lets you choose the recurrent function $f$ and the alignment model $a$ freely. Appendix A describes the choices made for the experiments, first in general and then as a detailed description of encoder and decoder."
+				}
+			]
+		},
+		{
+			"id": "gated-unit",
+			"title": "Recurrent unit: the gated hidden unit",
+			"ref": "§A.1.1",
+			"depth": 2,
+			"simple": "Each RNN uses a gated unit that can keep, copy or rewrite its state, so gradients can flow over long distances.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For $f$ the paper uses the {{gated_unit|gated hidden unit}} of Cho and colleagues. It is an alternative to a simple element-wise $\\tanh$ unit and resembles an {{lstm|LSTM}} unit. Both can learn long-term dependencies because the unrolled network has paths along which the product of derivatives is close to 1, so gradients flow backwards without vanishing. LSTM units could be used instead, as Sutskever and colleagues did."
+				},
+				{
+					"type": "p",
+					"text": "The new state of an RNN with $n$ gated units is a blend of the old state and a proposed new state $\\tilde{s}_i$, where $\\circ$ is element-wise multiplication. The word $y_{i-1}$ enters as an $m$-dimensional {{embedding|embedding}} $e(y_{i-1})$, which is a column of an embedding matrix when the word is a {{one_of_k|1-of-K vector}}:"
+				},
+				{
+					"type": "eq",
+					"id": "gate"
+				},
+				{
+					"type": "p",
+					"text": "The update gates $z_i$ let each unit keep its previous activation. The reset gates $r_i$ control how much of the previous state is used when proposing a new one. Both are computed with a {{sigmoid|logistic sigmoid}} $\\sigma$:"
+				},
+				{
+					"type": "eq",
+					"id": "gates"
+				},
+				{
+					"type": "p",
+					"text": "The formulas above are for the decoder. The encoder uses the same formulas with the context vector $c_i$ and its terms left out. Bias terms are omitted for readability."
+				},
+				{
+					"type": "example",
+					"title": "One unit, three gate settings",
+					"steps": [
+						"Take s_(i−1) = 0.8 and a proposed state s̃_i = 0.4 for one unit (our numbers).",
+						"With z = 0.25: s_i = (1 − 0.25)·0.8 + 0.25·0.4 = 0.70.",
+						"With z = 0 the unit copies its old state (0.8); with z = 1 it adopts the proposal (0.4). Gate values in between blend them.",
+						"The reset gate r works earlier: it scales the old state before it is used to build the proposal s̃_i, so r = 0 makes the proposal ignore the old state."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The copy path is the point. When z is near 0 the state passes through almost unchanged, so the gradient can travel backwards over many steps without being squashed at each one."
+				}
+			]
+		},
+		{
+			"id": "align-net",
+			"title": "Alignment model",
+			"ref": "§A.1.2",
+			"depth": 2,
+			"simple": "The alignment model is a tiny one-hidden-layer network, kept cheap because it is run for every pair of source and target positions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Since the model has to be evaluated $T_x \\times T_y$ times for a sentence pair of lengths $T_x$ and $T_y$, the paper uses a single-layer perceptron to keep computation low:"
+				},
+				{
+					"type": "eq",
+					"id": "alignnet"
+				},
+				{
+					"type": "p",
+					"text": "with weight matrices $W_a \\in \\mathbb{R}^{n \\times n}$, $U_a \\in \\mathbb{R}^{n \\times 2n}$ and $v_a \\in \\mathbb{R}^{n}$. The product $U_a h_j$ does not depend on $i$, so it can be pre-computed in advance to save work."
+				},
+				{
+					"type": "example",
+					"title": "How small is the alignment model?",
+					"steps": [
+						"With the paper's sizes n = n′ = 1000, W_a has 1000 × 1000 = 1,000,000 entries, U_a has 1000 × 2000 = 2,000,000 and v_a has 1,000.",
+						"The total is 3,001,000. This is simple multiplication of the paper's dimensions, not a number the paper states."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "In code: compute U_a·H once for the whole sentence, a T_x × n′ table. Then at each decoder step compute W_a·s once, add it to every row, apply tanh, and take the dot product with v_a to get all T_x scores at once."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The dimensions are written with n in this first appendix paragraph and with n′ later, which is also the name used in §A.2.2. In the experiments both are 1000, so nothing changes."
+				}
+			]
+		},
+		{
+			"id": "app-encoder",
+			"title": "Encoder in detail",
+			"ref": "§A.2.1",
+			"depth": 2,
+			"simple": "The encoder embeds each word, runs the gated unit forwards and backwards with a shared embedding matrix, and joins the two states.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "From here the paper omits all bias terms. The model takes a source sentence of {{one_of_k|1-of-K}} word vectors $\\mathbf{x} = (x_1, \\dots, x_{T_x})$ with $x_i \\in \\mathbb{R}^{K_x}$, and outputs a translation $\\mathbf{y} = (y_1, \\dots, y_{T_y})$ with $y_i \\in \\mathbb{R}^{K_y}$, where $K_x$ and $K_y$ are the vocabulary sizes."
+				},
+				{
+					"type": "p",
+					"text": "First the forward states of the bidirectional RNN are computed, starting from a zero state, with the gates defined like those above but without a context vector:"
+				},
+				{
+					"type": "eq",
+					"id": "encfwd"
+				},
+				{
+					"type": "p",
+					"text": "Here $\\overline{E} \\in \\mathbb{R}^{m \\times K_x}$ is the word-embedding matrix, $\\overrightarrow{W}, \\overrightarrow{W}_z, \\overrightarrow{W}_r \\in \\mathbb{R}^{n \\times m}$ and $\\overrightarrow{U}, \\overrightarrow{U}_z, \\overrightarrow{U}_r \\in \\mathbb{R}^{n \\times n}$ are weight matrices, and $m$ and $n$ are the embedding size and the number of hidden units."
+				},
+				{
+					"type": "p",
+					"text": "The backward states are computed in the same way. The embedding matrix $\\overline{E}$ is shared between the forward and backward RNNs, while the weight matrices are not. The forward and backward states are then concatenated into the annotations, exactly as in §3.2."
+				}
+			]
+		},
+		{
+			"id": "app-decoder",
+			"title": "Decoder in detail",
+			"ref": "§A.2.2",
+			"depth": 2,
+			"simple": "The decoder starts from the backward state at word 1, uses the same gated unit plus the context, and finishes with a maxout layer and a softmax.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The decoder state is the gated unit of §A.1.1, with the weights $W, W_z, W_r \\in \\mathbb{R}^{n \\times m}$, $U, U_z, U_r \\in \\mathbb{R}^{n \\times n}$ and $C, C_z, C_r \\in \\mathbb{R}^{n \\times 2n}$ and a target embedding matrix $E$. Its initial state is computed from the first backward annotation:"
+				},
+				{
+					"type": "eq",
+					"id": "init"
+				},
+				{
+					"type": "p",
+					"text": "with $W_s \\in \\mathbb{R}^{n \\times n}$. The context vector $c_i$ is recomputed at each step by the alignment model exactly as in §3.1, with $v_a \\in \\mathbb{R}^{n'}$, $W_a \\in \\mathbb{R}^{n' \\times n}$ and $U_a \\in \\mathbb{R}^{n' \\times 2n}$."
+				},
+				{
+					"type": "p",
+					"text": "The probability of the next word is a softmax over the target vocabulary, fed by a {{maxout|maxout}} layer:"
+				},
+				{
+					"type": "eq",
+					"id": "output"
+				},
+				{
+					"type": "eq",
+					"id": "maxout"
+				},
+				{
+					"type": "p",
+					"text": "where $W_o \\in \\mathbb{R}^{K_y \\times l}$, $U_o \\in \\mathbb{R}^{2l \\times n}$, $V_o \\in \\mathbb{R}^{2l \\times m}$ and $C_o \\in \\mathbb{R}^{2l \\times 2n}$. The paper describes this as a deep output with a single maxout hidden layer."
+				},
+				{
+					"type": "p",
+					"text": "A useful remark from the paper: if you fix the context vector $c_i$ to the last forward state $\\overrightarrow{h}_{T_x}$, the model becomes the basic RNN encoder-decoder of Cho and colleagues. So the basic model is a special case."
+				},
+				{
+					"type": "example",
+					"title": "Maxout in numbers",
+					"steps": [
+						"Take a pre-maxout vector with 2l = 4 entries: (0.3, -0.2, 0.5, 0.9). These numbers are ours.",
+						"Pair the entries and keep the larger of each pair: max(0.3, -0.2) = 0.3 and max(0.5, 0.9) = 0.9, so t = (0.3, 0.9) and l = 2.",
+						"In the paper l = 500, so a vector of 1000 numbers shrinks to 500 before the output matrix W_o maps it to one score per target word."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The main text writes the output as g(y_(i−1), s_i, c_i), but the appendix's maxout layer takes the previous state s_(i−1) as its input, and the sentence introducing it also says s_(i−1). The paper does not reconcile them. The exercises do not depend on the choice."
+				}
+			]
+		},
+		{
+			"id": "app-size",
+			"title": "Model size and training statistics",
+			"ref": "§A.2.3",
+			"depth": 2,
+			"simple": "All models use the same sizes, and the appendix lists how long each took to train.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For all models: the hidden layer size $n$ is 1000, the word-embedding size $m$ is 620, the maxout layer size $l$ is 500, and the alignment model's hidden size $n'$ is 1000."
+				},
+				{
+					"type": "table",
+					"caption": "Learning statistics (Table in the appendix)",
+					"head": ["Model", "Updates (×10^5)", "Epochs", "Hours", "GPU", "Train NLL", "Dev. NLL"],
+					"rows": [
+						["RNNenc-30", "8.46", "6.4", "109", "TITAN BLACK", "28.1", "53.0"],
+						["RNNenc-50", "6.00", "4.5", "108", "Quadro K-6000", "44.0", "43.6"],
+						["RNNsearch-30", "4.71", "3.6", "113", "TITAN BLACK", "26.7", "47.2"],
+						["RNNsearch-50", "2.88", "2.2", "111", "Quadro K-6000", "40.7", "38.1"],
+						["RNNsearch-50*", "6.67", "5.0", "252", "Quadro K-6000", "36.7", "35.2"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "An update is one parameter update from one minibatch, and an epoch is one pass through the training set. The {{nll|NLL}} is the average conditional log-probability of the sentences in the training or development set. The caption notes that the lengths of the sentences differ, so compare NLL values across rows with care."
+				}
+			]
+		},
+		{
+			"id": "appendix-b",
+			"title": "Appendix B: training procedure",
+			"ref": "Appendix B",
+			"depth": 1,
+			"simple": "How the weights start out and how they are optimised.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Appendix B gives the details the main text leaves out: how the parameters are initialised and how the models are optimised."
+				}
+			]
+		},
+		{
+			"id": "init-weights",
+			"title": "Parameter initialisation",
+			"ref": "§B.1",
+			"depth": 2,
+			"simple": "Orthogonal recurrent weights, small Gaussian everything else, zero for biases and v_a.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The recurrent weight matrices ($U$, $U_z$, $U_r$ and the forward and backward versions) are initialised as random {{orthogonal|orthogonal}} matrices."
+				},
+				{
+					"type": "p",
+					"text": "$W_a$ and $U_a$ are initialised by sampling each element from a Gaussian with mean 0 and variance $0.001^2$. All elements of $v_a$ and all bias vectors start at zero. Every other weight matrix is sampled from a Gaussian with mean 0 and variance $0.01^2$."
+				}
+			]
+		},
+		{
+			"id": "optimisation",
+			"title": "Optimisation and batching",
+			"ref": "§B.2",
+			"depth": 2,
+			"simple": "SGD with Adadelta, gradient clipping at norm 1, and length-sorted minibatches to waste less computation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Training uses {{sgd|SGD}} with {{adadelta|Adadelta}} to adapt each parameter's learning rate, with $\\epsilon = 10^{-6}$ and $\\rho = 0.95$. Each time, the $L_2$-norm of the gradient is rescaled to be at most a threshold of 1 whenever it is larger ({{grad_clip|gradient clipping}}). Each update uses a {{minibatch|minibatch}} of 80 sentences."
+				},
+				{
+					"type": "p",
+					"text": "The implementation takes time proportional to the longest sentence in a minibatch. To waste less computation, before every 20th update the code retrieves 1600 sentence pairs, sorts them by length and splits them into 20 minibatches. The training data was shuffled once before training and then read in order."
+				},
+				{
+					"type": "example",
+					"title": "The batching arithmetic",
+					"steps": [
+						"1600 pairs split into minibatches of 80 sentences gives 1600 ÷ 80 = 20 minibatches, one for each of the next 20 updates.",
+						"Sorting by length first means the sentences inside one minibatch have similar lengths, so little time is wasted padding short sentences to the length of a long one."
+					]
+				}
+			]
+		},
+		{
+			"id": "appendix-c",
+			"title": "Appendix C: translations of long sentences",
+			"ref": "Appendix C",
+			"depth": 1,
+			"simple": "A table of long test sentences with the reference, both neural models and Google Translate.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix lists, for long sentences (30 words or more) from the test set, the source, the human reference, the translations by RNNenc-50 and RNNsearch-50, and a translation by Google Translate made on 27 August 2014. The first two examples are the ones discussed in §5.2.2."
+				},
+				{
+					"type": "p",
+					"text": "A third example reports a press conference where Mr Blair said that a video contained nothing that could be a reasonable motive for criminal charges against the mayor. There RNNenc-50 translates reasonable motive with a word meaning motivation, while RNNsearch-50 and Google Translate use the word for motive, as the reference does in the plural."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "These samples come from the paper's authors and were selected from the test set, so use them as illustrations rather than as a measurement. The BLEU numbers in Table 1 are the evidence."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one decoder step, shape by shape",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One pass through the new decoder step, with the paper's sizes written next to each tensor.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For a source sentence of $T_x$ words, with the paper's sizes $n = 1000$, $m = 620$, $l = 500$, $n' = 1000$:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Encode once: embed each source word, run the forward and backward gated RNNs, and join the states. The annotations form a table H of shape (T_x, 2000).",
+						"Pre-compute U_a·H once: shape (T_x, n′) = (T_x, 1000).",
+						"At step i, compute W_a·s_(i−1): shape (1000). Add it to every row of U_a·H, apply tanh, and take the dot product with v_a. This gives the scores e of shape (T_x).",
+						"Softmax over the T_x scores gives the weights α, shape (T_x), which sum to 1.",
+						"The context vector is the weighted sum of the rows of H: c_i = αᵀ·H, shape (2000).",
+						"Update the decoder state with the gated unit, using the previous word embedding (620), the old state (1000) and c_i: the new state has shape (1000).",
+						"The deep output: a vector of 2l = 1000 numbers, reduced to l = 500 by taking the max of each pair, then multiplied by W_o to give one score per target word.",
+						"Softmax over the target vocabulary gives the next-word probabilities. Pick a word (with beam search at test time) and repeat from step 3."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "If you can say why step 5 turns the weights into a blend of the encoder's words, you understand the paper. Exercises 1 to 3 implement steps 3, 4 and 5."
+				}
+			]
 		}
 	]
 }

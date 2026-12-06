@@ -1,204 +1,938 @@
 {
-	"readMinutes": 20,
+	"readMinutes": 30,
 	"level": "Advanced",
-	"summary": "Language-model loss falls as a smooth power law in model size, data and compute, over many orders of magnitude.",
-	"problem": "Nobody knew how loss should change as models grow.",
-	"idea": "Fit power laws to loss versus parameters, data and compute.",
-	"result": "Predictable trends; larger models are more sample efficient.",
+	"summary": "Kaplan and colleagues show that Transformer language-model loss follows simple power laws in model size, dataset size and compute, and use them to plan how to spend a fixed training budget.",
+	"problem": "Training large language models is expensive, so teams need to know in advance how loss will change with model size, data and compute, and how to split a budget between them.",
+	"idea": "Train many Transformer language models at different sizes and data amounts, fit power laws to the loss, then use the fitted laws to choose the model size, batch size and number of steps for a given compute budget.",
+	"result": "Loss falls as a power law in non-embedding parameters with exponent about 0.076, and optimal compute-efficient training favours very large models trained on modest data and stopped well before convergence.",
 	"prerequisites": [
 		{
-			"id": "loss",
-			"title": "Cross-entropy loss",
-			"revision": "The average surprise of the model on held-out text. Lower is better."
-		},
-		{
 			"id": "power",
-			"title": "Power laws",
-			"revision": "A quantity that scales as x raised to a fixed power. On log-log axes it is a straight line."
+			"title": "Power laws and log-log plots",
+			"revision": "A power law says one quantity scales as a fixed power of another. On a log-log plot it becomes a straight line whose slope is the exponent.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
-			"id": "log",
-			"title": "Logarithms",
-			"revision": "Logs turn multiplication into addition, so a straight line in log space means a constant ratio."
+			"id": "loss",
+			"title": "Cross-entropy loss in nats",
+			"revision": "Cross-entropy is the average negative log-probability of the correct next token. Nats are the unit you get when you use natural logs.",
+			"context": null,
+			"sectionId": "size-law"
 		},
 		{
-			"id": "flops",
-			"title": "Compute budget",
-			"revision": "Total arithmetic operations used in training, measured in FLOPs."
+			"id": "transformer",
+			"title": "Transformer language models",
+			"revision": "A Transformer language model stacks attention and feed-forward layers to predict each next token. Its size depends on the number of layers and the width of each layer.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "batch",
+			"title": "Batch size and gradient noise",
+			"revision": "A batch is the group of examples used for one update. A larger batch gives a less noisy gradient but costs more per step.",
+			"context": null,
+			"sectionId": "batch-size"
+		},
+		{
+			"id": "overfit",
+			"title": "Overfitting and early stopping",
+			"revision": "A model that is too large for its data can fit the training set better than new text. Stopping training early limits this, but then the model is not trained to convergence.",
+			"context": null,
+			"sectionId": "overfit-law"
 		}
 	],
 	"glossary": {
-		"scalinglaw": {
-			"term": "Scaling law",
-			"abbr": null,
-			"definition": "A formula predicting model performance from size, data or compute.",
-			"why": null
-		},
-		"powerlaw": {
+		"power_law": {
 			"term": "Power law",
 			"abbr": null,
-			"definition": "A relationship y = a x^b; each doubling of x multiplies y by a fixed factor.",
-			"why": null
+			"definition": "A relation in which one quantity scales as a fixed power of another, so a straight line on a log-log plot.",
+			"why": "The shape of every main result in the paper."
+		},
+		"exponent": {
+			"term": "Exponent",
+			"abbr": null,
+			"definition": "The power in a power law. A larger exponent means faster improvement with scale.",
+			"why": "Called alpha in the paper."
 		},
 		"loss": {
-			"term": "Test loss",
+			"term": "Cross-entropy loss",
 			"abbr": null,
-			"definition": "Cross-entropy on text the model did not train on.",
-			"why": null
+			"definition": "The average negative log-probability the model gives to the correct next token. Lower is better.",
+			"why": "The quantity the paper studies. It is measured in nats."
 		},
-		"params": {
+		"nats": {
+			"term": "Nat",
+			"abbr": null,
+			"definition": "A unit of information using the natural logarithm, instead of base two bits.",
+			"why": "The paper measures loss in nats."
+		},
+		"scaling_law": {
+			"term": "Scaling law",
+			"abbr": null,
+			"definition": "A simple formula that predicts a quality measure from the size of a model, data or compute.",
+			"why": "The paper's main product."
+		},
+		"transformer": {
+			"term": "Transformer",
+			"abbr": null,
+			"definition": "A neural network built from self-attention and feed-forward layers.",
+			"why": "The architecture the paper studies."
+		},
+		"non_embed": {
 			"term": "Non-embedding parameters",
 			"abbr": null,
-			"definition": "Weights excluding the token lookup table; the size measure used here.",
-			"why": "Shown to predict loss best."
+			"definition": "The weights of the layers, leaving out the token and position lookup tables.",
+			"why": "The paper defines model size this way."
 		},
-		"tokens": {
-			"term": "Tokens",
+		"embedding": {
+			"term": "Embedding table",
 			"abbr": null,
-			"definition": "The word pieces a model reads. Dataset size is counted in them.",
-			"why": null
+			"definition": "A lookup table that turns each token id into a vector.",
+			"why": "Excluded from the model size N."
 		},
 		"compute": {
-			"term": "Compute",
-			"abbr": "Floating point operations",
-			"definition": "Total training operations, measured in floating-point operations.",
-			"why": null
-		},
-		"sampleeff": {
-			"term": "Sample efficiency",
+			"term": "Training compute",
 			"abbr": null,
-			"definition": "How much a model learns from each example.",
-			"why": "Larger models reach the same loss with fewer examples."
+			"definition": "The total number of arithmetic operations used to train a model.",
+			"why": "Measured in petaflop-days in the paper."
+		},
+		"pf_day": {
+			"term": "Petaflop-day",
+			"abbr": "PF-day",
+			"definition": "One petaflop per second sustained for one day, about 8.64 times 10 to the 19 operations.",
+			"why": "The paper's unit for compute."
+		},
+		"batch": {
+			"term": "Batch size",
+			"abbr": null,
+			"definition": "The number of training examples used for one gradient update.",
+			"why": "Measured in tokens in the paper."
+		},
+		"crit_batch": {
+			"term": "Critical batch size",
+			"abbr": "B_crit",
+			"definition": "The batch size that balances time efficiency against compute efficiency during training.",
+			"why": "Written B_crit in the paper."
+		},
+		"noise": {
+			"term": "Gradient noise scale",
+			"abbr": null,
+			"definition": "A measure of how noisy the gradient is across examples, which guides the choice of batch size.",
+			"why": "Used to set the batch size."
+		},
+		"step": {
+			"term": "Training step",
+			"abbr": null,
+			"definition": "One update of the model's parameters using one batch.",
+			"why": "Counted as S in the paper."
 		},
 		"overfit": {
 			"term": "Overfitting",
 			"abbr": null,
-			"definition": "Doing much better on training than on new data.",
-			"why": "Appears if size grows without data."
+			"definition": "When a model fits the training data better than new data, so its test loss stops improving.",
+			"why": "The paper studies it through the dataset size D."
 		},
-		"earlystop": {
+		"early_stop": {
 			"term": "Early stopping",
 			"abbr": null,
-			"definition": "Ending training before convergence to save compute.",
-			"why": "Optimal when budget is limited."
+			"definition": "Stopping training when the validation loss stops improving.",
+			"why": "The paper's dataset-limited results use it."
+		},
+		"webtext2": {
+			"term": "WebText2",
+			"abbr": "WebText2",
+			"definition": "A web text dataset built from outbound Reddit links with at least 3 karma.",
+			"why": "The data behind most of the paper's fits."
+		},
+		"log_log": {
+			"term": "Log-log plot",
+			"abbr": null,
+			"definition": "A plot with logarithms on both axes, where a power law looks like a straight line.",
+			"why": "The plotting method behind the fits."
+		},
+		"sample_eff": {
+			"term": "Sample efficiency",
+			"abbr": null,
+			"definition": "How much a model improves per example or per step of data it sees.",
+			"why": "Larger models are more sample-efficient in the paper."
 		}
 	},
 	"symbols": {
-		"L": {
-			"name": "Loss",
-			"tex": "L",
-			"meaning": "Test loss in nats per token.",
-			"shape": "scalar",
-			"analogy": "The error score."
-		},
-		"N": {
-			"name": "Parameters",
+		"NN": {
+			"name": "N: {{non_embed|non-embedding parameters}}",
 			"tex": "N",
-			"meaning": "Number of non-embedding parameters.",
+			"meaning": "The number of parameters in the layers, leaving out the lookup tables.",
 			"shape": "scalar",
-			"analogy": "Model size."
+			"analogy": "The count of the model's dials, without the dictionary."
+		},
+		"DD": {
+			"name": "D: dataset size",
+			"tex": "D",
+			"meaning": "The number of tokens in the training data.",
+			"shape": "scalar",
+			"analogy": "How much text the model reads."
+		},
+		"SS": {
+			"name": "S: steps",
+			"tex": "S",
+			"meaning": "The number of parameter updates.",
+			"shape": "scalar",
+			"analogy": "How many times the model is adjusted."
+		},
+		"LL": {
+			"name": "L: loss",
+			"tex": "L",
+			"meaning": "The cross-entropy loss in {{nats|nats}}.",
+			"shape": "scalar",
+			"analogy": "How wrong the model's guesses are."
 		},
 		"Nc": {
-			"name": "Scale constant",
+			"name": "N_c: fitted scale",
 			"tex": "N_c",
-			"meaning": "A fitted constant setting the units of N.",
+			"meaning": "A fitted constant with units of parameters.",
 			"shape": "scalar",
-			"analogy": "The reference size."
-		},
-		"aN": {
-			"name": "Exponent",
-			"tex": "\\alpha_N",
-			"meaning": "Slope of the loss-size trend, about 0.076.",
-			"shape": "scalar",
-			"analogy": "How steep the line is."
-		},
-		"D": {
-			"name": "Dataset size",
-			"tex": "D",
-			"meaning": "Number of training tokens.",
-			"shape": "scalar",
-			"analogy": "Reading volume."
+			"analogy": "A reference size set by the fit."
 		},
 		"Dc": {
-			"name": "Data constant",
+			"name": "D_c: fitted data scale",
 			"tex": "D_c",
-			"meaning": "Fitted constant for data.",
+			"meaning": "A fitted constant with units of tokens.",
 			"shape": "scalar",
-			"analogy": "Reference data size."
+			"analogy": "A reference data size set by the fit."
+		},
+		"aN": {
+			"name": "alpha_N: model exponent",
+			"tex": "\\alpha_N",
+			"meaning": "The power-law exponent for model size.",
+			"shape": "scalar",
+			"analogy": "How fast the loss falls with size."
 		},
 		"aD": {
-			"name": "Data exponent",
+			"name": "alpha_D: data exponent",
 			"tex": "\\alpha_D",
-			"meaning": "Slope of the loss-data trend, about 0.095.",
+			"meaning": "The power-law exponent for dataset size.",
 			"shape": "scalar",
-			"analogy": "Steepness for data."
+			"analogy": "How fast the loss falls with data."
+		},
+		"Cmin": {
+			"name": "C_min: optimal compute",
+			"tex": "C_{\\min}",
+			"meaning": "An estimate of the least compute that reaches a given loss.",
+			"shape": "scalar",
+			"analogy": "The cheapest training budget for a loss."
+		},
+		"Bstar": {
+			"name": "B_*: batch scale",
+			"tex": "B_\\ast",
+			"meaning": "A fitted batch scale of about 2 times 10 to the 8 tokens.",
+			"shape": "scalar",
+			"analogy": "The batch size that sets the scale of the curve."
+		},
+		"Bcr": {
+			"name": "B_crit: {{crit_batch|critical batch}}",
+			"tex": "B_{\\mathrm{crit}}",
+			"meaning": "The critical batch size, which depends on the loss.",
+			"shape": "scalar",
+			"analogy": "The batch size that balances time and compute."
+		},
+		"Smin": {
+			"name": "S_min: minimal steps",
+			"tex": "S_{\\min}",
+			"meaning": "The fewest steps needed to reach a loss at a large batch.",
+			"shape": "scalar",
+			"analogy": "The fewest updates needed."
 		}
 	},
 	"equations": {
-		"n": {
-			"number": 1,
-			"caption": "Loss versus size",
-			"tex": "\\htmlClass{s-L}{L}(\\htmlClass{s-N}{N})=\\left(\\frac{\\htmlClass{s-Nc}{N_c}}{\\htmlClass{s-N}{N}}\\right)^{\\htmlClass{s-aN}{\\alpha_N}}",
-			"plain": "Loss shrinks as a small power of model size.",
-			"symbols": ["L", "N", "Nc", "aN"],
-			"inPaper": "This is the central finding for model size, with enough data. A small exponent means that big gains need very large increases."
+		"nonemb": {
+			"number": 5,
+			"caption": "Model size without embeddings",
+			"tex": "\\htmlClass{s-NN}{N} \\approx 2\\, d_{\\mathrm{model}}\\, n_{\\mathrm{layer}}\\big(2 d_{\\mathrm{attn}} + d_{\\mathrm{ff}}\\big) = 12\\, n_{\\mathrm{layer}}\\, d_{\\mathrm{model}}^{2}",
+			"plain": "Model size is about twelve times the number of layers times the square of the model width, with the standard shape.",
+			"symbols": ["NN"],
+			"inPaper": "The paper's model-size definition, with biases and smaller terms left out. The {{embedding|embedding}} tables are not counted, which the paper says gives cleaner scaling laws."
 		},
-		"d": {
+		"fwd": {
+			"number": 6,
+			"caption": "Forward-pass compute per token",
+			"tex": "C_{\\mathrm{forward}} = 2\\htmlClass{s-NN}{N} + 2\\, n_{\\mathrm{layer}}\\, n_{\\mathrm{ctx}}\\, d_{\\mathrm{attn}}",
+			"plain": "The forward pass costs about two operations per parameter, plus a small term for attention.",
+			"symbols": ["NN"],
+			"inPaper": "The paper's approximation for one forward pass. The attention term is the part that grows with the context length."
+		},
+		"lnn": {
+			"number": 1,
+			"caption": "Power law in model size",
+			"tex": "\\htmlClass{s-LL}{L}(\\htmlClass{s-NN}{N}) = \\left(\\frac{\\htmlClass{s-Nc}{N_c}}{\\htmlClass{s-NN}{N}}\\right)^{\\htmlClass{s-aN}{\\alpha_N}}, \\qquad \\htmlClass{s-aN}{\\alpha_N} \\approx 0.076,\\quad \\htmlClass{s-Nc}{N_c} \\approx 8.8\\times 10^{13}",
+			"plain": "Loss falls as a power of model size, with a small exponent.",
+			"symbols": ["LL", "NN", "Nc", "aN"],
+			"inPaper": "The first of the three headline power laws, for models trained to convergence on large datasets."
+		},
+		"ldd": {
 			"number": 2,
-			"caption": "Loss versus data",
-			"tex": "\\htmlClass{s-L}{L}(\\htmlClass{s-D}{D})=\\left(\\frac{\\htmlClass{s-Dc}{D_c}}{\\htmlClass{s-D}{D}}\\right)^{\\htmlClass{s-aD}{\\alpha_D}}",
-			"plain": "Loss shrinks as a small power of dataset size.",
-			"symbols": ["L", "D", "Dc", "aD"],
-			"inPaper": "Data follows the same kind of law with its own exponent. The paper also combines both into a single formula that predicts overfitting."
+			"caption": "Power law in dataset size",
+			"tex": "\\htmlClass{s-LL}{L}(\\htmlClass{s-DD}{D}) = \\left(\\frac{\\htmlClass{s-Dc}{D_c}}{\\htmlClass{s-DD}{D}}\\right)^{\\htmlClass{s-aD}{\\alpha_D}}, \\qquad \\htmlClass{s-aD}{\\alpha_D} \\approx 0.095,\\quad \\htmlClass{s-Dc}{D_c} \\approx 5.4\\times 10^{13}",
+			"plain": "Loss falls as a power of the number of training tokens, with its own exponent.",
+			"symbols": ["LL", "DD", "Dc", "aD"],
+			"inPaper": "The paper's data power law for large models with limited data and {{early_stop|early stopping}}. The table in Section 4 gives slightly different fitted values, which we flag below."
+		},
+		"lcmin": {
+			"number": 3,
+			"caption": "Power law in optimal compute",
+			"tex": "\\htmlClass{s-LL}{L}(\\htmlClass{s-Cmin}{C_{\\min}}) = \\left(\\frac{C_c^{\\min}}{\\htmlClass{s-Cmin}{C_{\\min}}}\\right)^{\\alpha_C^{\\min}}, \\qquad \\alpha_C^{\\min} \\approx 0.050,\\quad C_c^{\\min} \\approx 3.1\\times 10^{8}\\ \\text{PF-days}",
+			"plain": "With a good allocation of compute, loss falls as a power of that compute.",
+			"symbols": ["LL", "Cmin"],
+			"inPaper": "The third headline power law, with compute measured in {{pf_day|petaflop-days}}. The paper says this is the trend to use when predicting."
+		},
+		"bcrit": {
+			"number": 4,
+			"caption": "Critical batch size",
+			"tex": "\\htmlClass{s-Bcr}{B_{\\mathrm{crit}}}(\\htmlClass{s-LL}{L}) = \\frac{\\htmlClass{s-Bstar}{B_\\ast}}{\\htmlClass{s-LL}{L}^{1/\\alpha_B}}, \\qquad B_\\ast \\approx 2\\times 10^{8}\\ \\text{tokens},\\quad \\alpha_B \\approx 0.21",
+			"plain": "The critical {{batch|batch size}} grows as the loss falls, following a power law with a small exponent.",
+			"symbols": ["Bcr", "LL", "Bstar"],
+			"inPaper": "The paper's critical batch size. It is roughly a power of the loss only, which is why it can be measured from the {{noise|gradient noise}} scale."
+		},
+		"lnd": {
+			"number": 7,
+			"caption": "Joint model and data law",
+			"tex": "\\htmlClass{s-LL}{L}(\\htmlClass{s-NN}{N}, \\htmlClass{s-DD}{D}) = \\left[\\left(\\frac{\\htmlClass{s-Nc}{N_c}}{\\htmlClass{s-NN}{N}}\\right)^{\\htmlClass{s-aN}{\\alpha_N}/\\htmlClass{s-aD}{\\alpha_D}} + \\frac{\\htmlClass{s-Dc}{D_c}}{\\htmlClass{s-DD}{D}}\\right]^{\\htmlClass{s-aD}{\\alpha_D}}",
+			"plain": "One formula covers both the model-size and data-size limits, and it describes {{overfit|overfitting}} when either is small.",
+			"symbols": ["LL", "NN", "DD", "Nc", "aN", "aD", "Dc"],
+			"inPaper": "The paper's single equation for the overfitting regime, which it fits to its runs. The paper conjectures that this form may describe other generative tasks too."
+		},
+		"lns": {
+			"number": 8,
+			"caption": "Learning curve with steps",
+			"tex": "\\htmlClass{s-LL}{L}(\\htmlClass{s-NN}{N}, \\htmlClass{s-SS}{S}) = \\left(\\frac{\\htmlClass{s-Nc}{N_c}}{\\htmlClass{s-NN}{N}}\\right)^{\\htmlClass{s-aN}{\\alpha_N}} + \\left(\\frac{S_c}{\\htmlClass{s-Smin}{S_{\\min}}(\\htmlClass{s-SS}{S})}\\right)^{\\alpha_S}, \\qquad S_c \\approx 2.1\\times 10^{3},\\ \\alpha_S \\approx 0.76",
+			"plain": "After an early transient, the loss curve over {{step|training steps}} is a model-size term plus a step term.",
+			"symbols": ["LL", "NN", "SS", "Nc", "aN", "Smin"],
+			"inPaper": "The paper's learning-curve fit in the infinite-data limit. S_min is the minimum number of steps, estimated from the batch size."
+		},
+		"optn": {
+			"number": 9,
+			"caption": "Optimal model size for a compute budget",
+			"tex": "\\htmlClass{s-NN}{N}(\\htmlClass{s-Cmin}{C_{\\min}}) \\propto \\htmlClass{s-Cmin}{C_{\\min}}^{0.73}",
+			"plain": "The best model size grows with compute, but not in a straight line: about five times bigger for each ten times more compute.",
+			"symbols": ["NN", "Cmin"],
+			"inPaper": "The paper's result from its compute-efficient frontier. It implies most of extra compute should go to a bigger model."
+		},
+		"optsteps": {
+			"number": 10,
+			"caption": "Optimal number of steps",
+			"tex": "\\htmlClass{s-Smin}{S_{\\min}} \\propto \\htmlClass{s-Cmin}{C_{\\min}}^{0.03}",
+			"plain": "The number of training steps barely grows with compute.",
+			"symbols": ["Smin", "Cmin"],
+			"inPaper": "The paper's result. The exponent is so small that the paper says the data may even be consistent with zero."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The question",
-			"paragraphs": [
-				"How does {{loss}} change as we scale a model? The paper studies size, data and {{compute}} together."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Language-model loss follows simple power laws in model size, data and compute, and these laws say how to spend a fixed training budget.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper studies empirical {{scaling_law|scaling laws}} for the performance of language models, measured by cross-entropy {{loss|loss}}. The loss scales as a {{power_law|power law}} with model size, dataset size and {{compute|training compute}}, with trends spanning more than seven orders of magnitude."
+				},
+				{
+					"type": "p",
+					"text": "Other architectural details, such as network width or depth, have minimal effects within a wide range. Simple equations govern how {{overfit|overfitting}} depends on model and dataset size, and how training speed depends on model size. Together these let the authors find the optimal allocation of a fixed compute budget."
+				},
+				{
+					"type": "p",
+					"text": "The key conclusion is that larger models are significantly more sample-efficient. Optimally compute-efficient training therefore means training very large models on a relatively modest amount of data, and stopping well before convergence."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A plain way to read the result (ours): if you can only afford a fixed amount of computing, a bigger model that you stop early often beats a smaller model that you train all the way."
+				}
+			]
 		},
 		{
-			"id": "law",
-			"title": "Power laws",
-			"paragraphs": [
-				"Loss follows a {{powerlaw}} in {{params}} when data is ample.",
-				"Because it is a straight line on log-log axes, the {{scalinglaw|law}} can be extrapolated."
-			],
-			"equation": "n",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: language, scale and predictable trends",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Language modelling is a natural testbed for AI. The paper measures how loss depends on model size, data, compute and context, and finds smooth power laws.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Language provides a natural domain for studying artificial intelligence, because many reasoning tasks can be expressed in language, and the world's text gives a large amount of data for unsupervised generative modelling. The paper focuses on {{transformer|Transformer}} architectures, and studies how loss depends on architecture, model size, compute and data."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports power-law scalings for performance as a function of training time, context length, dataset size, model size and compute budget. It notes that the high ceiling and low floor of language performance make trends easy to study over many orders of magnitude."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (the paper's caption, in words)",
+					"text": "Language modelling performance improves smoothly as model size, dataset size and compute increase. For optimal performance all three must be scaled up together. Each factor alone shows a power-law relationship with loss when it is not bottlenecked by the other two."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that model sizes had grown rapidly: from 100 million parameters in the first GPT model to 17 billion in the largest models cited. The authors ask how far such growth will keep paying off."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's introduction gives fitted constants that differ from the table in its results section. For example, the intro gives an {{exponent|exponent}} of 0.095 for data and the table gives 0.103. Both are in the paper, and this guide flags the difference where it matters."
+				}
+			]
 		},
 		{
-			"id": "data",
-			"title": "Data and overfitting",
-			"paragraphs": [
-				"The same shape holds for {{tokens}} of data, with a different exponent.",
-				"If model size grows faster than data, {{overfit}} appears, which gives a rule for how the two should grow together."
-			],
-			"equation": "d",
-			"callout": null
+			"id": "summary",
+			"title": "Summary of the scaling laws",
+			"ref": "§1.1",
+			"depth": 2,
+			"simple": "Three simple power laws describe loss when model size, data or optimally allocated compute is the bottleneck. A critical batch size follows its own power law.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The test loss of a {{transformer|Transformer}} trained to model language autoregressively can be predicted with a {{power_law|power law}} when performance is limited by only one of three things: the number of {{non_embed|non-embedding parameters}} N, the dataset size D, or the optimally allocated compute budget C_min."
+				},
+				{
+					"type": "p",
+					"text": "For a model with a limited number of parameters, trained to convergence on a large dataset, the loss follows the first law."
+				},
+				{
+					"type": "eq",
+					"id": "lnn"
+				},
+				{
+					"type": "p",
+					"text": "For a large model trained on a limited dataset with {{early_stop|early stopping}}, the loss follows the second law."
+				},
+				{
+					"type": "eq",
+					"id": "ldd"
+				},
+				{
+					"type": "p",
+					"text": "When training with a limited compute budget, a large dataset, an optimally sized model and a small enough {{batch|batch size}}, the loss follows the third law."
+				},
+				{
+					"type": "eq",
+					"id": "lcmin"
+				},
+				{
+					"type": "p",
+					"text": "The laws hold across eight orders of magnitude in C_min, six orders in N and two orders in D. The paper says they depend very weakly on model shape and on other hyperparameters such as depth, width and head count, and it gives numbers for the {{webtext2|WebText2}} training set."
+				},
+				{
+					"type": "p",
+					"text": "The {{crit_batch|critical batch size}}, which decides the trade-off between speed and efficiency in data parallel training, also follows a power law in the loss."
+				},
+				{
+					"type": "eq",
+					"id": "bcrit"
+				},
+				{
+					"type": "example",
+					"title": "Worked numbers from the first law (ours)",
+					"steps": [
+						"Using N_c of 8.8 times 10 to the 13 and alpha_N of 0.076, the loss at one billion parameters is about 2.38 nats.",
+						"At ten billion parameters the loss is about 1.99 nats.",
+						"So each tenfold increase in parameters cuts the loss by about 16.1 percent, because the ratio of losses is 10 to the minus 0.076."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The intro gives N_c as about 8.8 times 10 to the 13 for the model-size law, while the table in Section 4 gives 6.4 times 10 to the 13 for the joint fit. These are different fits, so do not mix their constants."
+				}
+			]
 		},
 		{
-			"id": "compute",
-			"title": "Compute-efficient training",
-			"paragraphs": [
-				"Larger models are more {{sampleeff|sample efficient}}. For a fixed budget, the best choice is a large model stopped early, using {{earlystop}}."
-			],
-			"equation": null,
-			"callout": null
+			"id": "background",
+			"title": "Background and methods",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The paper uses decoder-only Transformers trained with autoregressive loss on a web text dataset. Model size excludes embeddings, which makes the laws cleaner.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper parameterises the Transformer by the number of layers, the model width, the feed-forward width, the attention width, and the number of heads. Its context window is 1024 tokens unless stated otherwise."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses the total number of non-embedding parameters as its model size, and excludes the vocabulary and positional embeddings. It says this gives significantly cleaner scaling laws."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Takeaways",
-			"paragraphs": [
-				"Architecture details matter little compared with scale. These trends guided the push to ever larger models."
-			],
-			"equation": null,
-			"callout": "Later work (Chinchilla) revised how to split compute between size and data."
+			"id": "model-size",
+			"title": "Parameter and compute counts",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "Model size and the cost of a forward pass both follow from the layer shape. For the standard shape, size is about twelve times layers times width squared.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tabulates the parameters and the forward-pass compute for each part of a Transformer: the embedding, the attention projections, the attention mask, the feed-forward layer and the output layer. Biases, nonlinearities and layer normalisation are left out as sub-leading."
+				},
+				{
+					"type": "p",
+					"text": "Summing the non-embedding parts gives the model size. With the standard choice that the attention width equals the model width and the feed-forward width is four times that, the size reduces to the closed form below."
+				},
+				{
+					"type": "eq",
+					"id": "nonemb"
+				},
+				{
+					"type": "p",
+					"text": "The forward pass costs roughly two operations per parameter, plus an attention term that grows with the context length. The paper writes this as equation 6."
+				},
+				{
+					"type": "eq",
+					"id": "fwd"
+				},
+				{
+					"type": "example",
+					"title": "Checking the size formula (ours)",
+					"steps": [
+						"Take 12 layers with model width 768. Then 12 times 12 times 768 squared is about 84.93 million non-embedding parameters."
+					]
+				}
+			]
+		},
+		{
+			"id": "training-data",
+			"title": "Training process and datasets",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "The data is an extended WebText, with 20.3 million documents and 96 gigabytes of text, and models are trained with large batches for a number of steps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains on an extended version of the WebText dataset. The original was a web scrape of outbound Reddit links up to December 2017, with at least 3 karma. {{webtext2|WebText2}} adds outbound links from January to October 2018, also with at least 3 karma. The karma threshold served as a heuristic for whether people found the link useful."
+				},
+				{
+					"type": "p",
+					"text": "In total WebText2 has 20.3 million documents, 96 gigabytes of text, and 16.2 billion words as counted by the Unix word count tool. The paper's experiments use dataset sizes from 22 million up to 23 billion tokens."
+				},
+				{
+					"type": "p",
+					"text": "The paper chooses the batch size using the {{noise|gradient noise scale}}. It reports that the critical batch size is roughly 1 to 2 million tokens at convergence for the largest models it can train."
+				}
+			]
+		},
+		{
+			"id": "empirical",
+			"title": "Empirical results and basic power laws",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Across model shapes, the loss depends mainly on scale, and the fitted power laws describe the runs well over several orders of magnitude.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The results section displays the data along with empirically motivated fits, and defers theory to later sections. The main claim is that the shape of the network matters little within a wide range, while scale matters a lot."
+				}
+			]
+		},
+		{
+			"id": "shape",
+			"title": "Approximate shape independence and hyperparameter independence",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "Within a wide range, depth versus width and other shape choices change loss only a little, so model size alone predicts performance.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper varies the shape of the Transformer, including the balance between depth and width, and finds that loss depends only weakly on these choices within a wide range."
+				},
+				{
+					"type": "p",
+					"text": "This is why the paper can state its laws in terms of N alone. A reader planning a model can choose a shape for hardware reasons without losing much predictive power."
+				}
+			]
+		},
+		{
+			"id": "size-law",
+			"title": "Performance with non-embedding parameter count N",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "The loss falls as a power of N over six orders of magnitude, and the paper compares the Transformer with LSTMs and Universal Transformers on the same plot.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "When the dataset is large and training runs to convergence, the loss depends on N through the first power law. The fit holds over about six orders of magnitude in N."
+				},
+				{
+					"type": "example",
+					"title": "The first law applied to a 10 times bigger model (ours)",
+					"steps": [
+						"Going from one billion to ten billion parameters multiplies the loss by 10 to the minus 0.076, about 0.84.",
+						"A model that starts at 2.38 nats would then reach about 1.99 nats, with the same data and compute."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper compares Transformers with LSTMs and Universal Transformers on the same measures. The comparison is shown in a summary figure, which the paper describes in its text. This guide does not reproduce that figure's outcome beyond the paper's description."
+				},
+				{
+					"type": "p",
+					"text": "The paper also examines generalisation among data distributions. When models are tested on text from a different distribution, their loss is strongly correlated with the training validation loss, with a roughly constant offset. Transfer therefore improves with test performance, but it carries a fixed penalty."
+				}
+			]
+		},
+		{
+			"id": "data-compute",
+			"title": "Performance with dataset size and compute",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "With dataset size and compute, the loss follows power laws too, and the laws give a training-compute estimate that is six times parameters times batch and steps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper estimates the non-embedding {{compute|training compute}} as C = 6 N B S, where B is the batch size and S is the number of training steps. The paper gives the formula without a full derivation; our reading is that about 2 operations per parameter come from the forward pass and about 4 from the backward pass (ours)."
+				},
+				{
+					"type": "example",
+					"title": "A compute example (ours)",
+					"steps": [
+						"Take 1 billion parameters, a batch of 1 million tokens and 10,000 steps.",
+						"Six times these three numbers is 6 times 10 to the 19 operations.",
+						"One {{pf_day|petaflop-day}} is 8.64 times 10 to the 19 operations, so the run costs about 0.69 petaflop-days."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Units matter here. The paper reports compute in petaflop-days, where one petaflop-day is 10 to the 15 times 24 times 3600 operations, which is 8.64 times 10 to the 19."
+				}
+			]
+		},
+		{
+			"id": "overfit-law",
+			"title": "Charting the infinite data limit and overfitting",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "When data is limited, a single formula in N and D describes both the large-data limit and the penalty for overfitting.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A model trained on a fixed dataset eventually overfits. The paper asks how much data is needed to avoid a penalty when the model grows. It finds a single equation that covers both limits, and it uses it to chart the overfitting regime."
+				}
+			]
+		},
+		{
+			"id": "joint-law",
+			"title": "A joint law for model size and data",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "A single equation in N and D describes the loss when the model and the dataset both matter, so the data must grow as N to the 0.74 to avoid overfitting.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Equations 1 and 2 together suggest that as the model grows, the dataset should grow sublinearly, about as N to the power alpha_N over alpha_D. The paper finds that one equation governs both dependencies and the degree of overfitting."
+				},
+				{
+					"type": "eq",
+					"id": "lnd"
+				},
+				{
+					"type": "p",
+					"text": "The paper conjectures that this functional form may also parameterise the trained log-likelihood of other generative modelling tasks. It is a conjecture, not something the paper tests."
+				},
+				{
+					"type": "example",
+					"title": "The data rule of thumb (ours)",
+					"steps": [
+						"With alpha_N of 0.076 and alpha_D of 0.103 from the paper's table, the data exponent is 0.076 over 0.103, which is about 0.74.",
+						"So an eightfold increase in model size needs about 8 to the 0.74, or 4.7 times, more data to avoid a penalty. The paper rounds this to roughly five times."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Using the intro's alpha_D of 0.095 instead of the table's 0.103 gives an exponent of about 0.80, not 0.74. The table and intro also give different values for D_c (5.4 times 10 to the 13 in the intro, 1.8 times 10 to the 13 in the table). Use one set of constants for one calculation."
+				}
+			]
+		},
+		{
+			"id": "joint-results",
+			"title": "Results and fitted constants",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "The fitted constants for the joint law are alpha_N near 0.076, alpha_D near 0.103, N_c near 6.4 times 10 to the 13 and D_c near 1.8 times 10 to the 13.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper fits the joint law to its runs. The fitted values are shown below."
+				},
+				{
+					"type": "table",
+					"caption": "Fitted constants for the joint law (paper's table)",
+					"head": ["Parameter", "alpha_N", "alpha_D", "N_c", "D_c"],
+					"rows": [["Value", "0.076", "0.103", "6.4 times 10 to the 13", "1.8 times 10 to the 13"]]
+				},
+				{
+					"type": "p",
+					"text": "With these constants, models smaller than about one billion parameters can be trained on the 22 billion token WebText2 dataset with minimal overfitting. The paper says its largest models do show a penalty at that data size."
+				}
+			]
+		},
+		{
+			"id": "steps-law",
+			"title": "Scaling with model size and training time",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Training curves follow a predictable law in model size and steps, so the early part of a curve can predict how the loss will end.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper shows that after an initial transient, the learning curve for every model size can be fitted by one equation in N and the minimum number of steps. This lets the authors extrapolate the early part of a curve."
+				}
+			]
+		},
+		{
+			"id": "steps-fit",
+			"title": "The learning curve law in steps",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "The loss over steps is a model-size term plus a step term, with a fitted step scale of about 2100 and exponent of about 0.76.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "When a model is trained for a finite number of updates S in the infinite data limit, the learning curve is fitted by equation 8. The step term uses S_min, the minimum possible number of updates, estimated from the batch size."
+				},
+				{
+					"type": "eq",
+					"id": "lns"
+				},
+				{
+					"type": "p",
+					"text": "The paper reports S_c near 2.1 times 10 to the 3 and alpha_S near 0.76. These constants come from its fits."
+				},
+				{
+					"type": "example",
+					"title": "Reading the step law (ours)",
+					"steps": [
+						"Early in training the step term is large, so the curve falls quickly.",
+						"As S grows, the step term shrinks toward zero, and the loss approaches the model-size term."
+					]
+				}
+			]
+		},
+		{
+			"id": "batch-size",
+			"title": "Critical batch size and steps",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "The critical batch size falls as the loss rises and grows as the loss falls, so bigger batches become useful as training improves.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The critical batch size balances time efficiency against compute efficiency. Below it, adding batch size saves time at little compute cost. Above it, extra batch size adds compute without much time saving (ours, the standard reading)."
+				},
+				{
+					"type": "example",
+					"title": "Critical batch size at one loss value (ours)",
+					"steps": [
+						"Take a loss of 2.0 nats, with B_star of 2 times 10 to the 8 tokens and alpha_B of 0.21.",
+						"Divide B_star by 2 to the power 1 over 0.21, which is about 27.2, to get roughly 7.4 million tokens."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that the optimal number of steps grows only slowly with compute, so most extra compute can be absorbed by a larger batch. Section 6 uses this result."
+				}
+			]
+		},
+		{
+			"id": "optimal",
+			"title": "Optimal allocation of the compute budget",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "For a fixed compute budget, most of the extra compute should go to a larger model, with a modest increase in data and an almost flat number of steps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses the step law and the batch-size law to work out the best way to spend a compute budget. A fixed budget can buy a larger model, a larger batch, more steps, or some mix. The results say which mix is best."
+				}
+			]
+		},
+		{
+			"id": "optimal-results",
+			"title": "Optimal performance and allocations",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "The best model size grows with compute as a power of 0.73, and the number of steps grows only as a power of 0.03.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Given the optimal loss as a function of the compute budget, the paper asks for the model size that gives the least loss for a given training compute. It fits the optimal model size with a power law in C_min."
+				},
+				{
+					"type": "eq",
+					"id": "optn"
+				},
+				{
+					"type": "p",
+					"text": "The paper also derives how the batch size and the steps scale, using the critical batch power law. The batch size grows as a power of about 0.24 in compute, and the steps grow only as a power of about 0.03."
+				},
+				{
+					"type": "eq",
+					"id": "optsteps"
+				},
+				{
+					"type": "example",
+					"title": "What these exponents mean (ours)",
+					"steps": [
+						"A tenfold increase in compute scales the best model size by 10 to the 0.73, which is about 5.4 times. The paper's figure says about five times.",
+						"The number of steps barely changes: 10 to the 0.03 is about 1.07, so steps grow by about 7 percent per tenfold compute."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper says the measured step exponent is small enough that its data may even be consistent with zero. Do not read the 0.03 as a firm trend."
+				}
+			]
+		},
+		{
+			"id": "contradiction",
+			"title": "A contradiction between compute and data trends",
+			"ref": "§6.2",
+			"depth": 2,
+			"simple": "The compute-efficient trend asks for more data than the model can use without overfitting, so the two trends meet at a point of about 10 to the 4 petaflop-days.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Far beyond the model sizes the paper studies, the compute-efficient trends appear to contradict the data limit. Using the compute-efficient model size, the data needed to train on each example once grows slowly with compute, while the data needed to avoid overfitting grows faster."
+				},
+				{
+					"type": "p",
+					"text": "The two curves intersect at a compute budget of about 10 to the 4 petaflop-days. The paper calls this an apparent contradiction, and conjectures that the intersection point may have a deeper meaning."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper flags this as an apparent contradiction that it has not resolved. Treat the intersection point as an extrapolation far beyond the data in the study."
+				}
+			]
+		},
+		{
+			"id": "caveats",
+			"title": "Caveats and limits of the fits",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "The laws are fitted to one architecture family, one dataset and a limited compute range, and the paper lists caveats about each.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper has a caveats section. Its fits are for Transformer language models trained on the WebText2 distribution, and the paper's own contradiction shows that extrapolation beyond the studied range is uncertain."
+				},
+				{
+					"type": "p",
+					"text": "The supplementary material covers early stopping and test versus train, Universal Transformers, batch size, {{sample_eff|sample efficiency}} against model size, context dependence, and learning rate schedules."
+				}
+			]
+		},
+		{
+			"id": "exercises",
+			"title": "Course exercises: power laws and ratios",
+			"ref": "Exercises",
+			"depth": 1,
+			"simple": "Three exercises implement the power law, fit its exponent from data and compute the loss ratio for a size increase.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Exercise 01, power-law loss, asks you to return the value of (N_c over N) to the power alpha. This is the form used in equation 1."
+				},
+				{
+					"type": "p",
+					"text": "Exercise 02, fitting the {{exponent|exponent}}, asks you to fit a least-squares line through log N and log L, and return the exponent alpha as minus the slope. A power law is a straight line in {{log_log|log-log}} space, so this is ordinary linear regression."
+				},
+				{
+					"type": "p",
+					"text": "Exercise 03, the loss ratio for a size increase, asks you to return the factor to the power of minus alpha. For a tenfold increase in size with alpha 0.076, the ratio is about 0.84."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you fit the exponent, use the natural logarithm of both axes. The slope then gives the exponent directly, and the intercept gives the scale constant."
+				}
+			]
+		},
+		{
+			"id": "reading-guide",
+			"title": "How to read the paper's fits",
+			"ref": "Reader's note",
+			"depth": 1,
+			"simple": "A short guide to the three fits, their units and the terms used in them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Read the paper's three headline laws as separate statements. Each law holds on its own range, and each uses its own fitted constants. Mixing constants from different fits is the most common mistake, so keep each fit's numbers together."
+				},
+				{
+					"type": "p",
+					"text": "When you compare two model sizes, the law gives a ratio of losses, not a difference. That is why a tenfold size increase gives the same percentage drop wherever you start on the curve. The paper uses this to argue that small gains at large scale still cost a lot of compute."
+				},
+				{
+					"type": "p",
+					"text": "The overfitting law is the one to read slowly. It says the penalty depends on the ratio of model size to data, not on either number alone. A bigger model needs more data before the {{overfit|overfitting}} penalty becomes small, which is why the paper ties dataset size to model size with an exponent near 0.74."
+				},
+				{
+					"type": "p",
+					"text": "Units matter. Loss is in {{nats|nats}}, compute is in {{pf_day|petaflop-days}}, and the dataset is counted in tokens. The paper also reports its own {{non_embed|non-embedding}} size, which excludes the lookup tables. Check the unit before you compare a number from this paper with one from another paper."
+				},
+				{
+					"type": "p",
+					"text": "Two terms in the paper are easy to confuse. The {{step|training steps}} are the number of parameter updates, and the batch size is the number of tokens in each update. The {{noise|gradient noise}} scale tells you how large a batch can be before adding examples stops saving time. Keep these three apart when you read the batch-size results. The {{crit_batch|critical batch}} size is the point where adding examples to a batch stops saving time, and the paper gives its scaling with loss in the critical batch equation below."
+				},
+				{
+					"type": "p",
+					"text": "The paper's supplementary material is a useful next step after the main text. It covers early stopping and test versus train, Universal Transformers, batch size, {{sample_eff|sample efficiency}} against model size, context dependence, and learning rate schedules. Each of these checks whether the main laws hold under a different training choice."
+				},
+				{
+					"type": "p",
+					"text": "When you work with the laws yourself, start with the size law, since it has the simplest form. Fit a line in log-log space to a few model sizes, read off the slope, and compare it with the paper's exponent. Then move to the data law and the joint law, and check that the overfitting penalty appears only when the dataset is small relative to the model."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep a small table with the exponent, the constant and the range for each law. Most of the paper's claims are easy to check against that table."
+				},
+				{
+					"type": "p",
+					"text": "The paper's main practical advice is about allocation, not about one law. For a fixed compute budget, it recommends a large model trained for a modest number of steps and stopped before convergence. The later Chinchilla paper revisits this allocation with more data, which is a useful comparison to read next."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: from budget to model size",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Fit the three power laws, choose the compute budget, and then size the model, batch and steps with the optimal allocation rules.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the planning recipe the paper implies, for a fixed compute budget."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Measure C in petaflop-days for the budget, and convert it to operations.",
+						"Use the compute-efficient rule to choose the model size N, which grows as a power of 0.73 in the budget.",
+						"Choose the critical batch size from the loss you want, using the batch power law.",
+						"Set the number of steps from the compute, S = C over (6 N B), and check that it is close to the minimum the step law predicts.",
+						"Check the data needed against the overfitting law, and use the data limit if it is the bottleneck."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The whole paper says that a fixed budget is best spent on a big model, a large batch and a modest number of steps, rather than on a small model trained to convergence."
+				}
+			]
 		}
 	]
 }
