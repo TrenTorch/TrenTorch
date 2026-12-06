@@ -1,200 +1,916 @@
 {
-	"readMinutes": 22,
-	"level": "Intermediate",
-	"summary": "Splitting each transformer weight matrix across GPUs in a column-then-row pattern trains very large models with only a few synchronisations.",
-	"problem": "Models too large for one GPU need splitting without heavy new tooling.",
-	"idea": "Shard the feed-forward and attention matrices so each block needs one all-reduce.",
-	"result": "An 8.3 billion parameter model trained at high GPU efficiency.",
+	"readMinutes": 23,
+	"level": "Advanced",
+	"summary": "Megatron-LM splits the big matrix multiplies of a Transformer across GPUs, using only a few all-reduce steps, so that language models with billions of parameters can be trained with simple PyTorch code.",
+	"problem": "A language model with billions of parameters does not fit in the memory of one GPU, and the usual data parallelism does not help, since every GPU still holds the whole model.",
+	"idea": "Split the weight matrices of each MLP and self-attention block across GPUs, in a column and row pattern that needs only one all-reduce in the forward pass and one in the backward pass per block.",
+	"result": "The 8.3 billion parameter GPT-2 model runs on 512 V100 GPUs at 15.1 PetaFLOPs per second, with 76 percent scaling efficiency compared with one GPU; BERT models scale monotonically up to 3.9 billion parameters after one layer-norm change.",
 	"prerequisites": [
 		{
-			"id": "transformer",
-			"title": "Transformer layers",
-			"revision": "Each layer has an attention part and a feed-forward part, both built mainly from big matrix multiplications."
+			"id": "matmul",
+			"title": "Matrix multiplication",
+			"revision": "A matrix product multiplies rows of one matrix by columns of another and adds the results. Splitting the matrices into blocks gives the same answer as one big product.",
+			"context": null,
+			"sectionId": "mlp-design"
 		},
 		{
-			"id": "matmulblock",
-			"title": "Block matrix multiplication",
-			"revision": "A matrix can be cut into column or row blocks. Multiplying block by block and combining gives the same answer."
+			"id": "mlp",
+			"title": "The Transformer block",
+			"revision": "A Transformer layer has a self-attention block and a two-layer MLP, each followed by a residual connection. Most of the weights are in these matrices.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
-			"id": "dp",
-			"title": "Data parallelism",
-			"revision": "Copies of the model train on different data and average gradients. It needs the whole model on every device."
-		},
-		{
-			"id": "collective",
+			"id": "allreduce",
 			"title": "Collective communication",
-			"revision": "Devices can exchange data in groups. An all-reduce sums tensors from all devices and gives everyone the total."
+			"revision": "In an all-reduce, several devices each hold a number and all of them end up with the sum. It is the basic step for combining split results.",
+			"context": null,
+			"sectionId": "comm"
+		},
+		{
+			"id": "mixed",
+			"title": "Mixed precision and memory",
+			"revision": "Training stores weights, gradients and optimiser state, which together can exceed one GPU's memory. Splitting the model is one way to fit it.",
+			"context": null,
+			"sectionId": "background"
 		}
 	],
 	"glossary": {
-		"transformer": {
-			"term": "Transformer",
-			"abbr": null,
-			"definition": "A network built from stacked attention and feed-forward layers.",
-			"why": null
-		},
 		"gpu": {
 			"term": "GPU",
 			"abbr": "Graphics Processing Unit",
-			"definition": "A chip with thousands of small cores, built to do many multiplications at once.",
-			"why": null
+			"definition": "A graphics processor that runs the same operation on many numbers at once.",
+			"why": "Every experiment uses V100 GPUs."
 		},
-		"dataparallel": {
+		"dp": {
 			"term": "Data parallelism",
 			"abbr": null,
-			"definition": "Every device holds a full copy of the model and trains on a different slice of the batch, then gradients are averaged.",
-			"why": null
+			"definition": "Each device holds a full copy of the model and processes a different slice of the data, then the gradients are averaged.",
+			"why": "Used by the paper together with model parallelism for the largest runs."
 		},
-		"modelparallel": {
+		"mp": {
 			"term": "Model parallelism",
 			"abbr": null,
-			"definition": "Splitting the model itself across devices because it is too big for one.",
-			"why": null
+			"definition": "Splitting one model across devices, so that each device holds only part of the weights.",
+			"why": "The paper's main idea. It is intra-layer: the split happens inside each block."
+		},
+		"pp": {
+			"term": "Pipeline parallelism",
+			"abbr": null,
+			"definition": "Splitting a model by layers and passing micro-batches through the stages like an assembly line.",
+			"why": "The paper says its approach is orthogonal to this, and the GPipe paper uses it."
 		},
 		"allreduce": {
 			"term": "All-reduce",
+			"abbr": "All-reduce",
+			"definition": "A collective operation in which every device gets the sum (or another reduction) of all the devices' values.",
+			"why": "The only communication the forward pass needs in each block."
+		},
+		"gemm": {
+			"term": "GEMM",
 			"abbr": null,
-			"definition": "A collective step where every device contributes a tensor and every device receives the elementwise sum.",
-			"why": "The only communication needed per sublayer in each direction."
+			"definition": "General matrix multiply: the standard dense matrix product.",
+			"why": "Most of the time in a Transformer is spent in GEMMs."
+		},
+		"gelu": {
+			"term": "GeLU",
+			"abbr": "Gaussian Error Linear Unit",
+			"definition": "A smooth activation function that is close to ReLU and is applied after the first MLP matrix multiply.",
+			"why": "The paper's reason for splitting the first GEMM by columns."
+		},
+		"mlp": {
+			"term": "MLP block",
+			"abbr": null,
+			"definition": "The two-layer feed-forward part of a Transformer layer.",
+			"why": "One of the two blocks the paper parallelises."
+		},
+		"self_attn": {
+			"term": "Self-attention block",
+			"abbr": null,
+			"definition": "The part of a Transformer layer that lets each token attend to the others.",
+			"why": "The second block the paper parallelises, split by attention head."
 		},
 		"head": {
 			"term": "Attention head",
 			"abbr": null,
-			"definition": "One of the parallel attention operations inside a layer.",
-			"why": null
+			"definition": "One of several parallel attention computations in one layer, each with its own query, key and value projections.",
+			"why": "The unit the paper assigns to each GPU."
 		},
-		"mlp": {
-			"term": "Feed-forward block",
+		"residual": {
+			"term": "Residual connection",
 			"abbr": null,
-			"definition": "Two linear layers with a nonlinearity between them, applied to each token separately.",
-			"why": null
+			"definition": "Adding a layer's input back to its output, so that the signal can skip the layer.",
+			"why": "Its placement relative to layer norm matters for BERT in the paper."
 		},
-		"shard": {
-			"term": "Shard",
+		"layernorm": {
+			"term": "Layer normalisation",
 			"abbr": null,
-			"definition": "One equal slice of a tensor, stored on a single device.",
-			"why": null
+			"definition": "Rescaling each token's vector to a fixed mean and spread before or after a sublayer.",
+			"why": "The paper moves it inside the residual path for BERT."
 		},
-		"matmul": {
-			"term": "Matrix multiplication",
+		"adam": {
+			"term": "Adam",
+			"abbr": "Adam optimiser",
+			"definition": "An optimiser that keeps a running average of gradients and of their squares for each weight.",
+			"why": "Its extra state per parameter is why large models are hard to fit."
+		},
+		"actckpt": {
+			"term": "Activation checkpointing",
 			"abbr": null,
-			"definition": "The core operation of neural nets, and the one GPUs are fastest at.",
-			"why": null
+			"definition": "Not storing every intermediate activation, and recomputing some in the backward pass.",
+			"why": "Used after every transformer layer in the paper."
+		},
+		"mixed": {
+			"term": "Mixed precision",
+			"abbr": null,
+			"definition": "Doing most math in 16-bit numbers while keeping a 32-bit copy of the weights.",
+			"why": "Used with dynamic loss scaling to use the V100's Tensor Cores."
+		},
+		"v100": {
+			"term": "V100",
+			"abbr": null,
+			"definition": "An Nvidia data-centre GPU with Tensor Cores, 32 GB of memory in these experiments.",
+			"why": "All experiments use V100 SXM3 32 GB GPUs."
+		},
+		"gpt2": {
+			"term": "GPT-2",
+			"abbr": null,
+			"definition": "A left-to-right Transformer language model trained to predict the next token.",
+			"why": "One of the two model families the paper scales."
+		},
+		"bert": {
+			"term": "BERT",
+			"abbr": "Bidirectional Encoder Representations from Transformers",
+			"definition": "A bidirectional Transformer trained by filling in masked words.",
+			"why": "The second family, scaled up to 3.9 billion parameters."
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": null,
+			"definition": "The exponential of the average loss per token. Lower is better.",
+			"why": "The paper's main language-model measure."
+		},
+		"wikitext": {
+			"term": "WikiText-103",
+			"abbr": null,
+			"definition": "A standard language-modelling test set drawn from Wikipedia articles.",
+			"why": "Used for the zero-shot perplexity result."
+		},
+		"lambada": {
+			"term": "LAMBADA",
+			"abbr": null,
+			"definition": "A test in which the model must guess the last word of a passage that needs wider context.",
+			"why": "The paper reports zero-shot accuracy on it."
+		},
+		"zeroshot": {
+			"term": "Zero-shot",
+			"abbr": null,
+			"definition": "Evaluating a model on a task without any training on that task.",
+			"why": "How the WikiText and LAMBADA numbers were obtained."
+		},
+		"dgx": {
+			"term": "DGX-2H",
+			"abbr": null,
+			"definition": "A server from Nvidia that joins its GPUs with NVSwitch.",
+			"why": "The paper's hardware is built from these servers."
+		},
+		"nvswitch": {
+			"term": "NVSwitch",
+			"abbr": null,
+			"definition": "A switch chip that connects all GPUs in one server at high bandwidth.",
+			"why": "Gives 300 GB/s between GPUs inside a server."
+		},
+		"gradnorm": {
+			"term": "Gradient norm clipping",
+			"abbr": null,
+			"definition": "Rescaling the gradient when its length passes a threshold, to keep training stable.",
+			"why": "Clipped to 1.0 in all runs."
 		}
 	},
 	"symbols": {
 		"X": {
-			"name": "Input",
-			"tex": "X",
-			"meaning": "Activations entering the feed-forward block, copied to every GPU.",
-			"shape": "matrix, tokens × h",
-			"analogy": "The shared question."
+			"name": "X: layer input",
+			"tex": "\\mathbf{X}",
+			"meaning": "The input to an MLP block, one row per token.",
+			"shape": "matrix, tokens by hidden size",
+			"analogy": "The text that arrives at the block."
 		},
-		"Ai": {
-			"name": "Column shard",
-			"tex": "A_i",
-			"meaning": "The i-th column block of the first weight matrix, held by GPU i.",
-			"shape": "matrix, h × 4h/t",
-			"analogy": "One GPU's slice of the first layer."
+		"A": {
+			"name": "A: first MLP weight",
+			"tex": "\\mathbf{A}",
+			"meaning": "The weight matrix of the first GEMM in the MLP block.",
+			"shape": "matrix",
+			"analogy": "The first set of dials."
 		},
-		"Yi": {
-			"name": "Local hidden",
-			"tex": "Y_i",
-			"meaning": "Output of the nonlinearity on GPU i, never gathered.",
-			"shape": "matrix, tokens × 4h/t",
-			"analogy": "A private partial result."
+		"Y": {
+			"name": "Y: MLP hidden output",
+			"tex": "\\mathbf{Y}",
+			"meaning": "Output of the first GEMM after GeLU.",
+			"shape": "matrix",
+			"analogy": "The middle of the block."
 		},
-		"Bi": {
-			"name": "Row shard",
-			"tex": "B_i",
-			"meaning": "The i-th row block of the second weight matrix on GPU i.",
-			"shape": "matrix, 4h/t × h",
-			"analogy": "Matching slice of the second layer."
+		"B": {
+			"name": "B: second MLP weight",
+			"tex": "\\mathbf{B}",
+			"meaning": "The weight matrix of the second GEMM. The paper does not name it; B is our label.",
+			"shape": "matrix",
+			"analogy": "The second set of dials."
 		},
 		"Z": {
-			"name": "Block output",
-			"tex": "Z",
-			"meaning": "Final output after summing across GPUs.",
-			"shape": "matrix, tokens × h",
-			"analogy": "The combined answer."
+			"name": "Z: MLP output",
+			"tex": "\\mathbf{Z}",
+			"meaning": "The output of the MLP block after the all-reduce.",
+			"shape": "matrix",
+			"analogy": "The answer the block passes on."
 		},
-		"t": {
-			"name": "Parallel degree",
-			"tex": "t",
-			"meaning": "How many GPUs share the layer.",
+		"Pn": {
+			"name": "p: number of GPUs",
+			"tex": "p",
+			"meaning": "Number of devices used for model parallelism.",
 			"shape": "scalar",
-			"analogy": "Size of the team."
+			"analogy": "How many workers share one layer."
+		},
+		"Tp": {
+			"name": "T_p: throughput on p GPUs",
+			"tex": "T_p",
+			"meaning": "Sustained TeraFLOPs per second on p GPUs.",
+			"shape": "scalar",
+			"analogy": "How fast the whole team works."
+		},
+		"Eff": {
+			"name": "E: scaling efficiency",
+			"tex": "E",
+			"meaning": "Throughput per GPU relative to one GPU.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "How much speed each extra worker keeps."
+		},
+		"Lay": {
+			"name": "L: number of layers",
+			"tex": "L",
+			"meaning": "Number of Transformer layers.",
+			"shape": "scalar",
+			"analogy": "How many blocks are stacked."
+		},
+		"Qh": {
+			"name": "Q_i: query projection of head i",
+			"tex": "\\mathbf{Q}_i",
+			"meaning": "Query projection for one attention head.",
+			"shape": "matrix",
+			"analogy": "The question asked by one head."
+		},
+		"Kh": {
+			"name": "K_i: key projection of head i",
+			"tex": "\\mathbf{K}_i",
+			"meaning": "Key projection for one attention head.",
+			"shape": "matrix",
+			"analogy": "The labels offered by one head."
+		},
+		"Vh": {
+			"name": "V_i: value projection of head i",
+			"tex": "\\mathbf{V}_i",
+			"meaning": "Value projection for one attention head.",
+			"shape": "matrix",
+			"analogy": "The content one head passes on."
+		},
+		"dk": {
+			"name": "d_k: head size",
+			"tex": "d_k",
+			"meaning": "Width of each query and key vector in one head.",
+			"shape": "scalar",
+			"analogy": "How many numbers describe one head's question."
+		},
+		"Wo": {
+			"name": "W_O: output projection",
+			"tex": "W^{O}",
+			"meaning": "Output projection, split by rows across the heads.",
+			"shape": "matrix",
+			"analogy": "The final mixing step."
+		},
+		"h": {
+			"name": "h: hidden size",
+			"tex": "h",
+			"meaning": "Width of the token vectors.",
+			"shape": "scalar",
+			"analogy": "How wide each token's description is."
 		}
 	},
 	"equations": {
-		"col": {
+		"mlp1": {
 			"number": 1,
-			"caption": "Column-split layer",
-			"tex": "\\htmlClass{s-Yi}{Y_i}=\\mathrm{GeLU}(\\htmlClass{s-X}{X}\\,\\htmlClass{s-Ai}{A_i}),\\quad i=1,\\dots,\\htmlClass{s-t}{t}",
-			"plain": "Each GPU applies the nonlinearity to its own slice of the first layer with no communication.",
-			"symbols": ["Yi", "X", "Ai", "t"],
-			"inPaper": "Splitting the first matrix by columns makes the nonlinearity act independently on each piece. Splitting by rows would force a sum before the nonlinearity, so the paper chooses columns."
+			"caption": "The first MLP GEMM and GeLU",
+			"tex": "\\htmlClass{s-Y}{\\mathbf{Y}} = \\mathrm{GeLU}\\big(\\htmlClass{s-X}{\\mathbf{X}}\\htmlClass{s-A}{\\mathbf{A}}\\big)",
+			"plain": "The first matrix multiply in the MLP is followed by a nonlinear activation.",
+			"symbols": ["Y", "X", "A"],
+			"inPaper": "The starting point. Splitting this GEMM is the hard part, because the activation sits between the matrix multiply and the next step."
 		},
-		"row": {
+		"rowsplit": {
 			"number": 2,
-			"caption": "Row-split sum",
-			"tex": "\\htmlClass{s-Z}{Z}=\\sum_{i=1}^{\\htmlClass{s-t}{t}}\\htmlClass{s-Yi}{Y_i}\\,\\htmlClass{s-Bi}{B_i}",
-			"plain": "Each GPU multiplies its local piece by its slice of the second layer, and the partial results are added together.",
-			"symbols": ["Z", "t", "Yi", "Bi"],
-			"inPaper": "Because the second matrix is split by rows, each GPU already holds the input piece it needs. A single all-reduce adds the partial results, so a whole feed-forward block costs one sync in the forward pass and one in the backward pass."
+			"caption": "Splitting A by rows does not commute with GeLU",
+			"tex": "\\htmlClass{s-Y}{\\mathbf{Y}} = \\mathrm{GeLU}\\big(\\htmlClass{s-X}{\\mathbf{X}}_1\\htmlClass{s-A}{\\mathbf{A}}_1 + \\htmlClass{s-X}{\\mathbf{X}}_2\\htmlClass{s-A}{\\mathbf{A}}_2\\big) \\neq \\mathrm{GeLU}(\\htmlClass{s-X}{\\mathbf{X}}_1\\htmlClass{s-A}{\\mathbf{A}}_1) + \\mathrm{GeLU}(\\htmlClass{s-X}{\\mathbf{X}}_2\\htmlClass{s-A}{\\mathbf{A}}_2)",
+			"plain": "If the rows of A are split, the two partial sums must be added before the activation, which needs a sync.",
+			"symbols": ["Y", "X", "A"],
+			"inPaper": "The paper's reason for rejecting a row split of the first GEMM. The inequality is shown numerically in the worked example below."
+		},
+		"colsplit": {
+			"number": 3,
+			"caption": "Splitting A by columns",
+			"tex": "\\big[\\htmlClass{s-Y}{\\mathbf{Y}}_1, \\htmlClass{s-Y}{\\mathbf{Y}}_2\\big] = \\big[\\mathrm{GeLU}(\\htmlClass{s-X}{\\mathbf{X}}\\htmlClass{s-A}{\\mathbf{A}}_1),\\; \\mathrm{GeLU}(\\htmlClass{s-X}{\\mathbf{X}}\\htmlClass{s-A}{\\mathbf{A}}_2)\\big]",
+			"plain": "Split A by columns, and each GPU applies the activation to its own piece with no communication.",
+			"symbols": ["Y", "X", "A"],
+			"inPaper": "The paper's choice for the first GEMM. Each GPU holds a column block of A and computes its own Y piece."
+		},
+		"mlp2": {
+			"number": 4,
+			"caption": "Second GEMM and the all-reduce",
+			"tex": "\\htmlClass{s-Z}{\\mathbf{Z}} = \\htmlClass{s-Y}{\\mathbf{Y}}_1\\htmlClass{s-B}{\\mathbf{B}}_1 + \\htmlClass{s-Y}{\\mathbf{Y}}_2\\htmlClass{s-B}{\\mathbf{B}}_2",
+			"plain": "Each GPU multiplies its piece of Y by its piece of B, then the results are summed across GPUs.",
+			"symbols": ["Z", "Y", "B"],
+			"inPaper": "The second GEMM is split by rows so it takes the column pieces directly. The one sum at the end is the single communication step of the MLP block."
+		},
+		"attn": {
+			"number": 5,
+			"caption": "Attention split by head",
+			"tex": "\\mathrm{head}_i = \\mathrm{softmax}\\!\\left(\\frac{\\htmlClass{s-Qh}{Q}_i\\htmlClass{s-Kh}{K}_i^{\\top}}{\\sqrt{\\htmlClass{s-dk}{d_k}}}\\right)\\htmlClass{s-Vh}{V}_i, \\qquad \\htmlClass{s-Z}{\\mathbf{Z}}_{\\mathrm{attn}} = \\sum_i \\mathrm{head}_i\\, \\htmlClass{s-Wo}{W}^{O}_i",
+			"plain": "Each head is computed on its own GPU, and the output projections are summed at the end.",
+			"symbols": ["Qh", "Kh", "Vh", "dk", "Z", "Wo"],
+			"inPaper": "The attention version of the same idea. Query, key and value projections are split by head, so no communication is needed until the final sum."
+		},
+		"eff": {
+			"number": 6,
+			"caption": "Weak-scaling efficiency",
+			"tex": "\\htmlClass{s-Eff}{E} = \\frac{\\htmlClass{s-Tp}{T_p}/\\htmlClass{s-Pn}{p}}{T_1}",
+			"plain": "Divide the speed per GPU on p GPUs by the speed of one GPU.",
+			"symbols": ["Eff", "Tp", "Pn"],
+			"inPaper": "Our formula, not the paper's notation. With 15.1 PFLOPs on 512 GPUs and 39 TFLOPs on one, it gives about 76 percent, which matches the paper's headline."
+		},
+		"params": {
+			"number": 7,
+			"caption": "Rough parameter count of a Transformer",
+			"tex": "\\text{params} \\approx 12\\,\\htmlClass{s-Lay}{L}\\,\\htmlClass{s-h}{h}^2",
+			"plain": "A quick estimate: about 12 times layers times the square of the hidden size.",
+			"symbols": ["Lay", "h"],
+			"inPaper": "Our estimate, not the paper's. It gives about 8.2 billion for the 8.3 billion model, which is close, since the paper's count also includes embeddings."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"Large {{transformer|transformers}} do not fit in one {{gpu}}, and {{dataparallel|data parallelism}} alone keeps a full copy on every device.",
-				"Existing {{modelparallel|model parallelism}} systems needed custom compilers or rewrites. The authors wanted something that needs only a few communication calls."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: model parallel training at billions of parameters",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "A simple way to split a Transformer across GPUs, so models with billions of parameters can be trained.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Large transformer models are harder to train because their memory use is large. The paper implements a simple, efficient intra-layer {{mp|model parallel}} approach that allows billions of parameters to be trained."
+				},
+				{
+					"type": "p",
+					"text": "The paper claims that this needs no custom C++ or compiler, works in PyTorch, and that the largest model it reports, 8.3 billion parameters on 512 GPUs, reaches 15.1 PetaFLOPs per second."
+				}
+			]
 		},
 		{
-			"id": "mlp",
-			"title": "Splitting the feed-forward block",
-			"paragraphs": [
-				"The block multiplies by a first matrix, applies GeLU, and multiplies by a second matrix. Splitting the first by columns lets each GPU apply the nonlinearity on its own.",
-				"Splitting the second by rows means each GPU's partial output only needs to be summed with the others."
-			],
-			"equation": "col",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: why one GPU is not enough",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Models are getting larger and memory is the limit. The paper splits the model inside each layer and reports the scaling results.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Language models improve as they grow, but they exceed the memory of one processor. Optimisers such as {{adam|Adam}} store extra values for every weight, which makes the problem worse. Techniques such as {{actckpt|activation checkpointing}} help, and {{mp|model parallelism}} splits the weights so they do not all sit on one processor."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses intra-layer model parallelism. It exploits the structure of Transformers, so that each block is split without a custom compiler. The approach is orthogonal to {{pp|pipeline parallelism}}, as in the GPipe paper."
+				},
+				{
+					"type": "p",
+					"text": "The reported baseline is a 1.2 billion parameter model on one {{v100|V100}} 32 GB, which sustains 39 TeraFLOPs. The paper says that is 30 percent of the peak for that configuration. Scaling to 8.3 billion parameters on 512 GPUs with 8-way model parallelism gives 15.1 PetaFLOPs, which the paper calls 76 percent scaling efficiency."
+				},
+				{
+					"type": "p",
+					"text": "The paper also studies accuracy. It finds that the standard {{bert|BERT}} layout degrades as it grows, and that moving the {{layernorm|layer normalisation}} and {{residual|residual connection}} fixes this."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A simple picture (ours): a long assembly line is hard to fit on one floor. Model parallelism splits each machine across several floors, and the workers only have to meet at the end of each stage."
+				}
+			]
 		},
 		{
-			"id": "sum",
-			"title": "One all-reduce per block",
-			"paragraphs": [
-				"The partial outputs are added with a single {{allreduce}}. The backward pass has a matching one, placed at the start of the block.",
-				"The same pattern applies to attention: each GPU takes a subset of the {{head|heads}}, and the output projection is split by rows."
-			],
-			"equation": "row",
-			"callout": "Total communication is just four all-reduces per transformer layer, forward and backward."
+			"id": "background",
+			"title": "Background: language models and parallelism",
+			"ref": "2",
+			"depth": 1,
+			"simple": "A short tour of the Transformer parts, and the kinds of parallelism that exist.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper focuses on two families: {{gpt2|GPT-2}}, a left-to-right model, and {{bert|BERT}}, a bidirectional model trained by masking words."
+				},
+				{
+					"type": "p",
+					"text": "The paper defines the main forms of parallelism it discusses: {{dp|data parallelism}}, {{mp|model parallelism}} and {{pp|pipeline parallelism}}."
+				}
+			]
 		},
 		{
-			"id": "details",
-			"title": "Embeddings and combining with data parallelism",
-			"paragraphs": [
-				"The large vocabulary matrix is also split across GPUs, and the output layer shares it. Results are combined with {{dataparallel|data-parallel}} groups so that hundreds of GPUs can be used together.",
-				"Layer norms and dropout are cheap and are duplicated on each GPU."
-			],
-			"equation": null,
-			"callout": null
+			"id": "lm-pretraining",
+			"title": "Neural language model pretraining",
+			"ref": "2.1",
+			"depth": 2,
+			"simple": "Bigger pretrained language models do better on downstream tasks, which is the reason the paper needs to train them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Unsupervised pretraining followed by finetuning on the target tasks gives state-of-the-art results. The paper says that larger models are dramatically more useful for tasks such as article completion, question answering and natural language inference."
+				},
+				{
+					"type": "p",
+					"text": "As models grow, they exceed processor memory. The paper notes that {{adam|Adam}} keeps extra state per parameter, so memory grows faster than the model itself."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"The authors train a model with 8.3 billion parameters on 512 GPUs and keep about three quarters of ideal scaling. They also train a BERT-style model of 3.9 billion parameters.",
-				"Both reach strong results on language-modelling and reading benchmarks, showing that larger models keep improving."
-			],
-			"equation": null,
-			"callout": null
+			"id": "transformer-mha",
+			"title": "Transformer language models and multi-head attention",
+			"ref": "2.2",
+			"depth": 2,
+			"simple": "A Transformer layer is an attention block followed by an MLP block, each with a residual connection.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A Transformer layer consists of a {{self_attn|self-attention block}} followed by a two-layer {{mlp|MLP block}}. Each block is wrapped with a {{residual|residual connection}} and a {{layernorm|layer normalisation}}."
+				},
+				{
+					"type": "p",
+					"text": "Multi-head attention computes several attention functions in parallel, one per {{head|head}}. Each head has its own projections of the input, so the heads are natural units to split."
+				}
+			]
+		},
+		{
+			"id": "mlp-design",
+			"title": "Model parallelism in the MLP block",
+			"ref": "2.3",
+			"depth": 2,
+			"simple": "Split the first GEMM by columns and the second by rows. That makes the MLP need only one sum.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper starts with the MLP. The first part is a {{gemm|GEMM}} followed by a {{gelu|GeLU}} nonlinearity. Splitting the weight A by rows needs a sync before the activation, because {{gelu|GeLU}} is not linear."
+				},
+				{
+					"type": "eq",
+					"id": "mlp1"
+				},
+				{
+					"type": "eq",
+					"id": "rowsplit"
+				},
+				{
+					"type": "p",
+					"text": "Splitting A by columns lets each {{gpu|GPU}} apply the activation to its own output, with no communication. The paper therefore splits the first {{gemm|GEMM}} by columns and the second GEMM by rows."
+				},
+				{
+					"type": "eq",
+					"id": "colsplit"
+				},
+				{
+					"type": "eq",
+					"id": "mlp2"
+				},
+				{
+					"type": "example",
+					"title": "A tiny split, computed by hand (ours, with ReLU in place of GeLU)",
+					"steps": [
+						"Take X = [1, -1, 2, 0] and A with rows [1, 0], [0, 1], [1, 1], [2, -1].",
+						"The full product XA is [3, 1].",
+						"Row split: GPU 1 has X1 = [1, -1] and the first two rows of A, giving [1, -1]. GPU 2 has X2 = [2, 0] and the last two rows, giving [2, 2]. Their sum is [3, 1], which is correct.",
+						"But applying ReLU to each partial sum first gives [1, 0] + [2, 2] = [3, 2]. Applying ReLU to the full sum gives [3, 1]. These differ, so the row split needs the sum before the activation.",
+						"Column split: GPU 1 holds the first column of A and computes 3, and GPU 2 holds the second and computes 1. Applying ReLU to each gives [3, 1], which matches (ours, checked by script)."
+					]
+				}
+			]
+		},
+		{
+			"id": "attn-design",
+			"title": "Model parallelism in self-attention",
+			"ref": "2.3 (self-attention)",
+			"depth": 2,
+			"simple": "Split the query, key and value projections by head, so each GPU runs whole heads on its own.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For self-attention, the paper partitions the key, query and value projections in a column-parallel way, so each head's matrix multiply is done locally on one GPU. Each GPU then holds the parameters and workload of its own heads."
+				},
+				{
+					"type": "eq",
+					"id": "attn"
+				},
+				{
+					"type": "p",
+					"text": "The output projection is split by rows, like the second GEMM of the MLP. Its partial results are summed with one {{allreduce|all-reduce}}."
+				}
+			]
+		},
+		{
+			"id": "comm",
+			"title": "The f and g operators",
+			"ref": "2.3 (communication)",
+			"depth": 2,
+			"simple": "Two conjugate operators place the all-reduce in the forward pass for one and the backward pass for the other.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper defines two operators that are conjugate. Operator f is the identity in the forward pass and an all-reduce in the backward pass. Operator g is an all-reduce in the forward pass and the identity in the backward pass."
+				},
+				{
+					"type": "p",
+					"text": "The paper implements f as a PyTorch autograd function whose backward pass sums the gradient across GPUs. The rest of the code is ordinary PyTorch."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you write this yourself, the two operators are the only places where GPUs talk to each other inside a block. Everything else is local matrix multiply."
+				}
+			]
+		},
+		{
+			"id": "setup",
+			"title": "Setup: data, optimisation and hyperparameters",
+			"ref": "3",
+			"depth": 1,
+			"simple": "The training corpus, the optimiser settings, and the GPU hardware used for the experiments.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments use up to 32 {{dgx|DGX-2H}} servers, a total of 512 Tesla V100 SXM3 32 GB GPUs. Inside a server, GPUs talk over {{nvswitch|NVSwitch}} at 300 GB/s, and between servers over 8 InfiniBand adapters at 100 GB/s."
+				}
+			]
+		},
+		{
+			"id": "dataset",
+			"title": "Training dataset",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "A corpus of 174 GB built from four large text collections, with test-set leakage removed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The corpus combines Wikipedia, CC-Stories, RealNews and OpenWebtext. Wikipedia articles that appear in the {{wikitext|WikiText-103}} test set are removed to avoid leakage."
+				},
+				{
+					"type": "p",
+					"text": "Documents with fewer than 128 tokens are removed. The paper deduplicates with locality-sensitive hashing and a Jaccard similarity threshold of 0.7, leaving 174 GB of text."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Deduplication is what keeps repeated pages from dominating the loss. The paper does not show how much it changed the final numbers, so treat it as a design choice."
+				}
+			]
+		},
+		{
+			"id": "hyper",
+			"title": "Hyperparameters and training setup",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "The paper's settings: GPT-2 uses 1024-token sequences, batch size 512 and 300k iterations; BERT uses batch size 1024.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Weights start from a normal distribution with standard deviation 0.02. Weights before each residual layer are scaled by one over the square root of twice the number of layers. Dropout is 0.1 and {{gradnorm|gradient norm clipping}} is 1.0."
+				},
+				{
+					"type": "p",
+					"text": "For {{gpt2|GPT-2}} the paper uses 1024-token sequences, a batch size of 512, and 300k iterations, with a learning rate of 1.5e-4, a 3k-step warmup, and a cosine decay to 1e-5."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses {{mixed|mixed precision}} with dynamic loss scaling to use the V100's Tensor Cores, and {{actckpt|activation checkpointing}} after every transformer layer. For {{bert|BERT}} it follows the ALBERT training process, with sentence order prediction in place of next-sentence prediction."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments: scaling, GPT-2 and BERT",
+			"ref": "4",
+			"depth": 1,
+			"simple": "The scaling runs, the language-model results, and the BERT changes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments test scaling first, then accuracy for GPT-2 and BERT. The paper's contributions list summarises them: 76 percent scaling efficiency on 512 GPUs, and state-of-the-art test results on WikiText-103, {{lambada|LAMBADA}} and RACE."
+				}
+			]
+		},
+		{
+			"id": "scaling",
+			"title": "Scaling analysis",
+			"ref": "4.1",
+			"depth": 2,
+			"simple": "Efficiency stays high as the model grows with the number of GPUs, and it drops a little with data parallelism added.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper keeps the hidden size per {{head|attention head}} at 96 and varies the number of heads and layers, from 1.2 to 8.3 billion parameters. Model parallelism is 1, 2, 4 and 8 GPUs, and model plus {{dp|data parallelism}} uses 64, 128, 256 and 512 GPUs."
+				},
+				{
+					"type": "p",
+					"text": "Model parallelism is weak-scaled: each GPU holds about 1 billion parameters. The paper says the 8.3 billion case with 8-way model parallelism reaches 77 percent of linear scaling. Adding data parallelism means more gradient communication, so efficiency drops a little."
+				},
+				{
+					"type": "eq",
+					"id": "eff"
+				},
+				{
+					"type": "example",
+					"title": "Checking the 76 percent figure (ours)",
+					"steps": [
+						"Total sustained speed is 15.1 PetaFLOPs, which is 15,100 TeraFLOPs.",
+						"Per GPU on 512 GPUs: 15,100 divided by 512 is about 29.5 TeraFLOPs.",
+						"Single-GPU baseline is 39 TeraFLOPs, so 29.5 over 39 is about 0.76, which matches the paper's 76 percent."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper gives 76 percent in the abstract and contributions, and 77 percent of linear scaling in the scaling section. The two are close, but the text does not say which one to quote, so state both when you cite it."
+				}
+			]
+		},
+		{
+			"id": "gpt2",
+			"title": "Language modelling with GPT-2",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "Larger GPT-2 models reach lower validation perplexity, and the 8.3 billion model sets zero-shot records.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains GPT-2 models of 355 million, 2.5 billion and 8.3 billion parameters. The 355 million model has the same size as BERT-large, and the 2.5 billion model is bigger than the previous largest GPT-2."
+				},
+				{
+					"type": "p",
+					"text": "Validation {{perplexity|perplexity}} falls as the model grows. The paper reports a validation perplexity of 9.27 for the 8.3 billion model."
+				},
+				{
+					"type": "eq",
+					"id": "params"
+				},
+				{
+					"type": "p",
+					"text": "Using equation 7 with 72 layers and hidden size 3072 gives about 8.2 billion, close to the 8.3 billion the paper reports for this configuration (ours)."
+				},
+				{
+					"type": "table",
+					"caption": "Zero-shot results reported in the paper",
+					"head": ["Model", "WikiText-103 perplexity", "LAMBADA accuracy"],
+					"rows": [
+						["355M", "19.31", "45.18 percent"],
+						["2.5B", "12.76", "61.73 percent"],
+						["Previous state of the art", "15.79", "63.24 percent"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The contributions list gives the headline results as 10.8 perplexity on WikiText-103 and 66.5 percent accuracy on LAMBADA. The paper does not name the model size in that list, so read them as its best numbers."
+				},
+				{
+					"type": "p",
+					"text": "The paper checks leakage by computing the share of test 8-grams that appear in training. The WikiText-103 test set has at most 10.8 percent overlap, and LAMBADA at most 1.4 percent."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The 8.3 billion {{zeroshot|zero-shot}} numbers are quoted in the contributions list, but the zero-shot table shows only the two smaller models. Use the table for the trend and the list for the headline."
+				}
+			]
+		},
+		{
+			"id": "bert",
+			"title": "Bidirectional BERT models and the layer-norm change",
+			"ref": "4.3",
+			"depth": 2,
+			"simple": "Moving the layer norm inside the residual path lets BERT-style models keep improving as they grow.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Prior work found that BERT models larger than 336 million parameters degraded. The paper traces this to the order of layer normalisation and the residual connection, and it changes the order."
+				},
+				{
+					"type": "p",
+					"text": "With the new order, the paper trains 336 million, 1.3 billion and 3.9 billion parameter models. Their validation perplexities are 1.58, 1.30 and 1.16, which fall monotonically with size."
+				},
+				{
+					"type": "table",
+					"caption": "Development and test results for finetuned models (selection from the paper)",
+					"head": ["Model", "MNLI m/mm accuracy", "SQuAD 1.1 F1 / EM", "RACE m/h accuracy"],
+					"rows": [
+						["RoBERTa", "90.2 / 90.2", "94.6 / 88.9", "83.2"],
+						["ALBERT", "90.8", "94.8 / 89.3", "86.5"],
+						["Megatron-336M", "89.7 / 90.0", "94.2 / 88.0", "83.0"],
+						["Megatron-1.3B", "90.9 / 91.0", "94.9 / 89.1", "87.3"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "In the rows shown, the 1.3 billion model beats the 336 million model in every column. The contributions list also gives 90.9 percent accuracy on RACE as a state-of-the-art result, but the table above does not show which model reaches it."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table above is a selection of rows, and the RACE cells in the paper include a second pair of numbers in brackets that is not shown here. Check the full table before quoting a cell."
+				}
+			]
+		},
+		{
+			"id": "scaling-table",
+			"title": "The four scaling configurations",
+			"ref": "4.1b",
+			"depth": 2,
+			"simple": "The scaling study keeps the size of each attention head at 96 and grows the heads, layers and hidden size from 1.2 billion to 8.3 billion parameters.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To keep the GEMM sizes in the self-attention layer consistent, the paper fixes the hidden size per attention head at 96. It then varies the number of heads and layers to reach four model sizes, each run with model parallel GPUs alone and with model plus data parallel GPUs."
+				},
+				{
+					"type": "table",
+					"caption": "Configurations used for the scaling study (paper's table)",
+					"head": [
+						"Hidden size",
+						"Attention heads",
+						"Layers",
+						"Parameters (billions)",
+						"Model parallel GPUs",
+						"Model plus data parallel GPUs"
+					],
+					"rows": [
+						["1536", "16", "40", "1.2", "1", "64"],
+						["1920", "20", "54", "2.5", "2", "128"],
+						["2304", "24", "64", "4.2", "4", "256"],
+						["3072", "32", "72", "8.3", "8", "512"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Each row keeps the head size at 96 (for example, 1536 over 16 is 96). The paper's own table for GPT-2 lists 24 heads for the 8.3 billion model, with head size 128, so the head count for that size is reported differently in two tables. This guide uses the scaling table for the scaling runs."
+				}
+			]
+		},
+		{
+			"id": "strong",
+			"title": "Strong scaling of a fixed 1.2 billion model",
+			"ref": "4.1c",
+			"depth": 2,
+			"simple": "Splitting a fixed 1.2 billion parameter model across GPUs speeds it up, but efficiency falls from 82 percent on two GPUs to 37 percent on eight.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Model parallelism is designed to fit models too large for one GPU, but it can also speed up smaller models without changing the batch size. The paper trains a fixed 1.2 billion parameter model with a constant batch size and measures the speed-up."
+				},
+				{
+					"type": "table",
+					"caption": "Speed-up for the 1.2 billion parameter model (paper's table, batch size fixed)",
+					"head": ["GPUs", "1", "2", "4", "8"],
+					"rows": [
+						["Speed-up", "1.0", "1.64", "2.34", "2.98"],
+						["Efficiency (ours)", "100%", "82%", "59%", "37%"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Efficiency is the speed-up divided by the number of GPUs. It drops because each GPU's slice of the layer gets smaller, while the all-reduce cost per layer stays the same. The paper presents this as the cost of model parallelism at small sizes, which is why it is used mainly for models that do not fit."
+				}
+			]
+		},
+		{
+			"id": "heads-table",
+			"title": "Attention heads and scaling efficiency",
+			"ref": "4.1d",
+			"depth": 2,
+			"simple": "For the 8.3 billion model on 8-way model parallelism, efficiency falls from 82 percent at 16 heads to 77 percent at 32 heads.",
+			"blocks": [
+				{
+					"type": "table",
+					"caption": "Scaling efficiency against the number of attention heads, 8.3 billion parameters, 8-way model parallelism (paper's table)",
+					"head": ["Attention heads", "Hidden size per head", "Scaling efficiency"],
+					"rows": [
+						["16", "192", "82%"],
+						["24", "128", "80%"],
+						["32", "96", "77%"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "With the total hidden size fixed, more heads means a smaller head size, which makes each attention GEMM smaller. The paper reports that scaling efficiency falls as the number of heads grows, and it is the same 77 percent it reports for the 8.3 billion model in the weak scaling runs."
+				}
+			]
+		},
+		{
+			"id": "eval-metrics",
+			"title": "How the paper measures perplexity and LAMBADA",
+			"ref": "4.4",
+			"depth": 2,
+			"simple": "WikiText103 perplexity is the exponential of the average token cross entropy, and because a Transformer sees a fixed window, the paper scores each token with its preceding window.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Perplexity is the exponential of the average cross entropy over the corpus. The paper tokenizes the WikiText103 test set with its subword vocabulary, sums the loss over tokens, and divides by the number of tokens in the original tokenization."
+				},
+				{
+					"type": "p",
+					"text": "A Transformer cannot condition on arbitrarily long history. It only sees a fixed window, so the paper can compute the probability of each token only given its preceding window of size w, not the whole prefix. This is a real difference from recurrent models, and it changes the number."
+				},
+				{
+					"type": "p",
+					"text": "LAMBADA measures cloze accuracy on words that need long context. A word in the context is masked and the model must predict it, which tests whether the model uses information from far back. The paper uses this as a second measure of long-context ability."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Perplexity numbers from papers with different window sizes are not directly comparable, so check the evaluation protocol before comparing."
+				}
+			]
+		},
+		{
+			"id": "gpt2-table",
+			"title": "GPT-2 model sizes and training time",
+			"ref": "4.2b",
+			"depth": 2,
+			"simple": "The paper trains GPT-2 at 355 million, 2.5 billion and 8.3 billion parameters, with time per epoch between 0.86 and 2.27 days.",
+			"blocks": [
+				{
+					"type": "table",
+					"caption": "GPT-2 configurations and time per epoch (paper's table)",
+					"head": [
+						"Parameters",
+						"Layers",
+						"Hidden size",
+						"Attention heads",
+						"Hidden size per head",
+						"Total GPUs",
+						"Days per epoch"
+					],
+					"rows": [
+						["355M", "24", "1024", "16", "64", "64", "0.86"],
+						["2.5B", "54", "1920", "20", "96", "128", "2.27"],
+						["8.3B", "72", "3072", "24", "128", "512", "2.10"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The 355 million model has the same size as BERT-Large, so it gives a direct comparison. The 8.3 billion model takes 2.10 days per epoch on 512 GPUs, a little less than the 2.5 billion model on 128 GPUs, because of the larger total GPU count."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion and future work",
+			"ref": "5",
+			"depth": 1,
+			"simple": "The paper's summary and its plans, which include more than 16 billion parameters and other model families.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors conclude that model parallelism with a few changes to PyTorch Transformers can train up to 8.3 billion parameters on 512 V100 GPUs. They list future work: larger pretraining, more efficient optimisers, models over 16 billion parameters, and pretraining other families such as XLNet and T5."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The paper's main lesson (ours): the simplest split that matches the algebra of the block usually wins, because it needs the fewest sync points."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one Transformer block, split across GPUs",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The steps of one block, with the single communication point of each part.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"The layer input X is copied to every GPU. Every GPU computes its own column piece of the first MLP GEMM and applies GeLU locally (equation 3).",
+						"Each GPU multiplies its piece of Y by its row piece of B (equation 4).",
+						"One all-reduce sums the partial results to give the MLP output Z.",
+						"For self-attention, each GPU computes its own heads with local projections (equation 5).",
+						"The output projection of each block is summed by one all-reduce.",
+						"Use equation 6 to check efficiency, and equation 7 for a quick size estimate."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Exercises 01-column-shard, 02-allreduce-sum and 03-tp-matmul in the same folder implement the column split, the sum and the full matrix product, in that order."
+				}
+			]
 		}
 	]
 }

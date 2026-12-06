@@ -1,224 +1,872 @@
 {
-	"readMinutes": 20,
+	"readMinutes": 21,
 	"level": "Advanced",
-	"summary": "Rearranging the attention loops and the split of work among GPU threads lifts exact attention to a much larger share of peak speed.",
-	"problem": "The first FlashAttention still left much of the GPU idle.",
-	"idea": "Do fewer non-matmul operations and spread work better across blocks and warps.",
-	"result": "About twice as fast as version one.",
+	"summary": "FlashAttention-2 makes exact attention faster on GPUs by doing less non-matrix arithmetic, splitting long sequences across thread blocks, and dividing work between warps more carefully.",
+	"problem": "The first FlashAttention was 2 to 4 times faster than standard attention, but it reached only 30 to 50 percent of the GPU's peak speed in the forward pass and 25 to 35 percent in the backward pass.",
+	"idea": "Rescale the output once at the end instead of after every block, store one logsumexp per row, parallelise over the sequence length, and split the query rows rather than the keys across warps.",
+	"result": "On an A100 the paper reports up to 230 TFLOPs/s in the forward pass (73 percent of peak), 1.7 to 3.0 times faster than FlashAttention, and end-to-end GPT-style training at up to 225 TFLOPs/s per GPU.",
 	"prerequisites": [
 		{
-			"id": "fa1",
-			"title": "FlashAttention (v1)",
-			"revision": "Attention is computed tile by tile in fast memory, with softmax statistics merged as new tiles arrive."
+			"id": "online",
+			"title": "Online softmax",
+			"revision": "Online softmax computes a softmax one block at a time, keeping a running maximum and sum. The final answer equals the softmax over the whole row.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
-			"id": "gpuexec",
-			"title": "GPU execution model",
-			"revision": "Work is split into thread blocks, each made of warps. Blocks run on separate processors, and warps inside a block can share data."
+			"id": "gpu-hier",
+			"title": "GPU memory and threads",
+			"revision": "A GPU runs threads in groups, and each group reads from a fast on-chip memory or a slow main memory. Where the data lives sets the speed.",
+			"context": null,
+			"sectionId": "hardware"
 		},
 		{
-			"id": "softmax",
-			"title": "Softmax",
-			"revision": "Exponentiate each score and divide by the total so the weights sum to 1."
+			"id": "matmul-flops",
+			"title": "Matmul versus other arithmetic",
+			"revision": "Matrix multiplies run on special hardware and are much faster per operation than other arithmetic. That is why reducing other arithmetic can pay off.",
+			"context": null,
+			"sectionId": "algo-top"
 		},
 		{
-			"id": "flops",
-			"title": "FLOP counting",
-			"revision": "A multiplication of an a×b and a b×c matrix takes about 2abc operations."
+			"id": "causal",
+			"title": "Causal masks",
+			"revision": "A causal mask hides future tokens from each position. Language models need it so they cannot read the answer they are predicting.",
+			"context": null,
+			"sectionId": "algo-fwd"
 		}
 	],
 	"glossary": {
-		"matmul": {
-			"term": "Matrix multiplication",
+		"gpu": {
+			"term": "GPU",
+			"abbr": "Graphics Processing Unit",
+			"definition": "A graphics processor with thousands of small cores that run the same operation on many numbers in parallel.",
+			"why": "The paper tunes its kernels for one GPU family, the A100."
+		},
+		"hbm": {
+			"term": "HBM",
 			"abbr": null,
-			"definition": "The core operation of neural nets, and the one GPUs are fastest at.",
-			"why": "The only operations GPUs run at full speed."
+			"definition": "High-bandwidth memory: the large main memory on a GPU. It is fast, but far slower than on-chip memory.",
+			"why": "Every extra trip to HBM costs time."
+		},
+		"sram": {
+			"term": "SRAM",
+			"abbr": "Static Random-Access Memory",
+			"definition": "Small, very fast memory on the GPU chip, shared by the threads in one thread block.",
+			"why": "Blocks of Q, K and V are staged here."
+		},
+		"shared_mem": {
+			"term": "Shared memory",
+			"abbr": null,
+			"definition": "The on-chip SRAM that threads in one block can read and write together.",
+			"why": "The paper counts shared-memory reads and writes as a cost to cut."
+		},
+		"sm": {
+			"term": "Streaming multiprocessor",
+			"abbr": null,
+			"definition": "One of the units on a GPU, each with its own registers and shared memory. An A100 has 108.",
+			"why": "Thread blocks are scheduled onto these units."
+		},
+		"thread_block": {
+			"term": "Thread block",
+			"abbr": null,
+			"definition": "A group of GPU threads scheduled together on one streaming multiprocessor.",
+			"why": "The paper assigns one attention head or one block of rows to each."
 		},
 		"warp": {
 			"term": "Warp",
 			"abbr": null,
-			"definition": "A group of 32 GPU threads that execute together and can share data cheaply.",
-			"why": "How the work of one block is divided up."
+			"definition": "A group of 32 GPU threads that execute the same instruction together.",
+			"why": "The paper's warp partitioning decides which warp computes which slice."
 		},
-		"batchsize": {
-			"term": "Batch size",
+		"matmul": {
+			"term": "Matrix multiply",
 			"abbr": null,
-			"definition": "How many examples are processed together in one step.",
-			"why": null
+			"definition": "Multiplying two matrices, the operation GPUs are built to speed up most.",
+			"why": "The paper's goal is to spend as much time as possible in matrix multiplies."
 		},
-		"sequence": {
-			"term": "Sequence length",
+		"nonmatmul": {
+			"term": "Non-matmul FLOPs",
 			"abbr": null,
-			"definition": "The number of tokens in the input the model reads at once.",
-			"why": null
+			"definition": "Arithmetic such as exponentials, maxima and rescales that is not a matrix multiply.",
+			"why": "On an A100 each of these costs about 16 times more time than a matmul FLOP."
 		},
-		"occupancy": {
-			"term": "Occupancy",
+		"tensor_core": {
+			"term": "Tensor Cores",
 			"abbr": null,
-			"definition": "How well the GPU's many processors are kept busy at once.",
-			"why": null
+			"definition": "Special units on Nvidia GPUs that multiply small matrices in low precision very quickly.",
+			"why": "They make matmul throughput far higher than other arithmetic."
 		},
-		"causal": {
+		"flops": {
+			"term": "FLOP",
+			"abbr": null,
+			"definition": "One floating-point operation, such as one multiply or one add.",
+			"why": "Used to count arithmetic cost; TFLOPs/s is trillions per second."
+		},
+		"tflops": {
+			"term": "TFLOPs/s",
+			"abbr": null,
+			"definition": "Trillions of floating-point operations per second. Higher is faster.",
+			"why": "The paper's main speed unit."
+		},
+		"mfu": {
+			"term": "Model FLOPs utilisation",
+			"abbr": null,
+			"definition": "The share of the GPU's peak arithmetic speed that a model actually uses.",
+			"why": "The end-to-end result is quoted as 72 percent utilisation."
+		},
+		"gemm": {
+			"term": "GEMM",
+			"abbr": null,
+			"definition": "General matrix multiply, the standard dense matrix-multiply routine.",
+			"why": "The paper compares attention to GEMM efficiency."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "Turns a row of scores into positive weights that add up to 1.",
+			"why": "The step whose bookkeeping the paper rearranges."
+		},
+		"logsumexp": {
+			"term": "Logsumexp",
+			"abbr": "log-sum-exp",
+			"definition": "The log of the sum of exponentials, here computed as m plus log of l.",
+			"why": "The one number per row that the paper stores for the backward pass."
+		},
+		"causal_mask": {
 			"term": "Causal mask",
 			"abbr": null,
-			"definition": "A rule that stops a token from attending to later tokens, as needed when generating text.",
-			"why": null
+			"definition": "A mask that sets scores for future positions to minus infinity, so each token sees only earlier tokens.",
+			"why": "Used in GPT-style language models, and it lets the kernel skip blocks."
+		},
+		"backprop": {
+			"term": "Backward pass",
+			"abbr": null,
+			"definition": "The training step that computes gradients by working backwards through the network.",
+			"why": "Its cost is measured separately from the forward pass."
+		},
+		"splitk": {
+			"term": "Split-K scheme",
+			"abbr": null,
+			"definition": "Splitting the key dimension across warps, so that each warp computes a partial result that must be summed.",
+			"why": "The FlashAttention-1 scheme the paper replaces."
+		},
+		"mqa": {
+			"term": "Multi-query attention",
+			"abbr": "Multi-Query Attention",
+			"definition": "A variant where many query heads share one key and value head, which shrinks the key-value cache.",
+			"why": "Supported by the new kernel without copying the keys and values."
+		},
+		"gqa": {
+			"term": "Grouped-query attention",
+			"abbr": "Grouped-Query Attention",
+			"definition": "A variant where groups of query heads share one key and value head.",
+			"why": "A middle ground between full multi-head and multi-query attention."
+		},
+		"kv_cache": {
+			"term": "KV cache",
+			"abbr": null,
+			"definition": "Stored keys and values from earlier tokens, reused when generating new tokens.",
+			"why": "MQA and GQA exist to shrink it."
+		},
+		"triton": {
+			"term": "Triton",
+			"abbr": null,
+			"definition": "A Python-based language for writing GPU kernels.",
+			"why": "The paper credits a Triton version for the loop order and sequence parallelism."
+		},
+		"xformers": {
+			"term": "xFormers",
+			"abbr": null,
+			"definition": "A library of efficient Transformer building blocks, including a cutlass-based attention kernel.",
+			"why": "A baseline in the benchmark."
+		},
+		"a100": {
+			"term": "A100",
+			"abbr": null,
+			"definition": "An Nvidia data-centre GPU with 108 streaming multiprocessors and 312 TFLOPs/s of FP16 matrix multiply.",
+			"why": "The main benchmark device."
+		},
+		"h100": {
+			"term": "H100",
+			"abbr": null,
+			"definition": "A later Nvidia data-centre GPU, with new instructions such as TMA.",
+			"why": "The paper runs the same code on it without the new features."
+		},
+		"fa1": {
+			"term": "FlashAttention",
+			"abbr": null,
+			"definition": "The first exact, IO-aware attention kernel, which uses tiling and recomputation.",
+			"why": "The baseline this paper improves on."
+		},
+		"seq_len": {
+			"term": "Sequence length",
+			"abbr": null,
+			"definition": "The number of tokens N that attention compares with each other.",
+			"why": "The paper parallelises over this dimension."
 		}
 	},
 	"symbols": {
-		"Ot": {
-			"name": "Unnormalised output",
-			"tex": "\\tilde O_j",
-			"meaning": "Running output before the final division.",
-			"shape": "matrix, rows × d",
-			"analogy": "A mixture not yet scaled to total 1."
+		"Q": {
+			"name": "Q: query matrix",
+			"tex": "\\mathbf{Q}",
+			"meaning": "Queries, shape N by d.",
+			"shape": "matrix, N x d",
+			"analogy": "The question each token asks."
 		},
-		"Op": {
-			"name": "Previous output",
-			"tex": "\\tilde O_{j-1}",
-			"meaning": "Running output after the previous tile.",
-			"shape": "matrix, rows × d",
-			"analogy": "Yesterday's mixture."
-		},
-		"mp": {
-			"name": "Previous max",
-			"tex": "m_{j-1}",
-			"meaning": "Row maximum before this tile.",
-			"shape": "scalar per row",
-			"analogy": "Old tallest bar."
-		},
-		"mc": {
-			"name": "Current max",
-			"tex": "m_j",
-			"meaning": "Row maximum after this tile.",
-			"shape": "scalar per row",
-			"analogy": "New tallest bar."
-		},
-		"S": {
-			"name": "Scores",
-			"tex": "S_j",
-			"meaning": "Query-key scores for the current tile.",
-			"shape": "matrix, rows × block",
-			"analogy": "Match strengths in this batch."
+		"K": {
+			"name": "K: key matrix",
+			"tex": "\\mathbf{K}",
+			"meaning": "Keys, shape N by d.",
+			"shape": "matrix, N x d",
+			"analogy": "The labels each token offers."
 		},
 		"V": {
-			"name": "Values",
-			"tex": "V_j",
-			"meaning": "Value rows for the current tile.",
-			"shape": "matrix, block × d",
-			"analogy": "Files in this batch."
+			"name": "V: value matrix",
+			"tex": "\\mathbf{V}",
+			"meaning": "Values, shape N by d.",
+			"shape": "matrix, N x d",
+			"analogy": "The content each token gives out."
 		},
 		"O": {
-			"name": "Final output",
-			"tex": "O",
-			"meaning": "Attention result after all tiles.",
-			"shape": "matrix, rows × d",
-			"analogy": "The finished blend."
+			"name": "O: output matrix",
+			"tex": "\\mathbf{O}",
+			"meaning": "Attention output, shape N by d.",
+			"shape": "matrix, N x d",
+			"analogy": "The blended answer for each token."
 		},
-		"OT": {
-			"name": "Last running output",
-			"tex": "\\tilde O_T",
-			"meaning": "Unnormalised output after the final tile.",
-			"shape": "matrix, rows × d",
-			"analogy": "Mixture before scaling."
+		"S": {
+			"name": "S: score matrix",
+			"tex": "\\mathbf{S}",
+			"meaning": "Scaled query-key scores, shape N by N in standard attention.",
+			"shape": "matrix",
+			"analogy": "How well each question matches each label."
 		},
-		"lT": {
-			"name": "Final sum",
-			"tex": "\\ell_T",
-			"meaning": "Softmax total after the final tile.",
-			"shape": "scalar per row",
-			"analogy": "Grand total of weights."
+		"Ot": {
+			"name": "tilde O: unnormalised output",
+			"tex": "\\tilde{\\mathbf{O}}",
+			"meaning": "The output before the final division by the softmax sum.",
+			"shape": "matrix, B_r by d",
+			"analogy": "A running total not yet shared out."
 		},
-		"F": {
-			"name": "Forward FLOPs",
-			"tex": "F",
-			"meaning": "Arithmetic operations in one attention forward pass.",
-			"shape": "scalar",
-			"analogy": "Total work."
+		"mx": {
+			"name": "m: row maximum",
+			"tex": "m",
+			"meaning": "Largest score in a row so far.",
+			"shape": "vector",
+			"analogy": "The highest mark on a row."
+		},
+		"ell": {
+			"name": "l: softmax sum",
+			"tex": "\\ell",
+			"meaning": "Sum of shifted exponentials in a row so far.",
+			"shape": "vector",
+			"analogy": "The total weight of the row."
+		},
+		"Lse": {
+			"name": "L: logsumexp",
+			"tex": "L",
+			"meaning": "Per-row value m plus log l, stored for the backward pass.",
+			"shape": "vector, N",
+			"analogy": "One receipt that replaces two."
 		},
 		"N": {
-			"name": "Sequence length",
+			"name": "N: sequence length",
 			"tex": "N",
 			"meaning": "Number of tokens.",
 			"shape": "scalar",
-			"analogy": "Length of the page."
+			"analogy": "How many words are in the text."
 		},
 		"d": {
-			"name": "Head size",
+			"name": "d: head dimension",
 			"tex": "d",
-			"meaning": "Width of each head.",
+			"meaning": "Width of each query, key and value.",
 			"shape": "scalar",
-			"analogy": "Card length."
+			"analogy": "How many numbers describe one token."
+		},
+		"peak": {
+			"name": "peak: theoretical speed",
+			"tex": "P_{\\mathrm{peak}}",
+			"meaning": "Maximum arithmetic speed of the GPU.",
+			"shape": "scalar, TFLOPs/s",
+			"analogy": "The speed limit on the sign."
+		},
+		"ach": {
+			"name": "achieved: measured speed",
+			"tex": "P_{\\mathrm{ach}}",
+			"meaning": "Speed the kernel reaches in practice.",
+			"shape": "scalar, TFLOPs/s",
+			"analogy": "The speed you actually drive at."
 		}
 	},
 	"equations": {
-		"upd": {
+		"std": {
 			"number": 1,
-			"caption": "Deferred rescaling",
-			"tex": "\\htmlClass{s-Ot}{\\tilde O_j}=e^{\\htmlClass{s-mp}{m_{j-1}}-\\htmlClass{s-mc}{m_j}}\\,\\htmlClass{s-Op}{\\tilde O_{j-1}}+e^{\\htmlClass{s-S}{S_j}-\\htmlClass{s-mc}{m_j}}\\htmlClass{s-V}{V_j},\\qquad \\htmlClass{s-O}{O}=\\htmlClass{s-OT}{\\tilde O_T}/\\htmlClass{s-lT}{\\ell_T}",
-			"plain": "Keep the output unnormalised while looping over tiles and divide by the softmax total only once, at the end.",
-			"symbols": ["Ot", "mp", "mc", "Op", "S", "V", "O", "OT", "lT"],
-			"inPaper": "Version one divided by the running total after every tile. Deferring that division removes many slow non-matmul operations from the inner loop, which is one of the paper's main tweaks."
+			"caption": "Standard attention, the reference computation",
+			"tex": "\\htmlClass{s-S}{S} = \\htmlClass{s-Q}{Q}\\htmlClass{s-K}{K}^{\\top}, \\qquad \\mathrm{P} = \\mathrm{softmax}(\\htmlClass{s-S}{S}), \\qquad \\htmlClass{s-O}{O} = \\mathrm{P}\\,\\htmlClass{s-V}{V}",
+			"plain": "Compute the scores, turn them into weights, then blend the values.",
+			"symbols": ["S", "Q", "K", "O", "V"],
+			"inPaper": "The baseline that both FlashAttention versions must match exactly. The paper says the new algorithm gives the same output, so nothing is approximated."
 		},
-		"flops": {
+		"rescale": {
 			"number": 2,
-			"caption": "Attention FLOP count",
-			"tex": "\\htmlClass{s-F}{F}=4\\,\\htmlClass{s-N}{N}^{2}\\htmlClass{s-d}{d}",
-			"plain": "Two matrix products, each costing about twice the product of the sizes, give the forward arithmetic for one head.",
-			"symbols": ["F", "N", "d"],
-			"inPaper": "The authors use this count to report speed as a fraction of peak arithmetic throughput. It shows how far a kernel is from what the hardware can do, which motivated the redesign."
+			"caption": "Output update with one final division",
+			"tex": "\\htmlClass{s-Ot}{\\tilde{\\mathbf{O}}}^{(2)} = \\mathrm{diag}\\big(e^{\\htmlClass{s-mx}{m}^{(1)} - \\htmlClass{s-mx}{m}^{(2)}}\\big)^{-1}\\htmlClass{s-Ot}{\\tilde{\\mathbf{O}}}^{(1)} + e^{\\htmlClass{s-S}{S}^{(2)} - \\htmlClass{s-mx}{m}^{(2)}}\\htmlClass{s-V}{V}^{(2)}, \\qquad \\htmlClass{s-O}{O}^{(2)} = \\mathrm{diag}\\big(\\htmlClass{s-ell}{\\ell}^{(2)}\\big)^{-1}\\htmlClass{s-Ot}{\\tilde{\\mathbf{O}}}^{(2)}",
+			"plain": "Keep the output un-divided while the blocks stream past, and divide by the running sum only at the end.",
+			"symbols": ["Ot", "mx", "S", "V", "ell", "O"],
+			"inPaper": "The paper's first algorithm change. It removes a division from every block, which cuts non-matmul work while leaving the output unchanged."
+		},
+		"lse": {
+			"number": 4,
+			"caption": "The one statistic saved for the backward pass",
+			"tex": "\\htmlClass{s-Lse}{L}^{(j)} = \\htmlClass{s-mx}{m}^{(j)} + \\log\\big(\\htmlClass{s-ell}{\\ell}^{(j)}\\big)",
+			"plain": "Store the maximum and the log of the sum together as one number per row.",
+			"symbols": ["Lse", "mx", "ell"],
+			"inPaper": "The paper's second change. The backward pass needs only this value to rebuild each probability, instead of both the maximum and the sum."
+		},
+		"causal": {
+			"number": 5,
+			"caption": "Causal masking of scores",
+			"tex": "\\htmlClass{s-S}{S}_{ij} \\leftarrow -\\infty \\quad \\text{for } j > i, \\qquad \\text{so } \\mathrm{softmax}\\big(\\htmlClass{s-S}{S}\\big)_{ij} = 0 \\text{ for } j > i",
+			"plain": "Every score for a future position is forced to minus infinity, which makes its weight zero.",
+			"symbols": ["S"],
+			"inPaper": "The masking rule used in the causal experiments. Blocks that lie entirely in the future are skipped instead of being masked."
+		},
+		"final": {
+			"number": 3,
+			"caption": "Final output and the cost",
+			"tex": "\\htmlClass{s-O}{O} = \\mathrm{diag}(\\htmlClass{s-ell}{\\ell}^{\\mathrm{last}})^{-1}\\,\\htmlClass{s-Ot}{\\tilde{\\mathbf{O}}}^{\\mathrm{last}}, \\qquad \\text{cost } O(\\htmlClass{s-N}{N}^2\\htmlClass{s-d}{d}) \\text{ FLOPs, } O(\\htmlClass{s-N}{N}) \\text{ extra memory}",
+			"plain": "After the last block, one division gives the answer, and the extra memory is only one vector per row.",
+			"symbols": ["O", "ell", "Ot", "N", "d"],
+			"inPaper": "The paper states that the correctness proof is almost the same as for the first FlashAttention, so the same guarantees hold."
+		},
+		"util": {
+			"number": 6,
+			"caption": "Utilisation of the GPU's peak speed",
+			"tex": "\\text{utilisation} = \\frac{\\htmlClass{s-ach}{P_{\\mathrm{ach}}}}{\\htmlClass{s-peak}{P_{\\mathrm{peak}}}}, \\qquad \\frac{230}{312} \\approx 0.74",
+			"plain": "Divide the speed you reach by the GPU's maximum speed.",
+			"symbols": ["ach", "peak"],
+			"inPaper": "Our formula (not written in the paper in this form). The paper's 230 TFLOPs/s against a 312 peak is the 73 percent it reports; the rounding here differs slightly."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Why version one was not enough",
-			"paragraphs": [
-				"FlashAttention reached only a modest share of the GPU's peak speed. The chip does {{matmul|matrix multiplication}} very quickly but other operations slowly, so every extra scaling or exponent step hurts.",
-				"Work was also split among {{warp|warps}} in a way that forced them to exchange partial results through shared memory."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: a faster exact attention",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper speeds up exact attention again, by reducing non-matrix work and parallelising better on the GPU.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first {{fa1|FlashAttention}} made exact attention fast and memory-efficient, but it still ran well below the speed of other {{gpu|GPU}} operations. The authors find that it does too much non-matrix arithmetic and does not use the GPU's thread groups well."
+				},
+				{
+					"type": "p",
+					"text": "The paper makes three changes: fewer non-matmul operations, parallelism along the {{seq_len|sequence length}}, and a better split of work between warps. It reports about twice the speed of the first version, and up to 73 percent of peak on an {{a100|A100}}."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A simple picture (ours): the first version was a kitchen where cooks waited for each other to pass bowls. The second version keeps the cooks busy by giving each one a separate part of the order."
+				}
+			]
 		},
 		{
-			"id": "fewer",
-			"title": "Fewer non-matmul operations",
-			"paragraphs": [
-				"The inner loop is rewritten so the running output is not rescaled to a final form on every tile. The division by the softmax total is done once at the end.",
-				"The method still saves only a small set of statistics for the backward pass, so memory stays low."
-			],
-			"equation": "upd",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: the gap to matrix multiply",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Attention is still far from the speed of plain matrix multiplies. The paper explains why and proposes three fixes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Long context matters for books, high-resolution images and long videos, and attention is the layer whose cost grows quadratically with {{seq_len|sequence length}}. The first {{fa1|FlashAttention}} cut the memory from quadratic to linear and gave 2 to 4 times wall-clock speedups."
+				},
+				{
+					"type": "p",
+					"text": "The paper's measurement is that the forward pass reaches only 30 to 50 percent of the theoretical maximum speed of the device, and the {{backprop|backward pass}} only 25 to 35 percent. Optimised {{gemm|GEMM}} can reach 80 to 90 percent."
+				},
+				{
+					"type": "p",
+					"text": "The reason is work partitioning. Thread blocks and warps spend time on shared-memory reads and writes, and some blocks sit idle. {{nonmatmul|Non-matmul FLOPs}} also cost much more time than matmul FLOPs."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Reduce non-matmul FLOPs without changing the output (§3.1).",
+						"Parallelise the forward and backward passes along the sequence length as well as batch and heads (§3.2).",
+						"Partition the work between warps to cut shared-memory traffic (§3.3)."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper reports 1.7 to 3.0 times speedup over the first FlashAttention, and 3 to 10 times over a standard attention implementation, with the gains tested on causal and non-causal settings."
+				}
+			]
 		},
 		{
-			"id": "parallel",
-			"title": "Better parallelism",
-			"paragraphs": [
-				"Version one parallelised over batch and heads only, which leaves a GPU underused when {{batchsize|batches}} are small and the {{sequence|sequences}} are long. Version two also splits across the sequence dimension to raise {{occupancy}}.",
-				"For a {{causal|causal}} model, blocks that lie entirely above the diagonal are skipped, saving roughly half the work."
-			],
-			"equation": null,
-			"callout": null
+			"id": "background",
+			"title": "Background: GPUs and the old attention",
+			"ref": "2",
+			"depth": 1,
+			"simple": "A short tour of the GPU parts that matter here, the standard attention steps, and the first FlashAttention.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper summarises the GPU model it uses. Compute elements such as floating-point units sit beside a memory hierarchy, and most modern GPUs have {{tensor_core|Tensor Cores}} that speed up low-precision {{matmul|matrix multiply}}."
+				},
+				{
+					"type": "p",
+					"text": "This section reuses the same background as the first paper, so the key numbers are repeated here only where the algorithm needs them."
+				}
+			]
 		},
 		{
-			"id": "partition",
-			"title": "Work partitioning within a block",
-			"paragraphs": [
-				"Inside a block, the earlier design split the keys across warps, forcing a reduction. The new design splits the queries across warps while all warps share the same keys and values.",
-				"Each warp then finishes its own rows with no communication."
-			],
-			"equation": "flops",
-			"callout": null
+			"id": "hardware",
+			"title": "Hardware characteristics",
+			"ref": "2.1",
+			"depth": 2,
+			"simple": "An A100 has 40 to 80 GB of HBM and 192 KB of on-chip SRAM on each of 108 streaming multiprocessors.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The A100 has 40 to 80 GB of {{hbm|HBM}} with bandwidth 1.5 to 2.0 TB/s. Each of its 108 {{sm|streaming multiprocessors}} has 192 KB of on-chip {{sram|SRAM}}, which the programmer uses as {{shared_mem|shared memory}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper focuses on {{hbm|HBM}} and SRAM, because the L2 cache is not directly controllable by the programmer."
+				},
+				{
+					"type": "p",
+					"text": "The arithmetic gap is the key fact. An A100 offers 312 {{tflops|TFLOPs/s}} of FP16 and BF16 matrix multiply, but only 19.5 {{tflops|TFLOPs/s}} of non-matmul FP32. The paper says each non-matmul {{flops|FLOP}} costs about 16 times as much as a matmul FLOP."
+				},
+				{
+					"type": "example",
+					"title": "Why 16 times",
+					"steps": [
+						"Peak matmul speed is 312 TFLOPs/s.",
+						"Peak non-matmul FP32 speed is 19.5 TFLOPs/s.",
+						"312 divided by 19.5 is 16.0, which is the paper's factor of 16 (ours, checked by script)."
+					]
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"The paper reports roughly twice the speed of version one, reaching around half of peak arithmetic throughput on A100 GPUs, and faster end-to-end GPT training.",
-				"The takeaway is that after fixing memory traffic, the next bottleneck is keeping the fast units busy."
-			],
-			"equation": null,
-			"callout": null
+			"id": "standard-attn",
+			"title": "Standard attention and the first FlashAttention",
+			"ref": "2.2",
+			"depth": 2,
+			"simple": "The standard steps write N by N matrices to memory. The first FlashAttention avoids that by tiling and recomputing.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Standard attention forms the score matrix, applies {{softmax|softmax}} row by row, and multiplies by the values. Those steps are the same as in the first paper."
+				},
+				{
+					"type": "eq",
+					"id": "std"
+				},
+				{
+					"type": "p",
+					"text": "The first FlashAttention uses tiling to keep only blocks in SRAM, and stores the softmax statistics so that the backward pass can recompute attention. The result is exact and needs memory linear in N."
+				}
+			]
+		},
+		{
+			"id": "algo-top",
+			"title": "FlashAttention-2: algorithm, parallelism and work partitioning",
+			"ref": "3",
+			"depth": 1,
+			"simple": "Three changes, each aimed at the gap identified in the introduction.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The algorithm keeps the first version's blocks and online softmax, and changes the bookkeeping. The parallelism and {{warp|warp}} partitioning are changed to keep more of the GPU busy."
+				},
+				{
+					"type": "p",
+					"text": "The paper states the claim it needs for each change: the output stays the same, so the changes are purely about speed."
+				}
+			]
+		},
+		{
+			"id": "algo-fwd",
+			"title": "Algorithm: fewer non-matmul operations",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "Two rescalings are removed from every block, and the backward pass keeps one number per row.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first version rescales both terms of the output update at every block. The second version keeps an un-scaled output and divides once at the end of the loop. That removes one division per block."
+				},
+				{
+					"type": "eq",
+					"id": "rescale"
+				},
+				{
+					"type": "p",
+					"text": "After the last block, one division by the running sum gives the answer."
+				},
+				{
+					"type": "eq",
+					"id": "final"
+				},
+				{
+					"type": "p",
+					"text": "The second change is in what is stored. The first version kept both the maximum and the sum for the backward pass. The new version keeps one {{logsumexp|logsumexp}} per row."
+				},
+				{
+					"type": "eq",
+					"id": "lse"
+				},
+				{
+					"type": "example",
+					"title": "Two blocks, one query row, scalar values",
+					"steps": [
+						"Block 1 scores are [1, 2] with values [10, 20]. Its maximum is 2.",
+						"Block 2 scores are [3, 0] with values [30, 40]. Its maximum is 3, so the merged maximum M is 3.",
+						"Un-scaled output after block 1 is e^(1-2) times 10 plus e^0 times 20 = 23.679.",
+						"After block 2, rescale the old part by e^(2-3) = 0.3679 and add block 2: 0.3679 times 23.679 plus (30 plus 40 times e^-3) = 40.702.",
+						"The running sum is 0.3679 times 1.3679 plus 1.0498 = 1.5530. Dividing gives 40.702 over 1.5530 = 26.21.",
+						"Computing the full softmax directly gives the same 26.21 (ours, checked by script)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's correctness argument says the proof is almost the same as the first paper's. It does not re-derive it, so trust the algebra above rather than the text alone."
+				}
+			]
+		},
+		{
+			"id": "causal",
+			"title": "Causal masking: skipping half the blocks",
+			"ref": "3.1 causal masking",
+			"depth": 2,
+			"simple": "Blocks entirely in the future are not computed, and only diagonal blocks need the mask applied.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In language modelling, a {{causal_mask|causal mask}} sets every score S_ij with j greater than i to minus infinity."
+				},
+				{
+					"type": "eq",
+					"id": "causal"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Blocks whose column indices are all larger than their row indices are skipped. For long sequences that is about half the blocks. The paper reports about 1.7 to 1.8 times speedup from this.",
+						"Blocks whose row indices are all smaller than their column indices need no mask. Each query row needs the mask for only one block, when the blocks are square."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Blocks kept in an 8 by 8 grid",
+					"steps": [
+						"With 8 row blocks and 8 column blocks there are 64 blocks.",
+						"The blocks on or below the diagonal are kept: 8 plus 7 plus 6 and so on, giving 36 blocks.",
+						"So 36 of 64 blocks are computed, about 56 percent, and the rest are skipped (ours, checked by script)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Exercise 02-causal-block-skip in the same folder asks you to write the test that decides whether a key block is needed. The rule is the same as here: keep a block unless it lies entirely in the future."
+				}
+			]
+		},
+		{
+			"id": "parallelism",
+			"title": "Parallelism along the sequence length",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "Long sequences often mean small batches, so the GPU needs more thread blocks. The paper adds sequence-length parallelism.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first version used one {{thread_block|thread block}} per attention head and batch item. An A100 has 108 streaming multiprocessors, so the scheduling works well when there are at least about 80 blocks."
+				},
+				{
+					"type": "p",
+					"text": "For long sequences, batch sizes and head counts are often small, so there are too few blocks. The second version also splits the outer loop over the sequence length. Those pieces are independent, so they need no communication."
+				},
+				{
+					"type": "p",
+					"text": "The paper credits a {{triton|Triton}} implementation by Phil Tillet for the loop order and this sequence-length parallelism. In the backward pass, each column block gets its own thread block, and the gradient of Q is updated with atomic adds."
+				},
+				{
+					"type": "p",
+					"text": "The paper also covers {{mqa|multi-query attention}} and {{gqa|grouped-query attention}}. These share key and value heads across query heads to shrink the {{kv_cache|KV cache}}. The kernel reads the shared heads by index instead of copying them, and the backward pass must sum the gradients of the copies."
+				}
+			]
+		},
+		{
+			"id": "warps",
+			"title": "Work partitioning between warps",
+			"ref": "3.3",
+			"depth": 2,
+			"simple": "Inside one block, the paper changes which operand is split across the 4 or 8 warps, to avoid the split-K scheme.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A thread block typically uses 4 or 8 {{warp|warps}}. The first version split K and V across the 4 warps and kept Q shared. Each warp computed a slice of the scores, and then the warps had to add their partial results through {{shared_mem|shared memory}}. That is the {{splitk|split-K}} scheme."
+				},
+				{
+					"type": "p",
+					"text": "The new forward pass splits Q across the warps and keeps K and V accessible to all of them. Each warp then produces its own rows of the output, so no partial results need to be summed. The paper reports this removes shared-memory reads and writes."
+				},
+				{
+					"type": "p",
+					"text": "The backward pass avoids split-K too, but it still needs some synchronisation, because the gradients of Q, K, V and O depend on each other. The paper also notes that larger block sizes reduce memory traffic, but use more registers and shared memory, so block size is a tuning trade-off."
+				}
+			]
+		},
+		{
+			"id": "empirical",
+			"title": "Empirical validation: attention and end-to-end training",
+			"ref": "4",
+			"depth": 1,
+			"simple": "Benchmarks on an A100 and on H100, plus end-to-end GPT-style training on 8 A100 GPUs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares its kernel with the first FlashAttention, with an implementation in Triton, and with standard attention. It measures the runtime with and without a {{causal_mask|causal mask}}, for head dimensions 64 and 128."
+				}
+			]
+		},
+		{
+			"id": "benchmark",
+			"title": "Attention benchmarks on A100 and H100",
+			"ref": "4.1",
+			"depth": 2,
+			"simple": "The kernel is about twice as fast as the first version, and it reaches up to 230 TFLOPs/s on an A100.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The benchmark ran on an A100 80GB SXM4 GPU. The paper reports that the new kernel is around 2 times faster than the first version and than its {{xformers|xFormers}} version."
+				},
+				{
+					"type": "p",
+					"text": "The paper summarises the range: 1.7 to 3.0 times faster than the first version, 1.3 to 2.5 times faster than the Triton version of the first version, and 3 to 10 times faster than standard attention. The forward pass reaches up to 230 TFLOPs/s, which the paper says is 73 percent of the theoretical maximum on an A100."
+				},
+				{
+					"type": "eq",
+					"id": "util"
+				},
+				{
+					"type": "p",
+					"text": "On {{h100|H100}}, running the same code without the new hardware instructions reaches up to 335 TFLOPs/s. The paper expects another 1.5 to 2 times from using those instructions, and leaves that to future work."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "These are the paper's own kernel benchmarks, with its chosen sizes. The speedups are ranges across settings, so do not read them as one number for every model."
+				}
+			]
+		},
+		{
+			"id": "e2e",
+			"title": "End-to-end GPT-style training",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "Training throughput of 1.3B and 2.7B GPT-style models on 8 A100 GPUs, with and without the kernels.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper measures the training throughput of GPT-style models with 1.3 or 2.7 billion parameters on 8 A100 80GB GPUs. It reports 2.8 times speedup against training without FlashAttention, and 1.3 times against the first FlashAttention."
+				},
+				{
+					"type": "table",
+					"caption": "Training speed in TFLOPs/s per GPU, from the paper",
+					"head": ["Model", "Without FlashAttention", "FlashAttention", "FlashAttention-2"],
+					"rows": [
+						["GPT3-1.3B 2k context", "142", "189", "196"],
+						["GPT3-1.3B 8k context", "72", "170", "220"],
+						["GPT3-2.7B 2k context", "149", "189", "205"],
+						["GPT3-2.7B 8k context", "80", "175", "225"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Reading the table",
+					"steps": [
+						"At 8k context and 1.3B size, the new kernel reaches 220 TFLOPs/s and the first version reaches 170.",
+						"The ratio 220 over 170 is 1.29, which matches the paper's 1.3 times (ours, from the table).",
+						"The largest number, 225 TFLOPs/s at 2.7B and 8k, is the paper's stated maximum: 72 percent of {{mfu|model FLOPs utilisation}}."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The 8k baseline of 72 TFLOPs/s is far below the other rows. The text read for this guide does not explain why, so treat that single cell with care."
+				}
+			]
+		},
+		{
+			"id": "bench-table",
+			"title": "Attention speed-ups in one table",
+			"ref": "4.1b",
+			"depth": 2,
+			"simple": "The paper's attention benchmarks show FlashAttention-2 at 1.7 to 3.0 times the first version, 1.3 to 2.5 times the Triton version, and 3 to 10 times standard PyTorch attention.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The benchmark varies sequence length from 512 up to 16k, sets the batch size so the total number of tokens is 16k, uses hidden dimension 2048, and tries head dimensions 64 and 128, with and without a causal mask. It runs on an A100 80GB SXM4 GPU."
+				},
+				{
+					"type": "table",
+					"caption": "Speed-ups reported by the paper for attention (A100)",
+					"head": ["Comparison", "Reported speed-up", "Note in the paper's text"],
+					"rows": [
+						[
+							"FlashAttention-2 over FlashAttention",
+							"1.7 to 3.0 times",
+							"About 2 times in the forward and backward benchmarks"
+						],
+						[
+							"FlashAttention-2 over the Triton version",
+							"1.3 to 2.5 times",
+							"1.3 to 1.5 times forward, about 2 times backward"
+						],
+						["FlashAttention-2 over standard PyTorch attention", "3 to 10 times", "Up to 10 times"],
+						[
+							"FlashAttention-2 absolute speed",
+							"Up to 230 TFLOPs/s",
+							"73 percent of the theoretical maximum"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The gap between the Triton version and FlashAttention-2 is widest in the backward pass. The paper attributes this to the partitioning and work reduction described in the algorithm section, though the figure values are not reproduced in the text read for this guide."
+				}
+			]
+		},
+		{
+			"id": "flop-count",
+			"title": "How the paper counts FLOPs",
+			"ref": "4.3",
+			"depth": 2,
+			"simple": "The paper counts forward attention FLOPs as 4 times sequence length squared times head dimension times heads, halves that under a causal mask, and multiplies by 2.5 for the backward pass.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Forward attention costs 4 times the square of the sequence length, times the head dimension, times the number of heads. A causal mask means only about half the score entries are computed, so the count is halved. The backward pass is taken as 2.5 times the forward count, because it has 5 matrix multiplies against 2 in the forward pass, including the recomputation."
+				},
+				{
+					"type": "p",
+					"text": "For end-to-end training the paper follows the Megatron-LM convention: 6 times sequence length times the number of parameters, plus 12 times the number of layers times the hidden size times the square of the sequence length. The paper does not halve the second term under a causal mask, for consistency with the literature."
+				},
+				{
+					"type": "example",
+					"title": "FLOPs for one 2048-token sequence of GPT-3 1.3B (ours)",
+					"steps": [
+						"Weight term: 6 times 2048 times 1.3 billion is about 16.0 trillion FLOPs.",
+						"Attention term: 12 times 24 layers times 2048 hidden times 2048 squared is about 2.5 trillion FLOPs.",
+						"Total: about 18.4 trillion, of which the attention term is about 13 percent at this length.",
+						"At 2k tokens the attention share is small, so the 8k runs, where the attention term grows with the square of length, are where kernel speed matters more."
+					]
+				}
+			]
+		},
+		{
+			"id": "utilization",
+			"title": "Utilization and the 72 percent figure",
+			"ref": "4.4",
+			"depth": 2,
+			"simple": "Per-GPU training throughput of 225 TFLOPs/s is 72 percent of the A100's BF16 peak of 312, which the paper reports as model FLOPs utilization.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The end-to-end runs report up to 225 TFLOPs/s per A100 GPU, which the paper states as 72 percent model FLOPs utilization. Dividing 225 by the A100 peak of 312 gives 0.72, the same figure."
+				},
+				{
+					"type": "example",
+					"title": "Speed-up arithmetic from the paper's end-to-end table (ours)",
+					"steps": [
+						"GPT3-1.3B, 2k: 196 over 142 is 1.38 times the baseline.",
+						"GPT3-2.7B, 8k: 225 over 80 is 2.8 times the baseline, the largest gain in the table.",
+						"GPT3-1.3B, 8k: 220 over 72 is about 3.1 times the baseline, the largest ratio of all."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text calls 2.8 times the largest speed-up, but the table row for 1.3B at 8k gives a higher ratio. Quote the row you mean."
+				}
+			]
+		},
+		{
+			"id": "e2e-table",
+			"title": "End-to-end throughput table",
+			"ref": "4.2b",
+			"depth": 2,
+			"simple": "On 8 A100 GPUs, FlashAttention-2 reaches 170 to 225 TFLOPs/s per GPU across GPT-style 1.3B and 2.7B runs, against 72 to 149 for the baseline without FlashAttention.",
+			"blocks": [
+				{
+					"type": "table",
+					"caption": "Training throughput per A100 GPU on 8 GPUs (paper's table)",
+					"head": ["Model and context", "Baseline", "FlashAttention", "FlashAttention-2"],
+					"rows": [
+						["GPT3-1.3B, 2k", "142", "189", "196"],
+						["GPT3-1.3B, 8k", "72", "170", "220"],
+						["GPT3-2.7B, 2k", "149", "189", "205"],
+						["GPT3-2.7B, 8k", "80", "175", "225"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The gain over FlashAttention is smaller at 2k than at 8k in this table, because the attention term matters more at longer context, as the FLOP count above shows. The paper states the speed-ups against both the baseline and the first version."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "Discussion and future directions",
+			"ref": "5",
+			"depth": 1,
+			"simple": "The authors suggest where the work should go next, including new hardware features and other kinds of models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says the optimisations are for one kernel, and that more speed will come from new hardware features on H100 such as the TMA unit and fourth-generation {{tensor_core|Tensor Cores}}. It also points to making attention faster for other shapes and for training across several GPUs."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The main lesson for students (ours): the same exact algorithm can gain a lot just by keeping the GPU's busy units fed, even with no change to the model."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: the forward pass in order",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One forward pass of FlashAttention-2, step by step.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Split Q into row blocks of size B_r and K, V into column blocks of size B_c.",
+						"For each row block, in parallel with the other row blocks and heads, start the un-scaled output, the sum and the maximum at zero and minus infinity.",
+						"For each column block, compute the block scores, update the maximum and the sum, and add the block to the un-scaled output (equation 2).",
+						"If the causal mask applies, skip blocks entirely in the future and mask the diagonal blocks (equation 5).",
+						"After the last column block, divide the un-scaled output by the sum once (equation 3).",
+						"Store one logsumexp per row for the backward pass (equation 4)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Exercise 01-deferred-normalization in the same folder implements the deferred division from step 5. Exercise 02-attention-flops and 03-num-blocks count the work each block does."
+				}
+			]
 		}
 	]
 }
