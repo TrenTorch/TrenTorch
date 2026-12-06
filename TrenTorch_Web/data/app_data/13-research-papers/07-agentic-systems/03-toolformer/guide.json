@@ -1,163 +1,916 @@
 {
-	"readMinutes": 18,
+	"readMinutes": 23,
 	"level": "Intermediate",
-	"summary": "A language model labels its own training text with tool calls and keeps only the ones that make later words easier to predict.",
-	"problem": "Models are poor at exact facts, maths and dates, and tool use usually needs human labels.",
-	"idea": "Sample calls, run them, keep those that cut the loss.",
-	"result": "Zero-shot gains on many tasks with the language skills intact.",
+	"summary": "Shows how a language model can teach itself to call simple tools such as a calculator or search engine, by keeping only the calls that make its next-word predictions better.",
+	"problem": "Language models are bad at exact arithmetic, recent facts and some lookups, and scaling alone does not reliably fix this. Human labelled examples of tool use are costly, and tool use built for one task does not carry over.",
+	"idea": "Let the model propose tool calls inside ordinary web text, run them, and keep only the calls whose results lower the loss on the words that follow, then finetune the model on the augmented text.",
+	"result": "A 6.7 billion parameter GPT-J finetuned this way beats the 175 billion parameter GPT-3 on the math benchmarks in the paper's zero-shot tests, and matches its core language modelling quality.",
 	"prerequisites": [
 		{
-			"id": "lmloss",
-			"title": "Language model loss",
-			"revision": "The average surprise of the model at the true next words. Lower means better prediction."
+			"id": "lm_prereq",
+			"title": "Language model",
+			"revision": "A language model gives a probability to each possible next token. Training it means making the actual next token more likely over many texts.",
+			"context": null,
+			"sectionId": "approach"
 		},
 		{
-			"id": "apis",
-			"title": "APIs",
-			"revision": "A function exposed by name with arguments, returning a result. Calculators and search are examples."
+			"id": "loss_prereq",
+			"title": "Cross-entropy and perplexity",
+			"revision": "Cross-entropy is a score that is low when predictions match the real next tokens. Perplexity is the exponential of that average score, and lower is better.",
+			"context": null,
+			"sectionId": "experiments"
 		},
 		{
-			"id": "finetune",
-			"title": "Fine-tuning",
-			"revision": "Continuing training on a new dataset so the model adopts a behaviour."
+			"id": "icl_prereq",
+			"title": "In-context learning",
+			"revision": "A model learns a task from examples in the prompt, with no weight change. The paper uses a few human examples per tool to start the process.",
+			"context": null,
+			"sectionId": "approach"
 		},
 		{
-			"id": "selfsup",
-			"title": "Self-supervision",
-			"revision": "Creating training signal from the data itself instead of human labels."
+			"id": "zero_prereq",
+			"title": "Zero-shot evaluation",
+			"revision": "The model gets a task description but no solved examples at test time. This makes results comparable across models that were not tuned for the task.",
+			"context": null,
+			"sectionId": "experiments"
 		}
 	],
 	"glossary": {
-		"llm": {
+		"lm": {
 			"term": "Language model",
+			"abbr": "LM",
+			"definition": "A model that gives a probability to the next token in a text, given the tokens before it.",
+			"why": "Every model in the paper is one of these."
+		},
+		"token": {
+			"term": "Token",
 			"abbr": null,
-			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
-			"why": null
+			"definition": "A small piece of text, often a word or part of a word, that a model reads and predicts one at a time.",
+			"why": "The loss and the API markers are both defined over tokens."
+		},
+		"api": {
+			"term": "API",
+			"abbr": "Application Programming Interface",
+			"definition": "A way for a program to ask another program for a service, by sending an input and getting a result back.",
+			"why": "Toolformer's tools are all APIs."
 		},
 		"tool": {
 			"term": "Tool",
 			"abbr": null,
-			"definition": "An outside program the model can call, such as a calculator, search engine or API.",
-			"why": null
+			"definition": "An outside program or service a model can call, such as a calculator or a search engine.",
+			"why": "The paper's main idea is to teach a model when to use tools."
 		},
-		"apicall": {
-			"term": "API call",
-			"abbr": null,
-			"definition": "A request naming a tool and its arguments, such as Calculator(400/1400).",
-			"why": null
+		"icl": {
+			"term": "In-context learning",
+			"abbr": "In-context learning",
+			"definition": "Learning a task from examples written in the prompt, without changing the model's weights.",
+			"why": "The paper uses this to write the first set of API calls."
 		},
-		"annotation": {
-			"term": "Annotation",
+		"selfsup": {
+			"term": "Self-supervised learning",
 			"abbr": null,
-			"definition": "A call plus its result inserted into the text as a label.",
-			"why": null
-		},
-		"loss": {
-			"term": "Loss",
-			"abbr": null,
-			"definition": "A number measuring how badly the model predicts the true text. Training tries to lower it.",
-			"why": "The test that decides whether a call is kept."
-		},
-		"finetune": {
-			"term": "Fine-tuning",
-			"abbr": null,
-			"definition": "Continuing training on a chosen dataset so the model picks up a new behaviour.",
-			"why": "Applied to text that now contains the kept calls."
-		},
-		"threshold": {
-			"term": "Threshold",
-			"abbr": null,
-			"definition": "A cutoff value. Something passes only if it clears the cutoff.",
-			"why": null
+			"definition": "Learning from the text itself, by predicting parts of it, so no human labels are needed.",
+			"why": "The filtering step is self-supervised in this sense."
 		},
 		"zeroshot": {
-			"term": "Zero-shot",
+			"term": "Zero-shot prompting",
 			"abbr": null,
-			"definition": "Doing a task with no examples of it in the prompt.",
-			"why": null
+			"definition": "Asking a model to do a task with an instruction only and no solved examples.",
+			"why": "All downstream results in the paper use this setup."
+		},
+		"loss": {
+			"term": "Cross-entropy loss",
+			"abbr": null,
+			"definition": "A score that is low when the model gives high probability to the words that actually came next.",
+			"why": "The paper's filter is built from this loss."
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": "PPL",
+			"definition": "A measure of how well a model predicts a text. Lower is better.",
+			"why": "Used to check that tool training did not damage language modelling."
+		},
+		"finetune": {
+			"term": "Finetuning",
+			"abbr": null,
+			"definition": "Training a pretrained model further on a new dataset, which updates its weights.",
+			"why": "Toolformer is finetuned on the augmented text."
+		},
+		"gptj": {
+			"term": "GPT-J",
+			"abbr": "GPT-J",
+			"definition": "An open 6.7 billion parameter language model, used as the base for Toolformer.",
+			"why": "The model that Toolformer is trained from."
+		},
+		"gpt3": {
+			"term": "GPT-3",
+			"abbr": "GPT-3",
+			"definition": "A 175 billion parameter language model from OpenAI, used as a large comparison point.",
+			"why": "The main large baseline in the paper."
+		},
+		"opt": {
+			"term": "OPT",
+			"abbr": "OPT",
+			"definition": "An open language model from Meta with 66 billion parameters, used as a comparison.",
+			"why": "Another large baseline."
+		},
+		"greedy": {
+			"term": "Greedy decoding",
+			"abbr": null,
+			"definition": "Choosing the single most likely next token at each step.",
+			"why": "Toolformer changes this slightly so tool calls can start more easily."
+		},
+		"ccnet": {
+			"term": "CCNet",
+			"abbr": "CCNet",
+			"definition": "A large web text collection used as the language modelling dataset.",
+			"why": "The paper's source for the annotated text."
+		},
+		"hallucination": {
+			"term": "Hallucination",
+			"abbr": null,
+			"definition": "A fluent but false statement made by a model that does not check facts.",
+			"why": "One of the failures the paper wants to reduce."
+		},
+		"retrieval": {
+			"term": "Retrieval",
+			"abbr": null,
+			"definition": "Finding relevant documents or passages for a query, usually from a large collection.",
+			"why": "The Wikipedia search tool and the QA tool both use retrieval."
+		},
+		"lama": {
+			"term": "LAMA",
+			"abbr": "LAMA",
+			"definition": "A probe that asks a model to fill in a missing fact in a short statement.",
+			"why": "The first downstream benchmark."
+		},
+		"bm25": {
+			"term": "BM25",
+			"abbr": "BM25",
+			"definition": "A classic keyword-matching ranking method for search.",
+			"why": "Powers the Wikipedia search tool."
+		},
+		"nllb": {
+			"term": "NLLB",
+			"abbr": "NLLB",
+			"definition": "A multilingual translation model that covers 200 languages.",
+			"why": "Used as the machine translation tool."
+		},
+		"fasttext": {
+			"term": "fastText",
+			"abbr": "fastText",
+			"definition": "A fast text classifier, here used to detect the source language.",
+			"why": "Decides the language before translation."
 		}
 	},
 	"symbols": {
-		"lm": {
-			"name": "Loss without call",
-			"tex": "L^{-}",
-			"meaning": "Loss on the following words with no call, or with the call but no result.",
-			"shape": "scalar",
-			"analogy": "How hard the next words were on their own."
+		"M": {
+			"name": "M: language model",
+			"tex": "M",
+			"meaning": "The model being trained, here GPT-J.",
+			"shape": "model",
+			"analogy": "The student who learns to use tools."
 		},
-		"lp": {
-			"name": "Loss with call",
-			"tex": "L^{+}",
-			"meaning": "Loss on the following words when the call and its result appear first.",
-			"shape": "scalar",
-			"analogy": "How hard they are with the tool's answer in hand."
+		"x": {
+			"name": "x: plain text",
+			"tex": "\\mathbf{x}",
+			"meaning": "A plain text from the dataset, as a token sequence.",
+			"shape": "sequence of n tokens",
+			"analogy": "A paragraph from the web."
 		},
-		"tau": {
-			"name": "Margin",
-			"tex": "\\tau",
-			"meaning": "Minimum improvement a call must give to be kept.",
-			"shape": "scalar",
-			"analogy": "The bar the tool must clear to earn its place."
+		"xi": {
+			"name": "x_i: token at position i",
+			"tex": "x_i",
+			"meaning": "The token at position i in the text.",
+			"shape": "token",
+			"analogy": "One word in the paragraph."
+		},
+		"n": {
+			"name": "n: text length",
+			"tex": "n",
+			"meaning": "The number of tokens in the text.",
+			"shape": "integer",
+			"analogy": "How many words the paragraph has."
+		},
+		"pi": {
+			"name": "p_i: call-start probability",
+			"tex": "p_i",
+			"meaning": "The probability the model assigns to starting an API call at position i.",
+			"shape": "number between 0 and 1",
+			"analogy": "How tempted the writer is to look something up here."
+		},
+		"tauS": {
+			"name": "tau_s: sampling threshold",
+			"tex": "\\tau_s",
+			"meaning": "The minimum start probability for a position to be considered.",
+			"shape": "number",
+			"analogy": "The bar a spot must clear to be tried."
+		},
+		"k": {
+			"name": "k: position budget",
+			"tex": "k",
+			"meaning": "The maximum number of positions kept per text.",
+			"shape": "integer",
+			"analogy": "How many spots you are allowed to check."
+		},
+		"c": {
+			"name": "c: API call",
+			"tex": "c",
+			"meaning": "A tool call made of a tool name and an input.",
+			"shape": "tuple",
+			"analogy": "One question to ask a tool."
+		},
+		"ac": {
+			"name": "a_c: API name",
+			"tex": "a_c",
+			"meaning": "The name of the tool called in a call.",
+			"shape": "text",
+			"analogy": "Which tool to use."
+		},
+		"ic": {
+			"name": "i_c: API input",
+			"tex": "i_c",
+			"meaning": "The input passed to the tool.",
+			"shape": "text",
+			"analogy": "What you ask the tool."
+		},
+		"r": {
+			"name": "r: API result",
+			"tex": "r",
+			"meaning": "The text a tool returns for a call.",
+			"shape": "text",
+			"analogy": "The answer the tool gives back."
+		},
+		"e": {
+			"name": "e: linearised call",
+			"tex": "e",
+			"meaning": "A call, with or without its result, written as a text string with special markers.",
+			"shape": "text",
+			"analogy": "The call written out on the page."
+		},
+		"L": {
+			"name": "L_i: weighted loss",
+			"tex": "L_i",
+			"meaning": "Weighted cross-entropy over the tokens from position i onward, given a prefix z.",
+			"shape": "number",
+			"analogy": "How hard the rest of the text is to predict."
+		},
+		"Lplus": {
+			"name": "L_i plus: loss with call and result",
+			"tex": "L_i^+",
+			"meaning": "The loss when the call and its result are given first.",
+			"shape": "number",
+			"analogy": "The score when the tool answer is on the page."
+		},
+		"Lminus": {
+			"name": "L_i minus: best loss without call",
+			"tex": "L_i^-",
+			"meaning": "The smaller of the losses with no call and with a call but no result.",
+			"shape": "number",
+			"analogy": "The best score the text can get without a useful tool answer."
+		},
+		"tauf": {
+			"name": "tau_f: filtering threshold",
+			"tex": "\\tau_f",
+			"meaning": "How much the call must reduce the loss to be kept.",
+			"shape": "number",
+			"analogy": "How big a help the tool answer must be."
+		},
+		"w": {
+			"name": "w: position weights",
+			"tex": "w_t",
+			"meaning": "Weights that decay with the distance from the call.",
+			"shape": "sequence of numbers summing to 1",
+			"analogy": "A discount that makes distant words count less."
 		}
 	},
 	"equations": {
-		"keep": {
+		"start": {
+			"number": 2,
+			"caption": "Probability of starting a call",
+			"tex": "\\htmlClass{s-pi}{p_i} = p_M\\big(\\texttt{<API>} \\mid P(\\htmlClass{s-x}{\\mathbf{x}}), \\htmlClass{s-xi}{x_{1:i-1}}\\big)",
+			"plain": "For each position, the model gives the chance that a tool call starts right there.",
+			"symbols": ["pi", "x", "xi"],
+			"inPaper": "The first step of sampling. The paper keeps only positions where this number is high enough."
+		},
+		"positions": {
+			"number": 3,
+			"caption": "Keeping only likely positions",
+			"tex": "I = \\{\\, i \\mid \\htmlClass{s-pi}{p_i} > \\htmlClass{s-tauS}{\\tau_s} \\,\\}",
+			"plain": "Keep every position whose start chance is above the threshold, and at most k of them.",
+			"symbols": ["pi", "tauS"],
+			"inPaper": "The paper keeps the top k if more than k positions pass. This keeps the annotation cost down on large text collections."
+		},
+		"loss": {
+			"number": 4,
+			"caption": "Weighted loss over the next tokens",
+			"tex": "\\htmlClass{s-L}{L_i}(\\mathbf{z}) = -\\sum_{j=i}^{n} w_{j-i} \\cdot \\log p_M\\big(\\htmlClass{s-xi}{x_j} \\mid \\mathbf{z}, x_{1:j-1}\\big)",
+			"plain": "The loss is the sum of negative log probabilities of the next tokens, each with a weight that depends on its distance.",
+			"symbols": ["L", "xi"],
+			"inPaper": "Defines the score used for filtering. The text is scored from position i onward, with the prefix z placed in front."
+		},
+		"withwithout": {
+			"number": 5,
+			"caption": "Loss with the call, and the best loss without it",
+			"tex": "\\htmlClass{s-Lplus}{L_i^+} = \\htmlClass{s-L}{L_i}\\big(\\htmlClass{s-e}{e}(\\htmlClass{s-c}{c_i}, \\htmlClass{s-r}{r_i})\\big), \\qquad \\htmlClass{s-Lminus}{L_i^-} = \\min\\Big(\\htmlClass{s-L}{L_i}(\\varepsilon),\\; \\htmlClass{s-L}{L_i}\\big(\\htmlClass{s-e}{e}(\\htmlClass{s-c}{c_i}, \\varepsilon)\\big)\\Big)",
+			"plain": "The plus loss includes the call and its answer. The minus loss is the better of no call at all and a call that has no answer.",
+			"symbols": ["Lplus", "L", "e", "c", "r", "Lminus"],
+			"inPaper": "The two losses compared by the filter. The paper uses the minus loss so that a call only counts if its answer helps, not if the call alone helps."
+		},
+		"filter": {
+			"number": 6,
+			"caption": "The keep rule",
+			"tex": "\\htmlClass{s-Lminus}{L_i^-} - \\htmlClass{s-Lplus}{L_i^+} \\geq \\htmlClass{s-tauf}{\\tau_f}",
+			"plain": "Keep a call only if adding its answer lowers the loss by at least the threshold.",
+			"symbols": ["Lminus", "Lplus", "tauf"],
+			"inPaper": "This is the paper's filtering criterion. Its three settings of tau_f, 0.5, 1.0 and 2.0, control how strict the filter is."
+		},
+		"weights": {
+			"number": 7,
+			"caption": "Position weights",
+			"tex": "\\htmlClass{s-w}{w_t} = \\frac{\\tilde{w}_t}{\\sum_{s} \\tilde{w}_s} \\text{ with } \\tilde{w}_t = \\max(0,\\, 1 - 0.2\\, t)",
+			"plain": "Words closer to the call count more than words far away, and the weights add up to one.",
+			"symbols": ["w"],
+			"inPaper": "The paper uses these weights so that the call is judged mainly on the words right after it."
+		},
+		"insert": {
+			"number": 8,
+			"caption": "Inserting a call and its result",
+			"tex": "\\mathbf{x}^{*} = x_{1:i-1},\\; \\htmlClass{s-e}{e}(\\htmlClass{s-c}{c_i}, \\htmlClass{s-r}{r_i}),\\; x_{i:n}",
+			"plain": "The new text is the old text with the call and its result placed at position i.",
+			"symbols": ["e", "c", "r"],
+			"inPaper": "This builds the augmented dataset used for finetuning. Only the inserted calls are new; the rest of the text is unchanged."
+		},
+		"linear": {
 			"number": 1,
-			"caption": "Keep useful calls",
-			"tex": "\\htmlClass{s-lm}{L^{-}}-\\htmlClass{s-lp}{L^{+}}\\ \\ge\\ \\htmlClass{s-tau}{\\tau}",
-			"plain": "A call stays only if having its result lowers the loss by at least the margin.",
-			"symbols": ["lm", "lp", "tau"],
-			"inPaper": "The model proposes many calls at many positions and executes them. This test turns the raw proposals into a clean dataset, because a call that does not help predict the next words is dropped. No human decides which calls are useful."
+			"caption": "Writing a call as text",
+			"tex": "\\htmlClass{s-e}{e}(\\htmlClass{s-c}{c}) = \\texttt{<API>}\\; \\htmlClass{s-ac}{a_c}\\texttt{(}\\htmlClass{s-ic}{i_c}\\texttt{)}\\; \\texttt{</API>}",
+			"plain": "A call is written as the tool name and its input inside special markers.",
+			"symbols": ["e", "c", "ac", "ic"],
+			"inPaper": "The paper writes the call this way so the model can learn it as ordinary text. The result version adds an arrow and the result before the closing marker."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"{{llm|Language models}} write fluently but fumble exact arithmetic, recent facts and dates. A {{tool}} could help, but earlier methods needed many human-labelled examples or fixed tasks."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "A model learns to call tools itself, and keeps only the calls that help it predict the next words.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract says that language models are good at few-shot learning but poor at basic things such as arithmetic and factual lookup. The paper's answer is Toolformer, a model that learns to decide which APIs to call, when to call them, what to pass, and how to use the result."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses five tools: a calculator, a question answering system, a search engine, a translation system and a calendar. The abstract says the gains are large on zero-shot tasks and that the core language modelling skill is kept."
+				}
+			]
 		},
 		{
-			"id": "idea",
-			"title": "The idea: self-taught tools",
-			"paragraphs": [
-				"Toolformer asks the model itself to sample candidate {{apicall|API calls}} inside ordinary text, using a few demonstrations per tool. Each call is formatted with its arguments and result as an {{annotation}}.",
-				"Inserting a call means splicing that annotation into the text at the chosen position."
-			],
-			"equation": null,
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Scaling alone does not fix basic weaknesses such as recent facts and exact calculation, so the paper asks models to use outside tools.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The introduction lists the weaknesses. Models cannot access recent events, tend to hallucinate facts, struggle with low-resource languages, lack exact mathematical skill, and do not know the current time. The authors say these cannot be fully solved by scaling."
+				},
+				{
+					"type": "p",
+					"text": "A simple fix is to give the model tools such as search engines, calculators or calendars. Existing ways to do this either need large amounts of human annotation or limit {{tool|tool}} use to one task."
+				},
+				{
+					"type": "p",
+					"text": "The paper sets two goals. Tool use should be learned in a self-supervised way, without large human labels. And the model should keep its generality, deciding for itself when and how to use which tool."
+				},
+				{
+					"type": "p",
+					"text": "The method starts from a few human-written examples of how an {{api|API}} is used. The {{lm|language model}} then annotates a large text dataset with possible API calls. A self-supervised loss decides which calls actually help predict future tokens. Finally the model is finetuned on the calls it found useful."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The model writes calls the way a student might pencil a note in a textbook margin, then keeps only the notes that help it understand the next sentence."
+				},
+				{
+					"type": "p",
+					"text": "The model used is {{gptj|GPT-J}} with 6.7 billion parameters. The paper says it clearly outperforms a {{gpt3|GPT-3}} model that is about 25 times larger on many zero-shot tasks."
+				}
+			]
 		},
 		{
-			"id": "filter",
-			"title": "Keeping only helpful calls",
-			"paragraphs": [
-				"Every call is executed. The model's {{loss}} on the words after the call is compared with and without the result in front of it.",
-				"The call survives only when the gain clears a {{threshold}}."
-			],
-			"equation": "keep",
-			"callout": null
+			"id": "approach",
+			"title": "Approach",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The method samples candidate calls, runs them, filters them by loss, and finetunes on the calls that survive.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The aim is to give a {{lm|language model}} M the ability to use tools through {{api|API}} calls. Inputs and outputs of each API must be text, so calls can be inserted into any text with special markers."
+				},
+				{
+					"type": "eq",
+					"id": "linear"
+				},
+				{
+					"type": "p",
+					"text": "A call is a pair: the API name and its input. When the result is available, the paper writes the call followed by an arrow and the result. In practice the paper uses plain bracket tokens, so the existing vocabulary does not need to change."
+				},
+				{
+					"type": "p",
+					"text": "Given a dataset of plain texts, the method makes an augmented dataset in three steps. It samples candidate calls, executes them, and then filters them by whether the result helps predict future tokens."
+				}
+			]
 		},
 		{
-			"id": "train",
-			"title": "Training and use",
-			"paragraphs": [
-				"The kept calls form a new dataset, and the model is {{finetune|fine-tuned}} on it with the usual objective, so its architecture is unchanged.",
-				"At inference, when the model writes a call it pauses, the real tool runs, and the result is pasted in before it continues."
-			],
-			"equation": null,
-			"callout": null
+			"id": "sampling",
+			"title": "Sampling API calls",
+			"ref": "§2 (Sampling)",
+			"depth": 2,
+			"simple": "For each tool, a prompt with a few examples makes the model propose calls at likely positions in the text.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For each {{api|API}} the authors write a prompt that shows the model how to annotate a text with calls. The paper gives a prompt for the question answering {{tool|tool}}, and the full prompts are in the appendix."
+				},
+				{
+					"type": "p",
+					"text": "The method first finds candidate positions. For each position it computes the chance that a call starts there."
+				},
+				{
+					"type": "eq",
+					"id": "start"
+				},
+				{
+					"type": "p",
+					"text": "It keeps all positions whose chance is above a sampling threshold. If there are more than k such positions it keeps only the top k. For each kept position it then samples up to m candidate calls, and it discards any example where the model never produces the closing marker."
+				},
+				{
+					"type": "eq",
+					"id": "positions"
+				},
+				{
+					"type": "example",
+					"title": "Choosing positions by hand",
+					"steps": [
+						"Suppose a text has 4 positions with start chances 0.9, 0.2, 0.6 and 0.05, and the threshold is 0.5.",
+						"Positions 1 and 3 pass the threshold, so I has two entries.",
+						"If the budget k were 1, the method would keep only the stronger of the two, position 1."
+					]
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "What they found",
-			"paragraphs": [
-				"With tools such as a calculator, search, a calendar, a translator and question answering, a 6.7B model improved a lot {{zeroshot|zero-shot}} and often matched much larger models, without losing its language modelling ability."
-			],
-			"equation": null,
-			"callout": null
+			"id": "filtering",
+			"title": "Executing and filtering calls",
+			"ref": "§2 (Filtering)",
+			"depth": 2,
+			"simple": "A call is kept only if its answer makes the following text easier to predict, by a margin the filter sets.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The method runs every sampled call and gets a text result. How the call is run depends on the {{tool|tool}}: it might call another network, run a Python script or search a corpus. Each result must be a single text sequence."
+				},
+				{
+					"type": "p",
+					"text": "Filtering is the key step. The model scores the tokens after the call position with a weighted loss, first when the call and result are given first, and then in two cheaper cases: no call at all, or a call with no result. The best of the cheaper cases is the comparison."
+				},
+				{
+					"type": "eq",
+					"id": "loss"
+				},
+				{
+					"type": "eq",
+					"id": "withwithout"
+				},
+				{
+					"type": "eq",
+					"id": "filter"
+				},
+				{
+					"type": "p",
+					"text": "The paper gives the intuition directly. A call is helpful if giving the model the call and its result lowers the loss by at least tau_f compared with the best alternative."
+				},
+				{
+					"type": "eq",
+					"id": "weights"
+				},
+				{
+					"type": "p",
+					"text": "The weights decay by 0.2 per {{token|token}} and are then normalised, so the words just after the call matter most. The paper chooses the threshold tau_s and tau_f for each tool to get enough examples."
+				},
+				{
+					"type": "example",
+					"title": "Filter check by hand (our numbers)",
+					"steps": [
+						"Suppose the loss with no call is 3.0, and the loss with a call but no result is 2.8. The minimum is 2.8, so L minus equals 2.8.",
+						"Suppose the loss with the call and its result is 2.1, so L plus equals 2.1.",
+						"The gap is 2.8 minus 2.1, which is 0.7. At tau_f equal to 0.5 the call is kept, and at 1.0 or 2.0 it is dropped."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "These three numbers are our own illustration, not the paper's. The paper reports how many examples survive each threshold, and it does not publish per-call losses."
+				}
+			]
+		},
+		{
+			"id": "finetuning",
+			"title": "Model finetuning and inference",
+			"ref": "§2 (Finetuning)",
+			"depth": 2,
+			"simple": "After filtering, the calls are inserted into the text and the model is trained on the result as normal language modelling.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "After filtering, the calls for all tools are merged and placed back into the original texts. Only the inserted calls are new, so the training objective stays a standard language modelling loss."
+				},
+				{
+					"type": "eq",
+					"id": "insert"
+				},
+				{
+					"type": "p",
+					"text": "At inference time, the model decodes normally until it produces the arrow {{token|token}}, which means it expects a result. Decoding then stops, the {{api|API}} is called, and the result and closing marker are inserted before decoding continues."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper lowers the bar for starting a call at test time: a call begins whenever the marker is one of the 10 most likely tokens, not only the most likely. This is a deliberate change from plain {{greedy|greedy decoding}}."
+				}
+			]
+		},
+		{
+			"id": "tools",
+			"title": "Tools",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Five simple tools, each with text inputs and outputs and a few demonstrations, are chosen for the experiments.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The only constraints on a {{tool|tool}} are that its inputs and outputs can be text, and that the authors can write a few demonstrations of its use. The paper chooses five tools and gives example calls in a table."
+				},
+				{
+					"type": "table",
+					"caption": "Examples of inputs and outputs for each API",
+					"head": ["API", "Example input", "Example output"],
+					"rows": [
+						[
+							"Question answering",
+							"Where was the Knights of Columbus founded?",
+							"New Haven, Connecticut"
+						],
+						["Wikipedia search", "Fishing reel types", "Spin fishing paragraph (snippet)"],
+						["Calculator", "27 + 4 * 2", "35"],
+						["Calendar", "none", "Today is Monday, January 30, 2023."],
+						["Machine translation", "sûreté nucléaire", "nuclear safety"]
+					]
+				}
+			]
+		},
+		{
+			"id": "tool-qa",
+			"title": "Question answering and search",
+			"ref": "§3 (QA and search)",
+			"depth": 2,
+			"simple": "The paper uses a question answering model for short factual questions, and a BM25 search over Wikipedia for longer context.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The question answering {{tool|tool}} is Atlas, a {{retrieval|retrieval}}-augmented model finetuned on Natural Questions. It answers simple factoid questions."
+				},
+				{
+					"type": "p",
+					"text": "The Wikipedia search tool is a {{bm25|BM25}} retriever over the Wikipedia dump from KILT. It returns short snippets. The paper says it gives more complete information than the QA tool, but the model must then find the relevant part itself."
+				}
+			]
+		},
+		{
+			"id": "tool-calc",
+			"title": "Calculator, translation and calendar",
+			"ref": "§3 (calculator, translation, calendar)",
+			"depth": 2,
+			"simple": "A four-operation calculator, a 600 million parameter translator and a date call round out the tools.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The calculator supports only the four basic arithmetic operations, and results are rounded to two decimal places."
+				},
+				{
+					"type": "p",
+					"text": "The translation {{tool|tool}} is {{nllb|NLLB}} with 600 million parameters, which covers 200 languages. The source language is detected with {{fasttext|fastText}}, and the target is always English."
+				},
+				{
+					"type": "p",
+					"text": "The calendar tool takes no input and returns the current date. It gives the model time context."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The experiments test tool use on zero-shot tasks, check that language modelling is not harmed, and look at model size.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments ask three questions. Does the model use tools without extra supervision, and does it decide when and which {{tool|tool}} to call? Does the method hurt core language modelling? And how does tool use depend on model size?"
+				}
+			]
+		},
+		{
+			"id": "exp-setup",
+			"title": "Experimental setup",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "A subset of CCNet and GPT-J are used, and the comparison includes GPT-J with and without the calls.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The language modelling dataset is a subset of {{ccnet|CCNet}}. To lower the cost of annotation, the authors use simple heuristics for some tools, such as using calculator-related texts for the calculator. The thresholds are chosen per {{tool|tool}}."
+				},
+				{
+					"type": "table",
+					"caption": "Number of examples with API calls after filtering, by threshold",
+					"head": ["API", "tau_f = 0.5", "tau_f = 1.0", "tau_f = 2.0"],
+					"rows": [
+						["Question answering", "51,987", "18,526", "5,135"],
+						["Wikipedia search", "207,241", "60,974", "13,944"],
+						["Calculator", "3,680", "994", "138"],
+						["Calendar", "61,811", "20,587", "3,007"],
+						["Machine translation", "3,156", "1,034", "229"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "How strict the filter is (our arithmetic on the paper's counts)",
+					"steps": [
+						"For the calculator, going from tau_f 0.5 to 2.0 keeps 138 out of 3,680 examples, which is about 3.8 percent.",
+						"For Wikipedia search, the same change keeps 13,944 out of 207,241, which is about 6.7 percent.",
+						"So stricter filters keep a much smaller share, and the share differs a lot from tool to tool."
+					]
+				},
+				{
+					"type": "p",
+					"text": "{{finetune|Finetuning}} uses a batch size of 128 and a learning rate of 1 times 10 to the minus 5, with linear warmup over the first 10 percent of training."
+				},
+				{
+					"type": "p",
+					"text": "The baselines are plain {{gptj|GPT-J}}, GPT-J finetuned on the calls-free CCNet subset, Toolformer with calls, and Toolformer with calls disabled. For most tasks the paper also compares with {{opt|OPT}} at 66 billion and {{gpt3|GPT-3}} at 175 billion. The paper notes these are about 10 and 25 times larger than GPT-J."
+				}
+			]
+		},
+		{
+			"id": "downstream",
+			"title": "Downstream tasks",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Toolformer beats GPT-J on every benchmark and beats GPT-3 on the math tests, but still trails GPT-3 on question answering.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "All downstream tests are zero-shot: the model gets an instruction but no examples. {{greedy|Greedy decoding}} is used, with the change to {{tool|tool}} starts described earlier."
+				},
+				{
+					"type": "p",
+					"text": "On {{lama|LAMA}}, the model fills in a missing fact. The paper uses the SQuAD, Google-RE and T-REx subsets."
+				},
+				{
+					"type": "table",
+					"caption": "LAMA results, accuracy in percent",
+					"head": ["Model", "SQuAD", "Google-RE", "T-REx"],
+					"rows": [
+						["GPT-J", "17.8", "4.9", "31.9"],
+						["GPT-J + CC", "19.2", "5.6", "33.2"],
+						["Toolformer (disabled)", "22.1", "6.3", "34.9"],
+						["Toolformer", "33.8", "11.5", "53.5"],
+						["OPT (66B)", "21.6", "2.9", "30.1"],
+						["GPT-3 (175B)", "26.8", "7.0", "39.8"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The text says Toolformer beats the best baseline by 11.7, 5.2 and 18.6 points. Those gaps are against Toolformer with calls disabled. Against the best {{gptj|GPT-J}} baseline, the gaps are 14.6, 5.9 and 20.3 points. Both are real gains, but the text names the smaller comparison."
+				},
+				{
+					"type": "p",
+					"text": "On the math tests ASDiv, SVAMP and MAWPS, the model uses the calculator. The paper's table shows Toolformer well ahead of {{gpt3|GPT-3}} at 175 billion."
+				},
+				{
+					"type": "table",
+					"caption": "Math results, accuracy in percent",
+					"head": ["Model", "ASDiv", "SVAMP", "MAWPS"],
+					"rows": [
+						["GPT-J", "7.5", "5.2", "9.9"],
+						["Toolformer (disabled)", "14.8", "6.3", "15.0"],
+						["Toolformer", "40.4", "29.4", "44.0"],
+						["OPT (66B)", "6.0", "4.9", "7.9"],
+						["GPT-3 (175B)", "14.0", "10.0", "19.8"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "The math gain, by hand",
+					"steps": [
+						"ASDiv: Toolformer scores 40.4 and plain GPT-J scores 7.5. The ratio is 40.4 divided by 7.5, which is about 5.4 times.",
+						"Against GPT-3 at 175 billion, the ASDiv gap is 40.4 minus 14.0, which is 26.4 points."
+					]
+				},
+				{
+					"type": "p",
+					"text": "For question answering, Toolformer relies mainly on the Wikipedia search tool. It beats the GPT-J baselines on Web Questions, Natural Questions and TriviaQA, but it still lags GPT-3 at 175 billion on all three."
+				},
+				{
+					"type": "table",
+					"caption": "Question answering results, accuracy in percent",
+					"head": ["Model", "WebQS", "NQ", "TriviaQA"],
+					"rows": [
+						["GPT-J", "18.5", "12.8", "43.9"],
+						["Toolformer (disabled)", "18.9", "12.6", "46.7"],
+						["Toolformer", "26.3", "17.7", "48.8"],
+						["OPT (66B)", "18.6", "11.4", "45.7"],
+						["GPT-3 (175B)", "29.0", "22.6", "65.9"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "On multilingual question answering with MLQA, using the translation tool to translate the question helps Toolformer in every language. The paper notes that {{opt|OPT}} and GPT-3 often fail to answer in English even when asked, which hurts their scores."
+				},
+				{
+					"type": "p",
+					"text": "On the temporal datasets, the paper uses TempLAMA, which asks about facts that change over time, and a new dataset the authors call Dateset. The calendar tool helps with time-sensitive questions, and the paper reports the numbers in its tables."
+				}
+			]
+		},
+		{
+			"id": "lm",
+			"title": "Language modelling",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Adding tool calls does not hurt plain language modelling, as perplexity on two text sets shows.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The concern is that {{finetune|finetuning}} on augmented text could hurt the model's ordinary language skills. The authors measure {{perplexity|perplexity}} on WikiText and on 10,000 held-out {{ccnet|CCNet}} documents."
+				},
+				{
+					"type": "table",
+					"caption": "Perplexity on WikiText and CCNet, lower is better",
+					"head": ["Model", "WikiText", "CCNet"],
+					"rows": [
+						["GPT-J", "9.9", "10.6"],
+						["GPT-J + CC", "10.3", "10.5"],
+						["Toolformer (disabled)", "10.3", "10.5"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Finetuning on plain CCNet makes WikiText slightly worse, and Toolformer with calls disabled matches {{gptj|GPT-J}} plus CC. The paper's point is that adding calls costs nothing in perplexity when no calls are made."
+				}
+			]
+		},
+		{
+			"id": "scaling",
+			"title": "Scaling with model size",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "Tool use only starts to pay off around 775 million parameters, and the gap with and without tools stays large for big models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors repeat the method on four smaller GPT-2 models, with 124 million, 355 million, 775 million and 1.6 billion parameters. They use only three tools: question answering, the calculator and Wikipedia search."
+				},
+				{
+					"type": "p",
+					"text": "The paper says {{tool|tool}} use only emerges at about 775 million parameters. Smaller models do about the same with and without tools. The Wikipedia search is the exception, which the authors think is because it is easier to use."
+				},
+				{
+					"type": "p",
+					"text": "As models grow, their use of the tools improves. Even for the biggest model there is still a large gap between predictions with and without calls."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A small model cannot yet tell which question needs a tool, so it makes calls that do not help. A bigger model learns to make calls at the right time."
+				}
+			]
+		},
+		{
+			"id": "analysis",
+			"title": "Analysis",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The paper checks how often the model calls each tool and whether the calls are needed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The analysis section studies the calls the model makes, how often each {{tool|tool}} is used, and how the calls change the answers. The main points come back to the earlier tables: the model uses tools for the tasks where they help, and it sticks with plain text where they do not."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that for the multilingual test, usage of the translation tool varies with the language, and that the model learned to use the tool to translate the question."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "Earlier work trained models with human tool-use data, or wired tools into fixed pipelines, and Toolformer avoids both.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Related work covers language models that use tools with human supervision, and task-specific systems with hand-built {{tool|tool}} pipelines. The paper's claim is that its method combines the generality of language models with a self-supervised signal that picks useful calls."
+				}
+			]
+		},
+		{
+			"id": "limitations",
+			"title": "Limitations",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "The method cannot chain tools in one call, is sensitive to the examples it is shown, and costs much more to build than plain finetuning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper lists several limits. A call cannot use the result of another call, so chaining tools is not possible. The model is sensitive to how many examples it sees, and it needs a dataset annotated with calls, which costs compute."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Because the model decides when to call a {{tool|tool}}, it can also call one when it should not, or call the wrong one. The paper treats this as a limit of the approach, and the reader should check the calls, not only the answers."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§8",
+			"depth": 1,
+			"simple": "Toolformer shows that a language model can learn to use simple tools with a self-supervised filter, without losing its language skills.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The conclusion says the paper's method lets a model learn {{tool|tool}} use with little human data, keeps its generality, and gives strong zero-shot results on a range of tasks."
+				}
+			]
+		},
+		{
+			"id": "appendix",
+			"title": "Appendix: API details and prompts",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "The appendix gives the full prompts, the API implementation details and the finetuning settings.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix repeats the annotation prompts for each {{tool|tool}}, lists how each {{api|API}} is implemented, and gives the {{finetune|finetuning}} details. It also contains the zero-shot prompts for the downstream tasks and the Dateset construction."
+				},
+				{
+					"type": "p",
+					"text": "Readers who try to rebuild the method should start from these prompts, because small changes in prompt wording can change which calls the model proposes."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The Toolformer pipeline in steps: sample, run, filter, insert, finetune, then use the tools at inference.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the pipeline step by step."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Write a few human examples of how each {{tool|tool}} is called, and use them as a prompt.",
+						"For each text in the dataset, find the likely positions for a call, and sample candidate calls there.",
+						"Run each candidate call and get its result.",
+						"Compute the loss with the call and its result, and the best loss without a useful result. Keep the call if the gap is at least tau_f.",
+						"Insert the kept calls into the text and finetune the model on the augmented dataset.",
+						"At inference, stop when the model asks for a result, call the tool, add the result, and keep decoding."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The filter is the only place where the model's own predictions decide what is useful. The tools and the prompts only supply candidates."
+				}
+			]
 		}
 	]
 }

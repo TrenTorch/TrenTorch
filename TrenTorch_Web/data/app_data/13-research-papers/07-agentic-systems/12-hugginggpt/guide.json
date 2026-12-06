@@ -1,130 +1,787 @@
 {
-	"readMinutes": 16,
-	"level": "Advanced",
-	"summary": "A chat model plans a task, picks specialist models from a hub to run each part, and combines their outputs.",
-	"problem": "One language model cannot handle images, audio and other modalities alone.",
-	"idea": "Use the language model as a controller over specialist models.",
-	"result": "Complex multi-modal requests solved by chaining many expert models.",
+	"readMinutes": 19,
+	"level": "Intermediate",
+	"summary": "Uses ChatGPT as a controller that plans a task list, picks Hugging Face models for each task, runs them, and writes the final answer.",
+	"problem": "Language models can talk well but cannot run specialised AI models for vision, speech and other modalities, and chaining several models needs planning.",
+	"idea": "Let the LLM parse a request into tasks with dependencies, choose models by their descriptions on the Hugging Face hub, execute them in order, and summarise the results for the user.",
+	"result": "In the human evaluation, GPT-3.5 controllers reach 63.08 percent success for the whole pipeline, against 15.64 percent with Vicuna-13b.",
 	"prerequisites": [
 		{
-			"id": "graphs",
-			"title": "Directed graphs",
-			"revision": "Nodes joined by one-way edges. Here an edge means one task needs another's output."
+			"id": "llm_prereq",
+			"title": "Large language model as controller",
+			"revision": "A chat model can read a request and output structured text. HuggingGPT uses that ability to plan and to route work.",
+			"context": null,
+			"sectionId": "introduction"
 		},
 		{
-			"id": "topo",
-			"title": "Topological order",
-			"revision": "An ordering of nodes where every task comes after the ones it depends on. It exists only if there is no cycle."
+			"id": "hub_prereq",
+			"title": "Pretrained models and model cards",
+			"revision": "A model card describes what a pretrained model does and how to use it. The controller reads these cards to choose a model.",
+			"context": null,
+			"sectionId": "hugginggpt"
 		},
 		{
-			"id": "hub",
-			"title": "Model hubs",
-			"revision": "Online catalogues of trained models with descriptions. A model can be chosen by reading its description."
+			"id": "json_prereq",
+			"title": "Structured output",
+			"revision": "Structured output, such as JSON, makes the plan easy for a program to read. The paper uses slot filling in JSON form.",
+			"context": null,
+			"sectionId": "task-planning"
 		},
 		{
-			"id": "cycles",
-			"title": "Cycles",
-			"revision": "A chain of dependencies that loops back on itself, so no valid order exists."
+			"id": "dag_prereq",
+			"title": "Task dependencies",
+			"revision": "Some tasks need the result of another task first. A plan that records these links can be run in a safe order.",
+			"context": null,
+			"sectionId": "task-execution"
 		}
 	],
 	"glossary": {
 		"llm": {
-			"term": "Language model",
-			"abbr": null,
-			"definition": "A program trained on lots of text to predict the next word. Given a prompt, it continues it.",
-			"why": null
+			"term": "Large language model",
+			"abbr": "LLM",
+			"definition": "A neural network trained on text that can follow instructions and write text.",
+			"why": "The controller in every stage."
 		},
 		"controller": {
 			"term": "Controller",
 			"abbr": null,
-			"definition": "The language model acting as planner, selector and summariser that directs other models.",
-			"why": null
+			"definition": "The component that decides what happens next. Here the LLM plans, chooses and summarises.",
+			"why": "The paper's role for ChatGPT."
 		},
-		"taskplan": {
+		"expert": {
+			"term": "Expert model",
+			"abbr": null,
+			"definition": "A specialised AI model for one kind of task, such as image classification or text-to-speech.",
+			"why": "Each task is run by one expert."
+		},
+		"hub": {
+			"term": "Hugging Face hub",
+			"abbr": "Hugging Face",
+			"definition": "A public collection of pretrained models, each with a model card describing what it does.",
+			"why": "The source of the expert models."
+		},
+		"modality": {
+			"term": "Modality",
+			"abbr": null,
+			"definition": "A type of data, such as text, image, audio or video.",
+			"why": "The paper covers several modalities."
+		},
+		"planning": {
 			"term": "Task planning",
 			"abbr": null,
-			"definition": "Breaking a user request into subtasks with their dependencies.",
-			"why": null
+			"definition": "Splitting a request into a list of tasks, with their inputs and dependencies.",
+			"why": "The first of the four stages."
 		},
-		"modelselect": {
+		"selection": {
 			"term": "Model selection",
 			"abbr": null,
-			"definition": "Choosing a suitable expert model for a subtask by reading model descriptions.",
-			"why": null
+			"definition": "Choosing the expert model for each planned task, using the model descriptions.",
+			"why": "The second stage."
 		},
-		"taskexec": {
+		"execution": {
 			"term": "Task execution",
 			"abbr": null,
-			"definition": "Running the chosen expert models in an order that respects dependencies.",
-			"why": null
+			"definition": "Running each selected model and returning its result to the controller.",
+			"why": "The third stage."
 		},
-		"dag": {
-			"term": "Dependency graph",
+		"resource": {
+			"term": "Resource dependency",
 			"abbr": null,
-			"definition": "Subtasks as nodes with edges to those that need their output. It must contain no loops.",
-			"why": null
+			"definition": "When one task needs the output of an earlier task, the plan refers to that output by an id.",
+			"why": "Written with the resource symbol in the paper."
 		},
-		"placeholder": {
-			"term": "Placeholder",
-			"abbr": null,
-			"definition": "A marker in a task's arguments standing for the output of an earlier task, to be filled in before running.",
-			"why": null
+		"json": {
+			"term": "JSON",
+			"abbr": "JSON",
+			"definition": "A plain text format for structured data, made of keys and values in braces and brackets.",
+			"why": "The format the task list is written in."
 		},
-		"response": {
-			"term": "Response generation",
+		"slot": {
+			"term": "Slot filling",
 			"abbr": null,
-			"definition": "The final step where the controller summarises all results for the user.",
-			"why": null
+			"definition": "Filling named fields in a fixed template, such as the task name and its arguments.",
+			"why": "How the task list is parsed."
+		},
+		"demo": {
+			"term": "Demonstration",
+			"abbr": null,
+			"definition": "An example request with its correct plan, given in the prompt so the model copies the pattern.",
+			"why": "Used to teach the planner."
+		},
+		"passing": {
+			"term": "Passing rate",
+			"abbr": null,
+			"definition": "The share of planned task graphs or selected models that can be run without error.",
+			"why": "A human-evaluation metric in the paper."
+		},
+		"rationality": {
+			"term": "Rationality",
+			"abbr": null,
+			"definition": "How sensible a plan or a model choice looks to a human judge.",
+			"why": "The second human metric."
+		},
+		"success": {
+			"term": "Success rate",
+			"abbr": null,
+			"definition": "The share of final answers that a human judge says meet the user's request.",
+			"why": "The end-to-end human metric."
+		},
+		"vicuna": {
+			"term": "Vicuna",
+			"abbr": "Vicuna",
+			"definition": "An open chat model fine-tuned from LLaMA, tested as a controller.",
+			"why": "A weaker controller in the comparison."
+		},
+		"alpaca": {
+			"term": "Alpaca",
+			"abbr": "Alpaca",
+			"definition": "An open instruction-tuned model fine-tuned from LLaMA, tested as a controller.",
+			"why": "The weakest controller in the comparison."
+		},
+		"toolformer": {
+			"term": "Toolformer",
+			"abbr": null,
+			"definition": "A model that learns to insert API calls into its text, from an earlier paper in this track.",
+			"why": "Related work that also lets models use tools."
 		}
 	},
-	"symbols": {},
-	"equations": {},
+	"symbols": {
+		"X": {
+			"name": "X: user request",
+			"tex": "X",
+			"meaning": "The request as written by the user.",
+			"shape": "text",
+			"analogy": "What you ask the assistant."
+		},
+		"P": {
+			"name": "P: task list",
+			"tex": "P",
+			"meaning": "The structured list of planned tasks, with dependencies.",
+			"shape": "list",
+			"analogy": "The to-do list."
+		},
+		"t": {
+			"name": "t_i: one task",
+			"tex": "t_i",
+			"meaning": "One planned task, with a type, an id, dependencies and arguments.",
+			"shape": "structured record",
+			"analogy": "One line on the to-do list."
+		},
+		"M": {
+			"name": "M_i: chosen model",
+			"tex": "M_i",
+			"meaning": "The expert model selected for task i.",
+			"shape": "model",
+			"analogy": "The specialist picked for that line."
+		},
+		"R": {
+			"name": "R_i: result of task i",
+			"tex": "R_i",
+			"meaning": "The output of running the chosen model on task i.",
+			"shape": "result",
+			"analogy": "What the specialist returned."
+		},
+		"Y": {
+			"name": "Y: final answer",
+			"tex": "Y",
+			"meaning": "The response written for the user.",
+			"shape": "text",
+			"analogy": "The reply."
+		}
+	},
+	"equations": {
+		"plan": {
+			"number": 1,
+			"caption": "Planning: request to task list",
+			"tex": "\\htmlClass{s-P}{P} = \\mathrm{LLM}_{\\text{plan}}\\big(\\htmlClass{s-X}{X}\\big)",
+			"plain": "The controller turns the request into a list of tasks.",
+			"symbols": ["P", "X"],
+			"inPaper": "Our notation for the first stage. The paper says the planner returns tasks in JSON with dependencies, and it does not write the stage as a formula."
+		},
+		"select": {
+			"number": 2,
+			"caption": "Selection: task to model",
+			"tex": "\\htmlClass{s-M}{M_i} = \\mathrm{LLM}_{\\text{select}}\\big(\\htmlClass{s-t}{t_i}, \\{\\text{model descriptions}\\}\\big)",
+			"plain": "For each task, the controller picks one expert model from the hub, using the model descriptions.",
+			"symbols": ["M", "t"],
+			"inPaper": "Our notation for the second stage. The choice is made from model descriptions, not from a learned ranking."
+		},
+		"execute": {
+			"number": 3,
+			"caption": "Execution: run the chosen model",
+			"tex": "\\htmlClass{s-R}{R_i} = \\htmlClass{s-M}{M_i}\\big(\\text{args}(\\htmlClass{s-t}{t_i})\\big)",
+			"plain": "The chosen model runs on the task's arguments, and its output becomes the result.",
+			"symbols": ["R", "M", "t"],
+			"inPaper": "Our notation for the third stage. Arguments that point to an earlier output use the resource symbol."
+		},
+		"respond": {
+			"number": 4,
+			"caption": "Response generation",
+			"tex": "\\htmlClass{s-Y}{Y} = \\mathrm{LLM}_{\\text{respond}}\\big(\\htmlClass{s-X}{X}, \\htmlClass{s-P}{P}, \\{\\htmlClass{s-R}{R_i}\\}\\big)",
+			"plain": "The controller reads the request, the plan and all results, and writes the final answer.",
+			"symbols": ["Y", "X", "P", "R"],
+			"inPaper": "Our notation for the fourth stage. The paper's final step integrates the predictions from all models into a response."
+		}
+	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"A {{llm|language model}} reads and writes text, yet real requests involve images, speech and video. Thousands of specialist models exist, but someone has to decide which to use and in what order."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "An LLM-powered agent that uses ChatGPT as a controller and Hugging Face models as tools to solve complex AI tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract describes HuggingGPT as an {{llm|LLM}}-powered agent that connects ChatGPT with the machine learning community on {{hub|Hugging Face}}. It handles complicated AI tasks across different modalities and domains."
+				},
+				{
+					"type": "p",
+					"text": "The paper's pipeline has four stages: {{planning|task planning}}, {{selection|model selection}}, {{execution|task execution}} and response generation. The authors report results on single-task and multi-task requests, and a human evaluation."
+				}
+			]
 		},
 		{
-			"id": "idea",
-			"title": "The idea: a language model as controller",
-			"paragraphs": [
-				"HuggingGPT makes the chat model a {{controller}} with four stages: {{taskplan|task planning}}, {{modelselect|model selection}}, {{taskexec|task execution}} and {{response|response generation}}."
-			],
-			"equation": null,
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Language is the interface: a chat model can coordinate many AI models, so the question is how to choose and run them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The introduction says that solving complicated AI tasks needs coordination with external models. The paper uses language as the interface, so the LLM can connect numerous models that already exist on the hub."
+				},
+				{
+					"type": "p",
+					"text": "The authors list their contributions: a system that covers many modalities and domains through the hub, and a set of experiments that measure how well LLMs do planning and {{selection|model selection}}."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of the LLM as a project manager. It does not do the design, but it knows which specialist to call, in what order, and how to put the answers together."
+				}
+			]
 		},
 		{
-			"id": "plan",
-			"title": "Planning as a graph",
-			"paragraphs": [
-				"The plan is a {{dag|dependency graph}}. Before running it, the system checks that every referenced task exists and that there are no loops, then orders the tasks so each follows its prerequisites."
-			],
-			"equation": null,
-			"callout": null
+			"id": "related",
+			"title": "Related works",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Earlier work added tools to LLMs, such as Toolformer, but HuggingGPT uses the LLM as a controller for general AI models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The related work covers LLMs that use tools, such as {{toolformer|Toolformer}}, which inserts API calls into text. The paper says HuggingGPT goes further in general AI capability, by using the LLM as a {{controller|controller}} that routes user requests to expert models."
+				}
+			]
 		},
 		{
-			"id": "exec",
-			"title": "Passing results along",
-			"paragraphs": [
-				"Later tasks refer to earlier outputs with a {{placeholder}}, such as the image from task 1. Before a task runs, these are replaced with actual results.",
-				"Independent tasks can run in parallel."
-			],
-			"equation": null,
-			"callout": null
+			"id": "hugginggpt",
+			"title": "HuggingGPT",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "HuggingGPT is a collaborative system with four stages, and ChatGPT plays the controller role throughout.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "HuggingGPT uses an LLM as the core {{controller|controller}} and expert models as executors. The workflow is planning, selection, execution and response generation."
+				},
+				{
+					"type": "eq",
+					"id": "plan"
+				},
+				{
+					"type": "eq",
+					"id": "select"
+				},
+				{
+					"type": "eq",
+					"id": "execute"
+				},
+				{
+					"type": "eq",
+					"id": "respond"
+				},
+				{
+					"type": "table",
+					"caption": "The four stages at a glance (our summary of the paper)",
+					"head": ["Stage", "Input", "Output", "Who does the work"],
+					"rows": [
+						[
+							"Task planning",
+							"User request and chat logs",
+							"Task list with ids and dependencies",
+							"LLM controller"
+						],
+						[
+							"Model selection",
+							"Task list and candidate models",
+							"One model id per task, with a reason",
+							"LLM controller"
+						],
+						[
+							"Task execution",
+							"Chosen models and task arguments",
+							"Results from each model",
+							"Expert models"
+						],
+						[
+							"Response generation",
+							"All earlier outputs",
+							"Final reply for the user",
+							"LLM controller"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The table shows the division of labour. The language model decides and explains. The expert models do the specialised work, such as detection or speech, and return results."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The equations above are our notation for the four stages. The paper describes them in words and with prompt templates, and does not write them as formulas."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "What they found",
-			"paragraphs": [
-				"The authors show that the controller can solve multi-step, multi-modal requests across many tasks. Limits include extra latency from several model calls, context length, and reliance on the controller's planning quality."
-			],
-			"equation": null,
-			"callout": null
+			"id": "task-planning",
+			"title": "Task planning",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The planner parses the request into JSON tasks with dependencies, using demonstrations and slot filling.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Real requests often have several sub-tasks, so the paper makes {{planning|task planning}} the first stage. The LLM analyses the request and decomposes it into structured tasks, and it must also say which tasks depend on which."
+				},
+				{
+					"type": "p",
+					"text": "The output follows a specification. The task parsing template has four slots, and the model fills them in by {{slot|slot filling}}, usually in {{json|JSON}} format. This makes the plan easy for the next stages to read."
+				},
+				{
+					"type": "p",
+					"text": "The prompt includes several demonstrations, each pairing a user request with its correct plan. For multi-turn dialogue, the prompt also includes chat logs."
+				}
+			]
+		},
+		{
+			"id": "model-selection",
+			"title": "Model selection",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "For each planned task, the controller selects a hub model from its description, which is how it matches tasks to experts.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Following {{planning|task planning}}, the {{controller|controller}} matches each task to a model. It uses the model descriptions from the hub as the interface, so new models can be added by writing a description, with no retraining. The paper calls this incremental model access."
+				},
+				{
+					"type": "p",
+					"text": "The choice is framed as a single-choice problem. The available models are shown as options in the prompt, and the {{controller|controller}} returns the id of one model with a short reason. The output must be strict {{json|JSON}} with an id field and a reason field."
+				},
+				{
+					"type": "p",
+					"text": "A prompt can only hold so many models. The paper first filters the models by task type, then ranks the remaining ones by downloads on Hugging Face, and keeps the top K as candidates. The authors say downloads reflect popularity and, to some extent, quality."
+				},
+				{
+					"type": "example",
+					"title": "Candidate filtering (our toy example)",
+					"steps": [
+						"Three models are in the catalogue. Two are object-detection models with 900 and 1,500 downloads, and one is a text-to-speech model with 3,000 downloads.",
+						"For an object-detection task, the filter keeps the two detection models. Ranked by downloads with K equal to 2, the candidates are model-b and then model-a.",
+						"The text-to-speech model is never shown for a detection task, however popular it is. This keeps the prompt short."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Ranking by downloads is a proxy. A popular model may be out of date or poorly suited to a task, and the paper does not test how often the ranking picks the best model."
+				}
+			]
+		},
+		{
+			"id": "prompts",
+			"title": "Prompt design",
+			"ref": "§3.5",
+			"depth": 2,
+			"simple": "Each stage has its own prompt, and the planning prompt has four slots and several demonstrations.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's appendix table gives the prompt for each stage. The {{planning|task planning}} prompt asks for a list of tasks in a fixed format, with a task name, an id, a list of dependency ids and an argument object. The task must come from a set of available task names. If the input cannot be parsed, the prompt asks for an empty response."
+				},
+				{
+					"type": "p",
+					"text": "The {{selection|model selection}} prompt asks for one model id with a reason, in strict {{json|JSON}}, from a list of candidate models. Each candidate carries a model id, metadata and a description. The response generation prompt asks the model to answer the user first, then describe the process and results in the first person."
+				},
+				{
+					"type": "table",
+					"caption": "Three of the planning demonstrations (paraphrased from the paper)",
+					"head": ["User request", "Planned tasks"],
+					"rows": [
+						["How many objects are in e1.jpg", "One object-detection task on e1.jpg"],
+						[
+							"What is the animal in e2.jpg and what is it doing",
+							"Four tasks on e2.jpg: image-to-text, image classification, object detection and visual question answering"
+						],
+						[
+							"Make a pose image of e3.jpg, then draw a girl reading a book from it",
+							"Pose detection on e3.jpg, then pose-text-to-image using the output of task 0"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The third {{demo|demonstration}} shows the resource symbol. The second task's image argument is written as the resource for task 0, which is filled in at run time."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A {{demo|demonstration}} is a worked example of the answer format. The planner copies the pattern, so the examples must match the output format exactly."
+				}
+			]
+		},
+		{
+			"id": "agents-compare",
+			"title": "Comparison with other agents",
+			"ref": "§3.6",
+			"depth": 2,
+			"simple": "The paper compares its global planning style with step-by-step agents such as AutoGPT, and notes trade-offs in tool range.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's related discussion groups agents such as AutoGPT, AgentGPT and BabyAGI. These run step by step, generating the next task from the previous result. AutoGPT adds a reflection module that checks each new task."
+				},
+				{
+					"type": "p",
+					"text": "HuggingGPT instead builds the whole task queue in one query. The authors say it is hard to say which style is better. Step-by-step planning uses many LLM calls, and one wrong step can loop. Global planning gives a full plan in one call, but cannot guarantee that each step or the whole plan is correct."
+				},
+				{
+					"type": "p",
+					"text": "On tools, AutoGPT mainly uses general tools such as web search and a code executor. HuggingGPT uses expert models from machine learning communities. The paper says this makes HuggingGPT more specialised, while AutoGPT has a wider task range."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The comparison is the paper's own view of other systems. These agents changed quickly, so the descriptions may be out of date."
+				}
+			]
+		},
+		{
+			"id": "task-execution",
+			"title": "Task execution",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Each chosen model runs in dependency order, and the resource symbol lets a later task use an earlier output.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Tasks can depend on one another, so the paper maintains resource dependencies with a special symbol. A resource from a prerequisite task is named by the task id, so a later task can refer to it."
+				},
+				{
+					"type": "p",
+					"text": "Tasks without dependencies run directly, and several can run at the same time. The paper also mentions a hybrid inference endpoint for speed and stability, which it describes in an appendix section. This guide does not go into that endpoint."
+				},
+				{
+					"type": "example",
+					"title": "A two-task dependency (our toy example)",
+					"steps": [
+						"Task 0 is image-to-text, applied to cat.png. It has no dependencies, so it runs first.",
+						"Task 1 is text-to-speech, and its text argument is the resource for task 0.",
+						"Task 1 can only start after task 0 has finished, so the run order is 0 then 1."
+					]
+				}
+			]
+		},
+		{
+			"id": "walkthrough",
+			"title": "Worked run (our walk-through)",
+			"ref": "Ours",
+			"depth": 1,
+			"simple": "A two-stage request is followed from planning to the final reply, with each stage shown in order.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This walk-through follows the paper's second {{demo|demonstration}}, a request about the animal in e2.jpg. It is our own illustration of the four stages, using the same tasks the paper lists."
+				},
+				{
+					"type": "example",
+					"title": "From request to reply",
+					"steps": [
+						"Planning: the {{controller|controller}} returns four tasks, image-to-text, image classification, object detection and visual question answering. Each has dependency -1, which means none. The question task takes the text what is the animal doing, with the image e2.jpg.",
+						"{{selection|Model selection}}: for each task, the controller picks one model from the top candidates. The picks carry a reason, so a user can check them.",
+						"Execution: the four tasks have no dependencies, so they can run in parallel. Their results come back to the controller.",
+						"Response: the controller first answers the question in plain words, then lists how the four results were used. If a result had a file path, the path would be given in full."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Parallel tasks save time because the models do not wait for each other. Only tasks that name a resource must wait for an earlier task to finish."
+				}
+			]
+		},
+		{
+			"id": "response",
+			"title": "Response generation",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "The LLM reads the request, the plan and every result, and writes a single answer for the user.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "After all tasks are complete, the {{controller|controller}} writes the final response. It integrates the information from the earlier three stages, so the answer can mention the results directly."
+				},
+				{
+					"type": "p",
+					"text": "The inference results are structured, such as bounding boxes with detection probabilities, or answer distributions from a question-answering model. The controller reads these structured results and writes a reply in friendly language, rather than just joining them together."
+				},
+				{
+					"type": "p",
+					"text": "The response prompt has rules. The controller must first answer the user's request in a straightforward way. It then describes the task process and its analysis in the first person. If a result contains a file path, the reply must give the full path. If there is nothing in the results, the controller must say it cannot complete the request."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The response rules protect against a common failure. A reply that hides the file path or invents a result is wrong even when the planning was right."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Experiments compare LLM controllers on planning and selection, and run a human evaluation on 130 requests.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments compare several controllers, including GPT-3.5, {{vicuna|Vicuna}} and {{alpaca|Alpaca}}. They measure planning and {{selection|model selection}}, and run an ablation and a human evaluation."
+				}
+			]
+		},
+		{
+			"id": "single-task",
+			"title": "Single-task evaluation",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "On single-task requests GPT-3.5 reaches 52.62 percent accuracy, against 23.86 percent for Vicuna-7b.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The single-task evaluation asks whether each {{controller|controller}} picks the right plan for a request that needs only one task. Accuracy, precision, recall and F1 are reported."
+				},
+				{
+					"type": "table",
+					"caption": "Single-task planning results, in percent",
+					"head": ["Controller", "Accuracy", "Precision", "Recall", "F1"],
+					"rows": [
+						["Alpaca-7b", "6.48", "35.60", "6.64", "4.88"],
+						["Vicuna-7b", "23.86", "45.51", "26.51", "29.44"],
+						["GPT-3.5", "52.62", "62.12", "52.62", "54.45"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gaps in the single-task table (our arithmetic)",
+					"steps": [
+						"GPT-3.5 minus {{vicuna|Vicuna}}-7b on accuracy is 52.62 minus 23.86, which is 28.76 points.",
+						"GPT-3.5 is about 8.1 times {{alpaca|Alpaca}}-7b on accuracy, since 52.62 divided by 6.48 is about 8.1."
+					]
+				}
+			]
+		},
+		{
+			"id": "human-eval",
+			"title": "Human evaluation",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Human experts judged 130 requests, and GPT-3.5 gives 63.08 percent end-to-end success against 15.64 for Vicuna-13b.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors collected 130 diverse requests and had human experts judge them. They report {{passing|passing rate}} and {{rationality|rationality}} for planning and selection, and an overall {{success|success rate}}."
+				},
+				{
+					"type": "table",
+					"caption": "Human evaluation by controller, in percent",
+					"head": [
+						"Controller",
+						"Planning passing",
+						"Planning rationality",
+						"Selection passing",
+						"Selection rationality",
+						"Success"
+					],
+					"rows": [
+						["Alpaca-13b", "51.04", "32.17", "–", "–", "6.92"],
+						["Vicuna-13b", "79.41", "58.41", "–", "–", "15.64"],
+						["GPT-3.5", "91.22", "78.47", "93.89", "84.29", "63.08"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Reading the success column",
+					"steps": [
+						"GPT-3.5 at 63.08 minus {{vicuna|Vicuna}}-13b at 15.64 is a gap of 47.44 points.",
+						"Selection passing for GPT-3.5 is 93.89, higher than its planning {{passing|passing rate}} of 91.22, so the model choice step runs more reliably than the plan."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's human evaluation covers only 130 requests, and the success gap depends heavily on the {{controller|controller}}. Results for other controllers are not in the table, so a reader should not extend them."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Most human-evaluation percentages cannot come from whole counts out of 130 requests. The success rates for GPT-3.5 (82 of 130) and {{alpaca|Alpaca}}-13b (9 of 130) do, but {{vicuna|Vicuna}}-13b's 15.64 percent does not (20 of 130 gives 15.38), and the planning passing rates do not either. The denominators probably differ by metric, and the paper does not state them."
+				}
+			]
+		},
+		{
+			"id": "ablation",
+			"title": "Ablation: variety and number of demonstrations",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "More varied demonstrations help planning, with GPT-3.5 gaining about 9.5 accuracy points from 2 to 10 task types, and GPT-4 gaining under 2 points.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The ablation asks how the demonstrations in the planning prompt affect results. There are two questions: how many different task types the demonstrations cover, and how many demonstrations are used. The paper reports the first in a table and the second in a figure."
+				},
+				{
+					"type": "table",
+					"caption": "Task planning with different variety of demonstrations (percent, F1 in percent)",
+					"head": [
+						"Task types in demos",
+						"LLM",
+						"Single acc",
+						"Single F1",
+						"Sequential ED (lower better)",
+						"Sequential F1",
+						"Graph F1"
+					],
+					"rows": [
+						["2", "GPT-3.5", "43.31", "48.29", "71.27", "32.15", "43.42"],
+						["2", "GPT-4", "65.59", "67.08", "47.17", "55.13", "53.96"],
+						["6", "GPT-3.5", "51.31", "51.81", "60.81", "43.19", "58.51"],
+						["6", "GPT-4", "66.83", "68.14", "42.20", "58.18", "64.34"],
+						["10", "GPT-3.5", "52.83", "53.70", "56.52", "47.03", "64.24"],
+						["10", "GPT-4", "67.52", "71.05", "39.32", "60.80", "66.90"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Reading the variety table (our arithmetic)",
+					"steps": [
+						"GPT-3.5 single-task accuracy rises from 43.31 with 2 task types to 52.83 with 10, a gain of 9.52 points.",
+						"GPT-4 rises from 65.59 to 67.52 over the same range, a gain of 1.93 points.",
+						"For GPT-3.5 on sequential tasks, the edit distance falls from 71.27 to 56.52, a drop of 14.75. Lower is better here.",
+						"The paper says more variety helps moderately. The gains for the weaker model are much larger in this table."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper also varies the number of demonstrations in a figure. Its text says that adding a few demonstrations improves performance slightly, and that the improvement becomes limited beyond about four demonstrations. The figure itself is not reproduced here, so the exact values are not given in this guide."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table's single-task GPT-3.5 accuracy at 10 task types (52.83) is close to the main planning table's GPT-3.5 value (52.62), but the two tables are not described as the same run. A reader should not treat them as the same measurement."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Varied examples are cheap to add to a prompt. When a planner keeps missing a task type, add a {{demo|demonstration}} of that type before changing the model."
+				}
+			]
+		},
+		{
+			"id": "human-dataset",
+			"title": "Evaluation data",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "The planning evaluation uses 3,497 requests labelled by GPT-4, plus 46 requests labelled by experts.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The planning evaluation uses requests submitted by annotators. GPT-4 labels the task plans as pseudo labels for single, sequential and graph tasks. The paper says these labels are cheaper than human labels, and that it also built a smaller expert-labelled set."
+				},
+				{
+					"type": "example",
+					"title": "Dataset counts (our arithmetic)",
+					"steps": [
+						"The GPT-4 annotated set has 1,450 single-task, 1,917 sequential and 130 graph requests, which is 3,497 in total.",
+						"The expert-annotated set has 46 complex requests, made up of 24 sequential and 22 graph tasks.",
+						"Graph tasks make up 130 of 3,497 requests in the GPT-4 set, about 3.7 percent. Their planning scores are reported separately."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The GPT-4 labels are the reference for most of the planning results. Any error in those labels also affects the scores, and the paper does not measure how often GPT-4 is wrong here."
+				}
+			]
+		},
+		{
+			"id": "limitations",
+			"title": "Limitations",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The paper names four limits: planning depends on the LLM, the system is slow, context length is limited, and LLM output is unstable.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The limitations section gives four points. The first is planning. Planning depends on the LLM, so the plan may not be feasible or optimal. The paper calls for work to improve the planning ability of LLMs."
+				},
+				{
+					"type": "p",
+					"text": "The second is efficiency. The system needs several calls to the LLM for one request, which adds time. The third is token length. A prompt can only hold so many model descriptions, so the paper calls for better ways to summarise them."
+				},
+				{
+					"type": "p",
+					"text": "The fourth is instability. LLMs do not always follow instructions, and they can give incorrect answers, which can break the workflow. The authors say designers should consider these uncertainties during inference."
+				},
+				{
+					"type": "example",
+					"title": "Why the candidate list matters (our example)",
+					"steps": [
+						"Suppose 40 models share one task type, and each description takes 100 tokens. The full list would need 4,000 tokens.",
+						"Keeping only the top 5 by downloads reduces that to 500 tokens, which leaves room for the demonstrations and the user request."
+					]
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The HuggingGPT pipeline in steps, from request to answer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the pipeline in steps."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"The LLM parses the request into a {{json|JSON}} list of tasks, with dependencies, using demonstrations in the prompt.",
+						"For each task, the LLM picks one {{expert|expert model}} from the hub, based on the model descriptions.",
+						"Run the models in dependency order. When a task needs an earlier output, use the resource symbol to point to it.",
+						"The LLM reads the request, the plan and all results, and writes the final answer."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The LLM never runs the vision or speech models itself. It only decides what to run, in what order, and how to explain the results."
+				}
+			]
 		}
 	]
 }
