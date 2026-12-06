@@ -1,178 +1,689 @@
 {
-	"readMinutes": 16,
+	"readMinutes": 21,
 	"level": "Advanced",
-	"summary": "A recurrent net learns to decide how many internal steps to spend per input through a differentiable halting rule and a cost on thinking time.",
-	"problem": "RNNs spend the same effort on easy and hard inputs.",
-	"idea": "Halt when accumulated halting probability reaches one.",
-	"result": "Learns to ponder longer on harder inputs for parity, addition, sorting and text.",
+	"summary": "Adaptive Computation Time lets a recurrent network decide how many internal updates to make for each input, trading accuracy against a time penalty.",
+	"problem": "A network normally spends the same computation on every input, and the experimenter must fix the depth or the number of steps in advance.",
+	"idea": "Add a sigmoid halting unit that gives a probability of stopping after each internal update, use it to form a mean-field state, and penalise total ponder time in the loss.",
+	"result": "On parity, logic and addition, ACT networks solve tasks that the baseline cannot; on Wikipedia character prediction the paper reports little difference, but the learned ponder time pauses at word and clause boundaries.",
 	"prerequisites": [
 		{
 			"id": "rnn",
 			"title": "Recurrent networks",
-			"revision": "A net with a state updated at each time step from the previous state and input."
+			"revision": "An RNN updates a state from each input, so its memory is that state. Each step is a fixed transformation.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
 			"id": "sigmoid",
 			"title": "Sigmoid",
-			"revision": "A function that squashes a number into (0,1), here read as a probability."
+			"revision": "A sigmoid squashes any number into the range zero to one. That makes its output usable as a probability.",
+			"context": null,
+			"sectionId": "halting"
 		},
 		{
-			"id": "reg",
-			"title": "Regularization",
-			"revision": "An extra loss term that pushes the model toward a desired behaviour."
+			"id": "prob",
+			"title": "Probability distribution",
+			"revision": "A probability distribution gives non-negative weights to outcomes that sum to one. The halting distribution is such a distribution over the steps.",
+			"context": null,
+			"sectionId": "halting"
+		},
+		{
+			"id": "bptt",
+			"title": "Backpropagation through time",
+			"revision": "Backpropagation through time unrolls a recurrent network over its steps. The chain rule then runs back through every step to get the gradients.",
+			"context": null,
+			"sectionId": "gradients"
 		}
 	],
 	"glossary": {
-		"pond": {
-			"term": "Ponder",
-			"abbr": null,
-			"definition": "Take extra internal updates on one input before moving to the next.",
-			"why": null
+		"act": {
+			"term": "Adaptive Computation Time",
+			"abbr": "ACT",
+			"definition": "A method that lets an RNN choose how many updates to make for each input.",
+			"why": "The paper's method."
 		},
 		"halt": {
 			"term": "Halting unit",
-			"abbr": null,
-			"definition": "A sigmoid output that says how likely the net is to stop at this internal step.",
-			"why": null
+			"abbr": "halting unit",
+			"definition": "A sigmoid output that gives the probability of stopping after the current update.",
+			"why": "The network's decision signal."
 		},
-		"rem": {
+		"ponder": {
+			"term": "Ponder cost",
+			"abbr": "ponder",
+			"definition": "The sum over input steps of the number of updates plus the remainder. It is a smooth bound on computation.",
+			"why": "The penalty term in the loss."
+		},
+		"tau": {
+			"term": "Time penalty",
+			"abbr": "time penalty",
+			"definition": "A weight that sets how much computation costs relative to prediction error.",
+			"why": "The main hyperparameter, which is hard to choose."
+		},
+		"mean": {
+			"term": "Mean-field",
+			"abbr": null,
+			"definition": "Replacing a sample with the weighted average of all candidates, so the gradient is smooth.",
+			"why": "How the state and output are formed without sampling."
+		},
+		"remainder": {
 			"term": "Remainder",
 			"abbr": null,
-			"definition": "The leftover probability that makes halting probabilities add to exactly one.",
-			"why": "Guarantees a proper weighted average."
-		},
-		"cost": {
-			"term": "Ponder cost",
-			"abbr": null,
-			"definition": "A penalty on the number of steps plus remainder, to discourage endless thinking.",
-			"why": null
-		},
-		"diff": {
-			"term": "Differentiable",
-			"abbr": null,
-			"definition": "Smooth enough that gradient descent can train it.",
-			"why": "Why the stop rule uses weights not a hard switch."
+			"definition": "The leftover probability that is assigned to the last update, so the halting probabilities sum to one.",
+			"why": "Written R(t)."
 		},
 		"rnn": {
-			"term": "Recurrent network",
+			"term": "Recurrent neural network",
+			"abbr": "RNN",
+			"definition": "A network that carries a state from one input step to the next.",
+			"why": "The class of models ACT modifies."
+		},
+		"lstm": {
+			"term": "Long short-term memory",
+			"abbr": "LSTM",
+			"definition": "A recurrent cell with gates that help it keep information over longer spans.",
+			"why": "The main architecture in the experiments."
+		},
+		"hogwild": {
+			"term": "Hogwild",
+			"abbr": "Hogwild!",
+			"definition": "Asynchronous SGD with shared weights and no locks, which the paper uses with 16 threads.",
+			"why": "The training setup."
+		},
+		"seqerr": {
+			"term": "Sequence error rate",
 			"abbr": null,
-			"definition": "A network that carries a state forward in time.",
-			"why": null
+			"definition": "The fraction of examples with any mistake in the whole output sequence.",
+			"why": "The metric for the synthetic tasks."
+		},
+		"bpc": {
+			"term": "Bits per character",
+			"abbr": "bits per character",
+			"definition": "The average log-loss per character in bits. Lower is better.",
+			"why": "The metric for Wikipedia."
+		},
+		"sigmoid": {
+			"term": "Sigmoid",
+			"abbr": null,
+			"definition": "A function that squashes any number into the range zero to one.",
+			"why": "The halting unit output function."
 		},
 		"parity": {
-			"term": "Parity task",
+			"term": "Parity",
 			"abbr": null,
-			"definition": "Report whether the number of 1s in a binary vector is odd.",
-			"why": null
+			"definition": "Whether a bit string has an even or odd number of ones.",
+			"why": "One of the synthetic tasks."
+		},
+		"stochastic": {
+			"term": "Stochastic",
+			"abbr": null,
+			"definition": "Random, so the same input can give different results on different runs.",
+			"why": "Describes the sampled halting variant."
+		},
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The vector of partial derivatives that tells a model how to change its weights to lower the loss.",
+			"why": "What the training updates follow."
+		},
+		"budget": {
+			"term": "Iteration budget",
+			"abbr": null,
+			"definition": "A fixed cap on the total number of updates a model may spend.",
+			"why": "Used to compare the cost of training."
 		}
 	},
 	"symbols": {
-		"h": {
-			"name": "Halting probability",
-			"tex": "h_t^n",
-			"meaning": "Chance of halting at internal step n of input t.",
-			"shape": "scalar in (0,1)",
-			"analogy": "Odds of stopping now."
-		},
-		"N": {
-			"name": "Steps taken",
-			"tex": "N(t)",
-			"meaning": "Number of internal steps for input t.",
-			"shape": "integer",
-			"analogy": "How long it thought."
-		},
-		"R": {
-			"name": "Remainder",
-			"tex": "R(t)",
-			"meaning": "One minus the halting probabilities before the last step.",
-			"shape": "scalar",
-			"analogy": "The leftover share."
-		},
-		"tau": {
-			"name": "Time penalty",
-			"tex": "\\tau",
-			"meaning": "Weight on the ponder cost.",
-			"shape": "scalar",
-			"analogy": "Price of each thought."
-		},
 		"s": {
-			"name": "State",
-			"tex": "s_t^n",
-			"meaning": "Internal state at step n.",
+			"name": "s_t: state",
+			"tex": "s_t",
+			"meaning": "The RNN state after input step t.",
 			"shape": "vector",
-			"analogy": "The scratch pad."
+			"analogy": "The network's memory."
+		},
+		"x": {
+			"name": "x_t: input",
+			"tex": "x_t",
+			"meaning": "The input at step t.",
+			"shape": "vector",
+			"analogy": "What arrives this step."
+		},
+		"h": {
+			"name": "h^n_t: halting",
+			"tex": "h^n_t",
+			"meaning": "The halting unit's activation at update n.",
+			"shape": "scalar in (0,1)",
+			"analogy": "Stop signal for this update."
 		},
 		"p": {
-			"name": "Step weight",
-			"tex": "p_t^n",
-			"meaning": "Weight given to step n in the output average.",
+			"name": "p^n_t: halting probability",
+			"tex": "p^n_t",
+			"meaning": "The probability of stopping at update n.",
 			"shape": "scalar",
-			"analogy": "Share of the final answer."
+			"analogy": "How much weight this update gets."
+		},
+		"N": {
+			"name": "N(t): update count",
+			"tex": "N(t)",
+			"meaning": "The number of updates at step t.",
+			"shape": "integer",
+			"analogy": "How long the network thinks."
+		},
+		"R": {
+			"name": "R(t): remainder",
+			"tex": "R(t)",
+			"meaning": "The leftover probability for the last update.",
+			"shape": "scalar",
+			"analogy": "Covers the missing mass."
+		},
+		"rho": {
+			"name": "rho_t: ponder",
+			"tex": "\\rho_t",
+			"meaning": "The ponder value at step t.",
+			"shape": "scalar",
+			"analogy": "An upper bound on the updates."
+		},
+		"tau": {
+			"name": "tau: time penalty",
+			"tex": "\\tau",
+			"meaning": "The weight on the ponder cost.",
+			"shape": "scalar",
+			"analogy": "How much time costs."
 		}
 	},
 	"equations": {
-		"N": {
+		"state": {
 			"number": 1,
-			"caption": "Stopping rule",
-			"tex": "\\htmlClass{s-N}{N(t)}=\\min\\Bigl\\{n:\\sum_{m=1}^{n}\\htmlClass{s-h}{h_t^{m}}\\ge1-\\epsilon\\Bigr\\}",
-			"plain": "Keep updating until the halting probabilities add up to nearly one.",
-			"symbols": ["N", "h"],
-			"inPaper": "The small epsilon lets the net halt on the first step. The final step takes the remainder, so weights sum to one."
+			"caption": "RNN state transition",
+			"tex": "\\htmlClass{s-s}{s_t} = \\mathcal{S}(\\htmlClass{s-s}{s_{t-1}}, W_x \\htmlClass{s-x}{x_t})",
+			"plain": "The state after step t is a function of the previous state and the input.",
+			"symbols": ["s", "x"],
+			"inPaper": "The usual recurrent step. ACT repeats this several times per input, with the same transition function."
 		},
-		"out": {
+		"halt": {
 			"number": 2,
-			"caption": "Weighted output",
-			"tex": "\\htmlClass{s-s}{s_t}=\\sum_{n=1}^{\\htmlClass{s-N}{N(t)}}\\htmlClass{s-p}{p_t^n}\\,\\htmlClass{s-s}{s_t^n},\\quad p_t^{N}=\\htmlClass{s-R}{R(t)}",
-			"plain": "The next state is an average of the intermediate states, weighted by halting shares.",
-			"symbols": ["s", "N", "p", "R"],
-			"inPaper": "This weighted sum is what makes the process differentiable: gradients reach the halting units. Without it a hard stop would give no learning signal."
+			"caption": "Halting unit",
+			"tex": "\\htmlClass{s-h}{h^n_t} = \\sigma(W_h \\htmlClass{s-s}{s^n_t} + b_h)",
+			"plain": "A sigmoid of a linear function of the state gives the halting activation.",
+			"symbols": ["h", "s"],
+			"inPaper": "The paper sets the initial bias b_h to 1, which encourages some early computation."
 		},
-		"cost": {
+		"count": {
 			"number": 3,
+			"caption": "Update count and remainder",
+			"tex": "\\htmlClass{s-N}{N(t)} = \\min\\{n' : \\sum_{n=1}^{n'} \\htmlClass{s-h}{h^n_t} \\ge 1 - \\epsilon\\}, \\qquad \\htmlClass{s-R}{R(t)} = 1 - \\sum_{n=1}^{\\htmlClass{s-N}{N(t)}-1} \\htmlClass{s-h}{h^n_t}",
+			"plain": "The update count is the first point where the cumulative halting reaches one minus epsilon. The remainder is what is left over.",
+			"symbols": ["N", "h", "R"],
+			"inPaper": "The paper says epsilon lets the network halt after one update when h^1 is already close to one."
+		},
+		"mean": {
+			"number": 4,
+			"caption": "Mean-field state and output",
+			"tex": "\\htmlClass{s-s}{s_t} = \\sum_{n=1}^{\\htmlClass{s-N}{N(t)}} \\htmlClass{s-p}{p^n_t}\\,\\htmlClass{s-s}{s^n_t}",
+			"plain": "The state at step t is the probability-weighted average of the intermediate states.",
+			"symbols": ["s", "N", "p"],
+			"inPaper": "The paper uses the same averaging for outputs. It avoids sampling, which would add noisy gradients."
+		},
+		"ponder": {
+			"number": 5,
 			"caption": "Ponder cost",
-			"tex": "\\hat{\\mathcal L}=\\mathcal L+\\htmlClass{s-tau}{\\tau}\\sum_t\\bigl(\\htmlClass{s-N}{N(t)}+\\htmlClass{s-R}{R(t)}\\bigr)",
-			"plain": "Add a penalty proportional to steps used plus the remainder.",
-			"symbols": ["tau", "N", "R"],
-			"inPaper": "Only the remainder carries gradients, since the step count is not smooth. Raising tau trades accuracy for speed."
+			"tex": "\\htmlClass{s-rho}{\\rho_t} = \\htmlClass{s-N}{N(t)} + \\htmlClass{s-R}{R(t)}, \\qquad \\mathcal{P}(X) = \\sum_{t=1}^{T} \\htmlClass{s-rho}{\\rho_t}",
+			"plain": "The ponder cost adds up, over the input steps, the update count plus the remainder.",
+			"symbols": ["rho", "N", "R"],
+			"inPaper": "Because R(t) lies between zero and one, the ponder cost is an upper bound on the total number of updates."
+		},
+		"loss": {
+			"number": 6,
+			"caption": "Loss with time penalty",
+			"tex": "\\hat{\\mathcal{L}} = \\mathcal{L} + \\htmlClass{s-tau}{\\tau}\\,\\mathcal{P}",
+			"plain": "The training loss is the task loss plus the time penalty times the ponder cost.",
+			"symbols": ["tau"],
+			"inPaper": "The paper says the network is quite sensitive to tau, and that there is no obvious way to pick it."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Fixed compute per step",
-			"paragraphs": [
-				"A standard {{rnn}} does one update per input, whatever the difficulty. Some problems need more thought and some less."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "A method that lets recurrent networks learn how much computation each input needs, using a halting unit and a time penalty.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents {{act|Adaptive Computation Time}}, a method that lets a recurrent network perform a variable number of state transitions and outputs for each input. The network learns how many steps to use. The authors show that it makes some tasks straightforward for RNNs, and that the learned computation can reveal structure in the data."
+				}
+			]
 		},
 		{
-			"id": "halt",
-			"title": "Learning when to stop",
-			"paragraphs": [
-				"At each input the net performs several internal updates, each with a {{halt|halting unit}}. It stops when the cumulative probability reaches one."
-			],
-			"equation": "N",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: thinking time for networks",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Most networks spend a fixed amount of computation per input, and the paper asks the network to choose its own amount.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors open with an everyday point: the time needed to pose a problem is unrelated to the thought needed to solve it. Most machine learning algorithms, however, cannot change how much computation they use for each input."
+				},
+				{
+					"type": "p",
+					"text": "For recurrent networks, the number of transformations depends on sequence length, and the experimenter still decides the amount of computation in advance. ACT lets the network decide, by 'pondering' each input for a learned number of steps."
+				},
+				{
+					"type": "p",
+					"text": "The approach is a {{sigmoid|sigmoid}} {{halt|halting unit}} whose activation gives the probability that computation continues. The halting distribution forms a {{mean|mean-field}} vector for both the output and the state, so training is smooth. The authors contrast this with {{stochastic|stochastic}} halting, which needs {{gradient|gradient}} estimates."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: a person reading a hard sentence slows down, and a person reading a simple one does not. ACT gives the network a dial for that slowdown and trains it with a cost for time."
+				}
+			]
 		},
 		{
-			"id": "output",
-			"title": "Averaging the steps",
-			"paragraphs": [
-				"Outputs and states are averaged using the halting weights, with the {{rem|remainder}} on the last step."
-			],
-			"equation": "out",
-			"callout": null
+			"id": "background",
+			"title": "Background: recurrent state",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "A recurrent network is defined by a state transition and an output map, applied at each input.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper starts from an ordinary recurrent network with input weights, a state transition, output weights and an output bias. Equation 1 gives the state update, and the output follows from the state."
+				},
+				{
+					"type": "eq",
+					"id": "state"
+				},
+				{
+					"type": "p",
+					"text": "The state is a fixed-size vector holding the full dynamic information of the network. For an {{lstm|LSTM}} it includes the memory cells. For a neural Turing machine it includes the controller and the memory contents."
+				}
+			]
 		},
 		{
-			"id": "cost",
-			"title": "Cost and results",
-			"paragraphs": [
-				"A {{cost}} discourages needless {{pond|pondering}}. On the {{parity}} task and on addition and sorting, networks spend more steps on harder cases.",
-				"On character-level text it ponders more at word boundaries, where surprise is high."
-			],
-			"equation": "cost",
-			"callout": null
+			"id": "halting",
+			"title": "Halting unit and the halting distribution",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "A sigmoid halting unit gives a probability of stopping, and the probabilities form a distribution over the updates at each input step.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "ACT allows the network to perform N(t) updates at input step t. An extra sigmoid halting unit is added to the state, as equation 2. Some columns of its weight matrix can be fixed to zero to restrict what it sees."
+				},
+				{
+					"type": "eq",
+					"id": "halt"
+				},
+				{
+					"type": "p",
+					"text": "The halting probabilities are the halting activations, except for the last update, which takes the {{remainder|remainder}}. The update count is the first point where the cumulative halting reaches one minus epsilon. Equation 3 gives both."
+				},
+				{
+					"type": "eq",
+					"id": "count"
+				},
+				{
+					"type": "p",
+					"text": "The paper sets epsilon to 0.01. Its purpose is to allow a single update when the first halting activation is already close to one. Without it, every input would need at least two updates. The probabilities sum to one and lie between zero and one, so they form a valid distribution."
+				},
+				{
+					"type": "example",
+					"title": "A three-step halt (ours, checked in code)",
+					"steps": [
+						"Take halting activations 0.3, 0.5 and 0.4. The cumulative sums are 0.3, 0.8 and 1.2, so the count N is 3 because 1.2 is at least 0.99.",
+						"The remainder is R = 1 − (0.3 + 0.5) = 0.2, so the probabilities are (0.3, 0.5, 0.2), which sum to one.",
+						"With states 1, 2 and 4, the mean-field state is 0.3 × 1 + 0.5 × 2 + 0.2 × 4 = 2.1.",
+						"If the first activation were 0.995, the count would be one, and the single probability would be the remainder, which is one."
+					]
+				}
+			]
+		},
+		{
+			"id": "mean-field",
+			"title": "Mean-field state and output",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "The paper forms the state and the output as probability-weighted averages, which avoids the noise of sampling.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper could sample one update according to the probabilities. It chooses instead to use the probabilities as weights, which gives mean-field updates for the state and output, as equation 4."
+				},
+				{
+					"type": "eq",
+					"id": "mean"
+				},
+				{
+					"type": "p",
+					"text": "The implicit assumption is that the states and outputs are roughly linear, so an interpolation between two states also interpolates the properties they encode. The authors give three reasons to believe this is fine, and they note that as training converges the probability mass tends to one update, which makes the network an ordinary {{rnn|RNN}} with a variable number of repeats."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The mean-field state is an approximation. If the intermediate states differ a lot, the average may not correspond to any real state the network could reach."
+				}
+			]
+		},
+		{
+			"id": "ponder-cost",
+			"title": "Limiting computation: the ponder cost",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "A ponder cost adds up the updates, and a time penalty trades it against the task loss.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Without a constraint the network would ponder each input for as long as possible, since waiting avoids errors. The paper defines the ponder sequence rho_t = N(t) + R(t), and the {{ponder|ponder cost}} is its sum over the input. Equation 5 gives both."
+				},
+				{
+					"type": "eq",
+					"id": "ponder"
+				},
+				{
+					"type": "p",
+					"text": "The total computation is not differentiable, but the ponder cost is an upper bound on it. The training loss becomes the task loss plus tau times the ponder cost, as equation 6. The {{tau|time penalty}} tau sets how much the network should value speed."
+				},
+				{
+					"type": "eq",
+					"id": "loss"
+				},
+				{
+					"type": "p",
+					"text": "The paper suggests two practical steps. The halting bias can start at a positive value to avoid very long sequences early on. A hard maximum M on the update count can also be imposed for memory and time. The experiments use M = 100 unless stated, and the learned counts end far below it."
+				}
+			]
+		},
+		{
+			"id": "gradients",
+			"title": "Error gradients",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "The ponder cost has jumps where the update count changes, so the paper treats the count as constant when taking gradients.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The ponder cost is discontinuous where N(t) changes. Away from those points it is continuous, because N(t) is constant and R(t) is linear in the probabilities. The paper ignores the jumps and treats N(t) as a constant, minimising R(t) everywhere."
+				},
+				{
+					"type": "p",
+					"text": "With this approximation, the gradient of the ponder cost with respect to each halting activation is zero at the last update and minus one at the others. Training then proceeds by backpropagation through time and gradient descent."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the halting units learn to stop once the output stops changing much. The gradient of the ponder cost pushes them to stop earlier, and the task loss pushes back when stopping too early hurts accuracy."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments: setup",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Four synthetic tasks and one character prediction task, with an LSTM in almost all cases and a grid search over the time penalty.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors test ACT on four synthetic tasks and one real-world character prediction task. Most experiments use an LSTM. The synthetic tasks report {{seqerr|sequence error rate}}, which counts a sequence as wrong if any output is wrong. The character task reports {{bpc|bits per character}}."
+				},
+				{
+					"type": "p",
+					"text": "Training used Adam with learning rate 1e-4, and {{hogwild|Hogwild}}! with 16 threads. The initial halting bias was 1, and the maximum M was 100 unless noted. The synthetic tasks ran for 1 million iterations, and the character task for 10,000. Early stopping was not used."
+				},
+				{
+					"type": "p",
+					"text": "For each task the authors ran a logarithmic grid search over tau, with 20 random networks per value. For the synthetic problems the grid covered values from i times 10 to the power minus j, with i from 1 to 10 and j from 1 to 4. The language model used a smaller range because it took many days."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The grid search is over many networks per tau, so the reported results summarise a sweep, not one run. Read the error bars in the figures before comparing single values."
+				}
+			]
+		},
+		{
+			"id": "parity-logic",
+			"title": "Parity and logic",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "On parity, ACT reduces error from about 40 percent to below 5 percent for suitable time penalties, and on logic it reaches near-zero error for tau at most 0.01.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{parity|Parity}} asks whether the number of ones among the nonzero entries is odd. The inputs are 64-element vectors with a random number, from 1 to 64, of entries set to one or minus one. The network is a simple RNN with 128 tanh units, which is a feedforward network when ACT is off. Without ACT the mean error is almost 40 percent, against 50 percent for guessing. For penalties of 0.03 and below the mean error is below 5 percent."
+				},
+				{
+					"type": "p",
+					"text": "The logic task takes a sequence of gates and asks for the final truth value, so the network must carry state across input steps. A single-layer LSTM with 128 cells reaches a minimum sequence error of about 0.2 without ACT. With tau at most 0.01, the error is virtually zero, and the lowest-penalty networks take about 5 to 6 updates per sequence, close to the number of gates."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper reports these as figures. Where this guide gives numbers, they come from the text, not from reading the bar charts, so compare against the paper's figures for exact values."
+				}
+			]
+		},
+		{
+			"id": "addition-sort",
+			"title": "Addition and sorting",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "On addition, ACT solves the task at every penalty tried, and ponder grows roughly linearly with the number of digits. On sort, ACT helps less and costs much more computation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The addition task gives 1 to 5 numbers, each a set of digits, and asks for the running sum. A single-layer LSTM with 512 cells perfectly solves the task with ACT at every tau in the grid. For the most efficient networks, the ponder time has a slope close to one per digit."
+				},
+				{
+					"type": "p",
+					"text": "The sort task presents numbers one at a time and asks for their sorted indices. ACT reduces error from about 12 percent to about 6 percent at the best tau, but the best networks use roughly nine times as much computation."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: a linear ponder time per digit matches the ordinary long-addition algorithm. The sort result shows that a cheap improvement in error can come at a large cost in computation."
+				}
+			]
+		},
+		{
+			"id": "wikipedia",
+			"title": "Wikipedia character prediction",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "On Wikipedia, ACT gives similar error with and without the penalty, but its learned pauses fall at word and clause boundaries.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The character task uses the Hutter prize Wikipedia data as raw bytes, including XML markup. The network is an LSTM with one layer of 1,500 cells and a 256-way softmax. Sequences of 500 bytes are drawn at random and the state is reset at each sequence start."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that error rates are fairly similar with and without ACT across tau values, and that the learning curves suggest ACT is somewhat more data efficient. The ponder per input is much lower here than in the synthetic tasks, so the gain from extra computation is slight."
+				},
+				{
+					"type": "p",
+					"text": "The interesting finding is where the network pauses. It pauses at spaces between words, and longer at boundary characters such as commas and full stops. It also does not add computation for unpredictable inputs such as ID numbers, which the authors say is what a useful signal should do."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The character-level bits-per-character numbers are in the paper's figures and are not reproduced here. The qualitative pause pattern is what the text describes."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limits the paper names",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The main limit is the sensitivity to the time penalty, and the paper names automatic adaptation of that trade-off as future work.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors say the network is quite sensitive to tau, and that the weight has to be hand-chosen. They suggest that if time and error could be compared directly, for example in money, a more principled value could be chosen. Adapting the trade-off automatically is named as important future work."
+				},
+				{
+					"type": "p",
+					"text": "The authors also suggest that ACT could help models with soft attention, by changing how many glances or internal operations they perform at each step."
+				}
+			]
+		},
+		{
+			"id": "linearity",
+			"title": "Why the mean-field average is reasonable",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "The paper gives three reasons to believe the approximately linear assumption behind the mean-field state is not too damaging.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The mean-field state assumes that a weighted average of intermediate states is a state the network can use. The paper argues this is reasonable for three reasons. First, high-dimensional representations in neural networks tend to behave linearly, and they stay consistent under addition and subtraction, as earlier word-embedding work showed."
+				},
+				{
+					"type": "p",
+					"text": "Second, networks have been trained successfully under many adversarial regularisers, including sparse internal states, randomly masked units and randomly perturbed weights. The authors believe a mild constraint toward approximately linear representations is therefore a small cost."
+				},
+				{
+					"type": "p",
+					"text": "Third, as training converges, the probability mass of both mean-field and stochastic latent variables tends to concentrate on a single value. Then the mean-field state is the same as one update, and the network becomes an ordinary RNN whose inputs are repeated a variable but deterministic number of times. The linearity assumption then stops mattering."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the third argument is the reassuring one. The approximation is strongest early in training, when the halting probabilities are still spread out, and it fades as the halting decisions become sharp."
+				}
+			]
+		},
+		{
+			"id": "stochastic-alt",
+			"title": "Alternative: a stochastic halting distribution",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "The paper's footnote describes a different halting distribution for a stochastic version, in which each halting activation is the probability of stopping at that step.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes in a footnote that a stochastic ACT network would more naturally treat each activation h^n as the probability of halting at step n. The halting distribution would then be the activation times the product of the earlier non-halting probabilities."
+				},
+				{
+					"type": "p",
+					"text": "The paper does not use this for its main experiments. It keeps the mean-field form, which avoids the noisy gradient estimates that sampling would need. The authors cite earlier work on scene understanding with recurrent networks as an example of the stochastic alternative."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The footnote's distribution is a different object from the one in equation 3. Do not mix the two when you implement the method."
+				}
+			]
+		},
+		{
+			"id": "logic-tables",
+			"title": "The logic task's gate tables",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "The logic task uses ten two-input truth tables, and four of them, AND, NAND, OR and XOR, are checked here against their definitions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In the logic task, each gate in the input selects one of ten truth tables over two bits P and Q. The paper's table lists the tables in columns. The four below are reproduced from the paper's table and checked against the usual definitions in the script."
+				},
+				{
+					"type": "table",
+					"caption": "Truth values for P and Q over (T,T), (T,F), (F,T), (F,F) (from the paper)",
+					"head": ["Gate", "TT", "TF", "FT", "FF"],
+					"rows": [
+						["AND", "T", "F", "F", "F"],
+						["NAND", "F", "T", "T", "T"],
+						["OR", "T", "T", "T", "F"],
+						["XOR", "F", "T", "T", "F"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The network must compute the chain of gates in each input and carry the result into the next vector. The paper's training target is the result of applying each gate in turn, so a wrong gate early in the chain changes everything after it."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Write the four truth tables by hand before reading the logic experiment. The paper's chain rule is just applying each table to the previous result."
+				}
+			]
+		},
+		{
+			"id": "ponder-arith",
+			"title": "Ponder cost and the time penalty in numbers (ours)",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "A worked total loss shows how the time penalty trades the ponder cost against the task loss.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The total loss adds the time penalty times the ponder cost to the task loss. The numbers below are ours, to show the scale of each term."
+				},
+				{
+					"type": "example",
+					"title": "Total loss for one input (ours, checked in code)",
+					"steps": [
+						"Take a task loss of 0.5, a ponder cost of 3.2, and a time penalty of 0.01.",
+						"The penalty term is 0.01 times 3.2, which is 0.032, and the total loss is 0.532.",
+						"Raising the penalty to 0.1 would make the same ponder cost add 0.32, which is ten times as much pressure to stop early."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says the right tau is hard to choose and the network is sensitive to it. This small example shows the arithmetic, not the value to use."
+				}
+			]
+		},
+		{
+			"id": "iterations",
+			"title": "What an iteration means in the paper's budgets",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "The paper counts iterations per thread, so the total number of weight updates is about 16 times the iteration count it reports.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The synthetic tasks were trained for 1 million iterations, and the character task for 10,000. The paper defines an iteration as one weight update on a single thread. With 16 asynchronous threads, the total number of weight updates is therefore about 16 times the iteration count."
+				},
+				{
+					"type": "p",
+					"text": "The paper also states that early stopping was not used in any experiment. The synthetic data is generated online, so cross-validation was not needed, and the character dataset was large enough that the network did not overfit."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "When you compare an {{budget|iteration budget}} with other papers, convert to total weight updates first. A reported iteration count alone can hide a factor of 16."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one input, many updates",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The ACT forward pass for one input step, from state updates to the averaged output.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Run the state transition, then the halting unit, to get h for this update (equations 1 and 2).",
+						"Keep updating until the cumulative halting reaches one minus epsilon, and take the remainder for the last update (equation 3).",
+						"Form the state and output as probability-weighted averages (equation 4).",
+						"Add the ponder cost and the time penalty to the loss, then train with backpropagation through time (equations 5 and 6)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Work through the three-step halt example by hand first. Once the cumulative sum and the remainder make sense, the rest of the method is bookkeeping."
+				}
+			]
 		}
 	]
 }

@@ -1,168 +1,854 @@
 {
-	"readMinutes": 15,
+	"readMinutes": 26,
 	"level": "Intermediate",
-	"summary": "Dropout works for LSTM language models if it is applied only to the non-recurrent connections.",
-	"problem": "Dropout on recurrent links destroys memory, so LSTMs overfit.",
-	"idea": "Mask only the vertical, layer-to-layer connections.",
-	"result": "Large regularized LSTMs set new language-modelling and translation scores.",
+	"summary": "The paper shows where dropout can go in an LSTM, which is only on the non-recurrent connections, and that this one change cuts overfitting across language modelling, speech, translation and captioning.",
+	"problem": "Dropout worked well for feedforward networks but hurt recurrent networks, so large LSTMs overfit and people used small ones instead.",
+	"idea": "Apply dropout only to the connections that go up through the layers, and never to the recurrent connections that carry memory from one time step to the next.",
+	"result": "On the Penn Tree Bank, a large regularised LSTM reaches a test perplexity of 78.4, down from 114.5 for a non-regularised LSTM of the best size found.",
 	"prerequisites": [
 		{
-			"id": "lstm",
-			"title": "LSTM cells",
-			"revision": "A gated recurrent unit with a memory cell that can carry information across many steps. Gates decide what to write, keep and output."
+			"id": "rnn",
+			"title": "Recurrent neural network",
+			"revision": "An RNN reads a sequence one step at a time. It keeps a hidden state that carries information from earlier steps to later ones.",
+			"context": null,
+			"sectionId": "lstm-units"
 		},
 		{
-			"id": "lm",
-			"title": "Language modelling",
-			"revision": "Predict the next word given the words so far. Quality is measured by perplexity."
+			"id": "overfit",
+			"title": "Overfitting",
+			"revision": "A model overfits when it learns the noise in its training data and does worse on new data. Large models with many weights are the most prone to it.",
+			"context": null,
+			"sectionId": "introduction"
 		},
 		{
 			"id": "dropout",
 			"title": "Dropout",
-			"revision": "Randomly zero units during training so the network cannot rely on any one of them."
+			"revision": "Dropout sets a random share of activations to zero on each training pass. This stops the network from depending on any single unit.",
+			"context": null,
+			"sectionId": "dropout-regularization"
 		},
 		{
-			"id": "bptt",
-			"title": "Backprop through time",
-			"revision": "Unroll the recurrent net over time steps and backpropagate through the unrolled copy."
+			"id": "perplexity",
+			"title": "Perplexity",
+			"revision": "Perplexity is the exponential of the average loss per word. A lower perplexity means the model is less surprised by the real text.",
+			"context": null,
+			"sectionId": "language-modeling"
+		},
+		{
+			"id": "gradclip",
+			"title": "Gradient clipping",
+			"revision": "Training updates weights using gradients, and a very large gradient can ruin a model in one step. Clipping shrinks the gradient when its length passes a limit.",
+			"context": null,
+			"sectionId": "language-modeling"
 		}
 	],
 	"glossary": {
-		"overfit": {
-			"term": "Overfitting",
-			"abbr": null,
-			"definition": "Doing well on training data but badly on new data because the model memorised it.",
-			"why": null
+		"rnn": {
+			"term": "Recurrent neural network",
+			"abbr": "RNN",
+			"definition": "A network that reads a sequence one step at a time and keeps a hidden state that carries information forward from step to step.",
+			"why": "Every model in the paper is an RNN of this kind."
 		},
 		"lstm": {
-			"term": "LSTM",
-			"abbr": "Long Short-Term Memory",
-			"definition": "A recurrent unit with gates and a memory cell that can keep information for many steps.",
-			"why": "The network being regularized."
+			"term": "Long short-term memory",
+			"abbr": "LSTM",
+			"definition": "A recurrent unit with a memory cell and gates that decide what to write, keep and read. It can hold information for many steps.",
+			"why": "The unit the whole paper is built on."
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "During training, randomly set a fraction of activations to zero, so the network cannot depend on any single unit.",
+			"why": "The technique the paper learns to apply correctly to LSTMs."
+		},
+		"overfitting": {
+			"term": "Overfitting",
+			"abbr": null,
+			"definition": "When a model learns the quirks of its training data and does worse on new data.",
+			"why": "The problem the paper is trying to reduce."
 		},
 		"recurrent": {
 			"term": "Recurrent connection",
 			"abbr": null,
 			"definition": "A link that carries a unit's state from one time step to the next.",
-			"why": "Where dropout must not be applied."
+			"why": "The paper's key rule: dropout must not touch these links."
 		},
-		"dropout": {
-			"term": "Dropout",
+		"hidden_state": {
+			"term": "Hidden state",
 			"abbr": null,
-			"definition": "Randomly zeroing units during training so units cannot depend on specific partners.",
-			"why": null
+			"definition": "The vector an RNN keeps between steps, summarising what it has read so far.",
+			"why": "The state h that moves through time in every equation."
+		},
+		"memory_cell": {
+			"term": "Memory cell",
+			"abbr": null,
+			"definition": "The part of an LSTM that stores long-term information and is updated by the gates.",
+			"why": "Written as c in the paper's equations."
+		},
+		"gate": {
+			"term": "Gate",
+			"abbr": null,
+			"definition": "A set of numbers between 0 and 1 that scales how much of a signal passes through.",
+			"why": "The LSTM has input, forget and output gates, plus an input modulation gate."
+		},
+		"sigmoid": {
+			"term": "Logistic sigmoid",
+			"abbr": "sigm",
+			"definition": "A function that squashes any real number into the range 0 to 1.",
+			"why": "Used for the three LSTM gates."
+		},
+		"ptb": {
+			"term": "Penn Tree Bank",
+			"abbr": "PTB",
+			"definition": "A standard, small English text corpus with a vocabulary of 10,000 words, used for language modelling tests.",
+			"why": "The main language modelling benchmark in the paper."
 		},
 		"perplexity": {
 			"term": "Perplexity",
 			"abbr": null,
-			"definition": "How surprised a language model is by held-out text. Lower is better.",
-			"why": "The score used to compare models."
+			"definition": "The exponential of the average loss per word. A perplexity of k is like guessing among k equally likely words. Lower is better.",
+			"why": "The score the language modelling results are reported in."
 		},
-		"ptb": {
-			"term": "Penn Treebank",
+		"minibatch": {
+			"term": "Minibatch",
 			"abbr": null,
-			"definition": "A standard corpus of news text used to benchmark language models.",
-			"why": null
+			"definition": "A small group of training examples whose gradients are averaged into one update.",
+			"why": "The paper uses minibatches of 20 sequences."
 		},
-		"bern": {
-			"term": "Bernoulli mask",
+		"epoch": {
+			"term": "Epoch",
 			"abbr": null,
-			"definition": "A vector of random 0s and 1s, one per unit, used to keep or drop units.",
-			"why": null
+			"definition": "One full pass through the training data.",
+			"why": "Training runs last 13 to 55 epochs in the paper."
+		},
+		"learning_rate": {
+			"term": "Learning rate",
+			"abbr": null,
+			"definition": "How large a step each weight update takes.",
+			"why": "The paper starts at 1 and then lowers it on a schedule."
+		},
+		"grad_clip": {
+			"term": "Gradient norm clipping",
+			"abbr": null,
+			"definition": "Shrinking the gradient whenever its length is above a limit, so one update cannot be too large.",
+			"why": "The paper clips the norm at 5 for medium models and 10 for large models."
 		},
 		"bptt": {
-			"term": "BPTT",
-			"abbr": "Backpropagation Through Time",
-			"definition": "Unroll a recurrent net over several steps and backpropagate through the unrolled copy.",
-			"why": null
+			"term": "Backpropagation through time",
+			"abbr": "BPTT",
+			"definition": "Training an RNN by unrolling it over several steps and sending gradients back through those steps.",
+			"why": "The paper trains on sequences unrolled for a fixed number of steps; the word itself is not used in the paper."
 		},
-		"hidden": {
-			"term": "Hidden state",
+		"ensemble": {
+			"term": "Ensemble",
 			"abbr": null,
-			"definition": "The vector a recurrent layer passes on to the next step and to the next layer.",
-			"why": null
+			"definition": "Several separately trained models whose predictions are averaged.",
+			"why": "The paper shows that averaging many regularised models gives the best scores."
+		},
+		"bleu": {
+			"term": "BLEU score",
+			"abbr": "Bilingual Evaluation Understudy",
+			"definition": "A translation score that counts how many word sequences a machine translation shares with human references. Higher is better.",
+			"why": "The score used for the translation and caption results."
+		},
+		"beam_search": {
+			"term": "Beam search",
+			"abbr": null,
+			"definition": "Keeping the few best partial outputs at each step instead of only the single best one.",
+			"why": "Used to pick translations with a beam of size 12."
+		},
+		"frame_accuracy": {
+			"term": "Frame accuracy",
+			"abbr": null,
+			"definition": "The share of frames, short slices of audio, whose predicted phonetic state is correct.",
+			"why": "The speech metric the paper reports instead of word error rate."
+		},
+		"nats": {
+			"term": "Nats",
+			"abbr": null,
+			"definition": "The unit of information used when logarithms are natural (base e). One nat is about 1.44 bits.",
+			"why": "Losses in the paper are measured in nats."
 		}
 	},
 	"symbols": {
-		"d": {
-			"name": "Dropout operator",
-			"tex": "D",
-			"meaning": "Randomly zeroes entries of its input and leaves the rest.",
-			"shape": "same as its input",
-			"analogy": "Covering some voices with a hand."
-		},
 		"h": {
-			"name": "Hidden state below",
-			"tex": "h_t^{l-1}",
-			"meaning": "Output of the layer beneath at time t.",
-			"shape": "vector",
-			"analogy": "The message coming up from below."
+			"name": "h: hidden state",
+			"tex": "h",
+			"meaning": "The hidden state of layer l at time step t.",
+			"shape": "vector, n",
+			"analogy": "The note an RNN keeps about what it has seen so far."
 		},
-		"hp": {
-			"name": "Previous state",
-			"tex": "h_{t-1}^{l}",
-			"meaning": "This layer's own state from the previous step.",
-			"shape": "vector",
-			"analogy": "Memory handed from yesterday."
+		"c": {
+			"name": "c: memory cell",
+			"tex": "c",
+			"meaning": "The long-term memory of an LSTM layer.",
+			"shape": "vector, n",
+			"analogy": "A notebook that can keep facts for many steps."
 		},
-		"T": {
-			"name": "Affine map",
-			"tex": "T_{n,m}",
-			"meaning": "A learned linear map plus bias taking n inputs to m outputs.",
-			"shape": "matrix n by m",
-			"analogy": "The wiring of a layer."
+		"ig": {
+			"name": "i: input gate",
+			"tex": "i",
+			"meaning": "How much of the new candidate is written into the cell.",
+			"shape": "vector, n, values 0 to 1",
+			"analogy": "A valve for new information."
+		},
+		"fg": {
+			"name": "f: forget gate",
+			"tex": "f",
+			"meaning": "How much of the old cell is kept.",
+			"shape": "vector, n, values 0 to 1",
+			"analogy": "A valve that decides what to erase."
+		},
+		"og": {
+			"name": "o: output gate",
+			"tex": "o",
+			"meaning": "How much of the cell is shown as the hidden state.",
+			"shape": "vector, n, values 0 to 1",
+			"analogy": "A valve that decides what to reveal."
+		},
+		"gm": {
+			"name": "g: input modulation",
+			"tex": "g",
+			"meaning": "The candidate content to be written, between minus 1 and 1.",
+			"shape": "vector, n",
+			"analogy": "The new material before the valve."
+		},
+		"act": {
+			"name": "f: activation",
+			"tex": "f",
+			"meaning": "The nonlinear function used in a classical RNN, either sigmoid or tanh.",
+			"shape": "function",
+			"analogy": "The squash applied after the sum."
+		},
+		"Tn": {
+			"name": "T: affine transform",
+			"tex": "T",
+			"meaning": "A learned linear map followed by a bias, written T(x) = Wx + b.",
+			"shape": "matrix and bias",
+			"analogy": "A learned rule that mixes inputs."
+		},
+		"Dd": {
+			"name": "D: dropout operator",
+			"tex": "\\mathbf{D}",
+			"meaning": "Sets a random subset of its input to zero during training.",
+			"shape": "operator",
+			"analogy": "A coin toss for each unit."
 		}
 	},
 	"equations": {
-		"lstm": {
+		"rnn": {
 			"number": 1,
-			"caption": "Dropout on LSTM input",
-			"tex": "\\begin{pmatrix}i\\\\f\\\\o\\\\g\\end{pmatrix}=\\begin{pmatrix}\\mathrm{sigm}\\\\\\mathrm{sigm}\\\\\\mathrm{sigm}\\\\\\tanh\\end{pmatrix}\\htmlClass{s-T}{T_{2n,4n}}\\begin{pmatrix}\\htmlClass{s-d}{D}(\\htmlClass{s-h}{h_t^{l-1}})\\\\\\htmlClass{s-hp}{h_{t-1}^{l}}\\end{pmatrix}",
-			"plain": "The gates see a masked copy of the layer below but an untouched copy of the layer's own previous state.",
-			"symbols": ["d", "h", "hp", "T"],
-			"inPaper": "This is the paper's key change. The mask sits on the input coming from the layer beneath, while the previous state passes through clean. Memory can then survive many steps and still get regularized."
+			"caption": "Classical RNN transition",
+			"tex": "\\htmlClass{s-h}{h}^{l}_{t} = \\htmlClass{s-act}{f}\\big(\\htmlClass{s-Tn}{T}_{n,n}\\,\\htmlClass{s-h}{h}^{l-1}_{t} + \\htmlClass{s-Tn}{T}_{n,n}\\,\\htmlClass{s-h}{h}^{l}_{t-1}\\big)",
+			"plain": "The new state of a layer comes from the layer below at this step and the same layer at the previous step.",
+			"symbols": ["h", "act", "Tn"],
+			"inPaper": "The paper's starting point. Classical RNNs use a single squashing function, sigmoid or tanh, over two affine maps. The paper uses this form only to explain what an LSTM replaces."
+		},
+		"gates": {
+			"number": 2,
+			"caption": "LSTM gate computation",
+			"tex": "\\begin{pmatrix}\\htmlClass{s-ig}{i}\\\\\\htmlClass{s-fg}{f}\\\\\\htmlClass{s-og}{o}\\\\\\htmlClass{s-gm}{g}\\end{pmatrix} = \\begin{pmatrix}\\mathrm{sigm}\\\\\\mathrm{sigm}\\\\\\mathrm{sigm}\\\\\\tanh\\end{pmatrix} \\htmlClass{s-Tn}{T}_{2n,4n}\\begin{pmatrix}\\htmlClass{s-h}{h}^{l-1}_{t}\\\\\\htmlClass{s-h}{h}^{l}_{t-1}\\end{pmatrix}",
+			"plain": "Three gates are squashed to values between 0 and 1, and one candidate is squashed to values between minus 1 and 1, all from the same input vector.",
+			"symbols": ["ig", "fg", "og", "gm", "Tn", "h"],
+			"inPaper": "The LSTM computes four pieces from one large affine map of the layer below and the previous hidden state. The paper uses the same LSTM as Graves (2013); it notes small differences from another paper's diagram in its figure caption."
+		},
+		"cell": {
+			"number": 3,
+			"caption": "Memory cell update",
+			"tex": "\\htmlClass{s-c}{c}^{l}_{t} = \\htmlClass{s-fg}{f} \\odot \\htmlClass{s-c}{c}^{l}_{t-1} + \\htmlClass{s-ig}{i} \\odot \\htmlClass{s-gm}{g}",
+			"plain": "The new memory is the kept part of the old memory plus the written part of the new candidate.",
+			"symbols": ["c", "fg", "ig", "gm"],
+			"inPaper": "This additive update is what lets the memory survive many steps. The forget gate can be close to 1, so old content passes through almost unchanged."
+		},
+		"hout": {
+			"number": 4,
+			"caption": "Hidden state from the memory cell",
+			"tex": "\\htmlClass{s-h}{h}^{l}_{t} = \\htmlClass{s-og}{o} \\odot \\tanh\\big(\\htmlClass{s-c}{c}^{l}_{t}\\big)",
+			"plain": "The hidden state is the memory, squashed and then scaled by the output gate.",
+			"symbols": ["h", "og", "c"],
+			"inPaper": "The output gate decides what part of the memory is visible to the next layer and the next time step. This is the state that the paper's dropout is applied to in the next equation."
+		},
+		"dropout": {
+			"number": 5,
+			"caption": "LSTM with dropout on non-recurrent connections only",
+			"tex": "\\begin{pmatrix}\\htmlClass{s-ig}{i}\\\\\\htmlClass{s-fg}{f}\\\\\\htmlClass{s-og}{o}\\\\\\htmlClass{s-gm}{g}\\end{pmatrix} = \\begin{pmatrix}\\mathrm{sigm}\\\\\\mathrm{sigm}\\\\\\mathrm{sigm}\\\\\\tanh\\end{pmatrix} \\htmlClass{s-Tn}{T}_{2n,4n}\\begin{pmatrix}\\htmlClass{s-Dd}{\\mathbf{D}}(\\htmlClass{s-h}{h}^{l-1}_{t})\\\\\\htmlClass{s-h}{h}^{l}_{t-1}\\end{pmatrix}",
+			"plain": "The same gates as before, except that the input from the layer below is passed through dropout while the recurrent input is not.",
+			"symbols": ["ig", "fg", "og", "gm", "Tn", "Dd", "h"],
+			"inPaper": "This is the paper's whole method in one line. Dropout touches only h of the layer below. The recurrent input h of the previous step is left alone, so the memory is never corrupted through time."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Why dropout failed on RNNs",
-			"paragraphs": [
-				"Dropout was known to curb {{overfit|overfitting}} in feedforward nets, yet it gave poor results on recurrent nets, so large networks for sequences were hard to use.",
-				"Applying it naively to {{recurrent|recurrent connections}} injects noise at every step, which compounds and erases what the network is trying to remember."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Dropout helps LSTMs only if it is applied in the right places. The paper shows which places those are and reports gains on four tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{rnn|Recurrent networks}} with {{lstm|LSTM units}} are strong models for sequences, but they are easy to {{overfitting|overfit}}. The most successful regulariser for feedforward networks, {{dropout|dropout}}, did not work well with them before this paper."
+				},
+				{
+					"type": "p",
+					"text": "The authors make three claims:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"There is a correct way to apply dropout to LSTMs: only to the connections that go up through the layers, and not to the connections that carry state from one time step to the next.",
+						"The method substantially reduces overfitting on language modelling, speech recognition, image caption generation and machine translation.",
+						"The method is simple enough to add to any LSTM, and the authors expect it to help other recurrent architectures too."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading in one sentence: the memory should be protected, and only the signal moving between layers should be shaken up."
+				}
+			]
 		},
 		{
-			"id": "idea",
-			"title": "Skip the recurrent links",
-			"paragraphs": [
-				"The authors apply {{dropout}} only to connections that go up between layers and to the final output. A unit's own state flows forward in time untouched.",
-				"So a piece of information is corrupted by the mask only $L+1$ times, where $L$ is the number of layers, however long it travels through time."
-			],
-			"equation": "lstm",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: why dropout failed on RNNs",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "RNNs are the workhorse of sequence tasks, but large ones overfit. Dropout was the known cure, and it did not work for them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper opens with the importance of recurrent networks. They reach top results on language modelling, speech recognition and machine translation. Good regularisation is essential for any successful neural model, yet dropout, the strongest method for feedforward networks, was known to do poorly with RNNs."
+				},
+				{
+					"type": "p",
+					"text": "Because large RNNs tend to {{overfitting|overfit}}, practitioners often used models that were smaller than they could be. The authors note that existing regularisation methods gave only small gains for RNNs."
+				},
+				{
+					"type": "p",
+					"text": "The argument is that the {{recurrent|recurrence}} amplifies noise. If dropout is applied to the state that is fed back into the next step, the noise builds up over time and hurts learning. The paper's answer is to apply dropout only to the connections that do not recur."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's claim that noise is amplified by the recurrence is the authors' explanation, offered as the reason earlier work saw poor results. The paper does not test that explanation in isolation."
+				},
+				{
+					"type": "p",
+					"text": "The paper considers three kinds of task: language modelling, speech recognition and machine translation. The introduction also points to image caption generation, which is covered in the experiments."
+				}
+			]
 		},
 		{
-			"id": "setup",
-			"title": "Models and data",
-			"paragraphs": [
-				"They train {{lstm}} language models with 2 layers on {{ptb}}, in medium (650 units) and large (1500 units) sizes, with dropout rates tuned to size. Other tasks include speech recognition, translation and image captioning.",
-				"Each step unrolls the net for 35 words and runs {{bptt}} on that chunk."
-			],
-			"equation": null,
-			"callout": null
+			"id": "related-work",
+			"title": "Related work: earlier dropout for RNNs",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Earlier work on dropout in recurrent networks was thin. One approach used a noiseless approximation, and an independent group had found the same method at the same time.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes that dropout has been extended in many ways for feedforward networks, but there was little work on RNNs. The only paper on the topic that the authors cite used marginalised dropout, a deterministic approximation to ordinary dropout."
+				},
+				{
+					"type": "p",
+					"text": "That earlier paper argued that conventional dropout does not work well with RNNs, because the recurrence amplifies noise and this hurts learning. The present paper says the problem can be fixed by applying dropout to a chosen subset of connections."
+				},
+				{
+					"type": "p",
+					"text": "The authors also state that another group had developed the same RNN regularisation method, applied it to handwriting recognition, at the same time. The authors say they rediscovered the method and showed strong results over a wider set of problems."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The paper's contribution is therefore not the idea of the mask itself. It is the choice of where to put the mask, shown across four different tasks."
+				},
+				{
+					"type": "p",
+					"text": "The related work also lists many LSTM variants that help with long-term dependencies. The paper argues that its way of applying dropout is likely to work with other RNN architectures, not just this one."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "What happened",
-			"paragraphs": [
-				"Without dropout bigger models overfit. With it, the large model reached a test {{perplexity}} of about 78, versus about 115 for a non-regularized model.",
-				"Gains also appeared in speech recognition, machine translation and caption generation."
-			],
-			"equation": null,
-			"callout": "Do not mask the hidden state you pass to the next time step."
+			"id": "regularizing-lstm",
+			"title": "Regularising RNNs with LSTM cells",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Here the LSTM is written out in full, and then the single change that makes dropout work is introduced.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The section first describes the deep LSTM, then shows how to regularise it, and finally explains why the scheme works. The notation is that subscripts are time steps and superscripts are layers. All states have $n$ dimensions, and $L$ is the number of layers."
+				},
+				{
+					"type": "p",
+					"text": "Let $h^{l}_{t}$ be the {{hidden_state|hidden state}} in layer $l$ at time step $t$. The paper uses $T_{n,m}$ for an affine transform, which is a learned matrix plus a bias. The input word vector at a step is written as the layer-zero state, $h^{0}_{t}$. The final layer $h^{L}_{t}$ is used to predict the output $y_t$."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says the input word vector is h^0 at timestep k, but the rest of the section uses t for time. The k is a typo for t; the equations below use t."
+				}
+			]
+		},
+		{
+			"id": "lstm-units",
+			"title": "Long short-term memory units",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "A classical RNN squashes one sum. An LSTM adds a memory cell and three gates, so it can hold information over many steps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In a classical RNN the state is a single squashed sum of two affine maps, one from the layer below and one from the previous step. The paper names the squash $f$, which is either sigmoid or tanh."
+				},
+				{
+					"type": "eq",
+					"id": "rnn"
+				},
+				{
+					"type": "p",
+					"text": "The LSTM has a more complicated transition that lets it store information for a long time. The long-term memory is a vector of {{memory_cell|memory cells}}, $c^{l}_{t}$. An LSTM can overwrite its memory, read it, or keep it for the next step."
+				},
+				{
+					"type": "p",
+					"text": "Equation 2 gives the four pieces that the LSTM computes from one affine map of the layer below and the previous hidden state. Three of them are {{gate|gates}}, squashed by the {{sigmoid|sigmoid}}. The fourth is a candidate, squashed by tanh."
+				},
+				{
+					"type": "eq",
+					"id": "gates"
+				},
+				{
+					"type": "p",
+					"text": "The memory is then updated by keeping part of the old memory and writing part of the candidate. Equation 3 is the additive update. The paper's figure shows the same wiring as a picture of a cell with three gates."
+				},
+				{
+					"type": "eq",
+					"id": "cell"
+				},
+				{
+					"type": "p",
+					"text": "Finally the hidden state is the memory, squashed by tanh and scaled by the output gate."
+				},
+				{
+					"type": "eq",
+					"id": "hout"
+				},
+				{
+					"type": "example",
+					"title": "One memory cell by hand",
+					"steps": [
+						"Take one unit with old memory c = 0.8, forget gate f = 0.9, input gate i = 0.5 and candidate g = 0.4. These numbers are ours, for illustration only.",
+						"Equation 3 gives c_new = 0.9 × 0.8 + 0.5 × 0.4 = 0.72 + 0.20 = 0.92.",
+						"If the forget gate had been 0.1 instead, the memory would be 0.1 × 0.8 + 0.2 = 0.28. The forget gate alone decides how much of the past survives."
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (paper): a graphical representation of the LSTM memory cell",
+					"text": "The caption says the figure shows the memory cell used in this paper and that it differs slightly from a diagram in a previous paper. The figure has the cell, the forget, input, output and input modulation gates, and the inputs from the layer below and from the previous step."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Gradients flow through the memory update mostly by multiplication with the forget gate. A forget gate near 1 keeps the gradient alive over many steps, which is why the LSTM is easier to train on long sequences than a classical RNN."
+				}
+			]
+		},
+		{
+			"id": "dropout-regularization",
+			"title": "Regularisation with dropout",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "The paper's one change: apply dropout to the input from the layer below, and leave the recurrent connection clean.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The main contribution is a recipe for applying dropout to LSTMs that reduces overfitting. The dropout operator $\\mathbf{D}$ sets a random subset of its input to zero. The paper applies it only to the non-recurrent connections, which are the arrows that go up from one layer to the next."
+				},
+				{
+					"type": "eq",
+					"id": "dropout"
+				},
+				{
+					"type": "p",
+					"text": "The idea is that dropout corrupts the information carried by the units. This forces them to compute their values more robustly. The paper does not want to erase all information, and it is especially important that units remember events that happened many steps in the past."
+				},
+				{
+					"type": "p",
+					"text": "The paper's figure marks which connections have dropout (dashed arrows) and which do not (solid lines). The recurrent connections in time are left solid."
+				},
+				{
+					"type": "p",
+					"text": "The argument about information flow is the core of the method. Information from an event at step t minus 2 can reach a prediction at step t plus 2. It passes through the layers, and at each layer it meets dropout once. The authors count that the information is corrupted exactly L + 1 times, and this number does not depend on how many time steps the information crosses."
+				},
+				{
+					"type": "example",
+					"title": "How much noise does a path see?",
+					"steps": [
+						"With L = 2 layers, a path through time meets dropout L + 1 = 3 times, however many steps it spans. This is the count from the paper's text.",
+						"Our illustration: if each dropout keeps a unit with probability 0.5, a unit whose information passes all 3 dropouts survives with probability 0.5 × 0.5 × 0.5 = 0.125. This is ours, not in the paper.",
+						"The key point is that the count stays at three for a path of any length. With standard dropout on the recurrent link, the count would grow with the number of steps."
+					]
+				},
+				{
+					"type": "p",
+					"text": "A useful way to picture the method is to follow one piece of information through the network. The paper's example is an event at step t minus 2 that matters for the prediction at step t plus 2. Along that path the information crosses the layers and the time steps, but only the layer-to-layer arrows are shaken by dropout."
+				},
+				{
+					"type": "p",
+					"text": "Nothing in the method changes the LSTM's equations for the memory. The memory update is the same additive rule as before, so the memory can still be kept for many steps. Dropout only changes the input that the gates see, which is the part of the network that learns from the layer below."
+				},
+				{
+					"type": "p",
+					"text": "Standard dropout would also perturb the recurrent connections. The paper says this makes it hard for the LSTM to learn to store information for long periods. By skipping the recurrent links, the LSTM keeps its memory and still gets the regularisation."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's equation only puts the dropout operator on the input from the layer below. The text says the recurrent inputs are not dropped out, so a reader who adds dropout to h of the previous step would be implementing a different method."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "This is exercise 2 in the track, nonrecurrent-dropout. It implements the inverted dropout applied to one non-recurrent activation, with the mask supplied by the caller."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments: four tasks",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The paper tests the method on language modelling, speech recognition, translation and captioning, using the same recipe with different sizes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents results in four domains. The first is language modelling on the {{ptb|Penn Tree Bank}}. The other three are speech recognition, machine translation and image caption generation. Each section below gives the setup, the results table and the main reading."
+				}
+			]
+		},
+		{
+			"id": "language-modeling",
+			"title": "Language modelling on the Penn Tree Bank",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "A large regularised LSTM drops test perplexity from 114.5 to 78.4, and averaging many models pushes it lower still.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The main test is word-level prediction on the {{ptb|Penn Tree Bank}}. The corpus has 929 thousand training words, 73 thousand validation words and 82 thousand test words, with a vocabulary of 10 thousand words. The authors downloaded it from a public page."
+				},
+				{
+					"type": "p",
+					"text": "Two regularised sizes are trained, called medium and large. Both have two layers. Each is {{bptt|unrolled}} for a fixed number of steps, and the final hidden states of one minibatch become the starting states of the next, so successive minibatches traverse the data in order. The {{minibatch|minibatch}} size is 20."
+				},
+				{
+					"type": "p",
+					"text": "The medium LSTM has 650 units per layer, uniform initial weights in the range minus 0.05 to 0.05, and 50 percent dropout on the non-recurrent connections. It is trained for 39 {{epoch|epochs}} at {{learning_rate|learning rate}} 1. After 6 epochs the rate is divided by 1.2 after each epoch. The norm of the gradient, normalised by minibatch size, is {{grad_clip|clipped}} at 5."
+				},
+				{
+					"type": "p",
+					"text": "The large LSTM has 1500 units per layer, initial weights in the range minus 0.04 to 0.04, and 65 percent dropout. It is trained for 55 epochs at learning rate 1. After 14 epochs the rate is divided by 1.15 after each epoch, and the gradient norm is clipped at 10."
+				},
+				{
+					"type": "p",
+					"text": "For a fair comparison, the authors trained a non-regularised network and tuned it on the validation set. Their best non-regularised LSTM has two layers of 200 units, initial weights in the range minus 0.1 to 0.1, and is unrolled for 20 steps. It is trained for 13 epochs in total, with the rate halved after each epoch from the fifth on."
+				},
+				{
+					"type": "example",
+					"title": "The learning-rate schedule, counted by hand",
+					"steps": [
+						"Medium model: the rate starts at 1 for 6 epochs, then is divided by 1.2 at each of epochs 7 to 39, which is 33 divisions. Our arithmetic gives 1 / 1.2^33, about 0.0024.",
+						"Large model: the rate starts at 1 for 14 epochs, then is divided by 1.15 at each of epochs 15 to 55, which is 41 divisions. Our arithmetic gives 1 / 1.15^41, about 0.0032.",
+						"These counts follow the text literally. The paper does not spell out the last epoch's rate, so treat the numbers as an estimate."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Table 1 compares earlier results with the authors' LSTMs. {{perplexity|Perplexity}} is lower for better models."
+				},
+				{
+					"type": "table",
+					"caption": "Table 1: word-level perplexity on the Penn Tree Bank (as reported in the paper)",
+					"head": ["Model", "Validation set", "Test set"],
+					"rows": [
+						["A single model", "–", "–"],
+						["Pascanu et al. (2013)", "–", "107.5"],
+						["Cheng et al. (single model)", "–", "100.0"],
+						["Non-regularised LSTM", "120.7", "114.5"],
+						["Medium regularised LSTM", "86.2", "82.7"],
+						["Large regularised LSTM", "82.2", "78.4"],
+						["Model averaging", "–", "–"],
+						["Mikolov (2012)", "–", "83.5"],
+						["Cheng et al. ({{ensemble|ensemble}})", "–", "80.6"],
+						["2 non-regularised LSTMs", "100.4", "96.1"],
+						["5 non-regularised LSTMs", "87.9", "84.1"],
+						["10 non-regularised LSTMs", "83.5", "80.0"],
+						["2 medium regularised LSTMs", "80.6", "77.0"],
+						["5 medium regularised LSTMs", "76.7", "73.3"],
+						["10 medium regularised LSTMs", "75.2", "72.0"],
+						["2 large regularised LSTMs", "76.9", "73.6"],
+						["10 large regularised LSTMs", "72.8", "69.5"],
+						["38 large regularised LSTMs", "71.9", "68.7"],
+						["Averaging with dynamic RNNs and n-gram models", "–", "–"],
+						["Mikolov and Zweig (2012, context model)", "–", "72.9"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The main reading: the non-regularised LSTM scores 114.5 on test, and the best single regularised model, the large one, scores 78.4. The gap is 36.1 points, about 31.5 percent of the baseline. The medium model closes 31.8 points of the same gap."
+				},
+				{
+					"type": "p",
+					"text": "The ensemble result is the second story. The 38 large regularised LSTMs reach 68.7, which is 9.7 points better than one large LSTM. An {{ensemble|ensemble}} is a different object from a single model: it averages many separately trained runs."
+				},
+				{
+					"type": "example",
+					"title": "What does a perplexity of 82.2 mean?",
+					"steps": [
+						"Perplexity is the exponential of the average loss per word, measured in {{nats|nats}}. A perplexity of 82.2 means an average loss of ln(82.2) = 4.36 nats per word. Our arithmetic.",
+						"For the non-regularised test perplexity of 114.5, the average loss is ln(114.5) = 4.74 nats per word.",
+						"Toy check (ours): four words with losses [2.0, 1.5, 3.0, 2.5] nats have an average of 2.25 nats, so the perplexity is e^2.25 = 9.49, about as uncertain as choosing among 9.5 words."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's sample figure shows two text samples from a large regularised model, both started from the same phrase. The caption says a few tokens were removed from the set of words the model may output. The paper reports these only as examples of fluent text; it does not give a score for them."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The sample text is an illustration. It is not scored, so it cannot be used to compare models."
+				},
+				{
+					"type": "p",
+					"text": "Two more facts help a reader. The medium model takes about half a day on one GPU, the large model about a full day, and the non-regularised model two to three hours."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "This is exercise 1 in the track, perplexity. It implements the exponential of the average negative log-likelihood per token, and the test is that losses are in nats."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Exercise 3, bptt-chunks, uses the same idea as the paper's unrolled training: a sequence of length T is cut into segments of a fixed length, and the number of segments is found by rounding up."
+				},
+				{
+					"type": "example",
+					"title": "Batches per epoch",
+					"steps": [
+						"The training set has 929,000 words. With minibatch 20 and 35 unrolled steps, one update covers 20 × 35 = 700 words.",
+						"So one epoch has about 929,000 ÷ 700 = 1327 updates. Our arithmetic from the paper's numbers."
+					]
+				}
+			]
+		},
+		{
+			"id": "speech-recognition",
+			"title": "Speech recognition: frame accuracy",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "On a small internal Icelandic speech set, dropout lowers training accuracy and raises validation accuracy.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors apply the regularised LSTM to acoustic modelling. An acoustic model predicts a phonetic state for each short frame of audio, given the sound. The paper measures {{frame_accuracy|frame accuracy}}, the share of frames whose state is right, instead of word error rate."
+				},
+				{
+					"type": "p",
+					"text": "The reason given is that word error rate needs a language model and tuning of the decoder for every change of the acoustic model. Frame accuracy correlates with it, and it is cheaper to measure."
+				},
+				{
+					"type": "p",
+					"text": "The data is an internal Google Icelandic speech set with 93 thousand utterances. The authors call it relatively small, so overfitting is a real concern."
+				},
+				{
+					"type": "table",
+					"caption": "Table 2: frame-level accuracy on the Icelandic speech set",
+					"head": ["Model", "Training set", "Validation set"],
+					"rows": [
+						["Non-regularised LSTM", "71.6", "68.9"],
+						["Regularised LSTM", "69.4", "70.5"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Training accuracy drops by 2.2 points with dropout, while validation accuracy rises by 1.6 points. The paper notes that the noise added during training lowers training accuracy, as is often the case with dropout, and that the model generalises better."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that the test set is easier than the training set, which is why its accuracy is higher. That is a remark about the data, not a result of the method."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table has training and validation accuracy only. The regularised model is lower on training data, and its gain shows only on validation data."
+				}
+			]
+		},
+		{
+			"id": "machine-translation",
+			"title": "Machine translation as language modelling",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "The authors treat translation as language modelling over source and target sentences, and dropout improves the BLEU score but not enough to beat the phrase-based system.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper casts translation as a language modelling problem. The LSTM is trained on concatenations of source sentences and their translations, so it learns to assign high probability to a correct translation of a source sentence."
+				},
+				{
+					"type": "p",
+					"text": "At test time the translation is approximated by a simple {{beam_search|beam search}} with a beam of size 12. The model is trained on the WMT 2014 English to French data, using the selected subset described in the paper, which has 340 million French words and 304 million English words."
+				},
+				{
+					"type": "p",
+					"text": "The model has four hidden layers, and both its layers and its word embeddings have 1000 units. The English vocabulary has 160 thousand words and the French vocabulary 80 thousand. The best dropout probability was 0.2."
+				},
+				{
+					"type": "table",
+					"caption": "Table 3: results on the English to French translation task",
+					"head": ["Model", "Test perplexity", "Test BLEU score"],
+					"rows": [
+						["Non-regularised LSTM", "5.8", "25.9"],
+						["Regularised LSTM", "5.0", "29.03"],
+						["LIUM system (phrase-based)", "–", "33.30"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Dropout raises the {{bleu|BLEU score}} by 3.13 points, from 25.9 to 29.03, and lowers perplexity from 5.8 to 5.0. The LSTM still does not beat the phrase-based LIUM system, which scores 4.27 points higher."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the paper is careful to say its result is about dropout, not about beating phrase-based systems. The fair claim is that dropout helps a neural translator, which still trails a strong conventional system."
+				}
+			]
+		},
+		{
+			"id": "image-captioning",
+			"title": "Image caption generation",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "On captioning, dropout gives a single model that is about as good as an ensemble of ten unregularised models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors apply the dropout variant to the image caption model of Vinyals and colleagues. An image is mapped to a vector by a convolutional network, and a single-layer LSTM turns that vector into a caption. The image network is pre-trained and not trained on the caption data, because the caption set is not large."
+				},
+				{
+					"type": "p",
+					"text": "The caption model is similar to the sequence-to-sequence model used for translation, but the input is an image instead of a sentence."
+				},
+				{
+					"type": "table",
+					"caption": "Table 4: results on the image caption generation task",
+					"head": ["Model", "Test perplexity", "Test BLEU score"],
+					"rows": [
+						["Non-regularised model", "8.47", "23.5"],
+						["Regularised model", "7.99", "24.3"],
+						["10 non-regularised models", "7.5", "24.4"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Dropout helps relative to no dropout, raising BLEU by 0.8 points. But the ensemble of ten non-regularised models is only 0.1 points above the single regularised model, so the gain from dropout is about the same as the gain from averaging ten models."
+				},
+				{
+					"type": "p",
+					"text": "The authors summarise this as the main effect of dropout here: it produces one model that is as good as an ensemble. They call this a reasonable improvement given how simple the technique is."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Compare with the caption task in the same family of papers. Both use a fixed image encoder and an LSTM decoder, so the regularisation transfers cleanly."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "What the experiments do and do not show",
+			"ref": "§4 (discussion)",
+			"depth": 2,
+			"simple": "The gains are real on these tasks, but the paper's claims are limited to the setups it tried.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper does not compare dropout placements one by one in a table. It states the rule and shows the results of the rule on four tasks. A careful reader should note what is missing before trusting the method everywhere."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The main tables report one dropout rate per model size (50 percent for medium, 65 percent for large, 20 percent for translation). The paper does not sweep these rates in the text.",
+						"The speech and captioning results are single comparisons. The caption results rely on a fixed image network that was not trained on the caption data.",
+						"The translation model is compared with a phrase-based system, and the paper says it does not beat it. The paper does not claim a state-of-the-art translation result."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper also says the method is likely to work with other RNN architectures. That is a hope stated in the text, not a result the paper measures on other architectures."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading (not the paper's): a regulariser that leaves the memory alone is a safe default. The open question the paper leaves is how much of the gain depends on the particular LSTM it used."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text describes the medium model as 650 units and the large as 1500 units. A reader should check these numbers against the paper's own text, which is the only source for them here, because the paper gives no parameter counts."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Dropout works for LSTMs when applied only to non-recurrent connections, and the gains are large on several tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents a simple way of applying dropout to LSTMs that gives large gains on several problems in different domains. The authors say their implementation could help on a wide range of applications."
+				},
+				{
+					"type": "p",
+					"text": "Acknowledgments in the source thank Tomas Mikolov for comments on an earlier version. They are not a result of the study."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one regularised LSTM step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Here is the regularised forward pass for one layer and one time step, written out in order.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For one layer l and one time step t, with n units and the paper's sizes in mind (650 for medium, 1500 for large):"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Take the layer below, h^(l-1)_t, and apply dropout to it. This is the only place dropout is used. Its recurrent input h^l_(t-1) is left alone.",
+						"Compute one affine map of the stacked inputs, T(2n → 4n), and squash the four pieces: three with sigmoid for the gates i, f and o, and one with tanh for the candidate g.",
+						"Update the memory: c_t = f ⊙ c_(t-1) + i ⊙ g.",
+						"Compute the hidden state: h_t = o ⊙ tanh(c_t). This goes up to the next layer and forward in time.",
+						"At the top layer L, use h^L_t to predict the next word, and report the loss in nats."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "If you can say why step 1 skips the recurrent input, you have the paper. Dropout on the upward path cannot erase the memory that step 3 keeps."
+				}
+			]
 		}
 	]
 }

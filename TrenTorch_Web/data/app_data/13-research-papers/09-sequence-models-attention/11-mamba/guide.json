@@ -1,218 +1,726 @@
 {
-	"readMinutes": 18,
+	"readMinutes": 21,
 	"level": "Advanced",
-	"summary": "State space layers whose parameters depend on the current token can choose what to remember, and a fused scan keeps them fast.",
-	"problem": "Fixed-dynamics state space models cannot filter content, and attention costs quadratic time.",
-	"idea": "Make step size, input and output maps functions of the input.",
-	"result": "Matches or beats Transformers of twice the size on language, with linear scaling and fast generation.",
+	"summary": "Mamba is a sequence model built from selective state space layers, with no attention and no separate MLP blocks, that scales linearly in sequence length.",
+	"problem": "Attention is powerful but scales quadratically with length, and earlier state space models have been weaker on discrete data such as text.",
+	"idea": "Let the state space parameters depend on the input, so the model can choose what to keep and what to forget at each token, and compute it with a hardware-aware parallel algorithm.",
+	"result": "On the Pile, Mamba-1.4B reaches a validation perplexity of 6.80, against 7.51 for Pythia-1.4B, and the paper reports 4 to 5 times the inference throughput of a Transformer of similar size.",
 	"prerequisites": [
+		{
+			"id": "rnn",
+			"title": "Recurrent networks",
+			"revision": "An RNN updates a hidden state from each input in turn. Its memory is the state vector, which has a fixed size.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "attention",
+			"title": "Attention",
+			"revision": "Attention lets every position look at every other position in a window. Its cost grows quadratically with the window length.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "exp",
+			"title": "Exponential and softplus",
+			"revision": "The exponential function grows quickly for positive inputs and shrinks toward zero for negative ones. Softplus is a smooth function that is always positive.",
+			"context": null,
+			"sectionId": "selection"
+		},
 		{
 			"id": "ssm",
 			"title": "State space models",
-			"revision": "A hidden state evolves under a linear rule driven by the input, and an output is read from it."
-		},
-		{
-			"id": "rnn",
-			"title": "Recurrence",
-			"revision": "Carry a state forward step by step so the cost grows linearly with length."
-		},
-		{
-			"id": "scan",
-			"title": "Parallel scan",
-			"revision": "Compute running combinations of an associative operation in logarithmic depth on parallel hardware."
-		},
-		{
-			"id": "attn",
-			"title": "Attention cost",
-			"revision": "Self-attention compares every pair of positions, so cost grows with the square of length."
+			"revision": "A state space model updates a hidden vector from an input and reads an output from it. Mamba builds directly on this family.",
+			"context": null,
+			"sectionId": "background"
 		}
 	],
 	"glossary": {
 		"ssm": {
 			"term": "State space model",
 			"abbr": "SSM",
-			"definition": "A linear recurrence with a hidden state, used as a sequence layer.",
-			"why": null
+			"definition": "A model that updates a hidden state with a linear recurrence and reads an output from that state.",
+			"why": "The family that Mamba builds on."
 		},
-		"sel": {
-			"term": "Selection mechanism",
-			"abbr": null,
-			"definition": "Letting the model parameters depend on the current input, so it can ignore or keep tokens.",
-			"why": "The paper's main idea."
+		"selective": {
+			"term": "Selective SSM",
+			"abbr": "selective SSM",
+			"definition": "An SSM whose parameters B, C and the step size are functions of the current input.",
+			"why": "Mamba's core layer."
 		},
 		"zoh": {
 			"term": "Zero-order hold",
-			"abbr": null,
-			"definition": "A rule to turn a continuous system into discrete steps by holding the input constant across each step.",
-			"why": null
+			"abbr": "ZOH",
+			"definition": "A rule for turning a continuous state space model into a discrete one, assuming the input is constant between steps.",
+			"why": "The discretisation the paper uses."
 		},
-		"delta": {
-			"term": "Step size",
+		"discretise": {
+			"term": "Discretisation",
 			"abbr": null,
-			"definition": "A learned size of each time step. Large means focus on this token and reset, small means ignore it.",
-			"why": null
+			"definition": "Converting a continuous-time model into a model that runs one step at a time.",
+			"why": "Needed before the model can process tokens."
 		},
-		"scan": {
-			"term": "Scan",
-			"abbr": null,
-			"definition": "A running accumulation across the sequence.",
-			"why": "Done in a fused, hardware-aware way."
+		"attention": {
+			"term": "Attention",
+			"abbr": "attention",
+			"definition": "A mechanism where every position looks at every other position in the window.",
+			"why": "The Transformer's core operation, which Mamba avoids."
 		},
-		"sram": {
-			"term": "Fast on-chip memory",
+		"quadratic": {
+			"term": "Quadratic",
 			"abbr": null,
-			"definition": "Small, quick GPU memory. Keeping the state there avoids slow transfers.",
-			"why": null
+			"definition": "Cost that grows with the square of the sequence length.",
+			"why": "Why attention is expensive for long inputs."
 		},
-		"lti": {
-			"term": "Time-invariant",
+		"leaky": {
+			"term": "Leaky integrator",
 			"abbr": null,
-			"definition": "Parameters that do not change with position or input.",
-			"why": "What Mamba gives up to gain selectivity."
+			"definition": "A recurrence that keeps a fraction of the old state and mixes in a fraction of the new input.",
+			"why": "The special case the paper analyses."
 		},
-		"copy": {
-			"term": "Selective copying",
+		"gate": {
+			"term": "Gate",
 			"abbr": null,
-			"definition": "A task needing the model to remember some tokens and ignore filler.",
-			"why": null
+			"definition": "A value between zero and one that controls how much of a signal passes.",
+			"why": "The selective step acts like an input-dependent gate."
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": "perplexity",
+			"definition": "The exponential of the average negative log-likelihood per token. Lower is better.",
+			"why": "The language modelling score."
+		},
+		"pile": {
+			"term": "The Pile",
+			"abbr": "Pile",
+			"definition": "A large mixed text dataset used to pretrain language models.",
+			"why": "The training and validation data in the paper."
+		},
+		"throughput": {
+			"term": "Inference throughput",
+			"abbr": "throughput",
+			"definition": "Tokens generated per second for a given batch size.",
+			"why": "The speed measure in the paper's benchmark."
+		},
+		"transformer": {
+			"term": "Transformer",
+			"abbr": null,
+			"definition": "An attention-based sequence model that looks at every position in the window at once.",
+			"why": "The architecture Mamba is compared against."
+		},
+		"recurrence": {
+			"term": "Recurrence",
+			"abbr": null,
+			"definition": "A rule that computes each new state from the previous state and the current input.",
+			"why": "The update that Mamba runs over the sequence."
+		},
+		"induction": {
+			"term": "Induction heads",
+			"abbr": null,
+			"definition": "A mechanism that copies a token that followed an earlier occurrence of the current token.",
+			"why": "A synthetic task used to test the model."
+		},
+		"convolution": {
+			"term": "Convolution",
+			"abbr": null,
+			"definition": "An operation that applies a fixed filter across a sequence, so each output mixes nearby inputs.",
+			"why": "How the non-selective SSM is computed."
+		},
+		"ablation": {
+			"term": "Ablations",
+			"abbr": null,
+			"definition": "An experiment that removes one part of a model to measure how much that part matters.",
+			"why": "Used to test the design choices."
 		}
 	},
 	"symbols": {
-		"A": {
-			"name": "State matrix",
-			"tex": "A",
-			"meaning": "Continuous rule for how the state evolves.",
-			"shape": "N by N",
-			"analogy": "How memory decays."
-		},
-		"B": {
-			"name": "Input matrix",
-			"tex": "B",
-			"meaning": "How input writes to the state.",
-			"shape": "N",
-			"analogy": "The write port."
-		},
-		"C": {
-			"name": "Output matrix",
-			"tex": "C",
-			"meaning": "How the state is read out.",
-			"shape": "N",
-			"analogy": "The read port."
-		},
-		"D": {
-			"name": "Step size",
-			"tex": "\\Delta",
-			"meaning": "Time step used in discretisation.",
-			"shape": "scalar per channel",
-			"analogy": "Length of a tick."
-		},
-		"Ab": {
-			"name": "Discrete state matrix",
-			"tex": "\\bar A",
-			"meaning": "Discrete version of A.",
-			"shape": "N by N",
-			"analogy": "Decay per step."
-		},
-		"Bb": {
-			"name": "Discrete input matrix",
-			"tex": "\\bar B",
-			"meaning": "Discrete version of B.",
-			"shape": "N",
-			"analogy": "Write per step."
-		},
-		"hh": {
-			"name": "State",
+		"h": {
+			"name": "h_t: hidden state",
 			"tex": "h_t",
-			"meaning": "Hidden state at step t.",
-			"shape": "vector, length N",
-			"analogy": "What is remembered."
+			"meaning": "The state after step t.",
+			"shape": "vector",
+			"analogy": "The memory of the layer."
 		},
 		"x": {
-			"name": "Input",
+			"name": "x_t: input",
 			"tex": "x_t",
-			"meaning": "Input at step t.",
-			"shape": "scalar per channel",
-			"analogy": "The current token feature."
+			"meaning": "The input at step t.",
+			"shape": "vector",
+			"analogy": "The current token's features."
 		},
-		"y": {
-			"name": "Output",
-			"tex": "y_t",
-			"meaning": "Output at step t.",
-			"shape": "scalar per channel",
-			"analogy": "What the layer says."
+		"A": {
+			"name": "A: state matrix",
+			"tex": "A",
+			"meaning": "The continuous state matrix.",
+			"shape": "matrix",
+			"analogy": "How the state decays."
+		},
+		"B": {
+			"name": "B: input matrix",
+			"tex": "B",
+			"meaning": "Maps the input into the state.",
+			"shape": "matrix",
+			"analogy": "How much of the input enters."
+		},
+		"C": {
+			"name": "C: output matrix",
+			"tex": "C",
+			"meaning": "Maps the state to the output.",
+			"shape": "matrix",
+			"analogy": "How the state is read."
+		},
+		"dt": {
+			"name": "Delta: step size",
+			"tex": "\\Delta_t",
+			"meaning": "The discretisation step, which depends on the input.",
+			"shape": "scalar",
+			"analogy": "How much time passes in one step."
+		},
+		"g": {
+			"name": "g_t: gate",
+			"tex": "g_t",
+			"meaning": "The input-dependent gate in the leaky integrator.",
+			"shape": "scalar in (0,1)",
+			"analogy": "How much of the new input is kept."
 		}
 	},
 	"equations": {
-		"zoh": {
+		"cont": {
 			"number": 1,
-			"caption": "Discretise",
-			"tex": "\\htmlClass{s-Ab}{\\bar A}=\\exp(\\htmlClass{s-D}{\\Delta}\\htmlClass{s-A}{A}),\\quad \\htmlClass{s-Bb}{\\bar B}=(\\htmlClass{s-D}{\\Delta}\\htmlClass{s-A}{A})^{-1}\\bigl(\\exp(\\htmlClass{s-D}{\\Delta}\\htmlClass{s-A}{A})-I\\bigr)\\htmlClass{s-D}{\\Delta}\\htmlClass{s-B}{B}",
-			"plain": "Convert the continuous rule into one discrete step of size delta.",
-			"symbols": ["Ab", "Bb", "D", "A", "B"],
-			"inPaper": "Because delta is chosen per token, the amount of decay and writing is too. A big step lets the new token overwrite memory, a tiny one leaves memory alone."
+			"caption": "Continuous state space model",
+			"tex": "\\htmlClass{s-h}{h}'(t) = \\htmlClass{s-A}{A}\\,\\htmlClass{s-h}{h}(t) + \\htmlClass{s-B}{B}\\,x(t), \\qquad y(t) = \\htmlClass{s-C}{C}\\,\\htmlClass{s-h}{h}(t)",
+			"plain": "The state changes at a rate set by A and the input, and the output reads the state through C.",
+			"symbols": ["h", "A", "B", "C"],
+			"inPaper": "The starting point of the SSM family. The discrete model is obtained from this by discretisation."
+		},
+		"zoh": {
+			"number": 2,
+			"caption": "Zero-order hold discretisation",
+			"tex": "\\htmlClass{s-A}{\\bar{A}} = \\exp(\\htmlClass{s-dt}{\\Delta}\\htmlClass{s-A}{A}), \\qquad \\htmlClass{s-B}{\\bar{B}} = (\\htmlClass{s-dt}{\\Delta}\\htmlClass{s-A}{A})^{-1}(\\exp(\\htmlClass{s-dt}{\\Delta}\\htmlClass{s-A}{A}) - I)\\,\\htmlClass{s-dt}{\\Delta}\\htmlClass{s-B}{B}",
+			"plain": "A continuous model becomes a per-step recurrence by taking the exponential of the step size times A.",
+			"symbols": ["A", "B", "dt"],
+			"inPaper": "The paper uses this rule with a learned step size. The proof in the appendix applies it to the simple case below."
 		},
 		"rec": {
-			"number": 2,
-			"caption": "Recurrent update",
-			"tex": "\\htmlClass{s-hh}{h_t}=\\htmlClass{s-Ab}{\\bar A}\\,\\htmlClass{s-hh}{h_{t-1}}+\\htmlClass{s-Bb}{\\bar B}\\,\\htmlClass{s-x}{x_t},\\qquad \\htmlClass{s-y}{y_t}=\\htmlClass{s-C}{C}\\,\\htmlClass{s-hh}{h_t}",
-			"plain": "The new state is the old state decayed plus the new input, and the output reads the state.",
-			"symbols": ["hh", "Ab", "Bb", "x", "y", "C"],
-			"inPaper": "Constant memory per step makes generation cheap. Since the maps vary with the input, the convolution trick no longer applies, hence the custom scan."
-		},
-		"sel": {
 			"number": 3,
-			"caption": "Selective parameters",
-			"tex": "\\htmlClass{s-B}{B}=s_B(\\htmlClass{s-x}{x_t}),; \\htmlClass{s-C}{C}=s_C(\\htmlClass{s-x}{x_t}),; \\htmlClass{s-D}{\\Delta}=\\operatorname{softplus}(s_\\Delta(\\htmlClass{s-x}{x_t}))",
-			"plain": "Small learned maps of the current input produce the write, read and step size.",
-			"symbols": ["B", "C", "D", "x"],
-			"inPaper": "This is the selection mechanism. It lets the model ignore filler and keep what matters, which fixed-dynamics models cannot do."
+			"caption": "Discrete recurrence",
+			"tex": "\\htmlClass{s-h}{h_t} = \\htmlClass{s-A}{\\bar{A}}\\,\\htmlClass{s-h}{h_{t-1}} + \\htmlClass{s-B}{\\bar{B}}\\,\\htmlClass{s-x}{x_t}, \\qquad \\htmlClass{s-h}{y_t} = \\htmlClass{s-C}{C}\\,\\htmlClass{s-h}{h_t}",
+			"plain": "The discrete model updates the state with the input and reads the output from it, one token at a time.",
+			"symbols": ["h", "A", "B", "x", "C"],
+			"inPaper": "The paper notes that this form can be computed as a recurrence or as a convolution."
+		},
+		"select": {
+			"number": 4,
+			"caption": "Selection: input-dependent parameters",
+			"tex": "\\htmlClass{s-B}{B_t} = \\operatorname{Linear}_N(\\htmlClass{s-x}{x_t}), \\quad \\htmlClass{s-C}{C_t} = \\operatorname{Linear}_N(\\htmlClass{s-x}{x_t}), \\quad \\htmlClass{s-dt}{\\Delta_t} = \\operatorname{softplus}(\\operatorname{Parameter} + \\operatorname{Linear}(\\htmlClass{s-x}{x_t}))",
+			"plain": "B, C and the step size are computed from the current input, so the model can choose what to keep.",
+			"symbols": ["B", "C", "dt", "x"],
+			"inPaper": "This is the selection mechanism. The paper's choice of softplus keeps the step size positive."
+		},
+		"leaky": {
+			"number": 5,
+			"caption": "Leaky integrator with input-dependent gate (special case)",
+			"tex": "\\htmlClass{s-g}{g_t} = \\sigma(\\operatorname{Linear}(\\htmlClass{s-x}{x_t})), \\qquad \\htmlClass{s-h}{h_t} = (1 - \\htmlClass{s-g}{g_t})\\,\\htmlClass{s-h}{h_{t-1}} + \\htmlClass{s-g}{g_t}\\,\\htmlClass{s-x}{x_t}",
+			"plain": "In the simplest case, the selective SSM becomes a gated mix of the old state and the new input.",
+			"symbols": ["g", "h", "x"],
+			"inPaper": "The paper's proof with N = 1, A = -1 and B = 1 gives this form. It shows the selective SSM contains a gated recurrence like an RNN's update."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Why not just attention?",
-			"paragraphs": [
-				"Transformers work well but cost grows quadratically with length. Earlier {{ssm|state space models}} are linear but are {{lti|time-invariant}}, so they treat every token alike."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "A selective state space model with no attention and no MLP blocks, with linear scaling in length and strong language results.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Foundation models are almost all Transformers with {{attention|attention}}. Subquadratic architectures have been tried, but they have not matched attention on language. The paper identifies a key weakness as the inability to do content-based reasoning."
+				},
+				{
+					"type": "p",
+					"text": "The fix has two parts. First, the {{ssm|SSM}} parameters are made functions of the input, so the model can selectively propagate or forget information depending on the current token. Second, the paper designs a hardware-aware parallel algorithm for this recurrent mode. The resulting Mamba architecture has no attention and no MLP blocks."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports 5 times higher {{throughput|throughput}} than Transformers at inference, linear scaling in sequence length, and gains on real data up to million-length sequences. On language modelling, the paper says Mamba-3B matches Transformers twice its size."
+				}
+			]
 		},
 		{
-			"id": "select",
-			"title": "Selection",
-			"paragraphs": [
-				"Mamba lets {{sel|selection}} decide, per token, how the state is written, read and decayed. On {{copy|selective copying}} tasks this solves what fixed models fail."
-			],
-			"equation": "sel",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: the quadratic problem",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Attention is strong but costs grow with the square of the window, and earlier SSMs have struggled with discrete text.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's starting point is that attention can route information densely in a window, but it cannot model anything outside a finite window, and its cost grows quadratically. Many efficient variants have appeared, but they often give up the properties that make attention work."
+				},
+				{
+					"type": "p",
+					"text": "Structured SSMs can run as either a {{recurrence|recurrence}} or a {{convolution|convolution}}, with linear or near-linear cost in length. They have done well on continuous signals such as audio and vision, but less well on discrete, information-dense data such as text."
+				},
+				{
+					"type": "p",
+					"text": "The paper's key claim is that the missing piece is selection: the ability to focus on or ignore particular inputs depending on what they are. The authors build intuition from synthetic tasks such as selective copy and {{induction|induction heads}}."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: a plain SSM is like a tape recorder that writes everything at the same volume. A {{selective|selective SSM}} is like a reader who turns the volume up for names and down for filler."
+				}
+			]
 		},
 		{
-			"id": "disc",
-			"title": "Discretising",
-			"paragraphs": [
-				"The continuous system is converted with a {{zoh}} rule using a learned {{delta|step size}}."
-			],
-			"equation": "zoh",
-			"callout": null
+			"id": "background",
+			"title": "Background: continuous and discrete SSMs",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "An SSM is a linear state equation in continuous time, and it becomes a model over tokens after discretisation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper starts from a continuous-time state space model, as equation 1. The state changes at a rate set by A and the input, and the output reads the state through C."
+				},
+				{
+					"type": "eq",
+					"id": "cont"
+				},
+				{
+					"type": "p",
+					"text": "To run the model on tokens, the continuous equation is discretised, which is the {{discretise|discretisation}} step. The paper uses the {{zoh|zero-order hold}} rule, which gives the matrices in equation 2 under a step size Delta."
+				},
+				{
+					"type": "eq",
+					"id": "zoh"
+				},
+				{
+					"type": "p",
+					"text": "The discrete model is then the recurrence in equation 3. The paper notes that this form can be computed as a recurrence, or as a convolution when the parameters are fixed."
+				},
+				{
+					"type": "eq",
+					"id": "rec"
+				}
+			]
 		},
 		{
-			"id": "rec",
-			"title": "Recurrence and fast scan",
-			"paragraphs": [
-				"The update is a simple recurrence. Because it no longer reduces to a convolution, the authors write a fused {{scan}} that keeps the expanded state in {{sram}}."
-			],
-			"equation": "rec",
-			"callout": null
+			"id": "selection",
+			"title": "The selection mechanism",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Making B, C and the step size depend on the input is the change that lets the model choose what to keep.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The central change is to compute the parameters from the input, as equation 4 gives. B and C are linear in the input, and the step size goes through a softplus. Because the step size depends on the input, the model can take large steps over unimportant tokens and small steps over important ones."
+				},
+				{
+					"type": "eq",
+					"id": "select"
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that this selection is what prior SSMs lack. A fixed SSM applies the same filter to every token, so it cannot focus on content, and that is why it struggled on text."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Making the parameters input-dependent removes the convolution shortcut that made fixed SSMs fast. The paper addresses this with a hardware-aware parallel algorithm, which this guide does not describe in detail."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"Mamba matches Transformers about twice its size on language modelling and wins on DNA and audio. Throughput is several times higher at inference."
-			],
-			"equation": null,
-			"callout": "It is attention-free: just stacked blocks with a gated SSM."
+			"id": "leaky-integrator",
+			"title": "A worked special case: the leaky integrator",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "With one state dimension and A = -1, the selective SSM reduces to a gated mix of the old state and the new input, which is the kind of update an RNN makes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's proof takes N = 1, A = -1 and B = 1. The continuous model is a {{leaky|leaky integrator}}. With the softplus step size and zero-order hold, the discrete update becomes the gated form in equation 5."
+				},
+				{
+					"type": "eq",
+					"id": "leaky"
+				},
+				{
+					"type": "example",
+					"title": "Checking the special case (ours, checked in code)",
+					"steps": [
+						"With Linear(x) = 0, the step size is softplus(0) = ln 2, about 0.693. The zero-order hold gives A-bar = exp(-0.693) = 0.5.",
+						"This equals 1 minus sigma(0) = 0.5, which matches the paper's identity A-bar = 1 - sigma(Linear(x)).",
+						"With input (1, 0, 0) and {{gate|gate}} 0.5, the states are 0.5, then 0.25, then 0.125. The code asserts these values."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the gate is the model's decision about how much of the current token to keep. When the gate is near zero the state holds its value, and when it is near one the state takes the new input."
+				}
+			]
+		},
+		{
+			"id": "architecture",
+			"title": "The Mamba block",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Mamba places the selective SSM inside one simplified block, without attention or MLP blocks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper integrates the selective SSMs into one simplified end-to-end block. It has no attention layers and no separate MLP blocks. The abstract says this makes the architecture a general sequence backbone for language, audio and genomics."
+				},
+				{
+					"type": "p",
+					"text": "The authors say the block is simple enough to stack, and that the selective SSM carries the modelling power that attention and MLPs would otherwise provide."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "This guide reads the block description and the abstract only. For the exact layer sizes and the placement of normalisation, check the paper's architecture section."
+				}
+			]
+		},
+		{
+			"id": "hardware",
+			"title": "Hardware-aware parallel algorithm",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Without convolutions, the paper computes the selective recurrence with a hardware-aware parallel algorithm.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Input-dependent parameters rule out the convolution shortcut, so the paper designs a hardware-aware parallel algorithm for the recurrent mode. The abstract calls it hardware-aware. The details of how it uses the hardware are in the paper's algorithm section, which this guide does not summarise."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The details of the parallel scan and its memory handling are in the paper's algorithm section, which this guide does not reproduce. Treat this section as a pointer, not a summary."
+				}
+			]
+		},
+		{
+			"id": "language",
+			"title": "Language modelling results",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "On the Pile, Mamba beats the Pythia models at each size, and Mamba-1.4B is ahead of Pythia-1.4B on validation perplexity.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains on {{pile|the Pile}} and compares only against models trained on the same dataset and tokeniser. The table gives Pile validation {{perplexity|perplexity}}, and the authors also report zero-shot accuracy on several common sense tasks."
+				},
+				{
+					"type": "table",
+					"caption": "Pile validation perplexity (lower is better, from the paper)",
+					"head": ["Model", "Pile perplexity"],
+					"rows": [
+						["Pythia-160M", "29.64"],
+						["Mamba-130M", "10.56"],
+						["Pythia-410M", "9.95"],
+						["Mamba-370M", "8.28"],
+						["Pythia-1B", "7.82"],
+						["Mamba-790M", "7.33"],
+						["Pythia-1.4B", "7.51"],
+						["Mamba-1.4B", "6.80"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Comparing the paper's own numbers (ours)",
+					"steps": [
+						"Mamba-1.4B at 6.8 is lower than Pythia-1.4B at 7.51, a gap of 0.71 points.",
+						"Mamba-790M at 7.33 is lower than Pythia-1B at 7.82, so a smaller Mamba beats a larger Pythia on this metric.",
+						"The paper's text says Mamba-3B matches Transformers twice its size on pretraining and downstream evaluation. Check that claim against the paper's 3B table before quoting it."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The Pythia-160M value of 29.64 is far above the other rows. The paper reports it as given, so compare with care and consider the 130M and 160M pairing as the paper's own choice."
+				}
+			]
+		},
+		{
+			"id": "throughput",
+			"title": "Inference throughput",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "Mamba generates about 4 to 5 times as many tokens per second as a Transformer of similar size.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper measures end-to-end inference with a prompt of 2,048 tokens and a generation length of 128, across batch sizes from 1 to 128. Throughput is batch size times 128 divided by the time taken."
+				},
+				{
+					"type": "p",
+					"text": "The authors report 4 to 5 times the throughput of a {{transformer|Transformer}} of similar size. They also note that an untrained Mamba-6.9B would have higher throughput than a Transformer five times smaller."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: a recurrent model processes one token using a fixed-size state, while attention reads a cache that grows with the prompt. That is why the gap grows with the context."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limits and scope",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper's strongest results are on language perplexity and throughput, and it names the other modalities without restating every table here.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract also covers audio and genomics, with results up to million-length sequences on DNA. This guide does not reproduce those tables, so use the paper for the exact numbers."
+				},
+				{
+					"type": "p",
+					"text": "The paper's conclusion calls Mamba the first linear-time model that truly achieves Transformer quality on language, both in pretraining perplexity and downstream evaluation. That is a strong claim, so read it against the tables."
+				}
+			]
+		},
+		{
+			"id": "synthetic",
+			"title": "Synthetic tasks: selective copying and induction heads",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "On selective copying, a selective layer solves the task on its own, while fixed SSMs cannot, and on induction heads Mamba extrapolates far beyond its training length.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses two synthetic tasks that probe content-based reasoning. Selective copying asks the model to copy only the tokens it has been told to keep, ignoring the rest. Induction heads asks the model to continue a pattern it has seen before, which needs to look up what came after an earlier occurrence."
+				},
+				{
+					"type": "p",
+					"text": "On selective copying, the authors say the selective SSM layer alone is enough to solve the task, whatever architecture surrounds it. Previous time-invariant SSMs cannot solve it even when combined with more powerful architectures. This is the clearest evidence in the paper for the selection mechanism."
+				},
+				{
+					"type": "p",
+					"text": "On induction heads, Mamba learns the task perfectly and extrapolates to sequences a million tokens long, which the authors describe as 4000 times longer than the training length. The paper says no other method they tested goes beyond 2 times."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The task definitions and the full comparison tables are in the paper's appendix. The 4000 times figure is the paper's own claim for this setup, so quote it with the setup attached."
+				}
+			]
+		},
+		{
+			"id": "ablations",
+			"title": "Ablations: what the selection changes",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "The ablations show that selection is what helps, that the step size matters most, and that real-valued SSMs do about as well as complex-valued ones for language.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{ablation|ablations}} use language models of about 350 million parameters at Chinchilla token counts. For the architecture, the authors find that non-selective (time-invariant) SSMs perform similarly to each other, and that replacing the complex-valued S4 variant with a real-valued one does not change performance much. Replacing any of them with the selective layer significantly improves performance."
+				},
+				{
+					"type": "p",
+					"text": "The authors also find the Mamba block performs similarly to the H3 block and is slightly better with a selective layer, while being simpler. They interleave the block with MLP and attention blocks in a separate study."
+				},
+				{
+					"type": "p",
+					"text": "Within the selective layer, the paper ablates which of the step size, B and C are made selective. It finds the step size Delta is the most important, because it connects to RNN gating. Making Delta selective rather than static gives the most benefit, and wider projections help only modestly."
+				},
+				{
+					"type": "p",
+					"text": "For initialisation, the simpler real-valued diagonal variant (S4D-Real) beats the standard complex-valued one (S4D-Lin) on language, and random initialisations also work well."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the step size is the knob that decides how much of each token enters memory, which is why it matters most. The paper's gating proof says the same thing in a different form."
+				}
+			]
+		},
+		{
+			"id": "gating-example",
+			"title": "A gating example (ours)",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "With the softplus step size and a gate of one minus exp(minus delta), a large negative score keeps the state nearly unchanged and a large positive score lets the new token in.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The gate in the leaky integrator is one minus exp(minus Delta), and Delta is softplus of a linear score. The following numbers are ours, computed in the script, to show how the score controls the gate."
+				},
+				{
+					"type": "example",
+					"title": "Gate values for three scores (ours, checked in code)",
+					"steps": [
+						"For a score of -3, the step is softplus(-3), which is about 0.049, and the gate is 0.0474. The state barely changes, so the token is ignored.",
+						"For a score of 0, the gate is 0.5000, which equals one half from the earlier worked example.",
+						"For a score of 3, the gate is 0.9526. The state is mostly replaced by the new token, so the token is remembered."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Try a few scores by hand before reading the full selection algorithm. The gate is the quickest way to see what selection does to the state."
+				}
+			]
+		},
+		{
+			"id": "dna-audio",
+			"title": "DNA and audio experiments",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "The paper treats DNA as a discrete language with long-range dependencies and studies audio by swapping S4 blocks for Mamba blocks in an existing model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For genomics, the authors treat DNA as a sequence of discrete tokens with a finite vocabulary, which they say makes it like language, and as a sequence that needs long-range dependencies. They study scaling across model size and sequence length, and a downstream synthetic classification task that needs long context."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that pretraining perplexity improves smoothly with model size, and that Mamba uses longer context as the sequence length grows, up to sequences of length one million."
+				},
+				{
+					"type": "p",
+					"text": "For raw audio, the paper compares primarily with the SaShiMi architecture. SaShiMi is a U-Net with two pooling stages that double the model dimension per stage, with alternating S4 and MLP blocks. The authors replace those S4 and MLP blocks with Mamba blocks."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The DNA and audio tables are in the paper and are not reproduced here. These sections describe the setups and the claims the text makes."
+				}
+			]
+		},
+		{
+			"id": "dna-scaling",
+			"title": "DNA scaling: model size and context length",
+			"ref": "§5.4",
+			"depth": 2,
+			"simple": "On DNA, Mamba's perplexity improves smoothly with model size, and it keeps improving with context up to one million tokens, where HyenaDNA gets worse.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For the model-size study, the authors train on a short sequence length of 1024 to give the baselines an advantage. They fix a global batch of 1024 sequences, about one million tokens per batch, and train for 10,000 gradient steps, about 10 billion tokens. The paper says that with longer sequences the results should favour Mamba even more."
+				},
+				{
+					"type": "p",
+					"text": "At the largest size, about 40 million parameters, the paper says Mamba matches Transformer++ and HyenaDNA with roughly three to four times fewer parameters. It also says Mamba scales better than both."
+				},
+				{
+					"type": "p",
+					"text": "For the context-length study, the authors compare only HyenaDNA and Mamba, because {{quadratic|quadratic}} attention becomes too expensive at long lengths. They pretrain at lengths from 1024 up to 1,048,576, using a six-layer model of width 128, about 1.3 to 1.4 million parameters, for 20,000 steps."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that Mamba makes use of longer context even at length one million, with pretraining perplexity improving as the context grows. HyenaDNA, in the same comparison, gets worse as the sequence length increases."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The training budgets in these studies are much smaller than a full genomics pretraining run. The results show a scaling trend in this setup, not a finished genomics model."
+				}
+			]
+		},
+		{
+			"id": "tradeoff",
+			"title": "No free lunch: continuous versus discrete",
+			"ref": "§6",
+			"depth": 2,
+			"simple": "Structured SSMs came from continuous systems and suit perceptual signals, while selection suits discrete text but can hurt the data that fixed SSMs handle well.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes that structured SSMs were originally defined as discretisations of continuous systems, and so they have a strong inductive bias toward continuous data such as audio and video. Selection overcomes their weakness on discrete data such as text and DNA."
+				},
+				{
+					"type": "p",
+					"text": "The authors say the same change can impede performance on data that fixed SSMs excel on. Their ablations on audio waveforms examine this trade-off, and they name it as a continuous-discrete spectrum rather than a solved problem."
+				}
+			]
+		},
+		{
+			"id": "scaling-limits",
+			"title": "Limits: scale and engineering",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "The paper's own evaluation is limited to small models, and it says scaling may need engineering that the paper does not discuss.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors say their evaluation is limited to small model sizes, below the scale of strong open-source language models, and below the 7-billion-parameter scale at which some other recurrent models such as RWKV and RetNet have been evaluated. It remains to assess whether Mamba compares favourably at larger sizes."
+				},
+				{
+					"type": "p",
+					"text": "The authors also note that scaling SSMs may involve engineering challenges and model adjustments that the paper does not discuss. The Pile comparison tables stop at 1.4 billion parameters, and the 3-billion-parameter claim comes from the abstract and the conclusion, so check it against the paper's 3B results before quoting it."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the claims are strongest for the sizes the paper tests. Treat any statement about 7 billion parameters or more as untested in this paper."
+				}
+			]
+		},
+		{
+			"id": "block-budget",
+			"title": "Block design and parameter budget",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "The Mamba block merges the attention-like block and the MLP of the H3 design, and two stacked blocks match the parameter count of one Transformer layer's attention and MLP.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The H3 architecture, which underlies the best-known SSM models, interleaves a linear-attention-inspired block with an MLP block. The paper simplifies this by combining the two into one block, stacked homogeneously. The design is inspired by the gated attention unit, which did something similar for attention."
+				},
+				{
+					"type": "p",
+					"text": "The block expands the model dimension D by a factor E. Most of its parameters sit in the linear projections, about 3ED² per block, while the inner SSM's projections for Delta, B and C, and the matrix A, are much smaller. The paper says it always uses E = 2."
+				},
+				{
+					"type": "p",
+					"text": "The blocks are repeated with normalisation and residual connections. The paper uses two stacked blocks to match the 12D² parameters of a Transformer's attention and MLP pair. It uses SiLU activation, which makes the gated MLP the SwiGLU variant, and an optional LayerNorm placed as in RetNet."
+				},
+				{
+					"type": "example",
+					"title": "Parameter budget (ours, checked in code)",
+					"steps": [
+						"With D = 1024 and E = 2, one block has 3 × 2 × D² = 6,291,456 parameters in its main projections.",
+						"Two blocks give 12,582,912, which equals 12 × D² = 12,582,912, the same as a Transformer's attention and MLP pair.",
+						"The SSM's own projections are not counted here, because the paper says they are much smaller."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The budget counts only the main projections. The paper's exact parameter counts in its tables include the SSM and embedding parameters, so the totals there are larger."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: from input to output",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The Mamba layer, from a token to a gated state update, in the order the paper uses.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Compute the input-dependent B, C and step size from the current token (equation 4).",
+						"Discretise the continuous SSM with the zero-order hold (equation 2).",
+						"Update the state with the discrete recurrence and read the output (equation 3).",
+						"In the simplest case, the update is a gated mix of the old state and the new token (equation 5)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Check the leaky integrator example by hand first. Once the gate and the state update make sense, the selective SSM is a generalisation of that single step."
+				}
+			]
 		}
 	]
 }

@@ -1,202 +1,911 @@
 {
-	"readMinutes": 17,
+	"readMinutes": 27,
 	"level": "Advanced",
-	"summary": "A neural controller reads and writes an external memory through differentiable addressing, so it can learn simple algorithms.",
-	"problem": "Recurrent nets store little and struggle to copy or sort.",
-	"idea": "Give the net a memory matrix with soft, trainable read and write heads.",
-	"result": "It learns copy, repeat copy, associative recall and sorting, and generalises to longer inputs.",
+	"summary": "Neural Turing Machines couple a neural controller to an external memory that it reads and writes through differentiable attention, so they can learn simple algorithms such as copying and sorting from examples.",
+	"problem": "Recurrent networks store everything in one hidden state, which makes long-term storage and simple algorithms hard to learn.",
+	"idea": "Give a network a large memory matrix with read and write heads. Each head produces a soft weighting over memory rows, so reads and writes stay smooth and can be trained with gradient descent.",
+	"result": "A Neural Turing Machine copies sequences of length up to 20 with much lower cost than an LSTM, and it keeps copying much longer sequences, because the memory and the addressing stay fixed in size.",
 	"prerequisites": [
-		{
-			"id": "rnn",
-			"title": "Recurrent controller",
-			"revision": "An LSTM or feedforward net that decides what to do at each step."
-		},
 		{
 			"id": "softmax",
 			"title": "Softmax",
-			"revision": "Normalises scores into weights that sum to one."
+			"revision": "Softmax turns a list of scores into positive weights that add up to one. The NTM uses it for content weights.",
+			"context": null,
+			"sectionId": "addressing"
 		},
 		{
-			"id": "cos",
-			"title": "Cosine similarity",
-			"revision": "A measure of how closely two vectors point the same way, between -1 and 1."
+			"id": "lstm",
+			"title": "LSTM",
+			"revision": "An LSTM is a recurrent unit with gates that control what it stores and forgets. The paper's controller and its baseline both use it.",
+			"context": null,
+			"sectionId": "rnns"
 		},
 		{
-			"id": "attn",
-			"title": "Soft attention",
-			"revision": "Blend items using weights so the selection can be trained by gradient descent."
+			"id": "attention",
+			"title": "Differentiable attention",
+			"revision": "A differentiable attention reads a weighted blend of its inputs, so gradients can flow through the choice. The NTM's heads are built on this idea.",
+			"context": null,
+			"sectionId": "ntm-section"
+		},
+		{
+			"id": "cross-entropy",
+			"title": "Cross-entropy",
+			"revision": "Cross-entropy measures how far predicted bit probabilities are from the correct bits. Training minimises it.",
+			"context": null,
+			"sectionId": "experiments"
 		}
 	],
 	"glossary": {
-		"mem": {
-			"term": "Memory matrix",
-			"abbr": null,
-			"definition": "A table of N rows, each a vector, the controller can read and write.",
-			"why": null
+		"ntm": {
+			"term": "Neural Turing Machine",
+			"abbr": "NTM",
+			"definition": "A neural controller coupled to a memory matrix that it reads and writes with differentiable heads.",
+			"why": "The model the whole paper introduces."
+		},
+		"rnn": {
+			"term": "Recurrent neural network",
+			"abbr": "RNN",
+			"definition": "A network that carries a hidden state from step to step, so its output depends on what it has seen.",
+			"why": "The controller is often an RNN."
+		},
+		"lstm": {
+			"term": "Long short-term memory",
+			"abbr": "LSTM",
+			"definition": "A recurrent unit with gates that help it remember information over long stretches.",
+			"why": "The baseline and the controller option in the experiments."
 		},
 		"head": {
 			"term": "Head",
 			"abbr": null,
-			"definition": "A read or write unit that picks which memory rows to touch.",
-			"why": null
+			"definition": "The part of the controller that produces a weighting over memory rows and then reads or writes with it.",
+			"why": "A controller can have several heads."
 		},
-		"content": {
-			"term": "Content addressing",
+		"weighting": {
+			"term": "Weighting",
 			"abbr": null,
-			"definition": "Choosing rows by how similar they are to a key the controller emits.",
-			"why": null
+			"definition": "A set of numbers over memory rows that are between 0 and 1 and add up to one.",
+			"why": "Every read and write uses one."
 		},
-		"loc": {
-			"term": "Location addressing",
+		"softmax": {
+			"term": "Softmax",
 			"abbr": null,
-			"definition": "Shifting the focus to neighbouring rows, which enables iteration along the memory.",
-			"why": null
+			"definition": "Turns scores into positive numbers that add up to one, by exponentiating and dividing by the total.",
+			"why": "Used in content-based addressing."
 		},
-		"erase": {
-			"term": "Erase and add",
-			"abbr": null,
-			"definition": "The two-step write: first scale rows down, then add new content.",
-			"why": null
-		},
-		"ctrl": {
-			"term": "Controller",
-			"abbr": null,
-			"definition": "The neural net that reads inputs and outputs and drives the heads.",
-			"why": null
-		},
-		"cos": {
+		"cosine": {
 			"term": "Cosine similarity",
 			"abbr": null,
-			"definition": "Closeness in direction of two vectors.",
-			"why": null
+			"definition": "A measure of how similar two vectors point, from 1 for the same direction to minus 1 for opposite directions.",
+			"why": "The similarity measure used for content addressing."
 		},
-		"focus": {
-			"term": "Sharpening",
+		"convolution": {
+			"term": "Circular convolution",
 			"abbr": null,
-			"definition": "Raising weights to a power and renormalising to make the focus narrower.",
-			"why": null
+			"definition": "Shifting a vector around a ring, so that the position at the end wraps back to the start.",
+			"why": "Used to move the focus across memory."
+		},
+		"sigmoid": {
+			"term": "Logistic sigmoid",
+			"abbr": null,
+			"definition": "A function that squashes any real number into the range 0 to 1.",
+			"why": "The output layers and gates use it."
+		},
+		"cross_entropy": {
+			"term": "Cross-entropy",
+			"abbr": null,
+			"definition": "A loss that measures how far predicted probabilities are from the correct binary targets.",
+			"why": "The training objective in every experiment."
+		},
+		"rmsprop": {
+			"term": "RMSProp",
+			"abbr": "RMSProp",
+			"definition": "An optimiser that divides each gradient by a running average of its size.",
+			"why": "Used with momentum 0.9 for all experiments."
+		},
+		"bits": {
+			"term": "Bits per sequence",
+			"abbr": null,
+			"definition": "The number of wrongly predicted bits in a whole test sequence. Lower is better.",
+			"why": "How the paper reports its errors."
+		},
+		"erase": {
+			"term": "Erase vector",
+			"abbr": null,
+			"definition": "A vector of numbers between 0 and 1 that says how much of each memory element to clear.",
+			"why": "Used before the add step in writing."
+		},
+		"gate": {
+			"term": "Interpolation gate",
+			"abbr": null,
+			"definition": "A number between 0 and 1 that blends the old and new weightings.",
+			"why": "Lets the head keep its previous focus or change it."
+		},
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The direction and size of the change in a loss, used to update weights.",
+			"why": "Every component of the NTM is differentiable, so gradients reach the memory too."
 		}
 	},
 	"symbols": {
-		"w": {
-			"name": "Head weighting",
-			"tex": "w_t(i)",
-			"meaning": "How much the head attends to memory row i at time t.",
-			"shape": "vector, N",
-			"analogy": "A spotlight over rows."
-		},
 		"M": {
-			"name": "Memory",
-			"tex": "M_t(i)",
-			"meaning": "Contents of row i.",
-			"shape": "N by M matrix",
-			"analogy": "A notebook page per row."
+			"name": "M: memory matrix",
+			"tex": "\\mathbf{M}_t",
+			"meaning": "The N by M memory at time t.",
+			"shape": "matrix N by M",
+			"analogy": "A grid of notepad pages."
 		},
-		"k": {
-			"name": "Key",
-			"tex": "k_t",
-			"meaning": "Vector the controller wants to match.",
-			"shape": "vector",
-			"analogy": "The search query."
-		},
-		"b": {
-			"name": "Key strength",
-			"tex": "\\beta_t",
-			"meaning": "How sharply to focus on the best match.",
+		"N": {
+			"name": "N: memory locations",
+			"tex": "N",
+			"meaning": "How many rows the memory has; 128 in the experiments.",
 			"shape": "scalar",
-			"analogy": "Zoom."
+			"analogy": "How many pages in the notepad."
+		},
+		"Msize": {
+			"name": "M: row size",
+			"tex": "M",
+			"meaning": "The size of each memory row.",
+			"shape": "scalar",
+			"analogy": "How many numbers each page holds."
+		},
+		"w": {
+			"name": "w: weighting",
+			"tex": "\\mathbf{w}_t",
+			"meaning": "The weights over memory rows for one head.",
+			"shape": "vector of size N",
+			"analogy": "Where the head looks, as shares."
+		},
+		"wi": {
+			"name": "w(i): one weight",
+			"tex": "w_t(i)",
+			"meaning": "The weight on row i.",
+			"shape": "scalar",
+			"analogy": "The share of attention on page i."
 		},
 		"r": {
-			"name": "Read vector",
-			"tex": "r_t",
-			"meaning": "What the read head returns.",
-			"shape": "vector",
-			"analogy": "The line copied from the page."
+			"name": "r: read vector",
+			"tex": "\\mathbf{r}_t",
+			"meaning": "The vector a read head returns.",
+			"shape": "vector of size M",
+			"analogy": "What was read off the pages."
 		},
 		"e": {
-			"name": "Erase vector",
-			"tex": "e_t",
-			"meaning": "What fraction of each element to wipe.",
-			"shape": "vector in [0,1]",
-			"analogy": "An eraser."
+			"name": "e: erase vector",
+			"tex": "\\mathbf{e}_t",
+			"meaning": "Erase amounts for each element of a row.",
+			"shape": "vector of size M",
+			"analogy": "How much to rub out."
 		},
 		"a": {
-			"name": "Add vector",
-			"tex": "a_t",
-			"meaning": "New content to write.",
+			"name": "a: add vector",
+			"tex": "\\mathbf{a}_t",
+			"meaning": "The new content a write head adds.",
+			"shape": "vector of size M",
+			"analogy": "What to write."
+		},
+		"k": {
+			"name": "k: key vector",
+			"tex": "\\mathbf{k}_t",
+			"meaning": "A vector a head compares with memory rows.",
+			"shape": "vector of size M",
+			"analogy": "A search query."
+		},
+		"beta": {
+			"name": "beta: key strength",
+			"tex": "\\beta_t",
+			"meaning": "A positive number that sharpens or softens content matching.",
+			"shape": "scalar",
+			"analogy": "How picky the search is."
+		},
+		"g": {
+			"name": "g: interpolation gate",
+			"tex": "g_t",
+			"meaning": "Blends content and previous weightings.",
+			"shape": "scalar in (0, 1)",
+			"analogy": "Keep the old focus or search again."
+		},
+		"s": {
+			"name": "s: shift weighting",
+			"tex": "\\mathbf{s}_t",
+			"meaning": "A distribution over allowed shifts.",
 			"shape": "vector",
-			"analogy": "A pencil."
+			"analogy": "How far to move the focus."
+		},
+		"gamma": {
+			"name": "gamma: sharpening",
+			"tex": "\\gamma_t",
+			"meaning": "A number at least 1 that sharpens the final weighting.",
+			"shape": "scalar",
+			"analogy": "How much to tighten the focus."
+		},
+		"K": {
+			"name": "K: similarity",
+			"tex": "K",
+			"meaning": "The similarity measure, here cosine similarity.",
+			"shape": "function",
+			"analogy": "A ruler for comparing two vectors."
 		}
 	},
 	"equations": {
-		"cont": {
-			"number": 1,
-			"caption": "Content weights",
-			"tex": "\\htmlClass{s-w}{w_t^{c}(i)}=\\frac{\\exp(\\htmlClass{s-b}{\\beta_t}\\,K[\\htmlClass{s-k}{k_t},\\htmlClass{s-M}{M_t(i)}])}{\\sum_j\\exp(\\htmlClass{s-b}{\\beta_t}\\,K[\\htmlClass{s-k}{k_t},\\htmlClass{s-M}{M_t(j)}])}",
-			"plain": "Rows more similar to the key get more weight, and the strength sets how peaked this is.",
-			"symbols": ["w", "b", "k", "M"],
-			"inPaper": "K is the cosine similarity. This is how the head finds content by what it looks like."
-		},
 		"read": {
-			"number": 2,
-			"caption": "Read",
-			"tex": "\\htmlClass{s-r}{r_t}=\\sum_i \\htmlClass{s-w}{w_t(i)}\\,\\htmlClass{s-M}{M_t(i)}",
-			"plain": "The read vector is the weighted average of memory rows.",
-			"symbols": ["r", "w", "M"],
-			"inPaper": "Reading is a differentiable blend, so gradients flow back to the weights and controller."
+			"number": 1,
+			"caption": "Read vector as a weighted sum",
+			"tex": "\\htmlClass{s-r}{\\mathbf{r}}_t \\leftarrow \\sum_i \\htmlClass{s-wi}{w_t(i)}\\, \\htmlClass{s-M}{\\mathbf{M}_t(i)}",
+			"plain": "The read vector is the weighted average of the memory rows.",
+			"symbols": ["r", "wi", "M"],
+			"inPaper": "The read is convex, so it is differentiable with respect to both the memory and the weights. This is why the whole model can be trained by gradient descent."
 		},
-		"write": {
+		"erase": {
+			"number": 2,
+			"caption": "Erase step",
+			"tex": "\\htmlClass{s-M}{\\tilde{\\mathbf{M}}}_t(i) \\leftarrow \\htmlClass{s-M}{\\mathbf{M}_{t-1}(i)}\\left[\\mathbf{1} - \\htmlClass{s-wi}{w_t(i)}\\,\\htmlClass{s-e}{\\mathbf{e}}_t\\right]",
+			"plain": "Each row is scaled down by its weight and the erase vector, so it is cleared only where both are large.",
+			"symbols": ["M", "wi", "e"],
+			"inPaper": "The erase is borrowed from the forget gate of an LSTM. It acts element by element, so a head can clear part of a row."
+		},
+		"add": {
 			"number": 3,
-			"caption": "Write",
-			"tex": "M_t(i)=M_{t-1}(i)\\bigl[\\mathbf 1-\\htmlClass{s-w}{w_t(i)}\\htmlClass{s-e}{e_t}\\bigr]+\\htmlClass{s-w}{w_t(i)}\\htmlClass{s-a}{a_t}",
-			"plain": "Each row is partly erased and then added to, in proportion to the head weighting.",
-			"symbols": ["w", "e", "a"],
-			"inPaper": "The two stage write copies the LSTM gating idea to memory. Rows far from the focus stay nearly unchanged."
+			"caption": "Add step",
+			"tex": "\\htmlClass{s-M}{\\mathbf{M}_t(i)} \\leftarrow \\htmlClass{s-M}{\\tilde{\\mathbf{M}}}_t(i) + \\htmlClass{s-wi}{w_t(i)}\\, \\htmlClass{s-a}{\\mathbf{a}}_t",
+			"plain": "After erasing, each row gets the add vector, scaled by its weight.",
+			"symbols": ["M", "wi", "a"],
+			"inPaper": "Together, erase and add give a differentiable write. The paper notes that the order of multiple heads' writes does not matter."
+		},
+		"content": {
+			"number": 4,
+			"caption": "Content-based weighting",
+			"tex": "\\htmlClass{s-wi}{w^c_t(i)} = \\frac{\\exp\\big(\\htmlClass{s-beta}{\\beta_t}\\,\\htmlClass{s-K}{K}[\\htmlClass{s-k}{\\mathbf{k}}_t, \\htmlClass{s-M}{\\mathbf{M}_t(i)}]\\big)}{\\sum_j \\exp\\big(\\htmlClass{s-beta}{\\beta_t}\\,\\htmlClass{s-K}{K}[\\htmlClass{s-k}{\\mathbf{k}}_t, \\htmlClass{s-M}{\\mathbf{M}_t(j)}]\\big)}",
+			"plain": "Each row gets a score for how well it matches the key, and a softmax turns the scores into weights.",
+			"symbols": ["wi", "beta", "K", "k", "M"],
+			"inPaper": "The content focus. The key strength beta controls how sharp the focus is; a large beta gives a near one-hot weighting."
+		},
+		"cosine": {
+			"number": 5,
+			"caption": "Cosine similarity",
+			"tex": "\\htmlClass{s-K}{K}[\\mathbf{u}, \\mathbf{v}] = \\frac{\\mathbf{u} \\cdot \\mathbf{v}}{\\lVert \\mathbf{u}\\rVert \\cdot \\lVert \\mathbf{v}\\rVert}",
+			"plain": "The similarity is the dot product of the two vectors divided by their lengths.",
+			"symbols": ["K"],
+			"inPaper": "The paper uses cosine similarity for K in equation 4. It compares direction, not size."
+		},
+		"gated": {
+			"number": 6,
+			"caption": "Interpolation with the previous weighting",
+			"tex": "\\htmlClass{s-w}{\\mathbf{w}}^{g}_t \\leftarrow \\htmlClass{s-g}{g_t}\\, \\mathbf{w}^c_t + (1 - \\htmlClass{s-g}{g_t})\\, \\mathbf{w}_{t-1}",
+			"plain": "The head blends the content weighting with its previous weighting, using the gate g.",
+			"symbols": ["w", "g"],
+			"inPaper": "If g is 0, the previous weighting is kept. If g is 1, only content addressing is used. The paper calls this the gated weighting."
+		},
+		"shift": {
+			"number": 7,
+			"caption": "Circular shift",
+			"tex": "\\htmlClass{s-wi}{\\tilde{w}_t(i)} \\leftarrow \\sum_{j=0}^{\\htmlClass{s-N}{N}-1} w^g_t(j)\\, \\htmlClass{s-s}{s_t}(i - j)",
+			"plain": "The weighting is rotated around the ring of memory rows by the shift weighting.",
+			"symbols": ["wi", "s", "N"],
+			"inPaper": "Index arithmetic is modulo N, so a shift past the last row wraps to the first. This is how the head iterates through addresses in order."
+		},
+		"sharpen": {
+			"number": 8,
+			"caption": "Sharpening",
+			"tex": "\\htmlClass{s-wi}{w_t(i)} \\leftarrow \\frac{\\tilde{w}_t(i)^{\\htmlClass{s-gamma}{\\gamma_t}}}{\\sum_j \\tilde{w}_t(j)^{\\htmlClass{s-gamma}{\\gamma_t}}}",
+			"plain": "Each weight is raised to a power and the weights are renormalised, so large weights grow and small ones shrink.",
+			"symbols": ["wi", "gamma"],
+			"inPaper": "Without sharpening, the circular convolution would blur the focus over neighbouring rows. The exponent gamma, at least 1, counteracts the blur."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Networks without scratch space",
-			"paragraphs": [
-				"Recurrent nets keep everything in a fixed-size hidden state, which makes variable-length tasks like copying hard. The authors take inspiration from a computer with working memory."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper couples a neural network to an external memory it can read and write, so the combination can learn simple programs from examples.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper extends neural networks by coupling them to an external memory, which they can selectively read from and write to. The combined system is analogous to a Turing machine or a Von Neumann architecture. It is differentiable end to end, so it can be trained with {{gradient|gradient}} descent."
+				},
+				{
+					"type": "p",
+					"text": "The authors report preliminary results showing that the {{ntm|Neural Turing Machine}} can infer simple program primitives such as copy, loop and sort. The source's abstract is written in the paper's arXiv version, so this summary follows its own wording."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The LaTeX source of this version has its abstract in a comment block, so the text above follows that comment. The claims are preliminary, and the paper calls its experiments preliminary."
+				}
+			]
 		},
 		{
-			"id": "arch",
-			"title": "Controller, memory and heads",
-			"paragraphs": [
-				"A {{ctrl|controller}} emits parameters for read and write {{head|heads}} that act on a {{mem|memory matrix}}. Every step is differentiable, so the whole system trains with gradient descent."
-			],
-			"equation": null,
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: why a memory for a neural network",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Programs need operations, branching and memory. Neural networks have mostly used the first two, and the paper adds the third in a differentiable form.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Computer programs use three mechanisms: elementary operations, logical flow control, and external memory that is written and read during computation. Modern machine learning has largely neglected flow control and external memory."
+				},
+				{
+					"type": "p",
+					"text": "Recurrent networks are known to be Turing complete, so in principle they can simulate any procedure if they are wired correctly. The paper says that what is possible in principle is not always simple in practice. Its answer is to give the network a large, addressable memory."
+				},
+				{
+					"type": "p",
+					"text": "The authors call the device a Neural Turing Machine, by analogy with Turing's infinite memory tape. Unlike a Turing machine, it is a differentiable computer that can be trained by gradient descent, which the paper presents as a practical way to learn programs."
+				},
+				{
+					"type": "p",
+					"text": "The introduction also draws on working memory, the short-term storage and rule-based manipulation of information in people. The paper says an NTM resembles a working memory system that handles rapidly created variables."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: an ordinary {{lstm|LSTM}} is like a person doing arithmetic in their {{head|head}}. The NTM gives that person a notepad, and the paper's heads are the hands that write to and read from it."
+				}
+			]
 		},
 		{
-			"id": "addr",
-			"title": "How to address memory",
-			"paragraphs": [
-				"{{content|Content addressing}} matches a key to rows. {{loc|Location addressing}} then interpolates with the last weighting, shifts it, and sharpens it so the head can walk along memory."
-			],
-			"equation": "cont",
-			"callout": null
+			"id": "foundations",
+			"title": "Foundational research",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The paper reviews psychology, neuroscience, cognitive science and recurrent networks to motivate memory and attention.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The section surveys working memory in psychology and neuroscience, variable binding and recursion in cognitive science, and the history of recurrent networks. The authors want to show that their design relates to these ideas, and that it goes beyond them in one respect: it can learn to use its memory rather than run a fixed set of procedures."
+				}
+			]
 		},
 		{
-			"id": "rw",
-			"title": "Reading and writing",
-			"paragraphs": ["Reading averages rows. Writing uses an {{erase|erase and add}} step."],
-			"equation": "write",
-			"callout": null
+			"id": "psychology",
+			"title": "Psychology and neuroscience",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "Working memory is a central executive that manipulates a limited buffer. The paper ties its memory to ideas about addressing.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In psychology, working memory is described as a central executive that focuses attention and performs operations on data in a memory buffer. Capacity limits are often counted in chunks, and the paper says it is happy to exceed them."
+				},
+				{
+					"type": "p",
+					"text": "In neuroscience, working memory is linked to the prefrontal cortex and basal ganglia. The paper cites studies that show persistent firing during delay periods."
+				},
+				{
+					"type": "p",
+					"text": "The closest model in neuroscience is one that is analogous to an LSTM and gates information into memory slots. The paper's difference is that its architecture has a more sophisticated notion of addressing. Addressing is usually left out of neural models of the brain, though some researchers argue it must be part of the system."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Tasks",
-			"paragraphs": [
-				"On copy, repeat copy, associative recall and sorting, the NTM learns faster than an LSTM and generalises to far longer sequences."
-			],
-			"equation": null,
-			"callout": null
+			"id": "cognitive",
+			"title": "Cognitive science and linguistics",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Variable binding and variable-length structure were long-running objections to neural networks, and this paper answers them with memory and addressing.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Early cognitive science saw symbol processing as the highest mark of cognition. The connectionist revolution moved away from symbols towards sub-symbolic descriptions. Fodor and Pylyshyn argued that connectionist networks cannot do variable binding, which is the assignment of a value to a role, and cannot handle variable-length structures."
+				},
+				{
+					"type": "p",
+					"text": "Several researchers responded with mechanisms that support both binding and variable-length structure. The paper says its architecture draws on and extends that work."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes a debate in linguistics about whether recursion is uniquely human and specialised for language. The authors say all sides agree that recursion is essential to human cognitive flexibility."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's review of these fields is a narrative of the authors' choosing. It is useful as motivation, but it is not a survey that a reader can use to check each claim."
+				}
+			]
+		},
+		{
+			"id": "rnns",
+			"title": "Recurrent neural networks and LSTM",
+			"ref": "§2.3",
+			"depth": 2,
+			"simple": "An LSTM uses perfect integrators with gates, so it stores information over time without it vanishing or exploding.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Recurrent networks have a dynamic state whose evolution depends on the input and the current state. This gives them context-dependent computation, where a signal at one moment can change the network's behaviour much later."
+				},
+				{
+					"type": "p",
+					"text": "The LSTM was built to address the vanishing and exploding gradient problem. The paper explains that a simple perfect integrator, x(t+1) = x(t) + i(t), keeps signals from vanishing or exploding. Attaching a gate that decides when the integrator listens gives an update of the form x(t+1) = x(t) + g(context) i(t), which can store information for an arbitrary time."
+				},
+				{
+					"type": "example",
+					"title": "A gated integrator by hand (ours)",
+					"steps": [
+						"Let x(0) = 2 and let the inputs be i(0) = 1, i(1) = 1 and i(2) = 1. Suppose the gate is 1 at step 0 and 0 at steps 1 and 2.",
+						"After step 0, x = 2 + 1 × 1 = 3. At steps 1 and 2 the gate is 0, so x stays at 3.",
+						"The state kept its value for two steps without decay, which is the point of the gate. The example is ours and only illustrates the paper's equation."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Recurrent networks ({{rnn|RNN}}) handle variable-length structures without modification, and they have been used for speech recognition, text generation, handwriting and translation. The paper says it does not feel it is urgent to build explicit parse trees, since recurrent networks already process sequences."
+				},
+				{
+					"type": "p",
+					"text": "Other precursors include differentiable attention models for handwriting and translation, and program search with recurrent networks."
+				}
+			]
+		},
+		{
+			"id": "ntm-section",
+			"title": "Neural Turing Machine architecture",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "A controller reads and writes a memory matrix through heads. Every operation is a blurred, differentiable weighting over rows.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A Neural Turing Machine has two parts: a neural network controller and a memory bank. The controller receives inputs and produces outputs as usual. It also emits parameters that drive its read and write heads, which work on the memory matrix."
+				},
+				{
+					"type": "p",
+					"text": "The heads are the controller's hands. Each head produces a {{weighting|weighting}} over the memory rows, and reads or writes with that weighting. Because a weighting can focus on one row or spread across many, the operations are blurred enough to train and sharp enough to store."
+				},
+				{
+					"type": "p",
+					"text": "Every component is differentiable. The paper gets this by defining blurry reads and writes that interact with all memory elements to a degree, rather than addressing one element as a digital computer does. The focus mechanism keeps the interaction sparse, so the NTM is biased towards storing data without interference."
+				},
+				{
+					"type": "figure",
+					"caption": "NTM architecture (paper figure)",
+					"text": "The caption says that during each update cycle the controller receives inputs from the environment, and it reads and writes to a memory matrix through parallel read and write heads. A dashed line divides the NTM circuit from the outside world."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's final solutions are often sharply focused on single memory items, even though training needs blurry operations. When you implement the model, expect the weightings to sharpen during training."
+				}
+			]
+		},
+		{
+			"id": "reading",
+			"title": "Reading",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "A read head returns a convex combination of memory rows, which is both simple and differentiable.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Let M_t be the N by M memory matrix at time t, where N is the number of locations and M is the vector size. A read head emits a weighting w_t over the N locations, and its entries must be between 0 and 1 and sum to one."
+				},
+				{
+					"type": "eq",
+					"id": "read"
+				},
+				{
+					"type": "p",
+					"text": "The read vector r_t is therefore the weighted average of the memory rows. The paper notes that this is differentiable with respect to both the memory and the weights."
+				},
+				{
+					"type": "example",
+					"title": "A read by hand (ours)",
+					"steps": [
+						"Take three memory rows (1, 0), (0, 1) and (1, 1), with weights (0.6, 0.2, 0.2). These numbers are ours.",
+						"The read vector is 0.6 × (1, 0) + 0.2 × (0, 1) + 0.2 × (1, 1) = (0.8, 0.4).",
+						"Because the weights add up to one, the result is a true average of the rows, not a sum that can grow."
+					]
+				}
+			]
+		},
+		{
+			"id": "writing",
+			"title": "Writing",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "A write is an erase followed by an add, both weighted by the head's weighting, which mirrors the forget and input gates of an LSTM.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Inspired by the input and forget gates of an LSTM, the write is split into two parts. The head emits a weighting w_t and an {{erase|erase vector}} e_t with entries between 0 and 1, then an add vector a_t."
+				},
+				{
+					"type": "eq",
+					"id": "erase"
+				},
+				{
+					"type": "p",
+					"text": "The elements of a row are reset to zero only if both the weight and the erase element are one. If either is zero, the row is left unchanged. Multiple write heads can erase in any order, since multiplication is commutative."
+				},
+				{
+					"type": "eq",
+					"id": "add"
+				},
+				{
+					"type": "p",
+					"text": "The add vector is added after the erase. Both steps are differentiable, so the composite write is too. The erase and add vectors have M independent components, which gives fine control over each row."
+				},
+				{
+					"type": "example",
+					"title": "Erase and add by hand (ours)",
+					"steps": [
+						"Take one row M = (0.8, 0.5), with weight w = 0.5, erase e = (1, 1) and add a = (0.2, 0.2). These numbers are ours.",
+						"Erase: each element is multiplied by 1 − w × e = 0.5, giving (0.4, 0.25).",
+						"Add: each element gets w × a = 0.1 added, giving (0.5, 0.35)."
+					]
+				}
+			]
+		},
+		{
+			"id": "addressing",
+			"title": "Addressing mechanisms",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "A weighting is built in four steps: content lookup, interpolation with the previous focus, a circular shift, and sharpening.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The weightings come from two complementary mechanisms. Content-based addressing focuses on rows that match a value the controller emits, which is related to content addressing in Hopfield networks. Location-based addressing moves the focus by position, which matters when the content of a variable is arbitrary and only its address is meaningful."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that content addressing is strictly more general than location addressing, since memory content can include location information. It still uses both, because its experiments show that location addressing helps."
+				},
+				{
+					"type": "figure",
+					"caption": "Flow diagram of the addressing system (paper figure)",
+					"text": "The caption says the key vector and key strength drive content addressing, the result is interpolated with the previous weighting by the gate, the shift weighting rotates it, and the sharpening exponent finally sets how focused it is."
+				}
+			]
+		},
+		{
+			"id": "focus-content",
+			"title": "Focusing by content",
+			"ref": "§3.3.1",
+			"depth": 2,
+			"simple": "A key is compared with every row by cosine similarity, and a softmax with key strength gives the content weighting.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Each head produces a key vector k_t and a positive key strength beta_t. The key is compared with each memory row by a similarity measure, and a {{softmax|softmax}} over these scores gives the normalised content weighting."
+				},
+				{
+					"type": "eq",
+					"id": "content"
+				},
+				{
+					"type": "p",
+					"text": "In the paper's implementation the similarity measure is {{cosine|cosine similarity}}, which is equation 5. The key strength amplifies or attenuates the precision of the focus."
+				},
+				{
+					"type": "eq",
+					"id": "cosine"
+				},
+				{
+					"type": "example",
+					"title": "Content weights by hand (ours)",
+					"steps": [
+						"Take beta = 2 and cosine similarities 0.9 and 0.1 to two rows. These numbers are ours.",
+						"The exponentials are exp(1.8) and exp(0.2). The normalised content weights are [0.832, 0.168].",
+						"A larger beta would push these toward one-hot, and a smaller beta would blur them."
+					]
+				}
+			]
+		},
+		{
+			"id": "focus-location",
+			"title": "Focusing by location",
+			"ref": "§3.3.2",
+			"depth": 2,
+			"simple": "The interpolation gate blends the content focus with the previous focus. A circular shift then moves it, and sharpening tightens it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Before rotation, each head emits an {{gate|interpolation gate}} g_t between 0 and 1. The gate blends the content weighting with the previous weighting. If the gate is zero, the content weighting is ignored, and if it is one, the previous weighting is ignored."
+				},
+				{
+					"type": "eq",
+					"id": "gated"
+				},
+				{
+					"type": "example",
+					"title": "Interpolation by hand (ours)",
+					"steps": [
+						"Take the content weights [0.832, 0.168], previous weights (0.1, 0.9) and gate g = 0.8. These are ours.",
+						"The gated weighting is 0.8 × content + 0.2 × previous, which gives (0.6856, 0.3144)."
+					]
+				},
+				{
+					"type": "p",
+					"text": "After interpolation, each head emits a shift weighting over the allowed shifts. The simplest choice is a softmax layer over shifts. The paper also tried a single scalar that is the lower bound of a width-one uniform distribution, so a shift of 6.7 gives weight 0.3 to shift 6 and 0.7 to shift 7."
+				},
+				{
+					"type": "eq",
+					"id": "shift"
+				},
+				{
+					"type": "p",
+					"text": "Shifts are circular, so the index arithmetic is modulo N. A shift weighting that is not sharp can blur the focus over neighbouring rows. The paper gives an example where shifts of minus one, zero and one with weights 0.1, 0.8 and 0.1 spread a single focus over three rows."
+				},
+				{
+					"type": "p",
+					"text": "To stop that blur, each head emits a sharpening scalar gamma of at least 1, and the final weighting is renormalised after raising it to that power."
+				},
+				{
+					"type": "eq",
+					"id": "sharpen"
+				},
+				{
+					"type": "example",
+					"title": "Sharpening by hand (ours)",
+					"steps": [
+						"Take w~ = (0.6, 0.3, 0.1) and gamma = 2. The squares are (0.36, 0.09, 0.01), which sum to 0.46.",
+						"The sharpened weighting is (0.7826, 0.1957, 0.0217), which is more concentrated on the first row."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes three modes that the system can use. The content focus can be used unchanged. A content focus can be shifted to reach a neighbour of an address found by content, which lets the head find a block and then an element within it. A previous weighting can be rotated without any content input, which lets the head iterate through addresses."
+				}
+			]
+		},
+		{
+			"id": "controller",
+			"title": "Controller network",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "The controller can be a feedforward network or an LSTM, and the choice changes how many heads it can use well.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The choice of controller is the most significant architectural decision. A recurrent controller such as an LSTM has its own internal memory, which complements the memory matrix. In the authors' analogy, the controller is a processor, the memory is RAM, and the recurrent hidden activations are registers."
+				},
+				{
+					"type": "p",
+					"text": "A feedforward controller can mimic a recurrent one by reading and writing the same location each step. It is also easier to interpret, because its pattern of reads and writes is simpler to read than an LSTM state."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes a limit of feedforward controllers: with one read head, a feedforward controller can perform only a unary transform on one memory vector per step. Two read heads allow binary transforms, and so on. A recurrent controller stores read vectors from earlier steps, so it does not suffer this limit."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you choose a controller, count the heads you need. The paper's feedforward configurations use one to eight heads, depending on the task."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments on algorithmic tasks",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Five simple tasks test whether the NTM learns to copy, repeat, recall, count n-grams and sort, and whether it generalises beyond the training lengths.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments are preliminary. They aim to show that the NTM can solve these tasks by learning compact internal programs, and that it generalises well beyond the training range. The authors also ask whether a network trained to copy sequences of length up to 20 can copy a sequence of length 100 without further training."
+				},
+				{
+					"type": "p",
+					"text": "Three architectures are compared in every task: an NTM with a feedforward controller, an NTM with an LSTM controller, and a standard LSTM. All tasks are episodic, so the state of each network is reset at the start of each sequence."
+				},
+				{
+					"type": "p",
+					"text": "All tasks are supervised with binary targets. Every network has a {{sigmoid|logistic sigmoid}} output layer and is trained with the {{cross_entropy|cross-entropy}} objective. Errors are reported in {{bits|bits per sequence}}."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The text gives setup details and qualitative results, but the final numbers are in the paper's figures. This guide describes the figures only through their captions and the paper's text."
+				}
+			]
+		},
+		{
+			"id": "copy",
+			"title": "Copy",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "The copy task shows the NTM learns faster than an LSTM and keeps copying longer sequences, until its 128-row memory wraps around.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The copy task checks whether the NTM can store and recall a long sequence of arbitrary information. The network sees a random input sequence of eight-bit vectors followed by a delimiter flag, then must output the copy with no help during recall."
+				},
+				{
+					"type": "p",
+					"text": "Training used sequence lengths randomised between 1 and 20. The paper reports that the NTM, with either controller, learned much faster than the LSTM and converged to a lower cost. The authors call the difference qualitative rather than quantitative."
+				},
+				{
+					"type": "p",
+					"text": "On generalisation, the NTM keeps copying as the length increases, and the paper says the limiting factor was the memory size of 128 locations. After that the cyclic shifts wrap around and previous writes are overwritten. The LSTM degrades rapidly beyond length 20."
+				},
+				{
+					"type": "example",
+					"title": "Parameters, feedforward NTM against LSTM (ours)",
+					"steps": [
+						"The paper's table lists 17,162 parameters for the feedforward NTM on Copy and 67,561 for the LSTM configuration of the same task.",
+						"The LSTM setting has about 3.94 times as many parameters, while the NTM's memory size does not add parameters."
+					]
+				}
+			]
+		},
+		{
+			"id": "repeat",
+			"title": "Repeat copy",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "The repeat copy task asks for a sequence to be copied a number of times, testing generalisation along two dimensions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The networks are trained to reproduce random eight-bit sequences, where both the sequence length and the number of repetitions are chosen randomly from one to ten. The paper is interested in generalisation along two dimensions, sequence length and number of repetitions."
+				}
+			]
+		},
+		{
+			"id": "assoc",
+			"title": "Associative recall",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Associative recall needs indirection: the network must find an item and then output the item that follows it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The previous tasks use simple linear data. The next level of difficulty is indirection, where one item points to another. In associative recall, the network sees a list of items and must output the item after a query item."
+				},
+				{
+					"type": "p",
+					"text": "The paper shows the NTM's memory for one test episode, controlled by an LSTM with one head. The read and write weightings highlight the locations where the target item was written and then read."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: associative recall is where content addressing earns its keep, because the query is a value and the answer is the value stored next to it."
+				}
+			]
+		},
+		{
+			"id": "ngrams",
+			"title": "Dynamic n-grams",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "The n-gram task tests whether the NTM can learn a changing statistical rule and use memory to store its counts.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In this task the training sequence is drawn from a lookup table of n-gram statistics, which the paper uses to generate 200 successive bits. The first five bits, which lack context, are drawn independently from a Bernoulli distribution."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our description: the task asks the model to keep running counts of which bit tends to follow which, and to update them as it reads. That needs memory that changes during the sequence."
+				}
+			]
+		},
+		{
+			"id": "sort",
+			"title": "Priority sort",
+			"ref": "§4.5",
+			"depth": 2,
+			"simple": "The priority sort task checks whether the NTM can sort by storing items at locations that follow a linear function of their priorities.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In priority sort (our description of the task), the input is a list of items with priorities, and the target is the list sorted by priority. The NTM has eight heads with a 512-unit controller in the feedforward setting."
+				},
+				{
+					"type": "p",
+					"text": "The paper fits a linear function of the priority to the observed write locations, and shows that the fitted locations closely match the observed ones. It also shows the network reads from memory locations in increasing order, which traverses the sorted sequence."
+				},
+				{
+					"type": "figure",
+					"caption": "Priority sort memory use (paper figure)",
+					"text": "The caption says the figure shows write locations from a linear fit of the priorities, the observed write locations, and the read locations over time."
+				}
+			]
+		},
+		{
+			"id": "details",
+			"title": "Experimental details",
+			"ref": "§4.6",
+			"depth": 2,
+			"simple": "Training uses RMSProp with momentum 0.9, and the networks differ in heads, controller size and learning rate.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "All experiments use {{rmsprop|RMSProp}} in the form of earlier work, with momentum 0.9. All LSTM networks have three stacked hidden layers. The paper notes that LSTM parameters grow quadratically with the number of hidden units, while the NTM's parameters do not grow with the memory size."
+				},
+				{
+					"type": "table",
+					"caption": "NTM with a feedforward controller: experimental settings",
+					"head": [
+						"Task",
+						"Heads",
+						"Controller size",
+						"Memory size",
+						"Learning rate",
+						"Parameters"
+					],
+					"rows": [
+						["Copy", "1", "100", "128 × 20", "10^-4", "17,162"],
+						["Repeat copy", "1", "100", "128 × 20", "10^-4", "16,712"],
+						["Associative", "4", "256", "128 × 20", "10^-4", "146,845"],
+						["N-grams", "1", "100", "128 × 20", "3 × 10^-5", "14,656"],
+						["Priority sort", "8", "512", "128 × 20", "3 × 10^-5", "508,305"]
+					]
+				},
+				{
+					"type": "table",
+					"caption": "NTM with an LSTM controller: experimental settings",
+					"head": [
+						"Task",
+						"Heads",
+						"Controller size",
+						"Memory size",
+						"Learning rate",
+						"Parameters"
+					],
+					"rows": [
+						["Copy", "1", "100", "128 × 20", "10^-4", "67,561"],
+						["Repeat copy", "1", "100", "128 × 20", "10^-4", "66,111"],
+						["Associative", "1", "100", "128 × 20", "10^-4", "70,330"],
+						["N-grams", "1", "100", "128 × 20", "3 × 10^-5", "61,749"],
+						["Priority sort", "5", "2 × 100", "128 × 20", "3 × 10^-5", "269,038"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The LSTM-controller table lists a controller of 2 × 100 for priority sort but 100 for the other tasks. Check this configuration before reproducing the priority sort result."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The NTM couples a differentiable controller to a memory and learns simple algorithmic tasks, which the authors present as a first step.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents the NTM as a memory architecture with an attentional controller, aimed at tasks that need the induction and execution of simple programs. The experiments are preliminary, and the authors summarise the architecture's strengths as learning, generalisation and the use of memory."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one NTM step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One step of a read and write head, using the paper's equations in order.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For one time step t, with N memory rows and M elements per row:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Compute the content weighting from the key k_t, key strength beta_t and cosine similarity K, which is equations 4 and 5.",
+						"Interpolate it with the previous weighting using the gate g_t, which is equation 6.",
+						"Rotate the result by the shift weighting with a {{convolution|circular convolution}}, which is equation 7.",
+						"Sharpen with gamma_t, which is equation 8.",
+						"For a write, erase the rows with the erase vector and the weighting, which is equation 2, then add the add vector, which is equation 3.",
+						"For a read, take the weighted sum of the rows, which is equation 1."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "If you can say why the erase and add are differentiable and why the shift is circular, you have the NTM's core idea. The exercises in this track implement content weights, read and write."
+				}
+			]
 		}
 	]
 }

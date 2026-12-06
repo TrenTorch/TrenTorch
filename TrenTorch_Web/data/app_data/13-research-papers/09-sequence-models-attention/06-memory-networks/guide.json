@@ -1,162 +1,814 @@
 {
-	"readMinutes": 15,
-	"level": "Intermediate",
-	"summary": "A model stores facts as embedded memories, finds the ones that match a question, and can chain several lookups to answer.",
-	"problem": "Question answering needs long-term storage that RNN states lack.",
-	"idea": "Embed facts, score them against the question, then read the best.",
-	"result": "Beats RNN and LSTM baselines on synthetic question answering needing one or two supporting facts.",
+	"readMinutes": 23,
+	"level": "Advanced",
+	"summary": "Memory networks pair a learned inference component with a writable long-term memory, and they answer questions about stories and large fact collections by finding supporting facts in memory.",
+	"problem": "Recurrent networks squeeze everything they have read into a small hidden state, so they struggle to remember many facts and to chain them to answer a question.",
+	"idea": "Store each sentence in its own memory slot, then, for a question, search the memory for the best supporting fact, search again using that fact, and read a response from the chain.",
+	"result": "On a large question answering task with 14 million facts, a memory network with bag-of-words features reaches an F1 of 0.82, above the 0.73 of the strongest earlier system in the paper's table.",
 	"prerequisites": [
 		{
-			"id": "embed",
-			"title": "Embeddings",
-			"revision": "Learned vectors that represent words or sentences so similar items sit close together."
+			"id": "embedding",
+			"title": "Embedding",
+			"revision": "An embedding is a learned vector that stands for a word or sentence. Similar texts end up with vectors that point the same way.",
+			"context": null,
+			"sectionId": "basic-model"
 		},
 		{
-			"id": "dot",
-			"title": "Dot-product similarity",
-			"revision": "Multiplying two vectors entry by entry and summing measures how aligned they are."
+			"id": "attention",
+			"title": "Scoring and argmax",
+			"revision": "The model picks the highest-scoring memory with an argmax. The score is a learned function of the question and each stored sentence.",
+			"context": null,
+			"sectionId": "basic-model"
 		},
 		{
-			"id": "hinge",
-			"title": "Ranking loss",
-			"revision": "Train so the correct item scores higher than wrong ones by at least a margin."
+			"id": "margin",
+			"title": "Margin ranking loss",
+			"revision": "A margin ranking loss asks the correct choice to beat each wrong choice by a fixed margin. Choices that already win by enough give no loss.",
+			"context": null,
+			"sectionId": "basic-model"
+		},
+		{
+			"id": "rnn",
+			"title": "Recurrent neural network",
+			"revision": "An RNN carries a hidden state through a sequence, so its memory is a small vector. The paper argues that this is too small for many facts.",
+			"context": null,
+			"sectionId": "introduction"
 		}
 	],
 	"glossary": {
-		"mem": {
-			"term": "Memory",
-			"abbr": null,
-			"definition": "An array of stored facts, each kept as a vector.",
-			"why": null
+		"memnn": {
+			"term": "Memory network",
+			"abbr": "MemNN",
+			"definition": "A model with input, generalisation, output and response components that reads from and writes to a long-term memory.",
+			"why": "The whole paper's model class."
 		},
-		"igen": {
-			"term": "I, G, O, R components",
-			"abbr": null,
-			"definition": "The four modules: turn input into features, update memory, produce output features, and write the response.",
-			"why": null
+		"rnn": {
+			"term": "Recurrent neural network",
+			"abbr": "RNN",
+			"definition": "A network that carries a hidden state from step to step, so its output depends on what it has read.",
+			"why": "The baseline in the simulation experiments."
 		},
-		"hop": {
-			"term": "Hop",
-			"abbr": null,
-			"definition": "One lookup in memory. Chaining hops lets the model combine facts.",
-			"why": "The two-hop case handles questions needing two facts."
+		"lstm": {
+			"term": "Long short-term memory",
+			"abbr": "LSTM",
+			"definition": "A recurrent unit with gates that help it remember over long stretches.",
+			"why": "The strongest recurrent baseline in the simulation."
 		},
-		"embed": {
+		"slot": {
+			"term": "Memory slot",
+			"abbr": null,
+			"definition": "One entry in the memory, which holds one stored item such as a sentence.",
+			"why": "A new sentence goes into the next empty slot."
+		},
+		"embedding": {
 			"term": "Embedding",
 			"abbr": null,
-			"definition": "A learned vector for a word or sentence.",
-			"why": null
+			"definition": "A learned vector that stands for a word, sentence or feature.",
+			"why": "Scores are computed between embeddings."
+		},
+		"bow": {
+			"term": "Bag of words",
+			"abbr": "BoW",
+			"definition": "A representation that counts which words are present, ignoring their order.",
+			"why": "The feature space for the scoring function."
 		},
 		"margin": {
 			"term": "Margin ranking loss",
 			"abbr": null,
-			"definition": "Penalise the model unless the correct answer beats every wrong one by a fixed gap.",
-			"why": null
+			"definition": "A loss that asks the correct choice to score higher than each wrong choice by at least a margin.",
+			"why": "The training loss for the supporting facts and the answer."
 		},
-		"supp": {
-			"term": "Supporting fact",
-			"abbr": null,
-			"definition": "A stored sentence that is needed to answer the question.",
-			"why": null
+		"sgd": {
+			"term": "Stochastic gradient descent",
+			"abbr": "SGD",
+			"definition": "Updating weights a little at a time using the gradient of a small sample of examples.",
+			"why": "How the paper trains the scoring functions."
 		},
-		"bow": {
-			"term": "Bag of words",
+		"argmax": {
+			"term": "Argmax",
 			"abbr": null,
-			"definition": "Representing a sentence by the words it contains, ignoring order.",
-			"why": null
+			"definition": "The index of the largest value in a list. It returns a position, not the value itself.",
+			"why": "How the hop picks the best memory."
+		},
+		"kb": {
+			"term": "Knowledge bases",
+			"abbr": "KB",
+			"definition": "Stores of facts, often as subject, relation, object triples, that a system can search.",
+			"why": "The kind of store the memory is compared with."
+		},
+		"f1": {
+			"term": "F1 score",
+			"abbr": "F1",
+			"definition": "The harmonic mean of precision and recall. Higher is better.",
+			"why": "The metric in the large-scale QA experiments."
+		},
+		"hashing": {
+			"term": "Hashing",
+			"abbr": null,
+			"definition": "Mapping items to a small set of buckets so that only a few candidates need to be scored.",
+			"why": "Used to speed up lookup over 14 million facts."
+		},
+		"hop": {
+			"term": "Hop",
+			"abbr": null,
+			"definition": "One round of searching memory and using what was found to search again.",
+			"why": "The paper uses two hops, called k = 2."
+		},
+		"dot": {
+			"term": "Dot product",
+			"abbr": null,
+			"definition": "Multiply two vectors element by element and sum the results. Large values mean the vectors point the same way.",
+			"why": "The simplest score between two embeddings."
+		},
+		"unseen": {
+			"term": "Unseen words",
+			"abbr": null,
+			"definition": "A word that did not appear in the training data.",
+			"why": "The paper adds special handling so that unseen words can still match."
+		},
+		"reverb": {
+			"term": "REVERB extractions",
+			"abbr": null,
+			"definition": "A subject, relation, object triple pulled from web text by an automatic tool.",
+			"why": "The memories in the large-scale QA task are of this form."
 		}
 	},
 	"symbols": {
 		"x": {
-			"name": "Question",
+			"name": "x: input",
 			"tex": "x",
-			"meaning": "The input text of the question.",
-			"shape": "bag of words",
-			"analogy": "What is being asked."
+			"meaning": "The incoming sentence, a question or a statement.",
+			"shape": "text",
+			"analogy": "What was just said to the model."
 		},
-		"m": {
-			"name": "Memory item",
-			"tex": "m_i",
-			"meaning": "One stored fact.",
-			"shape": "bag of words",
-			"analogy": "A card in the file."
+		"I": {
+			"name": "I: input map",
+			"tex": "I",
+			"meaning": "Converts the input to an internal feature representation.",
+			"shape": "function",
+			"analogy": "A translator into the model's language."
+		},
+		"mm": {
+			"name": "m: memory",
+			"tex": "\\mathbf{m}",
+			"meaning": "The array of stored items, indexed by i.",
+			"shape": "array of N items",
+			"analogy": "A bookshelf of notes."
+		},
+		"mi": {
+			"name": "m_i: memory item",
+			"tex": "\\mathbf{m}_i",
+			"meaning": "The i-th stored item.",
+			"shape": "vector or text",
+			"analogy": "One note on the shelf."
+		},
+		"H": {
+			"name": "H: slot chooser",
+			"tex": "H",
+			"meaning": "The function that picks which memory slot to write.",
+			"shape": "function",
+			"analogy": "A librarian who picks a shelf."
+		},
+		"o": {
+			"name": "o: output features",
+			"tex": "o",
+			"meaning": "Features the output module finds for the input and memory.",
+			"shape": "vector",
+			"analogy": "The evidence found so far."
+		},
+		"oone": {
+			"name": "o_1: first supporting memory",
+			"tex": "o_1",
+			"meaning": "Index of the best supporting memory for the input.",
+			"shape": "integer",
+			"analogy": "The first fact to look up."
+		},
+		"otwo": {
+			"name": "o_2: second supporting memory",
+			"tex": "o_2",
+			"meaning": "Index of the best supporting memory given the input and the first one.",
+			"shape": "integer",
+			"analogy": "The fact that comes next in the chain."
+		},
+		"sO": {
+			"name": "s_O: output score",
+			"tex": "s_O",
+			"meaning": "Scores how well a memory matches the input.",
+			"shape": "function",
+			"analogy": "A relevance rating."
+		},
+		"sR": {
+			"name": "s_R: response score",
+			"tex": "s_R",
+			"meaning": "Scores how well a candidate response word matches the evidence.",
+			"shape": "function",
+			"analogy": "A rating for each possible answer."
+		},
+		"Phi": {
+			"name": "Phi: feature map",
+			"tex": "\\Phi",
+			"meaning": "Maps text to a bag-of-words vector of size D.",
+			"shape": "function",
+			"analogy": "A word counter."
 		},
 		"U": {
-			"name": "Embedding matrix",
+			"name": "U: embedding matrix",
 			"tex": "U",
-			"meaning": "Learned map from words to vectors.",
-			"shape": "matrix",
-			"analogy": "The dictionary of meanings."
+			"meaning": "Maps the D features to an n-dimensional embedding.",
+			"shape": "matrix n by D",
+			"analogy": "A projection that keeps what matters."
 		},
-		"s": {
-			"name": "Match score",
-			"tex": "s_O(x,m_i)",
-			"meaning": "How well memory i matches the question.",
+		"gam": {
+			"name": "gamma: margin",
+			"tex": "\\gamma",
+			"meaning": "The gap the correct score must beat the wrong scores by.",
 			"shape": "scalar",
-			"analogy": "A relevance mark."
+			"analogy": "How much better the right answer must be."
 		},
-		"o1": {
-			"name": "Best memory",
-			"tex": "o_1",
-			"meaning": "The index of the highest scoring memory.",
-			"shape": "integer",
-			"analogy": "The page pulled from the file."
+		"R": {
+			"name": "R: response",
+			"tex": "r",
+			"meaning": "The final answer, a word or a sentence.",
+			"shape": "text",
+			"analogy": "What the user sees."
 		}
 	},
 	"equations": {
-		"score": {
+		"slot": {
 			"number": 1,
-			"caption": "Memory match score",
-			"tex": "\\htmlClass{s-s}{s_O(x,m_i)}=\\Phi(\\htmlClass{s-x}{x})^{\\top}\\htmlClass{s-U}{U^{\\top}U}\\,\\Phi(\\htmlClass{s-m}{m_i})",
-			"plain": "The question and each memory are embedded and compared by an inner product.",
-			"symbols": ["s", "x", "U", "m"],
-			"inPaper": "Both sides use the same learned embedding space, so facts that bear on a question end up near it. The score is the basis of both the first and the second lookup."
+			"caption": "Storing a new input in a slot",
+			"tex": "\\htmlClass{s-mm}{\\mathbf{m}}_{\\htmlClass{s-H}{H}(x)} = \\htmlClass{s-I}{I}(\\htmlClass{s-x}{x})",
+			"plain": "The new input's features go into one chosen memory slot, and the other slots stay the same.",
+			"symbols": ["mm", "H", "I", "x"],
+			"inPaper": "The simplest form of the generalisation component G. The basic model goes further and writes the input into the next empty slot, so old memories are not changed."
 		},
-		"hop": {
+		"o1": {
 			"number": 2,
-			"caption": "First hop",
-			"tex": "\\htmlClass{s-o1}{o_1}=\\arg\\max_{i}\\,\\htmlClass{s-s}{s_O(x,m_i)}",
-			"plain": "Pick the memory that scores highest against the question.",
-			"symbols": ["o1", "s"],
-			"inPaper": "For two-fact questions, the question and the first memory together form the query for a second lookup, so the answer can depend on both."
+			"caption": "First supporting memory",
+			"tex": "\\htmlClass{s-oone}{o_1} = \\arg\\max_{i=1,\\dots,N} \\htmlClass{s-sO}{s_O}(\\htmlClass{s-x}{x}, \\htmlClass{s-mi}{\\mathbf{m}_i})",
+			"plain": "The first supporting memory is the stored sentence that scores highest against the question.",
+			"symbols": ["oone", "sO", "x", "mi"],
+			"inPaper": "The output module's first search. Its answer is the fact most related to the question, with the score function s_O."
+		},
+		"o2": {
+			"number": 3,
+			"caption": "Second supporting memory",
+			"tex": "\\htmlClass{s-otwo}{o_2} = \\arg\\max_{i=1,\\dots,N} \\htmlClass{s-sO}{s_O}\\big([\\htmlClass{s-x}{x}, \\htmlClass{s-mi}{\\mathbf{m}}_{\\htmlClass{s-oone}{o_1}}], \\htmlClass{s-mi}{\\mathbf{m}_i}\\big)",
+			"plain": "The second supporting memory is scored against both the question and the first fact.",
+			"symbols": ["otwo", "sO", "x", "mi", "oone"],
+			"inPaper": "This second hop lets the model chain facts. In the paper's example, the first hop finds where the milk was left and the second finds where the person went last."
+		},
+		"resp": {
+			"number": 4,
+			"caption": "Single-word response",
+			"tex": "\\htmlClass{s-R}{r} = \\arg\\max_{w \\in W} \\htmlClass{s-sR}{s_R}\\big([\\htmlClass{s-x}{x}, \\htmlClass{s-mi}{\\mathbf{m}}_{\\htmlClass{s-oone}{o_1}}, \\htmlClass{s-mi}{\\mathbf{m}}_{\\htmlClass{s-otwo}{o_2}}], w\\big)",
+			"plain": "The answer is the dictionary word that scores highest against the question and the two supporting facts.",
+			"symbols": ["R", "sR", "x", "mi", "oone", "otwo"],
+			"inPaper": "The paper's compromise for textual responses: a ranking over single words, which is easy to evaluate. The paper says an RNN could generate full sentences instead."
+		},
+		"score": {
+			"number": 5,
+			"caption": "Embedding score function",
+			"tex": "\\htmlClass{s-sO}{s}(\\htmlClass{s-x}{x}, y) = \\htmlClass{s-Phi}{\\Phi_x}(\\htmlClass{s-x}{x})^{\\top}\\, \\htmlClass{s-U}{U}^{\\top}\\htmlClass{s-U}{U}\\, \\htmlClass{s-Phi}{\\Phi_y}(y)",
+			"plain": "A score is the dot product of the two texts after both are mapped through the same learned projection.",
+			"symbols": ["sO", "Phi", "U", "x"],
+			"inPaper": "The scoring form used for both s_O and s_R in the experiments. The paper uses separate weight matrices for the two."
+		},
+		"margin": {
+			"number": 6,
+			"caption": "Margin ranking loss for the first supporting memory",
+			"tex": "\\sum_{\\bar{f} \\neq \\htmlClass{s-mi}{\\mathbf{m}}_{\\htmlClass{s-oone}{o_1}}} \\max\\big(0,\\; \\htmlClass{s-gam}{\\gamma} - \\htmlClass{s-sO}{s_O}(\\htmlClass{s-x}{x}, \\htmlClass{s-mi}{\\mathbf{m}}_{\\htmlClass{s-oone}{o_1}}) + \\htmlClass{s-sO}{s_O}(\\htmlClass{s-x}{x}, \\bar{f})\\big)",
+			"plain": "Each wrong memory is penalised unless the correct supporting memory beats it by at least the margin.",
+			"symbols": ["gam", "sO", "x", "mi", "oone"],
+			"inPaper": "The first of three margin terms in the training objective. The paper samples the wrong choices at each SGD step, rather than summing over all of them."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Memory in language models",
-			"paragraphs": [
-				"Recurrent nets squeeze all history into one state, which is poor at remembering specific facts over long text. The authors want an explicit, readable store."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "A new class of models that reason with inference components and a writable long-term memory, shown on question answering.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper describes memory networks, which combine inference components with a long-term memory that they learn to read and write. The memory can be used for prediction."
+				},
+				{
+					"type": "p",
+					"text": "The authors investigate these models on question answering, where the memory acts as a dynamic knowledge base and the output is a textual response. They test on a large-scale QA task and on a smaller, harder simulated world."
+				},
+				{
+					"type": "p",
+					"text": "In the simulation, the authors show that the models can chain several supporting sentences to answer questions that depend on the meaning of verbs."
+				}
+			]
 		},
 		{
-			"id": "arch",
-			"title": "The four components",
-			"paragraphs": [
-				"A memory network has the {{igen}} modules. Input sentences are written to {{mem|memory}} as embeddings, and a question triggers reads."
-			],
-			"equation": null,
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: remembering facts",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Most learning models have no easy way to write to a large memory and reason over it. Recurrent networks try, but they compress facts into dense vectors.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Most machine learning models lack an easy way to read and write a large long-term memory and combine it with inference. A modern computer has such memory, and the authors want models to use it in the same way. A typical example is being told a story and then answering questions about it."
+				},
+				{
+					"type": "p",
+					"text": "A recurrent network reads a stream, but its memory lives in hidden states and weights. The authors argue these are too small and not organised enough to hold many facts accurately, so knowledge ends up compressed into dense vectors."
+				},
+				{
+					"type": "p",
+					"text": "The authors point to the copying task as an example. Recurrent networks have trouble repeating the same input sequence they have just read. The same problem appears in vision and audio, where a model must remember a movie to answer questions about it."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: an {{rnn|RNN}} is like a person who must keep a whole story in their head. A {{memnn|memory network}} writes each fact on a card and searches the cards when asked."
+				}
+			]
 		},
 		{
-			"id": "read",
-			"title": "Matching and hopping",
-			"paragraphs": [
-				"Each memory is scored against the question, and the best one is read out. A second {{hop}} scores memories against the question plus the first result."
-			],
-			"equation": "score",
-			"callout": null
+			"id": "framework",
+			"title": "Memory networks: the framework",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "A memory network has four components, I, G, O and R, which turn an input into a stored memory and then into a response.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A memory network has a memory m, which is an array of objects indexed by i, and four potentially learned components: I, G, O and R. The authors allow any machine learning method to be used for these components."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"I (input feature map) converts the incoming input to an internal feature representation. For text it can include parsing, coreference and entity resolution.",
+						"G (generalisation) updates old memories given the new input. It can compress or generalise memories for later use.",
+						"O (output feature map) produces new output features from the input and the current memory.",
+						"R (response) converts the output into the response format, for example a textual answer or an action."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The model runs in four steps. It converts the input with I. It updates the memories with G. It computes output features with O. It decodes the response with R. The same process runs at training and test time, and the memories are also stored at test time, but the parameters of I, G, O and R are not updated then."
+				},
+				{
+					"type": "p",
+					"text": "The simplest form of G stores I(x) in one slot chosen by a function H. All other slots stay the same. Equation 1 gives this form."
+				},
+				{
+					"type": "eq",
+					"id": "slot"
+				},
+				{
+					"type": "p",
+					"text": "More sophisticated G could update earlier memories based on new evidence. For large memories, G and O need not run on all memories. They can run on a retrieved subset, such as memories on the right topic."
+				},
+				{
+					"type": "p",
+					"text": "The O component reads from memory and performs inference, for example finding the relevant memories. R then produces the answer. In question answering, R could be an RNN conditioned on the output of O. The authors' hypothesis is that without conditioning on such memories, an RNN would perform poorly."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says a full memory would need a forgetting procedure, implemented by H, but it says this has not been explored experimentally. Do not assume the model forgets."
+				}
+			]
 		},
 		{
-			"id": "train",
-			"title": "Training and results",
-			"paragraphs": [
-				"The model learns with a {{margin}} so that the true {{supp|supporting facts}} outrank all others. On synthetic stories and a large question set it outperforms RNN and LSTM baselines, especially when two facts are needed."
-			],
-			"equation": "hop",
-			"callout": null
+			"id": "basic-model",
+			"title": "A memory network implementation for text",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The text version stores each sentence as a memory, finds up to two supporting sentences, and returns a word from the dictionary.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In the basic architecture, the input module takes a text. The text is either a fact or a question. The fact is stored in the next available {{slot|memory slot}} in its original form, or as an {{embedding|embedding}} vector. The paper notes that stored embeddings go stale while learning, but are useful at test time."
+				},
+				{
+					"type": "p",
+					"text": "The core of inference lies in O and R. The output module finds k supporting memories for the input x. The paper uses k up to 2, but the method extends to larger k."
+				},
+				{
+					"type": "p",
+					"text": "For k = 1, the highest scoring memory is retrieved by equation 2. The function s_O scores the match between two sentences."
+				},
+				{
+					"type": "eq",
+					"id": "o1"
+				},
+				{
+					"type": "p",
+					"text": "For k = 2, a second supporting memory is found by scoring each memory against the input together with the first memory. This is equation 3."
+				},
+				{
+					"type": "eq",
+					"id": "o2"
+				},
+				{
+					"type": "p",
+					"text": "The final output is the list of the input and the two supporting memories, and R uses it to produce the answer. The simplest response is to return the memory itself. The paper also uses an easy-to-evaluate compromise, in which R ranks single words from the dictionary using equation 4."
+				},
+				{
+					"type": "eq",
+					"id": "resp"
+				},
+				{
+					"type": "example",
+					"title": "The milk example (paper's own illustration)",
+					"steps": [
+						"The question is 'Where is the milk now?'. Step one scores all previous sentences against the question. The best is 'Joe left the milk'.",
+						"Step two scores memories against the question and that first fact. The best is 'Joe travelled to the office', which is the last place Joe went before dropping the milk.",
+						"Step three ranks words given the question and both facts, and outputs 'office'."
+					]
+				},
+				{
+					"type": "p",
+					"text": "In the experiments the scoring functions s_O and s_R have the same embedding form, given in equation 5. The feature map has three dictionary copies: one for the candidate memory, and two for the input depending on whether a word came from the input or from a supporting memory."
+				},
+				{
+					"type": "eq",
+					"id": "score"
+				},
+				{
+					"type": "example",
+					"title": "Score with an identity projection (ours)",
+					"steps": [
+						"Take Phi_x = (1, 2) and Phi_y = (0.5, 1). These are ours, for illustration.",
+						"If U is the identity, the score is 1 × 0.5 + 2 × 1 = 2.5. A learned U gives a different score."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Training is fully supervised. The supporting sentences are labelled in the training data but not in the test data. The paper trains U_O and U_R with a {{margin|margin ranking loss}} and {{sgd|SGD}}. Equation 6 gives the first term, for the first supporting memory."
+				},
+				{
+					"type": "eq",
+					"id": "margin"
+				},
+				{
+					"type": "example",
+					"title": "A margin in numbers (ours)",
+					"steps": [
+						"Take margin gamma = 0.1, a correct score of 0.8 and a wrong score of 0.5. The loss term is max(0, 0.1 − 0.8 + 0.5) = 0.0, so there is no loss.",
+						"If the wrong score is 0.75 instead, the term is max(0, 0.1 − 0.8 + 0.75) = 0.05, which pushes the model to separate the scores."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's footnote says that with a bag-of-words model, scoring with both the input and the first memory equals the sum of two scores. A model with nonlinearities may not split into a sum, so do not assume the sum holds in general."
+				}
+			]
+		},
+		{
+			"id": "word-sequences",
+			"title": "Word sequences as input",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "When input arrives as a word stream, a learned segmenter decides where each statement ends and writes it to memory.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "If words arrive as a stream, without being split into statements and questions, the approach needs a segmentation function. It looks at the words not yet segmented and decides when a breakpoint occurs. When the segmenter fires, the segment is written to memory and the basic model proceeds as before."
+				},
+				{
+					"type": "p",
+					"text": "The segmenter is an embedding model over a {{bow|bag of words}}. A segment is recognised when its score passes the margin gamma. The authors say this makes the write operation learned. They call the segmenter a first proof of concept."
+				}
+			]
+		},
+		{
+			"id": "hashing",
+			"title": "Efficient memory via hashing",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Scoring every memory is too slow for millions of facts, so hashing picks a small set of candidates first.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "If the memory is very large, scoring every memory in equations 2 and 3 is too expensive. The paper uses {{hashing|hashing}} to select a smaller candidate set, first by words and then by clustered embeddings."
+				},
+				{
+					"type": "p",
+					"text": "A word hash keeps only memories that share words with the question. A cluster hash groups embeddings into clusters and keeps the memories in the clusters that match. The results section reports the effect of each."
+				}
+			]
+		},
+		{
+			"id": "time-and-unseen",
+			"title": "Modelling write time and unseen words",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Write time features help answer questions about the latest state, and special handling lets unseen words still match exact text.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper adds three write-time features, which mark whether a memory was written before or after another. Without them, the model can pick an old statement about where someone was, even after that person has moved. The appendix describes how these features are trained."
+				},
+				{
+					"type": "p",
+					"text": "{{unseen|Unseen words}} are a problem, because embeddings for them are not learned. The paper proposes modelling previously unseen words and exact matches, so that a word in the question that also appears in a memory can still be matched. These steps are described in the paper's sections on unseen words and exact matches."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Write-time and unseen-word handling are extensions. If you are reproducing the basic model in the exercises, leave them out first and add them after the basic results match."
+				}
+			]
+		},
+		{
+			"id": "training-setup",
+			"title": "Training setup for the simulation",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "The simulation models use a 100-dimensional embedding, a learning rate of 0.01, a margin of 0.1 and 10 epochs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For the memory networks, the paper fixes the embedding dimension at 100, the learning rate at 0.01, the margin gamma at 0.1, and trains for 10 epochs in all simulation experiments. Those are the values to start from when you reproduce the basic model."
+				},
+				{
+					"type": "p",
+					"text": "The RNN and {{lstm|LSTM}} baselines are different. They are trained as language models with backpropagation through time, but the loss is applied only to the answer words. The authors tuned the hidden size, the number of backpropagation steps and the learning rate separately for each dataset, so the baselines received per-task tuning."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The per-dataset tuning for the baselines is a fairness point. The memory networks use one fixed setting, while the baselines are tuned, so compare the two with that in mind."
+				},
+				{
+					"type": "example",
+					"title": "Reading the margin as a rule (ours)",
+					"steps": [
+						"With gamma = 0.1, a correct supporting memory scoring 0.8 already beats a wrong one scoring 0.5 by more than the margin, so the loss is 0.0.",
+						"This is why training stops pushing once the correct memory wins by enough. The margin sets how big that win must be."
+					]
+				}
+			]
+		},
+		{
+			"id": "exercises-map",
+			"title": "How the exercises map onto this paper",
+			"ref": "§3.5",
+			"depth": 2,
+			"simple": "Three small exercises build the pieces of the basic model: matching a question to memories, reading a response, and the update between hops.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The three exercises in this folder follow the paper's basic model. The match exercise scores the question against each memory row using a {{dot|dot product}}, which is the simplest form of the score in equation 5. The read exercise forms an attention-weighted sum of output embeddings, which is how the response side uses the retrieved evidence. The {{hop|hop}}-update exercise makes the state for the next hop from the previous one with a simple sum."
+				},
+				{
+					"type": "p",
+					"text": "The paper's own version of the hop uses an {{argmax|argmax}} over memories, not a soft attention, so the exercises are a simplified path. Build them first, then compare with equations 2 and 3."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Work through the match exercise by hand on three memory rows with two-dimensional vectors before you write any code. Then the argmax in equation 2 becomes a number you can check."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The authors place memory networks beside recurrent models, attention models and knowledge bases, and note how they differ.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper relates memory networks to recurrent networks, which have a small hidden state, and to models that use attention over inputs. It also connects with {{kb|knowledge bases}} that store facts in triples, and with earlier question answering systems."
+				},
+				{
+					"type": "p",
+					"text": "The distinguishing point the authors make is that the memory is large, writable, and used directly by the inference step. The model then learns how to read and write it, instead of compressing everything into a hidden state."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The experiments test a large-scale knowledge base QA task and a simulated world that needs chaining of statements.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates on two tasks. The first is large-scale question answering over 14 million facts from a web extraction. The second is a smaller simulated world, where the model must chain several statements."
+				}
+			]
+		},
+		{
+			"id": "large-qa",
+			"title": "Large-scale question answering",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "A memory of 14 million facts gives an F1 of 0.82 with bag-of-words features, but linear lookup is slow, so hashing is needed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors use a QA dataset built from {{reverb|REVERB extractions}}, which are subject, relation, object triples mined from the ClueWeb09 corpus. The memory holds 14 million statements as triples. Training combines pseudo-labelled QA pairs with 35 million paraphrased questions from WikiAnswers."
+				},
+				{
+					"type": "p",
+					"text": "The model re-ranks the top candidate answers from several systems, and it is scored with {{f1|F1}} on the test set. The authors use a memory network with k = 1, which they say is similar to an earlier approach, with a 128-dimensional embedding and no fine tuning."
+				},
+				{
+					"type": "table",
+					"caption": "Results on the large-scale QA task (F1, from the paper)",
+					"head": ["Method", "F1"],
+					"rows": [
+						["Paralex (earlier system)", "0.54"],
+						["Bordes et al. (2014)", "0.73"],
+						["MemNN (embedding only)", "0.72"],
+						["MemNN (with BoW features)", "0.82"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper concludes that memory networks are a viable approach for large-scale QA. The embedding-only model scores 0.72, and adding bag-of-words features raises it to 0.82. Note that the 0.73 row is a different system, from the paper's cited work."
+				},
+				{
+					"type": "p",
+					"text": "Lookup is linear in the size of the memory, which is slow with 14 million facts. The authors test two hashes, and report that the cluster hash gives a large speed-up with similar performance."
+				},
+				{
+					"type": "table",
+					"caption": "Memory hashing on the large-scale QA task (from the paper)",
+					"head": ["Method", "Embedding F1", "Embedding + BoW F1", "Candidates (speed-up)"],
+					"rows": [
+						["MemNN (no hashing)", "0.72", "0.82", "14M (0x)"],
+						["MemNN (word hash)", "0.63", "0.68", "13k (1000x)"],
+						["MemNN (cluster hash, K = 1000)", "0.71", "0.80", "177k (80x)"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Speed-ups from the candidate counts (ours)",
+					"steps": [
+						"Scoring all 14 million facts is the baseline. The cluster hash keeps 177 thousand candidates, which is 14,000,000 ÷ 177,000 = 79.1 times fewer. The paper rounds this to about 80.",
+						"The word hash keeps 13 thousand, about 1077 times fewer, which the paper rounds to 1000.",
+						"The F1 cost is 0.01 for the cluster hash (0.72 to 0.71) and 0.09 for the word hash (0.72 to 0.63) on the embedding-only model."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says the string hash loses performance because answers that share no words with the question are no longer matched. The cluster hash keeps more of them."
+				}
+			]
+		},
+		{
+			"id": "simulated-qa",
+			"title": "Simulated world question answering",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "A simulated world of four characters, three objects and five rooms makes questions that need several statements, and the two-hop memory network reaches near-perfect accuracy.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The simulation has four characters, three objects and five rooms. Characters move, pick up objects and drop them. The actions are turned into text by a simple grammar, and questions are generated the same way. The result is a QA task on simple stories."
+				},
+				{
+					"type": "p",
+					"text": "The difficulty of the task is that several statements must be used. To answer 'where is the milk', one must understand the meaning of 'picked up' and 'left' and the effect of their order. The paper generates 7 thousand statements and 3 thousand questions for training, with an identical number for testing."
+				},
+				{
+					"type": "p",
+					"text": "Difficulty is set by the number of steps back to the last mention of the entity. The authors test a limit of 1 and of 5. Questions are asked about actors, which is easier, or about actors and objects, which is harder. The supporting statements for an object question can lie up to 65 sentences back, although they are usually closer."
+				},
+				{
+					"type": "table",
+					"caption": "Test accuracy on the simulation QA task (from the paper)",
+					"head": [
+						"Method",
+						"D1 actor w/o before",
+						"D1 actor",
+						"D1 actor + object",
+						"D5 actor",
+						"D5 actor + object"
+					],
+					"rows": [
+						["RNN", "100%", "60.9%", "27.9%", "23.8%", "17.8%"],
+						["LSTM", "100%", "64.8%", "49.1%", "35.2%", "29.0%"],
+						["MemNN k = 1", "97.8%", "31.0%", "24.0%", "21.9%", "18.5%"],
+						["MemNN k = 1 (+time)", "99.9%", "60.2%", "42.5%", "60.8%", "44.4%"],
+						["MemNN k = 2 (+time)", "100%", "100%", "100%", "100%", "99.9%"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The MemNN with two hops and write-time features is almost perfect in all settings. The LSTM reaches 29.0 percent on the hardest setting, against 99.9 percent for the two-hop memory network. The authors say the single-hop memory network struggles, which shows the value of chaining."
+				},
+				{
+					"type": "p",
+					"text": "The same conclusions hold when the input is already split into sentences (Appendix, below)."
+				}
+			]
+		},
+		{
+			"id": "combined",
+			"title": "Combining simulated data and large-scale QA",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "A model trained on both simulated and web QA data can answer some general knowledge questions, with mixed success.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors also train one model on both the simulation data and the large-scale QA data. The paper shows sample dialogues where the combined system attempts to answer questions about general knowledge. The authors describe the results as attempts, not as reliable answers."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: a single memory can hold both kinds of facts, which is the point of the design. The paper's examples are illustrations rather than measured accuracy."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusions and future work",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "Memory networks are a powerful class of models, and the authors have explored only one variant of them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors introduce memory networks and show one instantiation for question answering. They list future work: harder QA and open-domain comprehension, multi-hop inference such as WebQuestions, more complex simulations that require coreference and causal understanding, and weakly supervised settings."
+				},
+				{
+					"type": "p",
+					"text": "They also expect the class to be much richer than the one variant studied here, and that memory networks should be applied to vision and other text tasks."
+				}
+			]
+		},
+		{
+			"id": "appendix-sentence",
+			"title": "Appendix: sentence-level experiments",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "The sentence-level version of the simulation gives the same overall picture, with the two-hop memory network near perfect.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors also run the simulation with sentence-level input, rather than joined word sequences, and report similar conclusions. Each difficulty level has two result columns: actor questions without 'before' questions, and actor plus object questions."
+				},
+				{
+					"type": "table",
+					"caption": "Test accuracy on the sentence-level simulation QA task (from the paper's appendix)",
+					"head": [
+						"Method",
+						"D1 actor w/o before",
+						"D1 actor + object",
+						"D5 actor w/o before",
+						"D5 actor + object"
+					],
+					"rows": [
+						["RNN", "100%", "58%", "29%", "17%"],
+						["MemNN k = 1", "90%", "9%", "46%", "21%"],
+						["MemNN k = 1 (+time)", "100%", "73%", "100%", "73%"],
+						["MemNN k = 2 (+time)", "100%", "99.95%", "100%", "99.4%"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's appendix table has the same compressed headers as the main one. Compare the column labels with the paper before quoting the figures."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: answering a question in two hops",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The forward pass, from a stored sentence to a single-word answer, in the order the paper uses.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For one question x, with memories m_1 to m_N already stored:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Convert the question with I and store any new statement in the next free slot (equation 1).",
+						"Score every memory against the question with s_O and take the best as o_1 (equation 2).",
+						"Score every memory against the question plus o_1 and take the best as o_2 (equation 3).",
+						"Score every dictionary word against the question and the two facts with s_R, and output the best as the answer r (equation 4).",
+						"In training, apply the margin ranking loss to the scores of the correct and wrong choices (equation 6)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "If you can say why step 3 uses o_1 as input, you understand the paper's idea of chaining. The exercises implement the match, the read and the hop."
+				}
+			]
 		}
 	]
 }
