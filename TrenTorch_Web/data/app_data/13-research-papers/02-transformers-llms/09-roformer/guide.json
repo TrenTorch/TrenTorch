@@ -1,190 +1,908 @@
 {
-	"readMinutes": 22,
+	"readMinutes": 27,
 	"level": "Advanced",
-	"summary": "Rotating query and key vectors by position-dependent angles makes attention depend only on relative distance.",
-	"problem": "Position information was added in ways that did not cleanly express distance.",
-	"idea": "Rotate each pair of features by an angle proportional to position.",
-	"result": "Better long-text results and a clean relative-position property.",
+	"summary": "Su and colleagues introduce rotary position embedding, which encodes position by rotating the query and key vectors, so the attention score depends only on relative distance.",
+	"problem": "Transformers have no built-in sense of word order, and the usual fixes add a position vector to each token. That makes relative distance awkward to express and does not fit well with linear attention.",
+	"idea": "Rotate each query and key vector by an angle that grows with its position. Because a rotation of one vector by m steps and another by n steps depends only on n minus m, the dot product encodes relative distance.",
+	"result": "RoFormer with rotary embeddings beats its baseline on WMT 2014 English to German by 0.2 BLEU, converges faster in pre-training, and wins on three of six GLUE tasks. The paper's own Chinese long-text results are the most striking.",
 	"prerequisites": [
 		{
-			"id": "attn",
+			"id": "transformer",
+			"title": "Transformer",
+			"revision": "A Transformer is a stack of self-attention layers with feed-forward blocks, and it has no built-in notion of order. The paper builds on it directly.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "self_attention",
 			"title": "Self-attention",
-			"revision": "Attention scores come from dot products of queries and keys."
+			"revision": "Self-attention lets each token mix information from every other token using query and key dot products. The position question is about how those dot products know about order.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
-			"id": "rot",
-			"title": "2D rotations",
-			"revision": "A rotation matrix turns a vector by an angle without changing its length."
+			"id": "absolute_pos",
+			"title": "Position encoding",
+			"revision": "Position encoding adds information about token order to the representations. The paper compares its new approach with additive encodings.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
-			"id": "complex",
-			"title": "Complex numbers",
-			"revision": "Multiplying by e^{iθ} rotates a point by θ. Pairs of real numbers can be treated as one complex number."
+			"id": "dot_product",
+			"title": "Dot product",
+			"revision": "A dot product multiplies matching entries of two vectors and adds them up. Attention scores are dot products of queries and keys.",
+			"context": null,
+			"sectionId": "formulation"
 		},
 		{
-			"id": "posenc",
-			"title": "Positional encodings",
-			"revision": "Signals that tell attention where each token sits."
+			"id": "linear_attention",
+			"title": "Linear attention",
+			"revision": "Linear attention reorders the attention sums so their cost grows with length rather than its square. The paper extends RoPE to this form.",
+			"context": null,
+			"sectionId": "linear-attention"
 		}
 	],
 	"glossary": {
-		"rope": {
-			"term": "Rotary position embedding",
-			"abbr": "RoPE",
-			"definition": "Encoding position by rotating vector pairs by a position-dependent angle.",
-			"why": null
+		"transformer": {
+			"term": "Transformer",
+			"abbr": null,
+			"definition": "A neural network built from self-attention layers, with no recurrence and no convolution.",
+			"why": "The architecture the paper modifies."
 		},
-		"relpos": {
+		"self_attention": {
+			"term": "Self-attention",
+			"abbr": null,
+			"definition": "A layer in which each token builds a weighted mix of all other tokens, with weights from query and key dot products.",
+			"why": "The place where RoPE is applied."
+		},
+		"query_key": {
+			"term": "Query and key",
+			"abbr": null,
+			"definition": "Two vectors computed from each token. Their dot product sets how much one token attends to another.",
+			"why": "RoPE rotates these two vectors."
+		},
+		"absolute_pos": {
+			"term": "Absolute position encoding",
+			"abbr": null,
+			"definition": "A vector that depends only on a token's own position in the sequence, added to its embedding.",
+			"why": "The approach used in the original Transformer."
+		},
+		"relative_pos": {
 			"term": "Relative position",
 			"abbr": null,
-			"definition": "The distance between two tokens, rather than their absolute places.",
-			"why": null
-		},
-		"abspos": {
-			"term": "Absolute position",
-			"abbr": null,
-			"definition": "The index of a token counted from the start.",
-			"why": null
+			"definition": "The distance between two tokens, rather than the position of each one.",
+			"why": "The quantity RoPE makes the attention score depend on."
 		},
 		"rotation": {
 			"term": "Rotation matrix",
 			"abbr": null,
-			"definition": "A matrix that turns a 2D vector through an angle and keeps its length.",
-			"why": null
+			"definition": "A matrix that turns a vector by a fixed angle without changing its length.",
+			"why": "The core operation of RoPE."
 		},
-		"theta": {
-			"term": "Frequency",
+		"orthogonal": {
+			"term": "Orthogonal matrix",
 			"abbr": null,
-			"definition": "How quickly the angle grows with position for one feature pair; low pairs turn fast, high pairs slowly.",
-			"why": null
+			"definition": "A square matrix whose inverse is its transpose, so it preserves lengths and angles.",
+			"why": "The paper says this keeps the encoding stable."
+		},
+		"linear_attention": {
+			"term": "Linear attention",
+			"abbr": null,
+			"definition": "An attention variant that reorders the computation to avoid forming the full pairwise score matrix, so its cost grows linearly with sequence length.",
+			"why": "Where the paper says RoPE fits naturally."
+		},
+		"performer": {
+			"term": "Performer",
+			"abbr": null,
+			"definition": "A linear attention model that approximates softmax attention with random features.",
+			"why": "The model the paper extends with RoPE."
+		},
+		"mlm": {
+			"term": "Masked language modelling",
+			"abbr": null,
+			"definition": "A pre-training task that hides some tokens and asks the model to predict them.",
+			"why": "The loss the paper tracks during pre-training."
+		},
+		"bleu": {
+			"term": "BLEU",
+			"abbr": null,
+			"definition": "A score for machine translation that counts overlapping n-grams with a reference translation.",
+			"why": "The metric in the translation experiment."
+		},
+		"glue": {
+			"term": "GLUE",
+			"abbr": null,
+			"definition": "A benchmark of language understanding tasks, including sentence pair classification and similarity.",
+			"why": "The downstream test set in the paper."
+		},
+		"bpe": {
+			"term": "Byte pair encoding",
+			"abbr": null,
+			"definition": "A tokenizer that repeatedly merges the most frequent pairs of symbols to form a fixed vocabulary.",
+			"why": "Used for the translation vocabulary of 37k."
 		},
 		"decay": {
 			"term": "Long-term decay",
 			"abbr": null,
-			"definition": "The property that tokens far apart get weaker dependence.",
-			"why": "A desirable bias RoPE provides."
+			"definition": "The property that the attention score shrinks as the distance between tokens grows.",
+			"why": "A property the paper proves for its chosen frequencies."
 		},
-		"dot": {
+		"dot_product": {
 			"term": "Dot product",
 			"abbr": null,
-			"definition": "A sum of products of matching entries; large when vectors align.",
-			"why": null
+			"definition": "The sum of the products of matching entries of two vectors, which measures how aligned they are.",
+			"why": "Attention scores are dot products of queries and keys, so this is the quantity RoPE changes."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "A function that turns a list of scores into positive weights that add to one.",
+			"why": "It turns the attention scores into weights over the tokens."
+		},
+		"fine_tuning": {
+			"term": "Fine-tuning",
+			"abbr": null,
+			"definition": "Continuing to train a pretrained model on a smaller task-specific dataset.",
+			"why": "The GLUE results are fine-tuning results, so they test whether pretraining transfers."
+		},
+		"pretraining": {
+			"term": "Pre-training",
+			"abbr": null,
+			"definition": "Training a model on a large general dataset before any task-specific step.",
+			"why": "The paper compares RoFormer and BERT at this stage."
+		},
+		"sinusoidal": {
+			"term": "Sinusoidal position encoding",
+			"abbr": null,
+			"definition": "A fixed position vector made of sine and cosine waves of different frequencies.",
+			"why": "It is the baseline that RoPE replaces."
 		}
 	},
 	"symbols": {
-		"q": {
-			"name": "Query",
-			"tex": "q_m",
-			"meaning": "Query vector at position m.",
-			"shape": "vector, length d",
-			"analogy": "The question."
+		"XX": {
+			"name": "x: token vector",
+			"tex": "\\boldsymbol{x}",
+			"meaning": "The embedding of one token.",
+			"shape": "vector",
+			"analogy": "The token's representation before position is added."
 		},
-		"k": {
-			"name": "Key",
-			"tex": "k_n",
-			"meaning": "Key vector at position n.",
-			"shape": "vector, length d",
-			"analogy": "The label."
-		},
-		"R": {
-			"name": "Rotation",
-			"tex": "R_{m}",
-			"meaning": "Block-diagonal rotation by angle m times theta per pair.",
-			"shape": "matrix, d × d",
-			"analogy": "The twist."
-		},
-		"th": {
-			"name": "Frequency",
-			"tex": "\\theta_i",
-			"meaning": "Rotation rate for pair i.",
-			"shape": "scalar",
-			"analogy": "Dial speed."
-		},
-		"m": {
-			"name": "Position",
+		"MM": {
+			"name": "m: query position",
 			"tex": "m",
-			"meaning": "Index of the token.",
-			"shape": "integer",
-			"analogy": "Seat."
+			"meaning": "The position index of the query token.",
+			"shape": "scalar",
+			"analogy": "Where the query sits in the sentence."
 		},
-		"d": {
-			"name": "Head size",
+		"NN": {
+			"name": "n: key position",
+			"tex": "n",
+			"meaning": "The position index of the key token.",
+			"shape": "scalar",
+			"analogy": "Where the key sits in the sentence."
+		},
+		"TH": {
+			"name": "theta: frequency",
+			"tex": "\\theta",
+			"meaning": "A fixed angle step for one pair of dimensions.",
+			"shape": "scalar",
+			"analogy": "How fast the rotation turns."
+		},
+		"DD": {
+			"name": "d: dimension",
 			"tex": "d",
-			"meaning": "Vector length, an even number.",
-			"shape": "integer",
-			"analogy": "Width."
+			"meaning": "The size of the query and key vectors. It is even.",
+			"shape": "scalar",
+			"analogy": "The number of numbers in one vector."
+		},
+		"WQ": {
+			"name": "W_q: query weights",
+			"tex": "\\boldsymbol{W}_q",
+			"meaning": "A learned matrix that maps a token to its query.",
+			"shape": "matrix",
+			"analogy": "The query projection."
+		},
+		"WK": {
+			"name": "W_k: key weights",
+			"tex": "\\boldsymbol{W}_k",
+			"meaning": "A learned matrix that maps a token to its key.",
+			"shape": "matrix",
+			"analogy": "The key projection."
+		},
+		"FQ": {
+			"name": "f_q: query encoding",
+			"tex": "f_q",
+			"meaning": "The position-aware function that builds the query.",
+			"shape": "function",
+			"analogy": "The query after position is applied."
+		},
+		"FK": {
+			"name": "f_k: key encoding",
+			"tex": "f_k",
+			"meaning": "The position-aware function that builds the key.",
+			"shape": "function",
+			"analogy": "The key after position is applied."
+		},
+		"GG": {
+			"name": "g: score function",
+			"tex": "g",
+			"meaning": "A function that gives the attention score from the two tokens and their offset.",
+			"shape": "function",
+			"analogy": "The score as a function of relative distance."
+		},
+		"RR": {
+			"name": "R: rotary matrix",
+			"tex": "\\boldsymbol{R}_{\\Theta,m}",
+			"meaning": "The block-diagonal rotation for position m.",
+			"shape": "matrix",
+			"analogy": "The rotation applied at one position."
+		},
+		"QQ": {
+			"name": "q: query vector",
+			"tex": "\\boldsymbol{q}",
+			"meaning": "The query vector for one token.",
+			"shape": "vector",
+			"analogy": "What a token is looking for."
+		},
+		"KK": {
+			"name": "k: key vector",
+			"tex": "\\boldsymbol{k}",
+			"meaning": "The key vector for one token.",
+			"shape": "vector",
+			"analogy": "What a token offers to others."
+		},
+		"VV": {
+			"name": "v: value vector",
+			"tex": "\\boldsymbol{v}",
+			"meaning": "The value vector that is mixed in the output.",
+			"shape": "vector",
+			"analogy": "What a token contributes."
+		},
+		"PH": {
+			"name": "phi: feature map",
+			"tex": "\\phi",
+			"meaning": "A non-negative function applied to queries and keys in linear attention.",
+			"shape": "function",
+			"analogy": "A feature step before the dot product."
 		}
 	},
 	"equations": {
-		"freq": {
+		"score": {
 			"number": 1,
-			"caption": "Rotation frequencies",
-			"tex": "\\htmlClass{s-th}{\\theta_i}=10000^{-2(i-1)/\\htmlClass{s-d}{d}},\\quad i\\in\\{1,\\dots,\\htmlClass{s-d}{d}/2\\}",
-			"plain": "Each feature pair gets its own rotation speed, from fast to slow.",
-			"symbols": ["th", "d"],
-			"inPaper": "Many speeds let the model read both fine and coarse distances, as in sinusoidal encodings."
+			"caption": "Relative score requirement",
+			"tex": "\\langle \\htmlClass{s-FQ}{f_q}(\\htmlClass{s-XX}{\\boldsymbol{x}}_m, \\htmlClass{s-MM}{m}),\\ \\htmlClass{s-FK}{f_k}(\\htmlClass{s-XX}{\\boldsymbol{x}}_n, \\htmlClass{s-NN}{n})\\rangle = \\htmlClass{s-GG}{g}(\\htmlClass{s-XX}{\\boldsymbol{x}}_m, \\htmlClass{s-XX}{\\boldsymbol{x}}_n, \\htmlClass{s-MM}{m}-\\htmlClass{s-NN}{n})",
+			"plain": "The {{dot_product|dot product}} of a {{query_key|query}} and a key should depend only on their contents and on how far apart they are.",
+			"symbols": ["FQ", "FK", "XX", "MM", "NN", "GG"],
+			"inPaper": "The formulation in Section 3.1. The paper wants the inner product to encode {{relative_pos|relative}} position, and it looks for encodings f_q and f_k that satisfy this."
 		},
-		"rot": {
+		"twod": {
 			"number": 2,
-			"caption": "Rotate a pair",
-			"tex": "\\begin{pmatrix}x_1'\\\\x_2'\\end{pmatrix}=\\begin{pmatrix}\\cos \\htmlClass{s-m}{m}\\htmlClass{s-th}{\\theta}&-\\sin \\htmlClass{s-m}{m}\\htmlClass{s-th}{\\theta}\\\\\\sin \\htmlClass{s-m}{m}\\htmlClass{s-th}{\\theta}&\\cos \\htmlClass{s-m}{m}\\htmlClass{s-th}{\\theta}\\end{pmatrix}\\begin{pmatrix}x_1\\\\x_2\\end{pmatrix}",
-			"plain": "Each pair of features is turned by an angle that grows with the token position.",
-			"symbols": ["m", "th"],
-			"inPaper": "Applied to queries and keys, never to values, this injects position without extra parameters."
+			"caption": "Two dimensional solution",
+			"tex": "\\htmlClass{s-FQ}{f_q}(\\htmlClass{s-XX}{\\boldsymbol{x}}_m, m) = (\\htmlClass{s-WQ}{\\boldsymbol{W}_q}\\htmlClass{s-XX}{\\boldsymbol{x}}_m)\\, e^{i m \\htmlClass{s-TH}{\\theta}}",
+			"plain": "In two dimensions the query is rotated by an angle that grows with its position.",
+			"symbols": ["FQ", "WQ", "XX", "TH"],
+			"inPaper": "The solution for d equal to 2, written with complex numbers. The paper derives it in an appendix from the initial condition and the requirement on the score."
 		},
-		"rel": {
+		"rope": {
 			"number": 3,
-			"caption": "Relative dot product",
-			"tex": "(\\htmlClass{s-R}{R_m}\\htmlClass{s-q}{q})^{\\top}(\\htmlClass{s-R}{R_n}\\htmlClass{s-k}{k})=\\htmlClass{s-q}{q}^{\\top}\\htmlClass{s-R}{R_{n-m}}\\htmlClass{s-k}{k}",
-			"plain": "After rotating both vectors, their dot product depends only on the gap between positions.",
-			"symbols": ["R", "q", "k"],
-			"inPaper": "This is the key property: absolute positions cancel, leaving only relative distance."
+			"caption": "General rotary encoding",
+			"tex": "\\htmlClass{s-FQ}{f_{\\{q,k\\}}}(\\htmlClass{s-XX}{\\boldsymbol{x}}_m, m) = \\htmlClass{s-RR}{\\boldsymbol{R}^{d}_{\\Theta,m}}\\, \\htmlClass{s-WQ}{\\boldsymbol{W}_{\\{q,k\\}}}\\htmlClass{s-XX}{\\boldsymbol{x}}_m",
+			"plain": "Multiply the projected token by a {{rotation|rotation}} matrix that depends on its position.",
+			"symbols": ["FQ", "RR", "WQ", "XX"],
+			"inPaper": "The paper's general form for even d. The space is split into d over 2 pairs of dimensions, and each pair is rotated by its own angle."
+		},
+		"relative": {
+			"number": 4,
+			"caption": "Relative form of the attention score",
+			"tex": "\\htmlClass{s-QQ}{\\boldsymbol{q}}_m^{\\intercal}\\htmlClass{s-KK}{\\boldsymbol{k}}_n = \\htmlClass{s-XX}{\\boldsymbol{x}}^{\\intercal}\\htmlClass{s-WQ}{\\boldsymbol{W}_q}\\, \\htmlClass{s-RR}{\\boldsymbol{R}^{d}_{\\Theta,\\,n-m}}\\, \\htmlClass{s-WK}{\\boldsymbol{W}_k}\\htmlClass{s-XX}{\\boldsymbol{x}}_n",
+			"plain": "The score depends on the offset n minus m, which is the relative distance.",
+			"symbols": ["QQ", "KK", "XX", "WQ", "RR", "WK"],
+			"inPaper": "The paper's key identity. Because the transpose of R at m times R at n equals R at n minus m, the absolute positions cancel."
+		},
+		"freq": {
+			"number": 5,
+			"caption": "Frequencies",
+			"tex": "\\htmlClass{s-TH}{\\theta_i} = 10000^{-2(i-1)/\\htmlClass{s-DD}{d}}, \\qquad i \\in \\{1, 2, \\ldots, d/2\\}",
+			"plain": "Each pair of dimensions gets a different frequency, from fast to slow.",
+			"symbols": ["TH", "DD"],
+			"inPaper": "The paper's choice of frequencies. The properties section writes the exponent as negative 2i over d, one index step different from this form; the paper does not reconcile the two."
+		},
+		"linear": {
+			"number": 6,
+			"caption": "Linear attention",
+			"tex": "\\operatorname{Attention}(\\boldsymbol{Q},\\boldsymbol{K},\\boldsymbol{V})_m = \\frac{\\sum_{n} \\htmlClass{s-PH}{\\phi}(\\htmlClass{s-QQ}{\\boldsymbol{q}}_m)^{\\intercal}\\htmlClass{s-PH}{\\phi}(\\htmlClass{s-KK}{\\boldsymbol{k}}_n)\\,\\htmlClass{s-VV}{\\boldsymbol{v}}_n}{\\sum_{n} \\htmlClass{s-PH}{\\phi}(\\htmlClass{s-QQ}{\\boldsymbol{q}}_m)^{\\intercal}\\htmlClass{s-PH}{\\phi}(\\htmlClass{s-KK}{\\boldsymbol{k}}_n)}",
+			"plain": "Linear attention replaces the {{softmax|softmax}} with a feature map, so the sums can be reordered and computed in linear time.",
+			"symbols": ["PH", "QQ", "KK", "VV"],
+			"inPaper": "The general form the paper uses to show RoPE can be placed inside {{linear_attention|linear attention}}."
+		},
+		"linrope": {
+			"number": 7,
+			"caption": "Linear attention with rotary encoding",
+			"tex": "\\operatorname{Attention}_m = \\frac{\\sum_{n} \\big(\\htmlClass{s-RR}{\\boldsymbol{R}^{d}_{\\Theta,m}}\\htmlClass{s-PH}{\\phi}(\\htmlClass{s-QQ}{\\boldsymbol{q}}_m)\\big)^{\\intercal}\\big(\\htmlClass{s-RR}{\\boldsymbol{R}^{d}_{\\Theta,n}}\\htmlClass{s-PH}{\\phi}(\\htmlClass{s-KK}{\\boldsymbol{k}}_n)\\big)\\htmlClass{s-VV}{\\boldsymbol{v}}_n}{\\sum_{n} \\htmlClass{s-PH}{\\phi}(\\htmlClass{s-QQ}{\\boldsymbol{q}}_m)^{\\intercal}\\htmlClass{s-PH}{\\phi}(\\htmlClass{s-KK}{\\boldsymbol{k}}_n)}",
+			"plain": "Rotate the feature-mapped query and key, and keep the denominator unchanged.",
+			"symbols": ["RR", "PH", "QQ", "KK", "VV"],
+			"inPaper": "The paper keeps the denominator unchanged to avoid dividing by zero, and notes that the numerator can contain negative terms."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"Most models used {{abspos|absolute}} signals added to word vectors. Attention cares about {{relpos|relative position}}, which was hard to express."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper's claim in one paragraph: a rotation of queries and keys encodes relative position.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes rotary position embedding, or RoPE, a way to give a {{transformer|Transformer}} information about word order. Instead of adding a position vector to each token, RoPE rotates the {{query_key|query and key}} vectors by angles that depend on position."
+				},
+				{
+					"type": "p",
+					"text": "The claim is that the attention score then depends on the relative distance between tokens. The paper also argues that RoPE has useful properties, including flexible sequence length, a decay of attention with distance, and compatibility with {{linear_attention|linear attention}}."
+				}
+			]
 		},
 		{
-			"id": "idea",
-			"title": "Rotating features",
-			"paragraphs": [
-				"{{rope}} treats feature pairs as 2D points and turns each by an angle, using a {{rotation}} whose speed is set by a {{theta}}."
-			],
-			"equation": "freq",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: why word order needs a fix",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Why position matters for language, and why {{self_attention|self-attention}} needs an extra signal to see it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The order of words carries meaning, so a language model has to know where each token sits. Recurrent networks get order for free by processing tokens one at a time. Convolutional networks were long thought to ignore order, though later work found that padding can leak position information."
+				},
+				{
+					"type": "p",
+					"text": "Transformers are built on {{self_attention|self-attention}}, which the paper notes is position-agnostic. Each token is compared with all others in the same way, wherever it sits. So an explicit position signal is needed, and the field has offered several ways to add one."
+				},
+				{
+					"type": "p",
+					"text": "The paper groups the existing approaches into two lines. One adds an {{absolute_pos|absolute position}} vector, either a fixed {{sinusoidal|sinusoidal}} function or a learned table, to the token representations. The other modifies the attention computation to include relative offsets. The paper argues that most relative methods still add a position term to the representations."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of each token as an arrow. Adding a position vector shifts where the arrow starts. Rotating it turns the arrow, and the angle between two arrows depends only on how far apart their positions are. RoPE uses the turning, not the shift."
+				},
+				{
+					"type": "p",
+					"text": "The paper lists three contributions. It introduces RoPE, which encodes {{relative_pos|relative position}} by multiplying the representations with a {{rotation|rotation matrix}}. It studies the properties of RoPE, including decay with distance. And it evaluates RoFormer on long-text benchmarks, English and Chinese, against baseline alternatives."
+				}
+			]
 		},
 		{
-			"id": "rotate",
-			"title": "How it is applied",
-			"paragraphs": ["Queries and keys at position $m$ are rotated before their {{dot}} is taken."],
-			"equation": "rot",
-			"callout": null
+			"id": "background",
+			"title": "Background and related work",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The earlier position methods the paper is comparing against, and how they add position.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reviews absolute position encodings, which are either generated by a fixed function or trained as a table, and both are added to the context representations. It also reviews relative methods, which change the attention score directly by adding learned or fixed terms that depend on the offset between tokens."
+				},
+				{
+					"type": "p",
+					"text": "The paper's point is that most of these relative methods are built on the same idea: write the position-aware query and key as the content plus a position term, then expand the {{dot_product|dot product}}. That expansion produces extra terms that depend on the offset. The paper calls this additive."
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that an additive method fits badly with linear attention. In linear attention the score is rearranged so that the query and key are fed through feature maps before the product. Adding a relative term inside that rearrangement is awkward, which is one motivation for a multiplicative approach."
+				}
+			]
 		},
 		{
-			"id": "rel",
-			"title": "The relative property",
-			"paragraphs": [
-				"Because rotations compose, the score depends only on the offset between tokens.",
-				"It also gives {{decay|long-term decay}}."
-			],
-			"equation": "rel",
-			"callout": null
+			"id": "formulation",
+			"title": "Formulating the requirement",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The condition a position encoding has to satisfy if the score is to depend only on relative distance.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Attention uses the dot product of a query at position m and a key at position n. The paper requires that this product be a function of the two token vectors and of the offset m minus n. The encodings f_q and f_k must then satisfy the relation in equation 1."
+				},
+				{
+					"type": "eq",
+					"id": "score"
+				},
+				{
+					"type": "p",
+					"text": "The ultimate goal is an encoding mechanism that satisfies this relation. The paper then looks for f_q and f_k with that property, starting from the simplest case."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"RoFormer outperformed alternatives on long-text classification and converged faster in pre-training."
-			],
-			"equation": null,
-			"callout": null
+			"id": "rope-2d",
+			"title": "The two dimensional case",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "A worked derivation for vectors of length two, where a rotation in the plane gives the answer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For vectors of dimension two, the paper uses the geometry of the plane and its complex form. It shows that a solution is to multiply the projected query by a complex exponential whose angle grows with the position. Equation 2 gives this solution for the query."
+				},
+				{
+					"type": "eq",
+					"id": "twod"
+				},
+				{
+					"type": "p",
+					"text": "The score then has the form of a real part of a product, with the offset m minus n in the exponent. This depends only on the offset, which is what equation 1 asks for. The constant theta is a fixed non-zero number."
+				},
+				{
+					"type": "p",
+					"text": "In matrix form, the same operation is a two by two rotation matrix applied to the projected vector. The paper says that the relative position information is then incorporated by rotating the affine-transformed embedding by an angle that is a multiple of its position index."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "A rotation by an angle theta equals one step of the frequency. When theta is one radian, a single position step turns the vector by about 57.3 degrees. The paper's choice of frequencies controls how quickly the angle changes across the sentence."
+				}
+			]
+		},
+		{
+			"id": "rope-general",
+			"title": "The general rotary encoding",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Extend the two dimensional case to any even dimension by pairing the coordinates.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To generalise to any even dimension d, the paper divides the space into d over 2 two-dimensional subspaces. Each subspace is rotated by its own angle, and the whole operation is a block-diagonal rotation matrix. The paper's equation 3 writes this as a rotation applied to the projected token."
+				},
+				{
+					"type": "eq",
+					"id": "rope"
+				},
+				{
+					"type": "p",
+					"text": "The rotation matrix is {{orthogonal|orthogonal}}, so it preserves lengths. The paper says this ensures stability during the process of encoding position."
+				},
+				{
+					"type": "p",
+					"text": "Applying the encoding to the attention score gives equation 4. The score becomes the projected query and key, rotated, and the cancellation of the absolute positions leaves only the rotation at the offset n minus m."
+				},
+				{
+					"type": "eq",
+					"id": "relative"
+				},
+				{
+					"type": "p",
+					"text": "The frequencies come from a fixed schedule, given in equation 5, and they are not learned."
+				},
+				{
+					"type": "eq",
+					"id": "freq"
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that the sparsity of the rotation matrix makes the direct matrix product inefficient. It gives a realisation that multiplies elementwise by cosines and sines and swaps neighbouring coordinates, which costs far less than a dense matrix product."
+				}
+			]
+		},
+		{
+			"id": "properties",
+			"title": "Properties of RoPE",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "Why the chosen frequencies make attention fall as the distance between tokens grows.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proves a {{decay|long-term decay}} property for its frequency choice. As the relative distance grows, the inner product of the rotated vectors tends to shrink on average. The appendix gives the derivation. This matches the intuition that a pair of tokens far apart should be less related."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that RoPE can be used with sequences of any length, because the rotation is defined for every position index. It does not need a table with a fixed maximum length, which is a limit of learned absolute encodings."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Decay on average is not the same as monotone decay for every pair. The paper proves a bound for its chosen frequencies. Readers should check the appendix before relying on the exact shape of the decay."
+				}
+			]
+		},
+		{
+			"id": "linear-attention",
+			"title": "RoPE inside linear attention",
+			"ref": "§3.5",
+			"depth": 2,
+			"simple": "How the paper places the rotation in the linear attention form.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Linear attention writes the score through feature maps phi, which are non-negative functions. The paper follows earlier work that uses an exponential linear unit plus one as the map, and first computes the key and value product so the cost is linear in length."
+				},
+				{
+					"type": "eq",
+					"id": "linear"
+				},
+				{
+					"type": "p",
+					"text": "The paper inserts the rotation into the feature-mapped query and key, as in equation 7. The denominator is kept unchanged to avoid division by zero, so the weights are not strictly probabilities. The paper argues they still model the importance of values."
+				},
+				{
+					"type": "eq",
+					"id": "linrope"
+				},
+				{
+					"type": "p",
+					"text": "The result is that RoPE can be used in a model with linear cost in sequence length. The paper uses this in its {{performer|Performer}} experiment, described below."
+				},
+				{
+					"type": "p",
+					"text": "The motivation for linear attention is cost. Standard attention forms a score for every pair of tokens, which is quadratic in sequence length. Linear attention avoids this, so long inputs become practical. The paper's point is that RoPE should not force the quadratic form, which is why it matters to show RoPE works inside the linear one."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Because the denominator is not rotated, the numerator can contain negative terms. The paper acknowledges this and argues it is acceptable, but it is a departure from a clean probability weighting."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments: what was tested",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The paper's test plan, from translation to {{pretraining|pre-training}}, GLUE, Performer and Chinese long text.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates RoFormer on machine translation, {{pretraining|pre-training}} with {{mlm|masked language modelling}}, {{fine_tuning|fine-tuning}} on {{glue|GLUE}}, a {{performer|Performer}} model with RoPE, and Chinese long-text tasks. Each experiment compares against a baseline that uses the standard position encoding."
+				},
+				{
+					"type": "p",
+					"text": "The experiments are a mix of small benchmarks and a few pre-training runs. Many numbers come from single runs, and the paper does not report variance across seeds. Treat small gaps with care."
+				}
+			]
+		},
+		{
+			"id": "mt",
+			"title": "Machine translation on WMT 2014",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "A translation test with a base Transformer as the baseline.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The translation experiment uses the WMT 2014 English to German dataset, which has about 4.5 million sentence pairs. The baseline is the base {{transformer|Transformer}}. The paper modifies the self-attention layer of that model to use RoPE, and keeps the rest of the setup the same."
+				},
+				{
+					"type": "p",
+					"text": "The vocabulary is 37k, built with {{bpe|byte pair encoding}} over the joint source and target text. Both models are trained under the same settings. The reported {{bleu|BLEU}} scores are 27.3 for the baseline and 27.5 for RoFormer, as shown in Table 1."
+				},
+				{
+					"type": "p",
+					"text": "The gain is 0.2 {{bleu|BLEU}}. That is small, and the paper does not give a significance test, so the result is best read as RoFormer matching the baseline rather than clearly beating it."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "BLEU counts overlapping n-grams, so a 0.2 point change is within the range where small differences in tokenization or evaluation settings can matter. Compare against the same evaluation script if you reproduce the result."
+				}
+			]
+		},
+		{
+			"id": "pretrain",
+			"title": "Pre-training with masked language modelling",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "A BERT-style pre-training run where the sinusoidal position code is swapped for RoPE.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper replaces the {{sinusoidal|sinusoidal position encoding}} in BERT with RoPE and pre-trains on BookCorpus and Wikipedia, with an 8 to 2 split into train and validation. The baseline is bert-base-uncased. Both models are trained with batch size 64 and maximum length 512 for 100k steps, with AdamW."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports the {{mlm|masked language modelling}} loss during training. RoFormer converges faster than vanilla BERT in this plot. The paper does not give a final validation loss table in the main text, so the claim rests on the curve."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Faster convergence in training loss is not the same as a better final model. The paper's downstream results are the test of that, and they are mixed, as the GLUE section shows."
+				}
+			]
+		},
+		{
+			"id": "glue",
+			"title": "Fine-tuning on GLUE",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Downstream results on six GLUE tasks, where RoFormer wins three.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper fine-tunes the pre-trained RoFormer on MRPC, SST-2, QNLI, STS-B, QQP and MNLI. It uses the {{glue|GLUE}} metrics: F1 for MRPC and QQP, Spearman correlation for STS-B, and accuracy for the rest. Each task is trained for 3 epochs with maximum length 512, batch size 32, and learning rates from 2 to 5 times 10 to the minus 5."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses the Hugging Face Transformers library to run each {{fine_tuning|fine-tuning}} job, and applies the same recipe to every task. Using one recipe keeps the comparison fair, but it also means the recipe was not tuned for each task separately."
+				},
+				{
+					"type": "p",
+					"text": "RoFormer beats BERT on MRPC at 89.5 against 88.9, on STS-B at 87.0 against 85.8, and on QQP at 86.4 against 71.2. The QQP gap is large, and the paper reports it without a detailed analysis, so it is worth checking against the original BERT numbers before citing."
+				},
+				{
+					"type": "p",
+					"text": "On SST-2 RoFormer scores 90.7 against 93.5 for BERT, on QNLI 88.0 against 90.5, and on MNLI 80.2 and 79.8 against 84.6 and 83.4. The paper says RoFormer significantly outperforms BERT on three of six datasets, which is the honest summary."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper follows BERT's practice of reporting the best averaged result over learning rates. This is a selection step, and it can flatter the model that was tuned more."
+				}
+			]
+		},
+		{
+			"id": "performer",
+			"title": "Performer with RoPE on Enwik8",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "Adding RoPE to a linear attention model, and what the loss curves show.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Performer is a linear attention model designed to avoid the quadratic cost of standard attention. The paper adds RoPE to a 12 layer character-level Performer with 768 dimensions and 12 heads, and trains on the Enwik8 dataset of English Wikipedia with markup and other characters."
+				},
+				{
+					"type": "p",
+					"text": "The two models are trained with learning rate 1 times 10 to the minus 4, batch size 128 and maximum length 1024. The paper shows loss curves with and without RoPE under the same settings. The RoPE version reaches a lower loss in the same number of steps."
+				},
+				{
+					"type": "p",
+					"text": "The paper suggests this combination keeps the linear cost of Performer and gains the position benefit. It is a useful demonstration that RoPE is not tied to standard {{softmax|softmax}} attention."
+				}
+			]
+		},
+		{
+			"id": "chinese",
+			"title": "Chinese long text and CAIL2019-SCM",
+			"ref": "§4.5",
+			"depth": 2,
+			"simple": "The paper's strongest result: long document matching in Chinese, where the gain grows with length.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper modifies WoBERT by replacing its absolute position embedding with RoPE. It pre-trains RoFormer on about 34 GB of Chinese text from Wikipedia, news and forums, in several stages that vary the maximum length and batch size."
+				},
+				{
+					"type": "p",
+					"text": "The downstream task is CAIL2019-SCM, a similar case matching dataset with 8964 triplets of court cases. The input is three documents, and the model must decide which two are more similar. The paper uses inputs longer than 512 characters to test long-text ability."
+				},
+				{
+					"type": "p",
+					"text": "With a 512 cut-off, RoFormer is close to WoBERT and BERT, at 68.29 percent test accuracy against 67.77 for BERT-512 and 68.10 for WoBERT-512. With a 1024 cut-off, RoFormer reaches 66.07 percent validation and 69.79 percent test, a gain of about 2 points over BERT-512 on test."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you read this table, notice that the RoFormer-1024 gain comes from a longer input that the other models were not run at. The paper shows this as a feature of RoPE, which does not need a fixed table of positions."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports a pre-training schedule in six stages, with losses between 1.58 and 1.83 and accuracies between 63.4 and 67.4 percent. The stage with length 1536 and batch 256 gives the best loss in the table."
+				}
+			]
+		},
+		{
+			"id": "derivation",
+			"title": "How the 2D solution is derived",
+			"ref": "§3.6",
+			"depth": 2,
+			"simple": "The steps in the appendix that turn the requirement into a rotation, in plain terms.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The derivation starts from the requirement in equation 1 and writes each encoded vector in polar form, with a length part and an angle part. Plugging this into the requirement splits it into two conditions: the length parts must multiply to a function of the offset alone, and the angle parts must differ by a function of the offset alone."
+				},
+				{
+					"type": "p",
+					"text": "The initial condition fixes the lengths and angles when the position is zero, so the length of the query stays the length of the original projected vector. Setting the two positions equal then shows that the length functions do not depend on position at all, and the angle functions depend on the query and key only through their starting angles."
+				},
+				{
+					"type": "p",
+					"text": "The paper finds that the angle must grow as an arithmetic progression in the position. That gives an angle equal to m times theta plus a constant. The paper sets the constant to zero, because the initial condition is free to choose and zero is the simplest choice that matches the baseline notation."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The derivation says that the only freedom left is the step size theta. Everything else is forced by the requirement that the score depends on the offset. So rotation is not one choice among many; it is what the requirement leaves behind."
+				}
+			]
+		},
+		{
+			"id": "efficient",
+			"title": "Computing the rotation cheaply",
+			"ref": "§3.7",
+			"depth": 2,
+			"simple": "How the paper avoids a dense matrix product when it applies the rotation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The rotation matrix is sparse. Each two by two block is a rotation, and the blocks sit on the diagonal. Multiplying a dense matrix by a vector would waste most of its work on zeros."
+				},
+				{
+					"type": "p",
+					"text": "The paper's alternative writes the rotated vector as the original vector times a vector of cosines, plus a second vector built from the original coordinates swapped and sign-flipped, times a vector of sines. The cosines and sines are computed once per position and frequency, and the rest is elementwise multiplication and a swap."
+				},
+				{
+					"type": "p",
+					"text": "This keeps the cost of the rotation linear in the dimension, rather than quadratic. The paper says the direct matrix product as written is not computationally efficient, which is why it gives this realisation in the appendix."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you implement this, the swap step is easy to get wrong. The pair of coordinates for each frequency must be swapped with a sign change, so that the elementwise result matches the two by two rotation. Test your code on a single position before scaling it up."
+				}
+			]
+		},
+		{
+			"id": "worked-check",
+			"title": "A worked check that only the offset matters",
+			"ref": "§3.8",
+			"depth": 2,
+			"simple": "A small two dimensional example, computed by hand, that tests the relative property.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This example is ours, not the paper's. It uses one two dimensional query and key with theta equal to 1 radian, and checks the requirement from equation 1 numerically. The idea is that the score should not change when both positions shift by the same amount."
+				},
+				{
+					"type": "example",
+					"title": "Score with the same offset",
+					"steps": [
+						"Take the query vector (0.6, -1.2) and the key vector (0.9, 0.4).",
+						"Rotate the query by 5 radians and the key by 2 radians. The dot product of the rotated vectors is about 0.1269.",
+						"Rotate the query by 10 radians and the key by 7 radians. The offset is again 3, and the dot product is again about 0.1269.",
+						"Rotate the query by 5 radians and the key by 3 radians. The offset is now 2, and the dot product is about 1.1753."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The first two results agree because both pairs differ by an offset of three. The third differs because its offset is two. This is the behaviour equation 1 asks for, shown on numbers rather than in the abstract."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Try this check yourself in any language. Choose a random vector pair and a shift of the positions, and confirm that the score is unchanged. It is a quick way to catch a sign error in the rotation."
+				}
+			]
+		},
+		{
+			"id": "sinusoidal",
+			"title": "The sinusoidal baseline and the 10000 base",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "The fixed sinusoidal encoding from the original Transformer, which RoFormer's frequencies follow.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The original Transformer adds a fixed sinusoidal position vector to each token. The paper notes that its frequencies use a base of 10000, and RoFormer follows this choice for its rotation angles. That is why each dimension pair turns at a different speed, from fast at the start to slow at the end."
+				},
+				{
+					"type": "p",
+					"text": "The paper states that this choice gives the long-term decay property, so the frequency base is not just a convention. A different base would change how quickly the score {{decay|decays}} with distance."
+				},
+				{
+					"type": "p",
+					"text": "A reader comparing the two methods should note the difference in where the position signal enters. In the sinusoidal method it is added to the token vector before the projections. In RoPE it is applied to the projected query and key, after the projections, and as a rotation."
+				}
+			]
+		},
+		{
+			"id": "baselines-table",
+			"title": "Comparing with other Chinese pre-trained models",
+			"ref": "§4.5.1",
+			"depth": 2,
+			"simple": "The paper's table of tokenization and position choices for BERT, WoBERT, NEZHA and RoFormer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares four Chinese pre-trained models on how they tokenize and how they encode position. BERT uses characters with absolute position embeddings. WoBERT uses words with absolute embeddings. NEZHA uses characters with a relative position embedding. RoFormer uses words with RoPE."
+				},
+				{
+					"type": "p",
+					"text": "The table is a useful way to separate two choices that are often confused. Tokenization decides what a token is, and position encoding decides how order enters. RoFormer changes only the second choice in comparison with WoBERT, which is why WoBERT is the closest baseline."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table shows the design choices, not a controlled experiment. RoFormer differs from BERT in tokenization as well as position, so the Chinese gains cannot be credited to RoPE alone."
+				}
+			]
+		},
+		{
+			"id": "reading-notes",
+			"title": "Reading notes and open issues",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "What to check in the paper before relying on its numbers, and which choices are the authors' own.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's main theoretical claims are the rotation requirement, the long-term decay bound and the linear attention form. The main empirical claims are the small translation gain, faster pre-training convergence, three GLUE wins, the Performer loss curves and the Chinese long-text results."
+				},
+				{
+					"type": "p",
+					"text": "Several numbers need care. The translation gain is 0.2 BLEU from single runs. The GLUE comparison reports best averaged results over learning rates. The QQP gap is large and is not analysed in the text. And the frequency formula is written two ways in different sections."
+				},
+				{
+					"type": "p",
+					"text": "The paper's own limitations section names the two unanswered questions: why convergence is faster, and why long-text results are better. Anyone building on RoPE should treat these as open, not as settled."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limitations the paper admits",
+			"ref": "§4.6",
+			"depth": 2,
+			"simple": "Two open questions the paper names, and the cost of pre-training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says it lacks a thorough explanation of why RoFormer converges faster than baselines with other position methods. It also says it has not found a faithful explanation of why the model does better on long texts, even though the decay property is similar to existing mechanisms."
+				},
+				{
+					"type": "p",
+					"text": "The method still needs substantial hardware for pre-training, as do all large Transformers. The paper's contribution is a cheap change to the position mechanism, not a cheaper way to pre-train."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The paper's closing claim, and what it leaves for later work.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that RoPE is a principled way to encode relative position, with a clear mathematical interpretation. It reports better or comparable results across translation, pre-training, GLUE, Performer and Chinese long text, and it argues that RoPE is especially suited to linear attention."
+				},
+				{
+					"type": "p",
+					"text": "The paper leaves open the reasons for the faster convergence and the long-text gains. Those are the two questions a reader should carry into any follow-up work."
+				},
+				{
+					"type": "p",
+					"text": "The paper's practical message is modest. RoPE is a small change to the attention computation, it adds no learned position parameters in the form the paper describes, and it can be dropped into existing models that use queries and keys. Whether it helps in a given setting is an empirical question that the paper's experiments only partly answer."
+				},
+				{
+					"type": "p",
+					"text": "For a reader building a model, the main takeaway is the design principle: encode position as a transformation of the query and key, so that the score depends on offsets. The specific frequency schedule is a choice the paper makes, and the reader can test other schedules on their own data."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: the one-line idea",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "A short recipe for what RoPE does and why it works.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Take each query and key vector after the projection.",
+						"Rotate each pair of coordinates by an angle that is its position times a fixed frequency.",
+						"Compute the dot product as usual.",
+						"The result depends on the offset between the two positions, not on their absolute values.",
+						"For linear attention, rotate the feature-mapped query and key in the same way."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's answer is that a rotation carries relative position for free. A reader who keeps that picture can follow every equation in the paper."
+				}
+			]
 		}
 	]
 }

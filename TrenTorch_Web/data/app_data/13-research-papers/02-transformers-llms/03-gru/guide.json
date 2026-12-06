@@ -1,197 +1,1036 @@
 {
-	"readMinutes": 20,
+	"readMinutes": 35,
 	"level": "Intermediate",
-	"summary": "A simple recurrent unit with two gates lets an encoder-decoder learn phrase representations for translation scoring.",
-	"problem": "Phrase-based translation needed better learned phrase features.",
-	"idea": "Use an RNN encoder-decoder with a new gated hidden unit.",
-	"result": "Adding its phrase scores improved a translation system.",
+	"summary": "The GRU is a simpler gated recurrent unit proposed with the RNN Encoder-Decoder, which encodes a phrase into a fixed vector and decodes it back, and whose scores improve a phrase-based translation system.",
+	"problem": "A plain recurrent unit forgets quickly, and a phrase-based translation system scores phrase pairs with only corpus counts, which cannot capture word order or general patterns.",
+	"idea": "Train an encoder RNN and a decoder RNN jointly to maximise the conditional probability of a target phrase given a source phrase, using a two-gate hidden unit that can reset and update its memory.",
+	"result": "Adding the RNN Encoder-Decoder's phrase scores to a Moses baseline raises test BLEU from 33.30 to 34.54 on WMT 2014 English-to-French, and to 34.64 when a neural language model is added too.",
 	"prerequisites": [
 		{
 			"id": "rnn",
-			"title": "Recurrent networks",
-			"revision": "An RNN updates a hidden state as it reads each item of a sequence. The state carries memory forward."
+			"title": "Recurrent neural networks",
+			"revision": "A recurrent network reads a sequence one element at a time and updates a hidden vector at each step. That hidden vector stores what the network has read so far.",
+			"context": null,
+			"sectionId": "rnn-prelim"
 		},
 		{
-			"id": "sigmoid",
+			"id": "chain",
+			"title": "Chain rule of probability",
+			"revision": "The probability of a sequence is a product of the probability of each item given the items before it. This is what lets a model write a sequence one item at a time.",
+			"context": null,
+			"sectionId": "rnn-prelim"
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Softmax turns a list of scores into positive numbers that add up to one. A larger score receives a larger share of the total.",
+			"context": null,
+			"sectionId": "rnn-prelim"
+		},
+		{
+			"id": "gates",
 			"title": "Sigmoid gates",
-			"revision": "The sigmoid squeezes numbers into 0 to 1. Multiplying by it acts like a dimmer switch."
+			"revision": "A sigmoid squashes a number into the range from zero to one, so it can act as a dial. Gates use such dials to decide how much of a signal to let through.",
+			"context": null,
+			"sectionId": "hidden-unit"
 		},
 		{
-			"id": "smt",
-			"title": "Phrase-based translation",
-			"revision": "Classic systems translate chunks of words using tables of phrase pairs with scores."
-		},
-		{
-			"id": "hadamard",
-			"title": "Elementwise product",
-			"revision": "Multiplying vectors entry by entry lets a gate scale each coordinate separately."
+			"id": "loglin",
+			"title": "Log-linear models",
+			"revision": "A log-linear model adds up weighted feature scores and then normalises them. Tuning the weights is how a phrase-based translation system combines many scores.",
+			"context": null,
+			"sectionId": "smt"
 		}
 	],
 	"glossary": {
-		"gru": {
-			"term": "Gated recurrent unit",
-			"abbr": "GRU",
-			"definition": "A recurrent cell with an update gate and a reset gate that decide how much memory to keep.",
-			"why": null
+		"rnn": {
+			"term": "Recurrent neural network",
+			"abbr": "RNN",
+			"definition": "A network that reads a sequence one step at a time and keeps a hidden vector from step to step.",
+			"why": "The building block of the whole paper."
+		},
+		"lstm": {
+			"term": "LSTM",
+			"abbr": "Long Short-Term Memory",
+			"definition": "A recurrent unit with a memory cell and four gates.",
+			"why": "The paper says its new unit is simpler than the LSTM."
+		},
+		"encdec": {
+			"term": "Encoder-decoder",
+			"abbr": null,
+			"definition": "A model with an encoder that reads an input and a decoder that writes an output from the encoder's summary.",
+			"why": "The shape of the model in this paper."
+		},
+		"cond_prob": {
+			"term": "Conditional probability",
+			"abbr": null,
+			"definition": "The probability of one thing given another, written p(a given b).",
+			"why": "The paper trains the model to maximise p(target given source)."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "Turns scores into positive numbers that add up to 1, by exponentiating and dividing by the total.",
+			"why": "Gives the probability of each symbol at each step."
+		},
+		"sigmoid": {
+			"term": "Logistic sigmoid",
+			"abbr": "Logistic sigmoid function",
+			"definition": "A function that squashes any number into the range 0 to 1.",
+			"why": "Produces the gate values."
+		},
+		"tanh": {
+			"term": "Hyperbolic tangent",
+			"abbr": null,
+			"definition": "A function that squashes any number into the range minus 1 to 1.",
+			"why": "The activation used for the candidate state in the experiments."
 		},
 		"gate": {
 			"term": "Gate",
 			"abbr": null,
-			"definition": "A vector of numbers between 0 and 1 that scales another vector, deciding how much passes.",
-			"why": null
+			"definition": "A number or vector between 0 and 1 that controls how much of a signal passes through.",
+			"why": "The reset and update gates are both gates."
 		},
-		"update": {
-			"term": "Update gate",
-			"abbr": null,
-			"definition": "The gate that chooses how much of the old state is kept versus replaced.",
-			"why": "Lets the unit remember across many steps."
-		},
-		"reset": {
+		"reset_gate": {
 			"term": "Reset gate",
 			"abbr": null,
-			"definition": "The gate that decides how much of the old state is used when proposing a new one.",
-			"why": null
+			"definition": "A gate that decides how much of the old state is used when computing the candidate state.",
+			"why": "When it is close to 0, the unit ignores the past."
+		},
+		"update_gate": {
+			"term": "Update gate",
+			"abbr": null,
+			"definition": "A gate that decides how much of the old state is kept, and how much the new candidate replaces it.",
+			"why": "In the paper's convention, a value near 1 keeps the old state."
 		},
 		"candidate": {
 			"term": "Candidate state",
 			"abbr": null,
-			"definition": "A proposed new memory, computed before it is mixed with the old one.",
-			"why": null
+			"definition": "The new state the unit would move to if it were fully updated.",
+			"why": "Written with a tilde in the paper."
 		},
-		"hadamard": {
-			"term": "Elementwise product (⊙)",
-			"abbr": null,
-			"definition": "Multiply two vectors entry by entry.",
-			"why": null
-		},
-		"sigmoid": {
-			"term": "Sigmoid",
-			"abbr": null,
-			"definition": "A smooth function mapping any number into the range 0 to 1.",
-			"why": null
-		},
-		"phrase": {
+		"phrase_table": {
 			"term": "Phrase table",
 			"abbr": null,
-			"definition": "A list of source and target phrase pairs with scores used by classic translation systems.",
-			"why": "The model rescores its entries."
+			"definition": "A list of matching source and target phrases, each with scores estimated from a parallel corpus.",
+			"why": "The table that the RNN scores are added to."
 		},
-		"encdec": {
-			"term": "RNN encoder-decoder",
+		"smt": {
+			"term": "Statistical machine translation",
 			"abbr": null,
-			"definition": "Two recurrent nets, one reading the source into a vector, one writing the target from it.",
-			"why": null
+			"definition": "Translation built from probability models, usually many separately tuned parts.",
+			"why": "The setting of the paper's experiments."
+		},
+		"bleu": {
+			"term": "BLEU",
+			"abbr": "Bilingual Evaluation Understudy",
+			"definition": "A score that rewards a translation for sharing word sequences with human references. Higher is better.",
+			"why": "The paper's only quality measure."
+		},
+		"vocab": {
+			"term": "Vocabulary",
+			"abbr": null,
+			"definition": "The fixed list of words a model knows. Other words are replaced by a placeholder.",
+			"why": "15,000 words for each language here."
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": null,
+			"definition": "The exponential of the average negative log-likelihood per word. Lower is better.",
+			"why": "Used to report the language model's quality."
+		},
+		"maxout": {
+			"term": "Maxout unit",
+			"abbr": null,
+			"definition": "A unit that outputs the largest of several linear pieces.",
+			"why": "The paper's output network uses maxout units."
+		},
+		"n_best": {
+			"term": "N-best list",
+			"abbr": null,
+			"definition": "The top n full translations that a system ranks highest.",
+			"why": "The paper says earlier rescoring work used these lists."
+		},
+		"embedding": {
+			"term": "Embedding",
+			"abbr": null,
+			"definition": "A learned vector that stands for a word or a phrase.",
+			"why": "The paper's rank-100 matrices learn an embedding of dimension 100."
 		}
 	},
 	"symbols": {
-		"z": {
-			"name": "Update gate",
-			"tex": "z_t",
-			"meaning": "How much of the new candidate replaces memory at step t.",
-			"shape": "vector, entries 0 to 1",
-			"analogy": "A mixing dial."
+		"xs": {
+			"name": "x: input sequence",
+			"tex": "\\mathbf{x}",
+			"meaning": "The input sequence x_1 to x_T.",
+			"shape": "sequence of T vectors",
+			"analogy": "The phrase you start from."
 		},
-		"r": {
-			"name": "Reset gate",
-			"tex": "r_t",
-			"meaning": "How much old state feeds the candidate.",
-			"shape": "vector, entries 0 to 1",
-			"analogy": "A forget-the-past dial."
-		},
-		"h": {
-			"name": "Hidden state",
-			"tex": "h_t",
-			"meaning": "Memory after reading step t.",
-			"shape": "vector",
-			"analogy": "The running summary."
-		},
-		"ht": {
-			"name": "Candidate",
-			"tex": "\\tilde{h}_t",
-			"meaning": "Proposed new memory.",
-			"shape": "vector",
-			"analogy": "A draft update."
-		},
-		"x": {
-			"name": "Input",
+		"xt": {
+			"name": "x_t: input at step t",
 			"tex": "x_t",
-			"meaning": "The current input word vector.",
+			"meaning": "The t-th input symbol, given as a vector.",
 			"shape": "vector",
-			"analogy": "The next word."
+			"analogy": "One word read off the page."
 		},
-		"W": {
-			"name": "Weights",
-			"tex": "W, U",
-			"meaning": "Learned matrices of the unit.",
-			"shape": "matrices",
-			"analogy": "The wiring."
+		"yy": {
+			"name": "y: output sequence",
+			"tex": "\\mathbf{y}",
+			"meaning": "The output sequence y_1 to y_T'.",
+			"shape": "sequence of T' symbols",
+			"analogy": "The phrase you write."
+		},
+		"hh": {
+			"name": "h: hidden state",
+			"tex": "h",
+			"meaning": "The hidden state of the unit at step t.",
+			"shape": "vector, 1000 units",
+			"analogy": "The unit's running notes."
+		},
+		"hc": {
+			"name": "h tilde: candidate state",
+			"tex": "\\tilde{h}",
+			"meaning": "The candidate new state before the update gate mixes it in.",
+			"shape": "vector, 1000 units",
+			"analogy": "A draft of the next notes."
+		},
+		"cc": {
+			"name": "c: summary vector",
+			"tex": "c",
+			"meaning": "The fixed vector that the decoder receives from the encoder.",
+			"shape": "vector",
+			"analogy": "One summary card for the input."
+		},
+		"zz": {
+			"name": "z: update gate",
+			"tex": "z",
+			"meaning": "Per-unit gate in 0 to 1 that decides how much of the old state to keep.",
+			"shape": "vector",
+			"analogy": "A dial for keeping the old notes."
+		},
+		"rr": {
+			"name": "r: reset gate",
+			"tex": "r",
+			"meaning": "Per-unit gate in 0 to 1 that decides how much of the old state the candidate uses.",
+			"shape": "vector",
+			"analogy": "A dial for forgetting the old notes."
+		},
+		"Wz": {
+			"name": "W_z: update input weights",
+			"tex": "W_z",
+			"meaning": "Weights that map the input into the update gate.",
+			"shape": "matrix",
+			"analogy": "A lens for the new word."
+		},
+		"Uz": {
+			"name": "U_z: update state weights",
+			"tex": "U_z",
+			"meaning": "Weights that map the old state into the update gate.",
+			"shape": "matrix",
+			"analogy": "A lens for the old notes."
+		},
+		"Wr": {
+			"name": "W_r: reset input weights",
+			"tex": "W_r",
+			"meaning": "Weights that map the input into the reset gate.",
+			"shape": "matrix",
+			"analogy": "A lens for the new word, seen by the reset dial."
+		},
+		"Ur": {
+			"name": "U_r: reset state weights",
+			"tex": "U_r",
+			"meaning": "Weights that map the old state into the reset gate.",
+			"shape": "matrix",
+			"analogy": "A lens for the old notes, seen by the reset dial."
+		},
+		"Wc": {
+			"name": "W: candidate input weights",
+			"tex": "W",
+			"meaning": "Weights that map the input into the candidate state.",
+			"shape": "matrix",
+			"analogy": "A lens for the new word in the draft."
+		},
+		"Uc": {
+			"name": "U: candidate state weights",
+			"tex": "U",
+			"meaning": "Weights that map the reset-scaled old state into the candidate state.",
+			"shape": "matrix",
+			"analogy": "A lens for the old notes in the draft."
+		},
+		"Wout": {
+			"name": "W: output weights",
+			"tex": "\\mathbf{W}",
+			"meaning": "Weights whose rows give one score per output symbol.",
+			"shape": "matrix, K by hidden size",
+			"analogy": "One scorer per word in the list."
+		},
+		"theta": {
+			"name": "Theta: model parameters",
+			"tex": "\\Theta",
+			"meaning": "All learned parameters of the RNN Encoder-Decoder.",
+			"shape": "set of matrices",
+			"analogy": "All the dials of the machine."
+		},
+		"pairs": {
+			"name": "N: number of pairs",
+			"tex": "N",
+			"meaning": "The number of training pairs.",
+			"shape": "scalar",
+			"analogy": "How many examples there are."
+		},
+		"wn": {
+			"name": "w_n: feature weight",
+			"tex": "w_n",
+			"meaning": "The weight of the n-th feature in the log-linear model.",
+			"shape": "scalar",
+			"analogy": "How loudly one feature speaks."
+		},
+		"fnn": {
+			"name": "f_n: feature",
+			"tex": "f_n",
+			"meaning": "The n-th feature of a phrase pair.",
+			"shape": "scalar",
+			"analogy": "One measurement of the pair."
 		}
 	},
 	"equations": {
-		"gates": {
+		"enc": {
 			"number": 1,
-			"caption": "Gates and candidate",
-			"tex": "\\htmlClass{s-z}{z_t}=\\sigma(W_z\\htmlClass{s-x}{x_t}+U_z\\htmlClass{s-h}{h_{t-1}}),\\quad \\htmlClass{s-r}{r_t}=\\sigma(W_r\\htmlClass{s-x}{x_t}+U_r\\htmlClass{s-h}{h_{t-1}}),\\quad \\htmlClass{s-ht}{\\tilde{h}_t}=\\tanh(\\htmlClass{s-W}{W}\\htmlClass{s-x}{x_t}+\\htmlClass{s-W}{U}(\\htmlClass{s-r}{r_t}\\odot \\htmlClass{s-h}{h_{t-1}}))",
-			"plain": "Two gates are computed from the input and old state, and the reset gate trims the old state before a new draft is made.",
-			"symbols": ["z", "r", "ht", "x", "h", "W"],
-			"inPaper": "The reset gate lets the unit ignore irrelevant past when proposing new memory. The update gate prepares the blend in the next equation."
+			"caption": "Encoder recurrence",
+			"tex": "\\htmlClass{s-hh}{h_t} = f\\big(\\htmlClass{s-hh}{h_{t-1}},\\, \\htmlClass{s-xt}{x_t}\\big)",
+			"plain": "Each hidden state is computed from the previous state and the current input symbol.",
+			"symbols": ["hh", "xt"],
+			"inPaper": "The general recurrence (paper's Eq. encoding). The function f can be a {{sigmoid|sigmoid}}, an {{lstm|LSTM}} unit, or the paper's new unit."
 		},
-		"state": {
+		"softmax": {
 			"number": 2,
-			"caption": "State update",
-			"tex": "\\htmlClass{s-h}{h_t}=\\htmlClass{s-z}{z_t}\\odot \\htmlClass{s-h}{h_{t-1}}+(1-\\htmlClass{s-z}{z_t})\\odot \\htmlClass{s-ht}{\\tilde{h}_t}",
-			"plain": "The new state mixes the old state and the draft, in proportions set by the update gate.",
-			"symbols": ["h", "z", "ht"],
-			"inPaper": "When the gate is near one, memory is copied unchanged, so information survives long spans. The paper shows this unit works well in the encoder-decoder."
+			"caption": "Softmax over output symbols",
+			"tex": "p\\big(x_{t,j}=1 \\mid x_{t-1},\\dots,x_1\\big) = \\frac{\\exp\\big(\\htmlClass{s-Wout}{\\mathbf{w}_j}\\,\\htmlClass{s-hh}{h_t}\\big)}{\\sum_{j'=1}^{K}\\exp\\big(\\htmlClass{s-Wout}{\\mathbf{w}_{j'}}\\,\\htmlClass{s-hh}{h_t}\\big)}",
+			"plain": "The probability of each symbol is its exponentiated score divided by the total of all scores.",
+			"symbols": ["Wout", "hh"],
+			"inPaper": "The paper's Eq. {{softmax|softmax}}. Each row of the weight matrix scores one of the K symbols."
+		},
+		"distribution": {
+			"number": 3,
+			"caption": "Probability of a whole sequence",
+			"tex": "p(\\htmlClass{s-xs}{\\mathbf{x}}) = \\prod_{t=1}^{T} p\\big(\\htmlClass{s-xt}{x_t} \\mid \\htmlClass{s-xt}{x_{t-1}},\\dots,x_1\\big)",
+			"plain": "The probability of a sequence is the product of its step-by-step probabilities.",
+			"symbols": ["xs", "xt"],
+			"inPaper": "The paper's Eq. distribution. It is the chain rule, and it lets the model sample new sequences."
+		},
+		"dec": {
+			"number": 4,
+			"caption": "Decoder recurrence with the summary",
+			"tex": "\\htmlClass{s-hh}{h_t} = f\\big(\\htmlClass{s-hh}{h_{t-1}},\\, \\htmlClass{s-yy}{y_{t-1}},\\, \\htmlClass{s-cc}{c}\\big)",
+			"plain": "The decoder's state depends on its previous state, the previous output symbol and the summary.",
+			"symbols": ["hh", "yy", "cc"],
+			"inPaper": "An unnumbered display in the paper's Section 2.2. The summary c is what makes the decoder conditional on the input."
+		},
+		"cond": {
+			"number": 5,
+			"caption": "Decoder's next-symbol distribution",
+			"tex": "P\\big(\\htmlClass{s-yy}{y_t} \\mid \\htmlClass{s-yy}{y_{t-1}},\\dots,\\htmlClass{s-yy}{y_1},\\, \\htmlClass{s-cc}{c}\\big) = g\\big(\\htmlClass{s-hh}{h_t},\\, \\htmlClass{s-yy}{y_{t-1}},\\, \\htmlClass{s-cc}{c}\\big)",
+			"plain": "The distribution of the next output symbol is a function of the state, the previous symbol and the summary.",
+			"symbols": ["yy", "cc", "hh"],
+			"inPaper": "An unnumbered display in the paper. The paper requires g to produce valid probabilities, for example with a softmax."
+		},
+		"loglik": {
+			"number": 6,
+			"caption": "Training objective of the RNN Encoder-Decoder",
+			"tex": "\\max_{\\htmlClass{s-theta}{\\Theta}} \\frac{1}{\\htmlClass{s-pairs}{N}}\\sum_{n=1}^{\\htmlClass{s-pairs}{N}} \\log p_{\\htmlClass{s-theta}{\\Theta}}\\big(\\htmlClass{s-yy}{\\mathbf{y}}_n \\mid \\htmlClass{s-xs}{\\mathbf{x}}_n\\big)",
+			"plain": "Choose the parameters that make the correct output sequence most probable, averaged over all training pairs.",
+			"symbols": ["theta", "pairs", "yy", "xs"],
+			"inPaper": "The paper's Eq. loglik. The encoder and decoder are trained jointly with this one objective, using gradients."
+		},
+		"reset": {
+			"number": 7,
+			"caption": "Reset gate",
+			"tex": "\\htmlClass{s-rr}{r_j} = \\sigma\\Big(\\big[\\htmlClass{s-Wr}{W_r}\\,\\htmlClass{s-xt}{x}\\big]_j + \\big[\\htmlClass{s-Ur}{U_r}\\,\\htmlClass{s-hh}{h_{t-1}}\\big]_j\\Big)",
+			"plain": "Each reset value is a sigmoid of a linear mix of the input and the old state.",
+			"symbols": ["rr", "Wr", "xt", "Ur", "hh"],
+			"inPaper": "The paper's Eq. reset. The index j runs over the hidden units, so each unit has its own reset value."
+		},
+		"update": {
+			"number": 8,
+			"caption": "Update gate",
+			"tex": "\\htmlClass{s-zz}{z_j} = \\sigma\\Big(\\big[\\htmlClass{s-Wz}{W_z}\\,\\htmlClass{s-xt}{x}\\big]_j + \\big[\\htmlClass{s-Uz}{U_z}\\,\\htmlClass{s-hh}{h_{t-1}}\\big]_j\\Big)",
+			"plain": "The update {{gate|gate}} uses the same form as the {{reset_gate|reset gate}}, with its own weights.",
+			"symbols": ["zz", "Wz", "xt", "Uz", "hh"],
+			"inPaper": "The paper's Eq. update. It has the same shape as the reset gate, with separate weights."
+		},
+		"activation": {
+			"number": 9,
+			"caption": "The unit's new activation (the paper's convention)",
+			"tex": "\\htmlClass{s-hh}{h_j^{t}} = \\htmlClass{s-zz}{z_j}\\, \\htmlClass{s-hh}{h_j^{t-1}} + (1 - \\htmlClass{s-zz}{z_j})\\, \\htmlClass{s-hc}{\\tilde{h}_j^{t}}",
+			"plain": "The new state is a per-unit blend: the {{update_gate|update gate}} keeps part of the old state and the rest comes from the {{candidate|candidate}}.",
+			"symbols": ["hh", "zz", "hc"],
+			"inPaper": "The paper's Eq. activation. Note the paper's convention: a gate value near 1 keeps the old state."
+		},
+		"preact": {
+			"number": 10,
+			"caption": "The candidate state",
+			"tex": "\\htmlClass{s-hc}{\\tilde{h}_j^{t}} = \\phi\\Big(\\big[\\htmlClass{s-Wc}{W}\\,\\htmlClass{s-xt}{x}\\big]_j + \\big[\\htmlClass{s-Uc}{U}\\big(\\htmlClass{s-rr}{r} \\odot \\htmlClass{s-hh}{h_{t-1}}\\big)\\big]_j\\Big)",
+			"plain": "The candidate mixes the input with the old state, scaled by the reset gate, and then applies a squashing function.",
+			"symbols": ["hc", "Wc", "xt", "Uc", "rr", "hh"],
+			"inPaper": "The paper's Eq. preact. The paper uses a hyperbolic tangent for phi in its experiments."
+		},
+		"loglinear": {
+			"number": 11,
+			"caption": "Log-linear score of a translation",
+			"tex": "\\log p(\\mathbf{f} \\mid \\mathbf{e}) = \\sum_{n=1}^{N} \\htmlClass{s-wn}{w_n}\\, \\htmlClass{s-fnn}{f_n}(\\mathbf{f}, \\mathbf{e}) + \\log Z(\\mathbf{e})",
+			"plain": "A translation's log score is a weighted sum of its features, plus a constant that depends only on the input.",
+			"symbols": ["wn", "fnn"],
+			"inPaper": "The paper's Eq. loglinear. The new RNN score is added as one more feature f_n, and its weight is tuned with MERT."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The goal",
-			"paragraphs": [
-				"Translation systems built on {{phrase}} tables needed better ways to score phrase pairs.",
-				"The paper proposes an {{encdec}} that learns phrase representations."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "A new network pairs two recurrent networks, one that encodes a phrase and one that decodes it, and feeds the phrase scores into a translation system to improve it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes a neural network called the {{rnn|RNN}} {{encdec|Encoder-Decoder}}. One {{rnn|recurrent network}} encodes a sequence of symbols into a fixed-length vector. The other decodes that vector into another sequence."
+				},
+				{
+					"type": "p",
+					"text": "The two parts are trained jointly to maximise the {{cond_prob|conditional probability}} of a target sequence given a source sequence. The paper then adds the model's phrase-pair probabilities as an extra feature in a statistical translation system."
+				},
+				{
+					"type": "p",
+					"text": "The abstract makes three claims:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Adding the phrase scores to a {{smt|statistical translation system}} improves its translation quality, measured by {{bleu|BLEU}}.",
+						"The model learns phrase representations that are semantically and syntactically meaningful.",
+						"The model can both generate target phrases and score a given pair."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A simple picture (ours, not the paper's wording): the encoder squeezes a phrase into a short list of numbers, and the decoder checks how likely a target phrase is given those numbers. A translation system can then use that check as one more score."
+				}
+			]
 		},
 		{
-			"id": "unit",
-			"title": "The new hidden unit",
-			"paragraphs": [
-				"The proposed unit, now called a {{gru}}, uses two {{gate|gates}}: a {{reset}} gate and an {{update}} gate.",
-				"The reset gate shapes the {{candidate}} state, and {{sigmoid}} keeps gates in 0 to 1."
-			],
-			"equation": "gates",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: why add a neural score to phrase tables",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Neural networks were already used in translation as language models and rescorers. This paper proposes a network that maps variable-length phrases to vectors and back, and uses it inside a phrase-based system.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The introduction lists earlier successes of deep networks in vision and speech, and in language tasks such as language modelling, paraphrase detection and word {{embedding|embedding}} extraction. In {{smt|statistical machine translation}}, the paper cites earlier work in which feedforward networks were used inside a phrase-based system."
+				},
+				{
+					"type": "p",
+					"text": "The paper's proposal is a new architecture, the RNN Encoder-Decoder. The encoder maps a variable-length source sequence to a fixed-length vector. The decoder maps the vector back to a variable-length target sequence. The two networks are trained jointly to maximise the {{cond_prob|conditional probability}} of the target given the source."
+				},
+				{
+					"type": "p",
+					"text": "The authors also propose a new hidden unit. Its goal is to improve both memory capacity and ease of training. The unit has a reset {{gate|gate}} and an {{update_gate|update gate}}, and the paper says it is motivated by the {{lstm|LSTM}} but much simpler to compute."
+				},
+				{
+					"type": "p",
+					"text": "The evaluation translates from English to French. The model learns the translation probability of an English phrase to a French phrase, and the trained model is then used to score each phrase pair in a standard {{phrase_table|phrase table}}. The paper reports that this improves translation performance."
+				},
+				{
+					"type": "p",
+					"text": "The paper also studies the trained model qualitatively. It compares the model's phrase scores with the existing translation model, and finds that the RNN is better at capturing linguistic regularities in the {{phrase_table|phrase table}}. It also finds that the RNN learns a continuous representation of phrases that keeps both semantic and syntactic structure."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's headline numbers are {{bleu|BLEU}} scores on tokenised text with its own tools, on one language pair. The test gains are about 1.2 to 1.3 BLEU points. Read them as evidence that the idea helps, not as a general ranking of methods."
+				}
+			]
 		},
 		{
-			"id": "mix",
-			"title": "Updating memory",
-			"paragraphs": [
-				"The final state interpolates between old memory and the candidate, with {{hadamard|elementwise products}}."
-			],
-			"equation": "state",
-			"callout": null
+			"id": "rnn-encdec",
+			"title": "The RNN Encoder-Decoder: the model in outline",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The encoder reads a sequence into a summary, and the decoder writes another sequence from that summary, one symbol at a time.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 2 defines the model in three parts: the plain recurrent network it starts from, the {{encdec|encoder-decoder}} built from two such networks, and the new hidden unit. The next three sections follow that order."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (the paper's caption, in words)",
+					"text": "An illustration of the proposed RNN Encoder-Decoder. The caption gives no further detail, so the structure is described in the text only: an encoder reads the input, and a decoder writes the output conditioned on a summary of the input."
+				}
+			]
 		},
 		{
-			"id": "use",
-			"title": "Scoring phrases",
-			"paragraphs": [
-				"The trained model scores source-phrase and target-phrase pairs, and these scores are added as a feature to an existing translation system."
-			],
-			"equation": null,
-			"callout": null
+			"id": "rnn-prelim",
+			"title": "Preliminary: recurrent networks and the chain rule",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "A recurrent network updates a state at each step, and a softmax turns its output into a probability for each symbol. Multiplying the step probabilities gives the probability of a whole sequence.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "An RNN has a hidden state h and an optional output y, and it operates on a variable-length sequence x = (x_1, ..., x_T). At each time step t, the hidden state is updated with a function f of the previous state and the current input."
+				},
+				{
+					"type": "eq",
+					"id": "enc"
+				},
+				{
+					"type": "p",
+					"text": "The paper says f can be as simple as an element-wise {{sigmoid|logistic sigmoid}}, or as complex as an LSTM unit. The rest of the section uses a generic f, and the paper's own unit is defined later."
+				},
+				{
+					"type": "p",
+					"text": "An RNN can learn a probability distribution over a sequence by predicting the next symbol. The output at each step is the conditional distribution of the next symbol given the earlier ones. For a multinomial distribution over K symbols, the paper uses a {{softmax|softmax}}."
+				},
+				{
+					"type": "eq",
+					"id": "softmax"
+				},
+				{
+					"type": "p",
+					"text": "Multiplying the step probabilities gives the probability of the whole sequence. Sampling a new sequence is then easy: draw one symbol at each step and continue."
+				},
+				{
+					"type": "eq",
+					"id": "distribution"
+				},
+				{
+					"type": "example",
+					"title": "Softmax and the chain rule by hand (ours, with toy numbers)",
+					"steps": [
+						"Take three symbols with scores 2, 1 and 0. Their exponentials are about 7.389, 2.718 and 1.000.",
+						"The total is about 11.107, so the probabilities are about 0.665, 0.245 and 0.090.",
+						"Two steps with probabilities 0.4 and 0.5 give a sequence probability of 0.4 times 0.5, which equals 0.20."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Store the log of a sequence probability, not the product, when you implement this. Products of many small numbers underflow, while sums of logs do not."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"Adding the scores improved translation quality, and learned embeddings grouped phrases with similar meaning and grammar."
-			],
-			"equation": null,
-			"callout": null
+			"id": "encdec-model",
+			"title": "The encoder-decoder and its training objective",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "The encoder's final state summarises the input. The decoder uses that summary and the previous output symbol at every step, and the two networks are trained together to maximise the probability of correct outputs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The encoder is an RNN that reads each input symbol. After the end-of-sequence symbol, its hidden state is a summary c of the whole input. The paper calls the summary c."
+				},
+				{
+					"type": "p",
+					"text": "The decoder is another RNN, trained to generate the output one symbol at a time. Unlike the plain RNN, its state and its next-symbol distribution are also conditioned on the previous output symbol and on the summary c."
+				},
+				{
+					"type": "eq",
+					"id": "dec"
+				},
+				{
+					"type": "p",
+					"text": "The next-symbol distribution is then a function g of the state, the previous symbol and the summary. The paper requires g to produce valid probabilities, for example with a softmax."
+				},
+				{
+					"type": "eq",
+					"id": "cond"
+				},
+				{
+					"type": "p",
+					"text": "The two components are trained jointly to maximise the average conditional log-likelihood over the training pairs. Each pair is an input sequence and its output sequence. Because the decoder's output is differentiable, a gradient-based method can estimate the parameters."
+				},
+				{
+					"type": "eq",
+					"id": "loglik"
+				},
+				{
+					"type": "p",
+					"text": "Once trained, the model can be used in two ways. It can generate a target sequence from an input. It can also score a given pair of sequences, where the score is the probability from the distribution and the objective."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The encoder and decoder are trained as one machine with one loss. The decoder's mistakes send gradient back through the summary to the encoder, so the encoder learns what the decoder needs."
+				}
+			]
+		},
+		{
+			"id": "hidden-unit",
+			"title": "The hidden unit with a reset gate and an update gate",
+			"ref": "§2.3",
+			"depth": 2,
+			"simple": "The new unit has two gates. The reset gate lets it forget the past when computing a candidate, and the update gate decides how much of the old state to keep.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes a new hidden unit f, motivated by the LSTM but simpler. It uses two gates where the LSTM uses four. The paper's footnote describes the LSTM's memory cell and four gates, and points readers to a standard reference."
+				},
+				{
+					"type": "p",
+					"text": "Let us describe the activation of the j-th hidden unit. The {{reset_gate|reset gate}} is a sigmoid of a linear mix of the input and the previous state. The paper's matrices W_r and U_r are learned."
+				},
+				{
+					"type": "eq",
+					"id": "reset"
+				},
+				{
+					"type": "p",
+					"text": "The update gate has the same form, with its own learned matrices W_z and U_z."
+				},
+				{
+					"type": "eq",
+					"id": "update"
+				},
+				{
+					"type": "p",
+					"text": "The actual activation is then a blend of the old state and the candidate, controlled by the update gate. The candidate is defined in the next equation."
+				},
+				{
+					"type": "eq",
+					"id": "activation"
+				},
+				{
+					"type": "p",
+					"text": "The {{candidate|candidate state}} applies a squashing function phi to a linear mix of the input and the previous state. That previous state is first scaled, element by element, by the reset gate."
+				},
+				{
+					"type": "eq",
+					"id": "preact"
+				},
+				{
+					"type": "p",
+					"text": "When the reset gate is close to 0, the unit ignores the previous state and resets using only the current input. This lets it drop information that turns out to be irrelevant later, which gives a more compact representation. The update gate controls how much old information carries over, and the paper says it acts like the LSTM's memory cell and helps the unit remember long-term information."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2 (the paper's caption, in words)",
+					"text": "An illustration of the proposed hidden activation function. The update gate z selects whether the hidden state is to be updated with a new hidden state h tilde. The reset gate r decides whether the previous hidden state is ignored."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that the update gate is an adaptive variant of a leaky-integration unit. Each hidden unit has its own reset and update gates, so units can learn to track different time scales. Units that capture short-term dependencies tend to have frequently active reset gates, while units that capture long-term ones tend to have mostly active update gates."
+				},
+				{
+					"type": "example",
+					"title": "One unit, one step, with toy numbers (ours)",
+					"steps": [
+						"Take a single unit with input x = 1 and previous state 0.5. Set W_z = U_z = 0.5, W_r = 1, U_r = 0, and W = U = 1.",
+						"The update gate is the sigmoid of 0.5 times 1 plus 0.5 times 0.5, which is 0.6792.",
+						"The reset gate is the sigmoid of 1 times 1 plus 0, which is 0.7311.",
+						"The candidate is the {{tanh|tanh}} of 1 plus 1 times the reset-scaled state, which is 0.8777.",
+						"Under the paper's convention the new state is z times the old state plus (1 minus z) times the candidate, which gives 0.6212."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's update equation keeps the old state when the update gate is near 1. Many later descriptions, including the exercise README and PyTorch's GRUCell, use the opposite convention. Under that convention the same numbers give 0.7565. Check which convention your code uses before you compare results or load weights."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The paper says it found the gating essential. In its preliminary experiments it could not get a meaningful result with a plain tanh unit that had no gates."
+				}
+			]
+		},
+		{
+			"id": "smt",
+			"title": "Statistical machine translation and the log-linear model",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "A translation system scores each candidate with a weighted sum of features. The RNN's phrase score becomes one more feature in that sum.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A common statistical translation system looks for the translation that maximises a product of a translation model and a language model. In practice, most systems model the log of the probability as a log-linear model with many features and weights."
+				},
+				{
+					"type": "eq",
+					"id": "loglinear"
+				},
+				{
+					"type": "p",
+					"text": "The features are combined with weights, and the weights are usually tuned to maximise BLEU on a development set. In the phrase-based framework, the translation model is factorised into translation probabilities of matching phrase pairs. Each of these becomes a feature in the log-linear model."
+				},
+				{
+					"type": "p",
+					"text": "Neural networks have been used in such systems in two main ways. One is to rescore a list of hypotheses, the {{n_best|n-best}} list. The other is to train a network that scores translated sentences or phrase pairs, given a representation of the source as an extra input."
+				}
+			]
+		},
+		{
+			"id": "scoring-phrases",
+			"title": "Scoring phrase pairs with the RNN Encoder-Decoder",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The model is trained on a phrase table with the frequencies removed. Its phrase scores then join the phrase table as one extra feature.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains the RNN Encoder-Decoder on the phrase table, and uses its scores as additional features when tuning the decoder. It ignores the normalised frequencies of each phrase pair in the corpus."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives two reasons. First, sampling pairs by frequency is expensive when the phrase table is large. Second, the model should not simply learn to rank pairs by how often they occur. The existing translation probability already reflects frequency, so the model's capacity can go to learning linguistic regularities, that is, telling plausible translations from implausible ones."
+				},
+				{
+					"type": "p",
+					"text": "Once trained, the new score is added to each phrase pair in the phrase table. The scores then enter the existing tuning algorithm, which keeps the extra computation small."
+				},
+				{
+					"type": "p",
+					"text": "The paper considers replacing the whole phrase table with the model, which would need sampling of good target phrases. It decides to rescore the phrase pairs already in the table instead, because sampling would have to be repeated many times."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related approaches: neural networks in translation",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Earlier neural approaches used fixed-size inputs or bags of words. The RNN Encoder-Decoder handles variable lengths and keeps the order of the words.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Schwenk used a feedforward network that scores phrase pairs. It has fixed-size inputs of 7 words, padded with zeros for shorter phrases. The paper argues that as phrases get longer, a network must be able to handle variable-length input and output, which the RNN Encoder-Decoder does."
+				},
+				{
+					"type": "p",
+					"text": "Devlin and colleagues used a feedforward network to model a translation model by predicting one target word at a time. The paper says this still needs the maximum input length fixed in advance."
+				},
+				{
+					"type": "p",
+					"text": "Other approaches learn embeddings for words and phrases, or map bag-of-words representations to outputs. The paper's main difference from these is that word order matters in the RNN and is ignored by them."
+				},
+				{
+					"type": "p",
+					"text": "The closest approach is the Recurrent Continuous Translation Model of Kalchbrenner and Blunsom, which also has an encoder and decoder. The paper says that model used a convolutional encoder and a hybrid decoder, and was evaluated only by rescoring n-best lists and by {{perplexity|perplexity}} on gold translations."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments: English-to-French with the WMT 2014 data",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The experiments test the model on English-to-French translation, using a phrase-based baseline, and report BLEU with and without the neural features.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper applies the approach to the WMT 2014 English-to-French task. It reports the quantitative results, the qualitative analysis of phrase scores, and a look at the learned representations."
+				}
+			]
+		},
+		{
+			"id": "data",
+			"title": "Data and the baseline system",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "The paper selects a subset of the WMT data, uses 15,000-word vocabularies, and builds a Moses baseline with default settings. The baseline scores 33.30 BLEU on the test set.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The corpora include Europarl with 61 million words, news commentary with 5.5 million, the UN corpus with 421 million, and two crawled corpora of 90 million and 780 million words. The paper calls the last two quite noisy. About 712 million words of crawled newspaper text are available for the French language model."
+				},
+				{
+					"type": "p",
+					"text": "The paper selects the most relevant subset of this data. It uses a data-selection method, and an extension to bitexts. The result is 418 million words out of more than 2 billion for the language model, and 348 million words out of 850 million for training the RNN Encoder-Decoder."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's own numbers do not add up. The five corpora listed sum to about 1357.5 million words, not 850 million, and the text does not explain which subset the 850 million words are. Treat the exact size of the training pool as unclear."
+				},
+				{
+					"type": "p",
+					"text": "Tuning uses newstest 2012 and 2013, and the test set is newstest 2014. Each set has more than 70 thousand words and one reference translation. The {{vocab|vocabulary}} for the neural networks keeps the most frequent 15,000 words in each language, which covers about 93 percent of the data. Other words become a special UNK token."
+				},
+				{
+					"type": "p",
+					"text": "The baseline is a phrase-based system built with Moses and default settings. It scores 30.64 BLEU on the development set and 33.30 on the test set. The paper's table of results shows these baseline numbers as its starting point."
+				}
+			]
+		},
+		{
+			"id": "encdec-setup",
+			"title": "RNN Encoder-Decoder: the experimental settings",
+			"ref": "§4.1.1",
+			"depth": 2,
+			"simple": "The model has 1000 hidden units and rank-100 input and output matrices. It is trained with Adadelta and SGD for about three days on random batches of phrase pairs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The model has 1000 hidden units with the proposed gates at the encoder and the decoder. The input matrix from each input symbol to the hidden unit is approximated by two lower-rank matrices, and the output matrix is approximated in the same way. The paper uses rank 100, which the authors say is equivalent to learning an {{embedding|embedding}} of dimension 100 for each word."
+				},
+				{
+					"type": "p",
+					"text": "The activation for the candidate state is a {{tanh|hyperbolic tangent}}. The computation from the decoder's hidden state to the output is a deep network with one intermediate layer of 500 {{maxout|maxout}} units, each pooling 2 inputs."
+				},
+				{
+					"type": "p",
+					"text": "All weights are sampled from a zero-mean Gaussian with standard deviation 0.01, except the recurrent matrices. Those start from the left singular vectors of a random Gaussian matrix, following earlier work."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses Adadelta with stochastic gradient descent, with epsilon 10 to the minus 6 and rho 0.95. Each update uses 64 randomly selected phrase pairs from the phrase table. The model is trained for about three days."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's details are spread across the main text and the supplementary material, which the paper says has more architecture detail. Check the supplement before you reproduce the model."
+				}
+			]
+		},
+		{
+			"id": "cslm",
+			"title": "Neural language model baseline (CSLM)",
+			"ref": "§4.1.2",
+			"depth": 2,
+			"simple": "A continuous-space neural language model on the target side gives a second neural feature. It reaches a validation perplexity of 45.80.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper also trains a more traditional neural network for the target language model, called CSLM. It is trained on 7-grams from the target corpus. Each input word is projected into a 512-dimensional space, and the concatenated vector has 3072 dimensions, which is six words of 512 each. The paper does not explain how six context words fit a 7-gram model; see the warning below."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says 7-grams, but its concatenated input of 3072 dimensions equals six words of 512 dimensions. A 7-gram has six context words and one predicted word, so the two statements fit together only if the predicted word is not embedded. The paper does not say this, so read it as the likely reading (ours)."
+				},
+				{
+					"type": "p",
+					"text": "The concatenated vector goes through two rectified layers of sizes 1536 and 1024. The output is a softmax layer. All weights start uniformly between -0.01 and 0.01, and training stops when the validation {{perplexity|perplexity}} has not improved for 10 epochs. The model reaches a perplexity of 45.80."
+				},
+				{
+					"type": "p",
+					"text": "The validation set is a random 0.1 percent of the corpus. The CSLM scores partial translations during decoding, which the paper says usually gives larger BLEU gains than rescoring n-best lists."
+				},
+				{
+					"type": "p",
+					"text": "To keep the cost low, the decoder collects n-grams in a buffer. It scores them with the CSLM only when the buffer is full or a stack is about to be pruned. This allows fast matrix-matrix multiplication on a GPU using Theano."
+				},
+				{
+					"type": "p",
+					"text": "The comparison matters because it shows whether two neural components in different parts of the system add up or overlap."
+				}
+			]
+		},
+		{
+			"id": "quant",
+			"title": "Quantitative analysis: BLEU with the neural features",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Adding the RNN score improves BLEU. Adding the CSLM as well gives the best test score, 34.64. The word penalty helped on the development set only.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tries four configurations: the baseline, the baseline plus the RNN score, the baseline plus CSLM and the RNN score, and the same with a word penalty. The table below gives the paper's numbers."
+				},
+				{
+					"type": "table",
+					"caption": "Table 1: BLEU on the development and test sets for different combinations",
+					"head": ["Model", "Dev BLEU", "Test BLEU"],
+					"rows": [
+						["Baseline", "30.64", "33.30"],
+						["RNN", "31.20", "33.87"],
+						["CSLM + RNN", "31.48", "34.64"],
+						["CSLM + RNN + word penalty", "31.50", "34.54"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gains read from Table 1 (computed)",
+					"steps": [
+						"RNN over baseline on the development set: 0.56 BLEU.",
+						"RNN over baseline on the test set: 0.57 BLEU.",
+						"CSLM plus RNN over baseline on the test set: 1.34 BLEU.",
+						"Adding the word penalty changes the test score by -0.10 BLEU."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper reads the best result as a sign that the contributions of CSLM and the RNN are not too correlated. It expects that improving each method separately would help the combined system."
+				},
+				{
+					"type": "p",
+					"text": "The word penalty counts the words that are not in the shortlist, and adds that count as a feature. The footnote explains why: the neural networks replace all words outside the shortlist with UNK, so the model overestimates the probability of UNK. The penalty counteracts this. The paper could not get better test performance with it, only on the development set."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text says the word penalty improves the development set but not the test set, which the table confirms: 34.54 is lower than 34.64. The paper does not claim a test gain from it."
+				}
+			]
+		},
+		{
+			"id": "qual",
+			"title": "Qualitative analysis: phrase pairs and generated samples",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "On long, frequent and long, rare source phrases, the RNN prefers closer literal translations and shorter phrases. It also generates well-formed phrases that are not in the table.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To see where the improvement comes from, the paper compares the RNN's phrase scores with the translation model's probabilities. The translation model relies only on corpus counts, so it should be well estimated for frequent phrases and poorly estimated for rare ones. The RNN was trained without frequency information, so the authors expect it to score based on linguistic regularities."
+				},
+				{
+					"type": "p",
+					"text": "The paper looks at long source phrases, of more than three words, that are either frequent or rare. For each source phrase, it lists the top target phrases favoured by either model."
+				},
+				{
+					"type": "p",
+					"text": "In most cases, the RNN's choices are closer to actual or literal translations. The RNN also prefers shorter phrases in general. Many pairs were scored similarly by both models, but as many were scored very differently."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3 (the paper's caption, in words)",
+					"text": "The caption says the figure visualises phrase pairs according to their scores, meaning log-probabilities, from the RNN Encoder-Decoder and from the translation model. The figure is not described beyond this in the paper."
+				},
+				{
+					"type": "p",
+					"text": "The paper then generates 50 samples for each source phrase and shows the top five by score. The RNN proposes well-formed target phrases without looking at the phrase table. The generated phrases do not overlap completely with the table's targets, which the authors take as a reason to test replacing the table in future work."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The qualitative tables use examples chosen by the authors, and the paper marks some partial characters in its French examples with a question mark. Use the tables as illustrations, not as measurements."
+				}
+			]
+		},
+		{
+			"id": "reps",
+			"title": "Word and phrase representations",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "The model's word embeddings cluster semantically similar words, and its phrase vectors group phrases by both meaning and syntax.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Because the model is not designed only for translation, the paper also looks at its learned representations. Neural language models are known to learn semantically meaningful embeddings, and the authors expect the same from this model, since it also maps sequences of words into a continuous vector."
+				},
+				{
+					"type": "p",
+					"text": "The paper projects the word embedding matrix to two dimensions with Barnes-Hut-SNE. The caption says the full embedding space is shown on one side and a zoomed region on the other. The text says semantically similar words are clustered together, as the zoomed plots show."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 4 (the paper's caption, in words)",
+					"text": "A two-dimensional embedding of the learned word representations. The left plot shows the full space and the right one shows a zoomed-in, colour-coded region. The caption refers to the supplementary material for more plots."
+				},
+				{
+					"type": "p",
+					"text": "The model also produces a continuous representation of a phrase, which is the vector c in the figure of the model. Here it has 1000 dimensions. The paper visualises phrases of four or more words with the same method."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 5 (the paper's caption, in words)",
+					"text": "A two-dimensional embedding of phrase representations, with 5000 randomly selected points in the full plot and three zoomed regions. The text says that the bottom-left region groups phrases about the duration of time, the bottom-right one groups phrases about countries or regions, and the top-right one groups phrases that are syntactically similar."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A two-dimensional plot can show clusters, but it throws most of the information away. Read the picture as a hint of structure, and treat the paper's claim about both semantic and syntactic structure as its own qualitative reading."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The paper concludes that the RNN Encoder-Decoder can score phrase pairs and generate target phrases, that its hidden unit adaptively keeps or forgets information, and that its gains are complementary to neural language models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes an architecture that maps a sequence of arbitrary length to another sequence, possibly from a different set, and can either score a pair in terms of conditional probability or generate a target from a source. It also proposes a hidden unit with a reset gate and an update gate."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that the scores improve BLEU and that the contribution is rather orthogonal to the neural language model, so the two can be combined. It also reports that the model captures linguistic regularities at the word and phrase levels."
+				},
+				{
+					"type": "p",
+					"text": "The authors name two directions for future work. One is to replace all or part of the phrase table with the model proposing target phrases. The other is to apply the architecture to other applications, such as speech transcription, since the model is not limited to written language."
+				}
+			]
+		},
+		{
+			"id": "exercises",
+			"title": "Course exercises: the GRU gates and the full step",
+			"ref": "Exercises",
+			"depth": 1,
+			"simple": "Three exercises build the GRU one piece at a time: the update gate, the candidate state, and one full step.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Exercise 01, the update gate, asks you to write a function that returns the sigmoid of W_z times x plus U_z times h. The output values must lie strictly between 0 and 1."
+				},
+				{
+					"type": "p",
+					"text": "Exercise 02, the candidate state, asks you to compute tanh of W times x plus U times the element-wise product of r and h. The reset gate multiplies the old state before the recurrent product."
+				},
+				{
+					"type": "p",
+					"text": "Exercise 03, one full GRU step, asks you to compute the update gate, the reset gate, the candidate, and the new state, and return the blend of the old state and the candidate."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The exercise README writes the new state as (1 minus z) times h plus z times the candidate. That matches PyTorch, but it is the reverse of the paper's Eq. activation. Make sure your tests and your reading of the paper use the same convention. The worked example in the hidden-unit section shows the two results side by side."
+				},
+				{
+					"type": "p",
+					"text": "The README for the candidate exercise notes that when the reset gate is 0, the candidate depends only on the current input. The example in the hidden-unit section shows the same idea with a single unit."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one step of the paper's unit",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Read the input, compute the reset and update gates, form the reset-scaled candidate, and blend it with the old state using the paper's convention.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is one full step of the paper's hidden unit for one time step, with the paper's convention."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Take the input x_t and the previous state h_(t-1).",
+						"Compute the reset gate r as a sigmoid of W_r x_t plus U_r h_(t-1).",
+						"Compute the update gate z as a sigmoid of W_z x_t plus U_z h_(t-1).",
+						"Scale the previous state element by element by r, then compute the candidate as the squashing function of W x_t plus U applied to that product.",
+						"Compute the new state as z times the previous state plus (1 minus z) times the candidate. This is the paper's Eq. activation.",
+						"If you use the exercise convention, swap the roles of z and 1 minus z in the last step."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The unit has two dials. The reset dial decides how much of the past is used to draft the new state. The update dial decides how much of the old state is kept once the draft is ready."
+				},
+				{
+					"type": "p",
+					"text": "The paper's full model stacks this unit inside the encoder and the decoder, and the encoder's final summary feeds the decoder. The phrase scores are then used as one more feature in the translation system."
+				}
+			]
 		}
 	]
 }
