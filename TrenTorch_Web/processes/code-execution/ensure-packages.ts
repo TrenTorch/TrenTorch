@@ -55,7 +55,7 @@ export function importedModules(...sources: string[]): Set<string> {
 
 /**
  * Where the browser fetches a bundled wheel from. The site is served from the root of its
- * origin (svelte.config.js sets no paths.base), and in a production build the app's base
+ * origin (the SvelteKit config sets no paths.base), and in a production build the app's base
  * URL is relative ("./"), so the path is resolved against the origin, not against the worker.
  */
 export function wheelUrl(file: string): string {

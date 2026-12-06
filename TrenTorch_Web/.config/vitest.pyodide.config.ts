@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { kitOptions } from './sveltekit-options.ts';
 import { curriculumPlugin } from '../processes/curriculum-build/vite-plugin-curriculum.mjs';
 
 // Separate from vite.config.ts on purpose: the Pyodide check is slow and needs
@@ -10,10 +11,9 @@ const projectRoot = path.resolve(import.meta.dirname, '..');
 
 export default defineConfig({
 	root: projectRoot,
-	// Called with no args so svelte.config.js (the $data and $processes aliases)
-	// is loaded, same as vite.config.ts.
+	// Same SvelteKit options as vite.config.ts (the $data and $processes aliases).
 	// curriculumPlugin() serves virtual:curriculum/bundle, which the check reads its questions from.
-	plugins: [sveltekit(), curriculumPlugin()],
+	plugins: [sveltekit(kitOptions), curriculumPlugin()],
 	test: {
 		name: 'pyodide',
 		environment: 'node',

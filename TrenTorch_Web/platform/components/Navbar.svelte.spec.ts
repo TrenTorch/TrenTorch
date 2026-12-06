@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import Navbar from './Navbar.svelte';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/') } }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
+vi.mock('$app/paths', () => ({
+	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
+}));
 
 describe('Navbar', () => {
 	beforeEach(() => {

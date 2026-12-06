@@ -1,4 +1,4 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import {
 	DEFAULT_DARK_THEME,
 	DEFAULT_LIGHT_THEME,

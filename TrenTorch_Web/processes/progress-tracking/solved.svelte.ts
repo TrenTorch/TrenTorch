@@ -1,4 +1,4 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import { SvelteSet } from 'svelte/reactivity';
 import { session } from '$processes/auth/session.svelte';
 import { isPotdQuestion } from '$processes/potd/is-potd-question';

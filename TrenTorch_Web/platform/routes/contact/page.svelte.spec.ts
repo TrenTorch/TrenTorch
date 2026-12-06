@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import ContactPage from './+page.svelte';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/contact') } }));
-vi.mock('$env/static/public', () => ({ PUBLIC_BUG_REPORT_TURNSTILE_SITE_KEY: 'test' }));
+vi.mock('$app/env/public', () => ({ PUBLIC_BUG_REPORT_TURNSTILE_SITE_KEY: 'test' }));
 
 describe('Contact page', () => {
 	afterEach(cleanup);

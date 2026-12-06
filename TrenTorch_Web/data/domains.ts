@@ -1,4 +1,4 @@
-import type { Pathname } from '$app/types';
+import type { Path } from '$app/types';
 import { curriculum } from './questions';
 
 // The domains /modules is organised by. A domain without an href is planned
@@ -9,7 +9,7 @@ export interface Domain {
 	id: DomainId;
 	title: string;
 	blurb: string;
-	href?: Pathname;
+	href?: Path;
 }
 
 export const domains: Domain[] = [
@@ -17,19 +17,19 @@ export const domains: Domain[] = [
 		id: 'aisys',
 		title: 'AI Systems',
 		blurb: 'Python to production ML, one subsystem at a time',
-		href: '/modules/aisys'
+		href: 'modules/aisys'
 	},
 	{
 		id: 'gpu',
 		title: 'GPU Programming',
 		blurb: 'Understand the GPU from ground-up, and write the kernels that run on it',
-		href: '/modules/gpu'
+		href: 'modules/gpu'
 	},
 	{
 		id: 'software',
 		title: 'Software Engineering',
 		blurb: 'From data structures and algorithms, towards the craft of shipping real software',
-		href: '/modules/software'
+		href: 'modules/software'
 	},
 	{
 		id: 'system-design',

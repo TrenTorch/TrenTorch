@@ -6,7 +6,7 @@ Reorganize TrenTorch-Web's root so the repo reads as three clearly-separated top
 
 ## Architecture
 
-SvelteKit's routing/lib conventions are directory-based but configurable via `svelte.config.js`'s `kit.files` block. Moving `src/routes` -> `platform/routes` and `src/lib` -> `platform/lib` (roughly) requires setting `kit.files.routes`, `kit.files.lib`, `kit.files.assets`, and `kit.files.appTemplate`/`kit.files.errorTemplate` if those exist, plus fixing every `$lib/...` and relative import across the codebase. `processes/` is new code-organization for existing logic — no framework awareness needed there, since it's imported by `platform/` code via relative or aliased paths, not a SvelteKit-special directory.
+SvelteKit's routing/lib conventions are directory-based but configurable via the `kit.files` block (since SvelteKit 3, in `.config/sveltekit-options.ts`; originally `svelte.config.js`). Moving `src/routes` -> `platform/routes` and `src/lib` -> `platform/lib` (roughly) requires setting `kit.files.routes`, `kit.files.lib`, `kit.files.assets`, and `kit.files.appTemplate`/`kit.files.errorTemplate` if those exist, plus fixing every `$lib/...` and relative import across the codebase. `processes/` is new code-organization for existing logic — no framework awareness needed there, since it's imported by `platform/` code via relative or aliased paths, not a SvelteKit-special directory.
 
 Two things are NOT literally splittable into one-function-per-file without breaking correctness, and this plan keeps them as single cohesive files with a one-line comment explaining why:
 

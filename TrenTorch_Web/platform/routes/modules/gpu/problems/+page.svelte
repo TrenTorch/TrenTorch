@@ -3,7 +3,7 @@
 	import PagePill from '$components/PagePill.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import { RotateCcw } from '@lucide/svelte';
 	import DifficultyBadge from '$components/DifficultyBadge.svelte';
 	import FilterBar from '$components/FilterBar.svelte';

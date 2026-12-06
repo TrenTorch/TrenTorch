@@ -4,8 +4,8 @@
 	import { Input } from '$components/ui/input';
 	import Button from '../Button.svelte';
 	import { page } from '$app/state';
-	import { browser } from '$app/environment';
-	import { PUBLIC_BUG_REPORT_TURNSTILE_SITE_KEY } from '$env/static/public';
+	import { browser } from '$app/env';
+	import { PUBLIC_BUG_REPORT_TURNSTILE_SITE_KEY } from '$app/env/public';
 	import { CheckCircle2 } from '@lucide/svelte';
 
 	interface TurnstileGlobal {

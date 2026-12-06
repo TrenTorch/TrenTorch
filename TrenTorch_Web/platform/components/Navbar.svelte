@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import ModeToggle from './ModeToggle.svelte';
 	import AccountButton from './AccountButton.svelte';
 	import Button from './Button.svelte';
@@ -29,13 +29,13 @@
 				{
 					label: 'Problem of the day',
 					hint: 'A new question, featured every day',
-					href: '/potd',
+					href: 'potd',
 					gated: true
 				},
 				{
 					label: 'Problemset',
 					hint: 'Every practice problem, filterable',
-					href: '/problemset'
+					href: 'problemset'
 				}
 			]
 		},
@@ -43,7 +43,7 @@
 			label: 'Learn',
 			items: [
 				{ label: 'Roadmap', hint: 'Where to start and what comes next' },
-				{ label: 'Papers', hint: 'Research papers, explained', href: '/papers' },
+				{ label: 'Papers', hint: 'Research papers, explained', href: 'papers' },
 				{ label: 'Blogs', hint: 'Writeups from the team' }
 			]
 		}
@@ -182,7 +182,7 @@
 					{#each menu.items as item (item.label)}
 						{#if item.href}
 							<a
-								href={item.href}
+								href={resolve(item.href as '/')}
 								onclick={(event) => {
 									isOpen = false;
 									if (item.gated) gateBehindSignIn(event);
