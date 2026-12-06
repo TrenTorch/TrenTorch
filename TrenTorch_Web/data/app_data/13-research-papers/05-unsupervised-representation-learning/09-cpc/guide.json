@@ -1,211 +1,828 @@
 {
-	"readMinutes": 17,
+	"readMinutes": 22,
 	"level": "Advanced",
-	"summary": "Predicting future latent codes from past context with a contrastive loss learns features and maximises a bound on mutual information.",
-	"problem": "Predicting raw future data is hard and wasteful, and generic features need a better target.",
-	"idea": "Predict in latent space and pick the true future code from a set of random ones.",
-	"result": "Useful features in speech, images, text and reinforcement learning.",
+	"summary": "Contrastive Predictive Coding learns representations by predicting future latent codes, and scoring the true future against many random ones with a classification loss.",
+	"problem": "Predicting raw future data directly needs a generative model that spends capacity on every detail, which is slow and wasteful when the useful information is high level.",
+	"idea": "Encode each observation, summarise the past with an autoregressive model, and train a bilinear score to pick the true future code out of a set of negatives with the InfoNCE loss.",
+	"result": "The paper reports 64.6 percent phone accuracy and 97.4 percent speaker accuracy on LibriSpeech with a linear probe, and 48.7 percent ImageNet top-1 with a linear probe on the vision setup.",
 	"prerequisites": [
 		{
-			"id": "mip",
+			"id": "mi",
 			"title": "Mutual information",
-			"revision": "Measures how much knowing one variable tells you about another. It is zero for independent variables."
+			"revision": "Mutual information measures how much one variable tells you about another. It is zero when the two are independent.",
+			"context": null,
+			"sectionId": "intro"
 		},
 		{
-			"id": "arp",
-			"title": "Autoregressive models",
-			"revision": "A model reads a sequence step by step and keeps a summary of what it has seen. Here the summary is used to predict what comes next."
+			"id": "softmax",
+			"title": "Softmax and cross entropy",
+			"revision": "Softmax turns scores into probabilities that add to one. Cross entropy is small when the correct class gets high probability.",
+			"context": null,
+			"sectionId": "infonce-section"
 		},
 		{
-			"id": "softmaxp",
-			"title": "Softmax classification",
-			"revision": "Scores become probabilities and the true class is rewarded. The classes here are candidate future codes."
+			"id": "recurrent",
+			"title": "Recurrent networks",
+			"revision": "A recurrent network carries a hidden state through a sequence. A GRU is a simple recurrent network with gates.",
+			"context": null,
+			"sectionId": "architecture"
 		},
 		{
-			"id": "bilp",
-			"title": "Bilinear scores",
-			"revision": "Two vectors are compared through a learned matrix between them. It lets the context be rotated before matching."
+			"id": "logs",
+			"title": "Logarithms and bits",
+			"revision": "The logarithm turns products into sums. Dividing a log by log 2 turns nats into bits.",
+			"context": null,
+			"sectionId": "bound"
 		}
 	],
 	"glossary": {
-		"ctx": {
-			"term": "Context vector",
+		"cpc": {
+			"term": "Contrastive Predictive Coding",
 			"abbr": null,
-			"definition": "A summary of everything the model has seen up to the current step, made by a recurrent network.",
-			"why": null
+			"definition": "The method this paper proposes. It predicts future latent codes and ranks the true future against negatives.",
+			"why": "The method name."
 		},
 		"latent": {
 			"term": "Latent code",
 			"abbr": null,
-			"definition": "A compressed vector produced by an encoder for one piece of the input.",
-			"why": null
+			"definition": "A compact vector that stands in for a larger input, such as a short window of audio.",
+			"why": "A short summary of a long story."
 		},
-		"infonce": {
-			"term": "InfoNCE loss",
+		"context": {
+			"term": "Context",
 			"abbr": null,
-			"definition": "A loss that picks the true future code among negatives drawn at random.",
-			"why": "The training loss."
+			"definition": "A summary of the past observations, produced by the autoregressive model.",
+			"why": "What you remember from the last few pages."
+		},
+		"autoreg": {
+			"term": "Autoregressive model",
+			"abbr": null,
+			"definition": "A model that predicts the next step from the steps before it. Here it is a GRU.",
+			"why": "Reading a sentence and guessing the next word."
 		},
 		"mi": {
 			"term": "Mutual information",
 			"abbr": null,
-			"definition": "How much knowing one variable reduces uncertainty about the other.",
-			"why": null
+			"definition": "A measure of how much knowing one variable tells you about another. It is zero when they are independent.",
+			"why": "How much a clue tells you about the answer."
 		},
-		"negs": {
-			"term": "Negative samples",
-			"abbr": null,
-			"definition": "Codes taken from other places or sequences that are not the true future.",
-			"why": null
-		},
-		"score": {
+		"density": {
 			"term": "Density ratio",
 			"abbr": null,
-			"definition": "How much more likely the real future is, compared with a random code. It is estimated rather than modelled directly.",
-			"why": null
+			"definition": "The ratio of a conditional density to a marginal density. The model learns this ratio instead of the density itself.",
+			"why": "How much more likely a future is given the past than in general."
 		},
-		"encoder": {
-			"term": "Encoder",
-			"abbr": null,
-			"definition": "A network that turns each piece of the raw input into a latent code.",
-			"why": null
+		"infonce": {
+			"term": "InfoNCE loss",
+			"abbr": "InfoNCE",
+			"definition": "A softmax cross entropy over one positive and many negatives, which lower-bounds mutual information.",
+			"why": "A multiple-choice test with one right answer."
 		},
-		"predictive": {
-			"term": "Predictive coding",
+		"nce": {
+			"term": "Noise-contrastive estimation",
 			"abbr": null,
-			"definition": "Learning by forecasting what comes next and correcting mistakes.",
-			"why": null
+			"definition": "A way to fit a model by telling real samples from noise samples.",
+			"why": "Spotting the real coin among fake ones."
+		},
+		"negative": {
+			"term": "Negative sample",
+			"abbr": null,
+			"definition": "A random sample from the marginal distribution, used as a wrong answer.",
+			"why": "A random person from the crowd."
+		},
+		"bilinear": {
+			"term": "Bilinear score",
+			"abbr": null,
+			"definition": "A score of the form c transposed times W times z, where W is learned.",
+			"why": "A comparison that can weigh each pair of features differently."
+		},
+		"gru": {
+			"term": "GRU",
+			"abbr": null,
+			"definition": "A gated recurrent unit, a small recurrent network that summarises a sequence.",
+			"why": "A notebook that keeps a short memory."
+		},
+		"linear": {
+			"term": "Linear probe",
+			"abbr": null,
+			"definition": "A linear classifier trained on frozen features to test what the features contain.",
+			"why": "Testing a sensor by reading its output with a simple ruler."
+		},
+		"phone": {
+			"term": "Phone",
+			"abbr": null,
+			"definition": "A basic unit of speech sound. Phone classification asks which sound is being made.",
+			"why": "A letter in spoken language."
+		},
+		"speaker": {
+			"term": "Speaker identification",
+			"abbr": null,
+			"definition": "Recognising which of many speakers produced a recording.",
+			"why": "Knowing whose voice it is."
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": null,
+			"definition": "A large labelled photo dataset with 1000 classes.",
+			"why": "A huge library of labelled photos."
 		}
 	},
 	"symbols": {
-		"c": {
-			"name": "Context",
-			"tex": "c_t",
-			"meaning": "Summary of the past up to time t.",
+		"x": {
+			"name": "x: observation",
+			"tex": "\\mathbf{x}",
+			"meaning": "An observation, such as a sample of audio or an image patch.",
 			"shape": "vector",
-			"analogy": "The story so far."
+			"analogy": "One frame of a film."
+		},
+		"xfut": {
+			"name": "x future: target",
+			"tex": "x_{t+k}",
+			"meaning": "The observation k steps in the future.",
+			"shape": "vector",
+			"analogy": "The frame that comes later."
+		},
+		"c": {
+			"name": "c: context",
+			"tex": "c_t",
+			"meaning": "The context vector summarising the past up to step t.",
+			"shape": "vector",
+			"analogy": "The memory of the story so far."
 		},
 		"z": {
-			"name": "Future code",
-			"tex": "z_{t+k}",
-			"meaning": "Latent code k steps ahead.",
-			"shape": "vector, length d",
-			"analogy": "What happens next."
+			"name": "z: latent code",
+			"tex": "z_t",
+			"meaning": "The encoded latent code of the observation at step t.",
+			"shape": "vector",
+			"analogy": "A short summary of a frame."
 		},
-		"Wk": {
-			"name": "Prediction matrix",
+		"W": {
+			"name": "W: bilinear matrix",
 			"tex": "W_k",
-			"meaning": "Learned matrix for predicting k steps ahead.",
-			"shape": "matrix, d × d",
-			"analogy": "The forecast lens."
+			"meaning": "The learned matrix for step k in the bilinear score.",
+			"shape": "matrix",
+			"analogy": "The translator for one step ahead."
 		},
-		"f": {
-			"name": "Score",
+		"fk": {
+			"name": "f k: density ratio model",
 			"tex": "f_k",
-			"meaning": "How well a code fits the context.",
-			"shape": "scalar, positive",
-			"analogy": "A match score."
-		},
-		"X": {
-			"name": "Sample set",
-			"tex": "X",
-			"meaning": "One true code plus N-1 negatives.",
-			"shape": "set of N codes",
-			"analogy": "The line-up."
+			"meaning": "The unnormalised score for a future and a context.",
+			"shape": "function",
+			"analogy": "How well a guess fits the story."
 		},
 		"N": {
-			"name": "Set size",
+			"name": "N: number of candidates",
 			"tex": "N",
-			"meaning": "Number of candidates in the set.",
-			"shape": "scalar",
-			"analogy": "Crowd size."
+			"meaning": "The number of candidate samples in the set, one positive and N minus 1 negatives.",
+			"shape": "integer",
+			"analogy": "The number of answers on the card."
 		},
-		"L": {
-			"name": "Loss",
+		"LN": {
+			"name": "L N: InfoNCE loss",
 			"tex": "\\mathcal{L}_N",
-			"meaning": "The contrastive loss for N candidates.",
+			"meaning": "The InfoNCE loss with N candidates.",
 			"shape": "scalar",
-			"analogy": "The penalty."
+			"analogy": "The penalty for a wrong pick."
 		},
 		"I": {
-			"name": "Mutual information",
+			"name": "I: mutual information",
 			"tex": "I",
-			"meaning": "Information shared between context and future code.",
-			"shape": "scalar, nats",
-			"analogy": "How much one reveals the other."
+			"meaning": "The mutual information between two variables.",
+			"shape": "scalar",
+			"analogy": "How much the clue tells."
 		}
 	},
 	"equations": {
-		"score": {
+		"mi": {
 			"number": 1,
-			"caption": "Bilinear score",
-			"tex": "\\htmlClass{s-f}{f_k}(\\htmlClass{s-z}{z_{t+k}},\\htmlClass{s-c}{c_t})=\\exp\\left(\\htmlClass{s-z}{z_{t+k}}^{\\top}\\htmlClass{s-Wk}{W_k}\\,\\htmlClass{s-c}{c_t}\\right)",
-			"plain": "The fit between a future code and the context is a bilinear score made positive by an exponential.",
-			"symbols": ["f", "z", "Wk", "c"],
-			"inPaper": "Each step ahead gets its own matrix. The score is kept simple so the context must carry the useful information."
+			"caption": "Mutual information between two variables",
+			"tex": "\\htmlClass{s-I}{I}(\\htmlClass{s-x}{x};\\htmlClass{s-c}{c}) = \\sum_{x,c} p(x,c)\\log\\frac{p(x|c)}{p(x)}",
+			"plain": "How much the context tells you about the observation, on average.",
+			"symbols": ["I", "x", "c"],
+			"inPaper": "The paper's Eq. 1. It motivates keeping the information that is shared between parts of the signal."
 		},
-		"loss": {
+		"ratio": {
 			"number": 2,
-			"caption": "CPC loss",
-			"tex": "\\htmlClass{s-L}{\\mathcal{L}_N}=-\\,\\mathbb{E}_{\\htmlClass{s-X}{X}}\\left[\\log\\frac{\\htmlClass{s-f}{f_k}(z_{t+k},\\htmlClass{s-c}{c_t})}{\\sum_{z_j\\in \\htmlClass{s-X}{X}}\\htmlClass{s-f}{f_k}(z_j,\\htmlClass{s-c}{c_t})}\\right]",
-			"plain": "Pick the true future code from the candidate set by its relative score.",
-			"symbols": ["L", "f", "c", "X"],
-			"inPaper": "This is a softmax classification of the true code among N. Doing it well forces the context to hold what is predictive of the future."
+			"caption": "Density ratio model",
+			"tex": "\\htmlClass{s-fk}{f_k}(\\htmlClass{s-xfut}{x_{t+k}}, \\htmlClass{s-c}{c_t}) \\propto \\frac{p(\\htmlClass{s-xfut}{x_{t+k}}\\mid \\htmlClass{s-c}{c_t})}{p(\\htmlClass{s-xfut}{x_{t+k}})}",
+			"plain": "The model learns a score proportional to how much the context raises the chance of the future.",
+			"symbols": ["fk", "xfut", "c"],
+			"inPaper": "The paper's Eq. 2. The score can be unnormalised, since only its ratio matters."
 		},
-		"mib": {
+		"bilin": {
 			"number": 3,
-			"caption": "Information bound",
-			"tex": "\\htmlClass{s-I}{I}(z_{t+k};\\,\\htmlClass{s-c}{c_t})\\ \\ge\\ \\log \\htmlClass{s-N}{N}-\\htmlClass{s-L}{\\mathcal{L}_N}",
-			"plain": "Mutual information is at least the log of the set size minus the loss.",
-			"symbols": ["I", "N", "L", "c"],
-			"inPaper": "Lowering the loss therefore raises a lower bound on shared information. The bound tightens as N grows, so more negatives help."
+			"caption": "Log-bilinear score",
+			"tex": "\\htmlClass{s-fk}{f_k}(\\htmlClass{s-xfut}{x_{t+k}}, \\htmlClass{s-c}{c_t}) = \\exp\\big(\\htmlClass{s-z}{z_{t+k}}^T \\htmlClass{s-W}{W_k} \\htmlClass{s-c}{c_t}\\big)",
+			"plain": "The score is the exponential of a bilinear form between the future latent and the context.",
+			"symbols": ["fk", "xfut", "c", "z", "W"],
+			"inPaper": "The paper's log-bilinear choice. A separate W_k is used for each step k."
+		},
+		"infonce": {
+			"number": 4,
+			"caption": "InfoNCE loss",
+			"tex": "\\htmlClass{s-LN}{\\mathcal{L}_N} = -\\mathbb{E}_X\\left[\\log \\frac{\\htmlClass{s-fk}{f_k}(\\htmlClass{s-xfut}{x_{t+k}}, \\htmlClass{s-c}{c_t})}{\\sum_{x_j \\in X} \\htmlClass{s-fk}{f_k}(x_j, \\htmlClass{s-c}{c_t})}\\right]",
+			"plain": "Minus the expected log of the score of the true future, divided by the sum of scores over all candidates.",
+			"symbols": ["LN", "fk", "xfut", "c"],
+			"inPaper": "The paper's Eq. 4. X holds one positive and N minus 1 negatives drawn from the marginal distribution."
+		},
+		"bound": {
+			"number": 6,
+			"caption": "Mutual information lower bound",
+			"tex": "\\htmlClass{s-I}{I}(\\htmlClass{s-xfut}{x_{t+k}}; \\htmlClass{s-c}{c_t}) \\geq \\log(\\htmlClass{s-N}{N}) - \\htmlClass{s-LN}{\\mathcal{L}_N}",
+			"plain": "The mutual information is at least log N minus the loss.",
+			"symbols": ["I", "xfut", "c", "N", "LN"],
+			"inPaper": "The paper's bound. It gets tighter as N grows."
+		},
+		"postprob": {
+			"number": 5,
+			"caption": "Posterior that candidate i is the positive",
+			"tex": "p(d = i \\mid X, \\htmlClass{s-c}{c_t}) = \\frac{\\frac{p(\\htmlClass{s-x}{x_i}\\mid \\htmlClass{s-c}{c_t})}{p(\\htmlClass{s-x}{x_i})}}{\\sum_{j=1}^{\\htmlClass{s-N}{N}} \\frac{p(\\htmlClass{s-x}{x_j}\\mid \\htmlClass{s-c}{c_t})}{p(\\htmlClass{s-x}{x_j})}}",
+			"plain": "The chance that candidate i is the true sample is its density ratio divided by the sum of ratios.",
+			"symbols": ["c", "x", "N"],
+			"inPaper": "The paper's appendix derivation. It shows that the optimal score is proportional to the density ratio."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"Good features should keep what is shared across time and drop noise. Predicting raw data is costly, so the authors predict in {{latent|latent space}} instead, in the spirit of {{predictive}}."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "CPC learns representations by predicting the future in latent space, and it works on speech, images, text and reinforcement learning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes {{cpc|Contrastive Predictive Coding}}, an unsupervised approach that learns representations by predicting the future in {{latent|latent}} space with {{autoreg|autoregressive}} models. It uses a probabilistic contrastive loss, and {{negative|negative}} sampling keeps the model tractable."
+				},
+				{
+					"type": "p",
+					"text": "The paper claims that one approach gives useful representations in four domains: speech, images, text and reinforcement learning in 3D environments. Earlier work mostly evaluated representations on a single modality."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The plain idea: encode each piece of a signal, summarise the past, and learn to pick the true next piece out of a line-up of random pieces."
+				}
+			]
 		},
 		{
-			"id": "arch",
-			"title": "Encoder and context",
-			"paragraphs": [
-				"An {{encoder}} makes a latent code for every step and a recurrent network summarises the past into a {{ctx}}. The context is scored against future codes."
-			],
-			"equation": "score",
-			"callout": null
+			"id": "intro",
+			"title": "Introduction: slow features and what to predict",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Predicting the far future keeps slow, global information, while predicting raw data wastes effort on fine detail.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's main intuition is to learn representations that encode the information shared between different parts of a high dimensional signal, and discard local noise and low level detail. Next step prediction exploits the local smoothness of a signal. Predicting further ahead needs more global structure, and those slow features are often more interesting."
+				},
+				{
+					"type": "p",
+					"text": "Unimodal losses such as mean squared error and cross entropy are not very useful for high dimensional data. Powerful conditional generative models would need to reconstruct every detail, which is costly. The paper gives an example: an image holds thousands of bits, while a class label holds 10 bits for 1024 categories."
+				},
+				{
+					"type": "p",
+					"text": "So modelling the future data directly may not be the best way to extract the {{latent|latent}} variables. The paper instead maximises the {{mi|mutual information}} between encoded representations, which is bounded by the {{mi|mutual information}} of the input signals."
+				},
+				{
+					"type": "eq",
+					"id": "mi"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's sentence that the learned representation is bounded by the input mutual information is its own argument. The guide follows it, and the proof details are in the appendix."
+				}
+			]
 		},
 		{
-			"id": "loss",
-			"title": "Choosing the right future",
-			"paragraphs": [
-				"The model must choose the true code among {{negs}} using {{infonce}}. This trains both the encoder and the context network."
-			],
-			"equation": "loss",
-			"callout": null
+			"id": "slow",
+			"title": "Slow features and why far predictions help",
+			"ref": "1.1",
+			"depth": 2,
+			"simple": "Near predictions share a lot with the present, so the model must predict further ahead to learn global structure.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper argues that predicting the next step mostly exploits the fact that a signal changes slowly. The shared information with the present is large, so the model can get by with local detail."
+				},
+				{
+					"type": "p",
+					"text": "Predicting further ahead leaves less shared information, so the model has to infer more global structure. The paper calls these slow features, which span many time steps. In speech they are {{phone|phone}}mes and intonation, in images they are objects, and in books they are the storyline."
+				},
+				{
+					"type": "example",
+					"title": "A simple way to see the gap (ours)",
+					"steps": [
+						"Take a speech clip sampled every 10 milliseconds.",
+						"The next frame, 10 milliseconds later, is almost the same as the present one, so predicting it is easy but teaches little.",
+						"A frame 200 milliseconds later depends on the word being said, so predicting it forces the model to learn the content."
+					]
+				}
+			]
 		},
 		{
-			"id": "mi",
-			"title": "The information view",
-			"paragraphs": [
-				"The loss gives a lower bound on {{mi}} between context and future. The score acts as a {{score|density ratio}} estimate."
-			],
-			"equation": "mib",
-			"callout": null
+			"id": "pixels",
+			"title": "Why not predict the raw data",
+			"ref": "1.2",
+			"depth": 2,
+			"simple": "Predicting pixels or samples directly spends model capacity on details that do not matter for the high level task.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says unimodal losses such as mean squared error are not very useful for high dimensional data. A generative model that predicts the future data must model every detail, and these models are expensive."
+				},
+				{
+					"type": "p",
+					"text": "The paper's example is that an image holds thousands of bits, while the class label holds much less information. Modelling p(x|c) directly therefore wastes capacity on the complex relations in the data and often ignores the {{context|context}}."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A caption-writing system needs the meaning, not the exact brush strokes. {{cpc|CPC}} aims at the meaning, which is the shared information."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "What they found",
-			"paragraphs": [
-				"The same recipe gave strong features on speech, image patches, text and reinforcement learning tasks, with simple linear classifiers on top."
-			],
-			"equation": null,
-			"callout": null
+			"id": "architecture",
+			"title": "The CPC architecture",
+			"ref": "2.1",
+			"depth": 2,
+			"simple": "An encoder maps each observation to a latent code, an autoregressive model summarises the past codes into a context, and the context predicts future codes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "First a non-linear encoder maps each observation x_t to a {{latent|latent}} code z_t, possibly at a lower time resolution. Then an {{autoreg|autoregressive}} model summarises all past codes into a {{context|context}} c_t."
+				},
+				{
+					"type": "p",
+					"text": "The paper does not predict the future observation with a generative model. It models a {{density|density ratio}}, which keeps the {{mi|mutual information}} between the future and the {{context|context}} without modelling the high dimensional distribution."
+				},
+				{
+					"type": "eq",
+					"id": "ratio"
+				},
+				{
+					"type": "p",
+					"text": "The paper uses a simple log-{{bilinear|bilinear}} score, where the exponential of a bilinear form gives a positive, unnormalised value. A different matrix is used for each step k."
+				},
+				{
+					"type": "eq",
+					"id": "bilin"
+				},
+				{
+					"type": "p",
+					"text": "Either z_t or c_t can serve as the representation. The context is better when extra history matters, as in speech recognition. The {{latent|latent code}} can be better when no extra context is needed. For a single vector per sequence, the paper says one can pool either one over all locations."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses strided convolutional layers with ResNet blocks for the encoder and {{gru|GRU}}s for the {{autoreg|autoregressive model}}. It notes that masked convolutions or self-attention could improve the results."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep the two outputs straight. z_t is the local code and c_t is the code that has seen the past. Downstream tasks can use either, so check which one a result refers to."
+				}
+			]
+		},
+		{
+			"id": "infonce-section",
+			"title": "The InfoNCE loss",
+			"ref": "2.2",
+			"depth": 2,
+			"simple": "The InfoNCE loss is a categorical cross entropy for picking the true future out of N candidates, and its optimum is the density ratio.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains the encoder and {{autoreg|autoregressive}} model jointly with a loss based on {{nce|noise-contrastive}} estimation, which it calls {{infonce|InfoNCE}}. The set X has one positive sample from the conditional distribution and N minus 1 {{negative|negative}}s from the marginal distribution."
+				},
+				{
+					"type": "eq",
+					"id": "infonce"
+				},
+				{
+					"type": "p",
+					"text": "The loss is the categorical cross entropy of picking the positive correctly, with the score divided by the sum of scores as the model's prediction. The paper shows that the optimal score is proportional to the {{density|density ratio}}, and that this is independent of how many negatives there are."
+				},
+				{
+					"type": "eq",
+					"id": "postprob"
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that the {{density|density ratio}} gives an estimate of {{mi|mutual information}}, and that minimising {{infonce|InfoNCE}} maximises a lower bound on it."
+				}
+			]
+		},
+		{
+			"id": "bound",
+			"title": "The mutual information bound",
+			"ref": "2.3",
+			"depth": 2,
+			"simple": "The InfoNCE loss gives a lower bound on mutual information that is log N minus the loss, and it tightens as N grows.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Training does not require the bound, but it can be used to evaluate how much the {{context|context}} knows about the future. The paper writes the bound as {{mi|mutual information}} being at least log N minus the loss."
+				},
+				{
+					"type": "eq",
+					"id": "bound"
+				},
+				{
+					"type": "example",
+					"title": "A bound on a small example (ours)",
+					"steps": [
+						"Suppose there are 8 candidates, one positive and 7 negatives.",
+						"A model that guesses at random has a loss of log 8, which is about 2.079 nats. Its bound is log 8 minus log 8, which is 0.",
+						"If the loss falls to 1.079, the bound is 2.079 minus 1.079, which is 1.0 nat.",
+						"A bound cannot exceed log N, so with 256 candidates the largest possible value is log 256, about 5.55 nats, which is 8 bits."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The bound is a lower bound. A high bound is good evidence, but a low bound does not prove the context carries no information."
+				}
+			]
+		},
+		{
+			"id": "appendix",
+			"title": "Appendix: why the density ratio is optimal",
+			"ref": "2.4",
+			"depth": 2,
+			"simple": "The appendix shows that the best classifier for picking the positive uses the density ratio, so the score learns that ratio.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper considers the posterior probability that candidate i came from the conditional distribution rather than the marginal. The posterior is the {{density|density ratio}} of candidate i divided by the sum of density ratios over all candidates."
+				},
+				{
+					"type": "p",
+					"text": "Maximising the log probability of the correct candidate under this posterior is the {{infonce|InfoNCE}} loss. So the score that minimises the loss is proportional to the density ratio, and this holds for any number of {{negative|negative}}s."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "This is why the loss can use negative samples. Random negatives from the marginal are enough to recover the density ratio, which is what the model needs."
+				}
+			]
+		},
+		{
+			"id": "audio",
+			"title": "Speech experiments",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "On LibriSpeech, a linear probe on CPC features reaches 64.6 percent on phone classification and 97.4 percent on speaker classification.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The speech model runs a strided convolutional encoder directly on 16 kHz waveform audio. It has five convolutional layers, and the total downsampling is 160, giving one feature every 10 milliseconds."
+				},
+				{
+					"type": "p",
+					"text": "The paper measures how often the positive is scored above {{negative|negative}}s when predicting from 1 to 20 steps ahead. Each step is 10 milliseconds, so the model predicts up to 200 milliseconds ahead. The prediction task gets harder as the target is further away, which the paper says shows the objective is neither trivial nor impossible."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (caption paraphrased): prediction accuracy by step",
+					"text": "Average accuracy of predicting the positive sample for 1 to 20 latent steps ahead of a speech waveform. The model predicts up to 200 milliseconds ahead."
+				},
+				{
+					"type": "table",
+					"caption": "LibriSpeech linear probe results (from the paper's table)",
+					"head": ["Method", "Phone accuracy", "Speaker accuracy"],
+					"rows": [
+						["Random initialisation", "27.6", "1.87"],
+						["MFCC features", "39.7", "17.6"],
+						["CPC", "64.6", "97.4"],
+						["Supervised", "74.6", "98.5"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gains from CPC (ours)",
+					"steps": [
+						"{{phone|Phone}} accuracy goes from 39.7 with MFCC to 64.6 with CPC, a gain of 24.9 points.",
+						"Speaker accuracy goes from 17.6 with MFCC to 97.4 with CPC, a gain of 79.8 points.",
+						"The supervised model is still 10.0 points ahead on phones (74.6 versus 64.6)."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that not all information is linearly accessible. With one hidden layer in the probe, {{phone|phone}} accuracy rises from 64.6 to 72.5, which is closer to the supervised model."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Phone accuracy here is a {{linear|linear probe}} on the {{gru|GRU}} output. The paper's number and a fine-tuned number should not be compared directly."
+				}
+			]
+		},
+		{
+			"id": "audio-ablation",
+			"title": "Speech ablations",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "Predicting several steps ahead matters, and the best negatives are drawn from the same sequence or the same speaker.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper runs two ablations on the {{phone|phone}} task. The first varies the number of steps predicted. The second compares how the {{negative|negative}}s are drawn, with all runs predicting 12 steps, which gave the best result in the first ablation."
+				},
+				{
+					"type": "table",
+					"caption": "Speech ablations for phone classification (from the paper's table)",
+					"head": ["Setting", "Accuracy"],
+					"rows": [
+						["2 steps", "28.5"],
+						["4 steps", "57.6"],
+						["8 steps", "63.6"],
+						["12 steps", "64.6"],
+						["16 steps", "63.8"],
+						["Negatives from mixed speaker", "64.6"],
+						["Negatives from same speaker", "65.5"],
+						["Negatives from current sequence only", "65.2"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper reads the first ablation as showing that predicting multiple steps is important. The second shows that negatives from the same {{speaker|speaker}} work slightly better than mixed speakers, while the current sequence alone also works well."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The second ablation also has rows for excluding the positive's own speaker or sequence. The table in the paper marks them with excl, and this guide does not quote those rows."
+				}
+			]
+		},
+		{
+			"id": "speaker-id",
+			"title": "Speaker identity from CPC features",
+			"ref": "3.3",
+			"depth": 2,
+			"simple": "A linear classifier on CPC features identifies one of 251 speakers with 97.4 percent accuracy, close to the supervised 98.5.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper also measures {{speaker|speaker}} identity with a linear classifier on the same representation, without averaging over time. Among 251 speakers, {{cpc|CPC}} reaches 97.4 percent, against 98.5 percent for the supervised model."
+				},
+				{
+					"type": "p",
+					"text": "The paper says CPC captures both speaker identity and speech content. It also shows a t-SNE visualisation of 10 speakers, where each colour is one speaker."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that the window size has a big impact. Its model could use at most 20480 time steps, which is slightly more than a second, and longer segments would likely give better results."
+				}
+			]
+		},
+		{
+			"id": "vision",
+			"title": "Image experiments",
+			"ref": "3.4",
+			"depth": 2,
+			"simple": "On ImageNet, a linear probe on CPC features reaches 48.7 percent top-1, above earlier unsupervised methods on a ResNet-V2 backbone.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For images, the paper uses the {{imagenet|ImageNet}} training set. From a 256 by 256 image it extracts a 7 by 7 grid of 64 by 64 crops with 32 pixels of overlap, and it applies a simple data augmentation."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares its top-1 accuracy with earlier unsupervised methods, grouped by backbone. The ResNet-V2 group is the closest comparison for its architecture."
+				},
+				{
+					"type": "table",
+					"caption": "ImageNet top-1 unsupervised results (from the paper's table, selected rows)",
+					"head": ["Method", "Top-1"],
+					"rows": [
+						["Colorization, AlexNet conv5", "35.2"],
+						["Jigsaw, AlexNet conv5 (not directly comparable)", "38.1"],
+						["Colorization, ResNet-V2", "39.6"],
+						["Relative Position, ResNet-V2", "36.2"],
+						["CPC", "48.7"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gain over the best ResNet-V2 row (ours)",
+					"steps": [
+						"The best ResNet-V2 row in the table is colorization at 39.6.",
+						"CPC at 48.7 is 9.1 points higher."
+					]
+				},
+				{
+					"type": "table",
+					"caption": "ImageNet top-5 unsupervised results (from the paper's table, selected rows)",
+					"head": ["Method", "Top-5"],
+					"rows": [
+						["Colorization", "62.5"],
+						["Combination of MS, Ex, RP and Col", "69.3"],
+						["CPC", "73.6"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper marks the Jigsaw row as not directly comparable because of an architecture difference. Keep that row separate when reading the table."
+				}
+			]
+		},
+		{
+			"id": "text-rl",
+			"title": "Text and reinforcement learning",
+			"ref": "3.5",
+			"depth": 2,
+			"simple": "The paper also applies CPC to text and to a 3D reinforcement learning task, with results reported in its tables and figures.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For natural language, the paper follows the transfer setup from skip-thought vectors, with BookCorpus as the source. It reports classification accuracy on five common benchmarks, and says its results are very similar to the skip-thought model."
+				},
+				{
+					"type": "p",
+					"text": "For reinforcement learning in 3D environments, the paper measures how the auxiliary {{cpc|CPC}} loss speeds up learning of the agent. The details are in the experiments section and its figures, which this guide does not repeat."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's text and RL results are less precise than the speech and image tables. Check the figures in the PDF before quoting an exact value."
+				}
+			]
+		},
+		{
+			"id": "nce-proposal",
+			"title": "Negative samples from the marginal distribution",
+			"ref": "3.6",
+			"depth": 2,
+			"simple": "The negatives are drawn from the marginal distribution of the future, which lets the model avoid modelling the full density.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In the {{infonce|InfoNCE}} set, one sample comes from the conditional distribution and the rest come from the proposal distribution, which the paper takes as the marginal of the future. The ablations compare {{negative|negative}}s from mixed {{speaker|speaker}}s, from the same speaker, and from the current sequence only."
+				},
+				{
+					"type": "p",
+					"text": "The paper's ablation shows the choice of negatives matters somewhat. Negatives from the same speaker, or from the current sequence only, give accuracies close to the best mixed setting."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The {{density|density ratio}} result needs the negatives to be samples from the marginal. A badly chosen negative set changes what the score learns, and the paper's derivation assumes negatives come from the marginal."
+				}
+			]
+		},
+		{
+			"id": "speech-arch",
+			"title": "Speech model details",
+			"ref": "3.7",
+			"depth": 2,
+			"simple": "The speech encoder is five strided convolutions, and the autoregressive GRU has 256 outputs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The encoder runs on 16 kHz raw audio. It uses five convolutional layers with strides 5, 4, 2, 2 and 2, filter sizes 10, 8, 4, 4 and 4, and 512 hidden units with ReLU. Together they downsample by 160, so there is one feature every 10 milliseconds."
+				},
+				{
+					"type": "p",
+					"text": "The {{autoreg|autoregressive}} model is a {{gru|GRU}} whose 256-dimensional output is the {{context|context}} c_t. The paper uses this output for the {{phone|phone}} {{linear|linear probe}}."
+				},
+				{
+					"type": "example",
+					"title": "Downsampling check (ours)",
+					"steps": [
+						"The strides multiply to 5 times 4 times 2 times 2 times 2, which is 160.",
+						"At 16,000 samples per second, 160 samples is 10 milliseconds, which matches the paper's one feature every 10 milliseconds."
+					]
+				}
+			]
+		},
+		{
+			"id": "density-example",
+			"title": "Worked density ratio (ours)",
+			"ref": "2.5",
+			"depth": 2,
+			"simple": "A toy example shows how a density ratio above one means the context raises the chance of the future.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This example is our own. It uses made-up probabilities to show what the score learns, and it is not a result from the paper."
+				},
+				{
+					"type": "example",
+					"title": "A density ratio for one candidate (ours)",
+					"steps": [
+						"Say the chance of a future value given the context is 0.6, and its general chance is 0.2.",
+						"The density ratio is 0.6 divided by 0.2, which is 3.",
+						"A ratio of 3 means the context makes this future three times more likely than usual, so the score should be high.",
+						"A candidate with ratio 1 gives no extra information, and a ratio below 1 means the context makes it less likely."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Only the ratio matters for the loss. Multiplying every score by the same constant leaves the posterior unchanged."
+				}
+			]
+		},
+		{
+			"id": "text-setup",
+			"title": "Natural language setup",
+			"ref": "3.8",
+			"depth": 2,
+			"simple": "For text, CPC is evaluated with the skip-thought transfer setup, trained on BookCorpus.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For natural language the paper follows the transfer setup from skip-thought vectors. The source data is BookCorpus, and the paper reports classification accuracy on five common benchmarks."
+				},
+				{
+					"type": "p",
+					"text": "The paper says its method performs very similarly to the skip-thought model on these benchmarks. It does not claim a large gain in text."
+				}
+			]
+		},
+		{
+			"id": "rl",
+			"title": "Reinforcement learning results",
+			"ref": "3.9",
+			"depth": 2,
+			"simple": "In 3D environments, the auxiliary CPC loss is used alongside the agent's objective to speed up learning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses {{cpc|CPC}} as an auxiliary loss for an agent in 3D environments, and measures how quickly the agent learns with and without it. The gain is reported as faster learning in its figures."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The reinforcement learning results are in figures in the paper, and the guide does not give exact values. Check the PDF before quoting a speed-up figure."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limitations and open questions (ours)",
+			"ref": "Discussion",
+			"depth": 1,
+			"simple": "The method relies on a good choice of negatives and on how far ahead it predicts, and its linear probe results are not the same as fine-tuning results.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is our reading, not the paper's wording. The paper's ablations show that the number of predicted steps and the choice of {{negative|negative}}s both matter."
+				},
+				{
+					"type": "p",
+					"text": "The window size also matters. The paper says its model used at most 20480 steps, which is slightly more than a second of speech, and longer windows would likely help. So the speech numbers depend on the {{context|context}} length the model was given."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "{{linear|Linear probe}} accuracy measures how linearly separable the features are. It does not measure how well the features would do after fine-tuning, so a low probe score is not the final word."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "4",
+			"depth": 1,
+			"simple": "CPC is a single approach that learns useful representations for speech, images, text and reinforcement learning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that predicting the future in {{latent|latent}} space with a contrastive loss gives representations that work across four domains. It highlights the use of {{negative|negative}} sampling to keep the model tractable."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one CPC training step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The steps of one CPC training step, from an observation sequence to an updated encoder and autoregressive model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The steps below follow the paper's description for one batch of sequences."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Encode each observation in a sequence into a {{latent|latent}} code z_t.",
+						"Summarise the codes up to time t with the {{autoreg|autoregressive}} model to get the {{context|context}} c_t.",
+						"For a future step k, score the true future code against N minus 1 {{negative|negative}}s from other positions, with the {{bilinear|bilinear}} score.",
+						"Compute the {{infonce|InfoNCE}} loss and update the encoder, the autoregressive model and the matrices W_k."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The model learns to recognise what comes next by being tested against a crowd of wrong futures."
+				}
+			]
 		}
 	]
 }
