@@ -1,191 +1,1277 @@
 {
-	"readMinutes": 20,
+	"readMinutes": 36,
 	"level": "Advanced",
-	"summary": "Adafactor stores only row and column sums of squared gradients instead of one value per weight, so adaptive training needs far less memory.",
-	"problem": "Adam stores two extra numbers per parameter, which strains memory for huge models.",
-	"idea": "Approximate the squared-gradient matrix by the outer product of its row and column statistics.",
-	"result": "Similar quality to Adam on translation with sublinear optimizer memory.",
+	"summary": "Adafactor replaces Adam's full per-weight second-moment matrix with factored row and column sums, drops momentum, and stabilizes training with update clipping, a rising decay schedule, and parameter-scaled step sizes.",
+	"problem": "Adam stores two extra accumulators per parameter, tripling memory usage and creating a major bottleneck when training large neural networks.",
+	"idea": "Track exponential moving averages of only row sums and column sums of squared gradients to rebuild a rank-one variance estimate, drop momentum, and stabilize steps via clipping, rising decay, and relative step sizes.",
+	"result": "On WMT 2014 English-to-German Transformer translation, Adafactor matches Adam's development BLEU (25.5 without warmup, 25.0 with warmup; 26.6 vs 26.4 on a 50k-step scaling test) while shrinking matrix optimizer state from O(nm) to O(n + m).",
 	"prerequisites": [
 		{
 			"id": "adam",
-			"title": "Adam optimizer",
-			"revision": "Adam keeps running averages of the gradient and its square for every parameter, costing two extra copies of the model."
+			"title": "Adam and adaptive second-moment scaling",
+			"revision": "Adam tracks moving averages of gradients (first moment) and squared gradients (second moment), then divides each step by the root of its second-moment estimate.",
+			"context": "Adafactor starts from Adam and removes or compresses its two per-parameter buffers without losing convergence or stability.",
+			"sectionId": "adam-review"
 		},
 		{
 			"id": "outer",
-			"title": "Outer product",
-			"revision": "Multiplying a column vector by a row vector gives a matrix of rank one. It stores a large matrix with only two short vectors."
+			"title": "Outer products and rank-one matrices",
+			"revision": "Multiplying an n-element column vector by an m-element row vector builds an n × m matrix from just n + m stored numbers instead of nm.",
+			"context": "Adafactor reconstructs the n × m second-moment table from a row-sum vector and a column-sum vector.",
+			"sectionId": "factored-second-moment"
+		},
+		{
+			"id": "kl",
+			"title": "Generalized KL divergence (I-divergence)",
+			"revision": "I-divergence measures distance between nonnegative matrices via log ratios. Unlike least-squares SVD, rank-1 nonnegative I-divergence minimization preserves positivity and depends only on linear sums.",
+			"context": "The paper derives Adafactor's outer-product rule as the exact analytic minimizer of elementwise I-divergence over rank-1 nonnegative matrices.",
+			"sectionId": "factored-second-moment"
 		},
 		{
 			"id": "rms",
-			"title": "Root mean square",
-			"revision": "The square root of the average of squared values. It measures typical magnitude."
+			"title": "Root mean square (RMS)",
+			"revision": "The RMS of a tensor's entries is the square root of the mean of their squares, measuring typical entry magnitude regardless of tensor size.",
+			"context": "Adafactor uses RMS both to detect and clip oversized updates and to scale learning rates by parameter size.",
+			"sectionId": "out-of-date-estimator"
 		},
 		{
-			"id": "matrix",
-			"title": "Weight matrices",
-			"revision": "Many layers hold their weights in a matrix with n rows and m columns, so there are n times m numbers."
+			"id": "transformer",
+			"title": "Transformer translation baseline",
+			"revision": "The Transformer uses self-attention and large embedding and feed-forward matrices, normally trained with Adam and a linear warmup plus inverse-square-root decay schedule.",
+			"context": "Every experiment trains the Transformer on WMT 2014 English-to-German, with and without warmup, to expose optimizer instabilities.",
+			"sectionId": "experimental-setup"
 		}
 	],
 	"glossary": {
-		"gradient": {
-			"term": "Gradient",
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "The baseline optimizer stepping along the negative minibatch gradient times a learning rate, using zero extra memory.",
+			"why": "Tested as the zero-memory baseline in Table 2."
+		},
+		"adam": {
+			"term": "Adam",
+			"abbr": "Adaptive Moment Estimation",
+			"definition": "An adaptive optimizer keeping bias-corrected exponential moving averages of gradients and squared gradients for every weight.",
+			"why": "The optimizer whose tripling of memory Adafactor eliminates."
+		},
+		"adagrad": {
+			"term": "Adagrad",
 			"abbr": null,
-			"definition": "The vector of slopes that says how the loss changes when each parameter is nudged.",
+			"definition": "An adaptive optimizer dividing each gradient by the square root of the cumulative sum of past squared gradients.",
+			"why": null
+		},
+		"rmsprop": {
+			"term": "RMSProp",
+			"abbr": null,
+			"definition": "An adaptive optimizer replacing Adagrad's cumulative sum with an exponential moving average of squared gradients.",
+			"why": null
+		},
+		"adadelta": {
+			"term": "Adadelta",
+			"abbr": null,
+			"definition": "An adaptive optimizer tracking moving averages of both squared gradients and squared updates.",
 			"why": null
 		},
 		"secondmoment": {
-			"term": "Second-moment estimate",
+			"term": "Second-moment estimator",
 			"abbr": null,
-			"definition": "A running average of squared gradients, used to set each parameter's step size.",
-			"why": "What Adafactor compresses."
+			"definition": "A running average of squared past gradients whose square root scales down steep or noisy coordinates.",
+			"why": "Factoring it cuts matrix state from O(nm) to O(n + m)."
 		},
-		"factor": {
-			"term": "Factored estimate",
+		"momentum": {
+			"term": "Momentum",
 			"abbr": null,
-			"definition": "Approximating a large matrix by combining a vector of row statistics with a vector of column statistics.",
-			"why": null
+			"definition": "An exponential moving average of past gradients (Adam's first moment) that smooths noisy steps.",
+			"why": "Dropping it removes a full weight-sized buffer but exposes stale-variance spikes."
+		},
+		"ema": {
+			"term": "Exponential moving average",
+			"abbr": null,
+			"definition": "A running average multiplying the prior average by β and adding (1 − β) times the new value.",
+			"why": "Row and column sums commute with exponential averaging because summing is linear."
+		},
+		"biascorr": {
+			"term": "Bias correction",
+			"abbr": null,
+			"definition": "Dividing a zero-initialized moving average by (1 − β^t) at step t so early values are not pulled toward zero.",
+			"why": "Adafactor removes this division by starting its decay rate at 0 on step 1."
 		},
 		"sublinear": {
 			"term": "Sublinear memory",
 			"abbr": null,
-			"definition": "Memory that grows slower than the number of parameters. A matrix with n times m weights needs only about n plus m numbers.",
-			"why": null
+			"definition": "Auxiliary storage growing slower than parameter count N, here O(n + m) for an n × m matrix instead of O(nm).",
+			"why": "Allows larger models on memory-bound hardware."
 		},
-		"clip": {
-			"term": "Update clipping",
-			"abbr": null,
-			"definition": "Shrinking an update when its size exceeds a threshold, to prevent instability.",
-			"why": null
+		"svd": {
+			"term": "SVD",
+			"abbr": "Singular Value Decomposition",
+			"definition": "A factorization giving the best rank-k matrix approximation under Frobenius norm.",
+			"why": "Unsuitable here because SVD factors do not commute with addition and can be negative."
 		},
-		"relative": {
-			"term": "Relative step size",
+		"idiv": {
+			"term": "I-divergence",
+			"abbr": "Generalized Kullback-Leibler divergence",
+			"definition": "Nonnegative divergence p log(p/q) − p + q for p, q ≥ 0, equaling zero iff p = q.",
+			"why": "Gives a closed-form rank-1 outer product of row and column sums."
+		},
+		"nmf": {
+			"term": "Nonnegative matrix factorization",
 			"abbr": null,
-			"definition": "A learning rate measured as a fraction of the current size of the parameters, instead of an absolute number.",
-			"why": null
+			"definition": "Factoring a nonnegative matrix into nonnegative lower-rank factors.",
+			"why": "Keeps the reconstructed variance estimate nonnegative for square roots."
 		},
 		"rmsterm": {
 			"term": "RMS",
 			"abbr": "Root Mean Square",
-			"definition": "The square root of the mean of squares; a measure of typical size.",
-			"why": null
+			"definition": "The square root of the mean of squared entries in a vector or matrix.",
+			"why": "Measures both typical update size RMS(U_t) and parameter scale RMS(X_{t−1})."
+		},
+		"updateclip": {
+			"term": "Update clipping",
+			"abbr": null,
+			"definition": "Dividing a tensor's proposed update U_t by RMS(U_t)/d whenever RMS(U_t) exceeds threshold d.",
+			"why": "Caps actual step size when stale second moments cause spikes."
+		},
+		"gradclip": {
+			"term": "Gradient clipping",
+			"abbr": null,
+			"definition": "Rescaling raw gradients when their norm exceeds a threshold before applying an optimizer.",
+			"why": "Cannot bound adaptive steps when per-weight denominators are tiny."
+		},
+		"warmup": {
+			"term": "Learning-rate warmup",
+			"abbr": null,
+			"definition": "Ramping the step size linearly from near zero over early steps before decaying it.",
+			"why": "Hides early instability in Adam; removing it exposes out-of-date second moments."
+		},
+		"relstep": {
+			"term": "Relative step size",
+			"abbr": null,
+			"definition": "Setting each tensor's learning rate to max(ε_2, RMS(X_{t−1})) times a dimensionless schedule ρ_t.",
+			"why": "Keeps steps proportional to weight scale and robust to initialization."
+		},
+		"bleu": {
+			"term": "BLEU",
+			"abbr": "Bilingual Evaluation Understudy",
+			"definition": "A translation quality score from 0 to 100 based on n-gram overlap with reference translations; higher is better.",
+			"why": "Primary metric on WMT 2014 English-to-German (newstest2013)."
+		},
+		"wmt": {
+			"term": "WMT 2014",
+			"abbr": "Workshop on Machine Translation 2014",
+			"definition": "A standard machine translation benchmark; here English-to-German evaluated on newstest2013.",
+			"why": "Main benchmark in the paper."
+		},
+		"weighttie": {
+			"term": "Shared embedding-softmax matrix",
+			"abbr": null,
+			"definition": "Reusing one vocabulary-by-width matrix for both input embeddings and output softmax logits.",
+			"why": "Explains why row-mean works while column-mean collapses: frequent token rows have larger gradients."
+		},
+		"beam": {
+			"term": "Beam search",
+			"abbr": null,
+			"definition": "Decoding that keeps the best k partial translations (here k = 4, length penalty α = 0.6) at each step.",
+			"why": "Used to score every model on newstest2013."
 		}
 	},
 	"symbols": {
-		"G": {
-			"name": "Gradient matrix",
-			"tex": "G_t",
-			"meaning": "Gradient for a weight matrix.",
-			"shape": "matrix, n × m",
-			"analogy": "The slope for the whole layer."
+		"mt": {
+			"name": "m_t: first moment",
+			"tex": "m_t",
+			"meaning": "Exponential moving average of past gradients in Adam.",
+			"shape": "same shape as parameters",
+			"analogy": "A rolling velocity buffer smoothing noisy gradients."
 		},
-		"R": {
-			"name": "Row statistic",
-			"tex": "R_t",
-			"meaning": "Running average of the row sums of squared gradients.",
-			"shape": "vector, length n",
-			"analogy": "How bumpy each row is."
+		"vt": {
+			"name": "v_t: second moment",
+			"tex": "v_t",
+			"meaning": "Exponential moving average of past squared gradients in Adam.",
+			"shape": "same shape as parameters",
+			"analogy": "A thermometer tracking each coordinate's gradient volatility."
 		},
-		"C": {
-			"name": "Column statistic",
-			"tex": "C_t",
-			"meaning": "Running average of the column sums of squared gradients.",
-			"shape": "vector, length m",
-			"analogy": "How bumpy each column is."
+		"b1": {
+			"name": "β_1: first-moment decay",
+			"tex": "\\beta_1",
+			"meaning": "Momentum decay rate; 0.9 in Adam, 0 in Adafactor.",
+			"shape": "scalar in [0, 1)",
+			"analogy": "How long past step directions are remembered."
 		},
-		"V": {
-			"name": "Factored estimate",
-			"tex": "\\hat V_t",
-			"meaning": "Rebuilt estimate of the squared-gradient average for each entry.",
-			"shape": "matrix, n × m",
-			"analogy": "A bumpiness map from two rulers."
+		"b2": {
+			"name": "β_2: second-moment decay",
+			"tex": "\\beta_2",
+			"meaning": "Constant squared-gradient decay rate, e.g., 0.999 or 0.9.",
+			"shape": "scalar in [0, 1)",
+			"analogy": "How slowly the volatility buffer forgets old gradients."
 		},
-		"U": {
-			"name": "Scaled update",
-			"tex": "U_t",
-			"meaning": "Gradient divided by the root of the estimate.",
-			"shape": "matrix, n × m",
-			"analogy": "The proposed step."
+		"gt": {
+			"name": "g_t: gradient",
+			"tex": "g_t",
+			"meaning": "Minibatch loss gradient at step t.",
+			"shape": "same shape as parameters",
+			"analogy": "The local slope for each weight."
 		},
-		"rho": {
-			"name": "Relative step",
-			"tex": "\\rho_t",
-			"meaning": "Step size schedule, min(0.01, 1/√t).",
+		"alpha": {
+			"name": "α_t: absolute step size",
+			"tex": "\\alpha_t",
+			"meaning": "Learning rate multiplying the normalized update at step t.",
 			"shape": "scalar",
-			"analogy": "A fading stride fraction."
+			"analogy": "Stride length in parameter units."
+		},
+		"eps": {
+			"name": "ε: Adam stabilizer",
+			"tex": "\\epsilon",
+			"meaning": "Small positive constant added to √v̂_t in Adam to avoid zero division.",
+			"shape": "scalar",
+			"analogy": "A safety floor under the denominator."
+		},
+		"Vmat": {
+			"name": "V: full second-moment matrix",
+			"tex": "V",
+			"meaning": "Nonnegative n × m matrix of squared-gradient averages to approximate.",
+			"shape": "matrix, n × m",
+			"analogy": "The full variance grid we want to compress."
+		},
+		"Rfac": {
+			"name": "R: left rank-k factor",
+			"tex": "R",
+			"meaning": "Nonnegative n × k factor in V ≈ R S.",
+			"shape": "matrix, n × k",
+			"analogy": "Row-side profile weights."
+		},
+		"Sfac": {
+			"name": "S: right rank-k factor",
+			"tex": "S",
+			"meaning": "Nonnegative k × m factor in V ≈ R S.",
+			"shape": "matrix, k × m",
+			"analogy": "Column-side profile weights."
+		},
+		"nrows": {
+			"name": "n: row count",
+			"tex": "n",
+			"meaning": "Number of rows in a weight matrix.",
+			"shape": "positive integer",
+			"analogy": "Height of the parameter matrix."
+		},
+		"ncols": {
+			"name": "m: column count",
+			"tex": "m",
+			"meaning": "Number of columns in a weight matrix.",
+			"shape": "positive integer",
+			"analogy": "Width of the parameter matrix."
+		},
+		"Gt": {
+			"name": "G_t: gradient matrix",
+			"tex": "G_t",
+			"meaning": "Minibatch gradient ∇ f_t(X_{t−1}) for a matrix parameter.",
+			"shape": "matrix, n × m",
+			"analogy": "Grid of slopes for a whole layer."
+		},
+		"Rt": {
+			"name": "R_t: running row sums",
+			"tex": "R_t",
+			"meaning": "Moving average of row sums of squared gradients.",
+			"shape": "column vector, n × 1",
+			"analogy": "Vertical ruler tracking squared gradient per row."
+		},
+		"Ct": {
+			"name": "C_t: running column sums",
+			"tex": "C_t",
+			"meaning": "Moving average of column sums of squared gradients.",
+			"shape": "row vector, 1 × m",
+			"analogy": "Horizontal ruler tracking squared gradient per column."
+		},
+		"Vhat": {
+			"name": "V̂_t: factored second moment",
+			"tex": "\\hat{V}_t",
+			"meaning": "Rank-1 estimate rebuilt from R_t and C_t.",
+			"shape": "matrix, n × m",
+			"analogy": "Variance map reconstructed from two rulers."
+		},
+		"Ut": {
+			"name": "U_t: unscaled update",
+			"tex": "U_t",
+			"meaning": "Gradient divided coordinatewise by √V̂_t before clipping.",
+			"shape": "matrix, n × m",
+			"analogy": "Raw adaptive step before speed limiting."
+		},
+		"Uhat": {
+			"name": "Û_t: clipped unscaled update",
+			"tex": "\\hat{U}_t",
+			"meaning": "Update U_t scaled down if RMS(U_t) > d.",
+			"shape": "matrix, n × m",
+			"analogy": "Speed-limited adaptive step."
 		},
 		"X": {
-			"name": "Parameters",
-			"tex": "X_{t-1}",
-			"meaning": "The weight matrix before the update.",
-			"shape": "matrix",
-			"analogy": "Your position."
+			"name": "X: parameter tensor",
+			"tex": "X",
+			"meaning": "Weight matrix or vector whose entries x are updated together.",
+			"shape": "matrix n × m or vector n",
+			"analogy": "One layer's block of weights."
 		},
-		"e2": {
-			"name": "Minimum scale",
-			"tex": "\\epsilon_2",
-			"meaning": "Floor on the parameter scale, about 0.001.",
+		"Xt": {
+			"name": "X_t: updated parameters",
+			"tex": "X_t",
+			"meaning": "Weight matrix after step t.",
+			"shape": "matrix, n × m",
+			"analogy": "Weights after the update."
+		},
+		"Xprev": {
+			"name": "X_{t−1}: current parameters",
+			"tex": "X_{t-1}",
+			"meaning": "Weight matrix entering step t.",
+			"shape": "matrix, n × m",
+			"analogy": "Weights right before the update."
+		},
+		"d": {
+			"name": "d: clipping threshold",
+			"tex": "d",
+			"meaning": "Upper bound on RMS(U_t); recommended d = 1.",
+			"shape": "positive scalar",
+			"analogy": "Speed limit on typical step magnitude."
+		},
+		"b2hat": {
+			"name": "β̂_{2t}: effective decay",
+			"tex": "\\hat{\\beta}_{2t}",
+			"meaning": "Time-varying second-moment decay starting at 0 on step 1.",
+			"shape": "scalar in [0, 1)",
+			"analogy": "Memory dial that lengthens over training."
+		},
+		"t": {
+			"name": "t: training step",
+			"tex": "t",
+			"meaning": "One-indexed optimization step counter.",
+			"shape": "positive integer",
+			"analogy": "Current iteration number."
+		},
+		"c": {
+			"name": "c: decay exponent",
+			"tex": "c",
+			"meaning": "Controls growth of β̂_{2t} = 1 − t^(−c); valid for 0 < c ≤ 1, recommended 0.8.",
+			"shape": "scalar in (0, 1]",
+			"analogy": "How quickly the optimizer widens its history window."
+		},
+		"eps1": {
+			"name": "ε_1: squared-gradient floor",
+			"tex": "\\epsilon_1",
+			"meaning": "Tiny floor (10^(−30)) added to G_t^2 to avoid division by zero.",
 			"shape": "scalar",
-			"analogy": "Prevents zero-size steps."
+			"analogy": "Microscopic spark preventing 0/0."
+		},
+		"eps2": {
+			"name": "ε_2: parameter-scale floor",
+			"tex": "\\epsilon_2",
+			"meaning": "Minimum parameter RMS (10^(−3)) so zero-initialized weights can move.",
+			"shape": "scalar",
+			"analogy": "Starter push for zero-born parameters."
+		},
+		"rho": {
+			"name": "ρ_t: relative step size",
+			"tex": "\\rho_t",
+			"meaning": "Target fractional change per step, min(10^(−2), 1/√t).",
+			"shape": "scalar",
+			"analogy": "Fractional stride relative to parameter size."
 		}
 	},
 	"equations": {
-		"fac": {
+		"adam": {
 			"number": 1,
-			"caption": "Factored second moment",
-			"tex": "\\htmlClass{s-V}{\\hat V_t}=\\frac{\\htmlClass{s-R}{R_t}\\,\\htmlClass{s-C}{C_t}}{\\mathbf 1_n^{\\top}\\htmlClass{s-R}{R_t}}",
-			"plain": "Rebuild the full table of squared-gradient averages by multiplying row sums by column sums and dividing by the total.",
-			"symbols": ["V", "R", "C"],
-			"inPaper": "Only the vectors R and C are stored, which takes about n plus m numbers rather than n times m. The paper shows this rank-one rebuild is the best fit under a divergence measure, so the memory saving costs little quality."
+			"caption": "Standard Adam update rule",
+			"tex": "\\begin{aligned}\\htmlClass{s-mt}{m_t} &= \\htmlClass{s-b1}{\\beta_1}\\htmlClass{s-mt}{m_{t-1}} + (1-\\htmlClass{s-b1}{\\beta_1})\\htmlClass{s-gt}{g_t}, \\qquad \\hat{m}_t = \\frac{\\htmlClass{s-mt}{m_t}}{1-\\htmlClass{s-b1}{\\beta_1}^t}\\\\ \\htmlClass{s-vt}{v_t} &= \\htmlClass{s-b2}{\\beta_2}\\htmlClass{s-vt}{v_{t-1}} + (1-\\htmlClass{s-b2}{\\beta_2})\\htmlClass{s-gt}{g_t}^2, \\qquad \\hat{v}_t = \\frac{\\htmlClass{s-vt}{v_t}}{1-\\htmlClass{s-b2}{\\beta_2}^t}\\\\ x_t &= x_{t-1} - \\htmlClass{s-alpha}{\\alpha_t}\\frac{\\hat{m}_t}{\\sqrt{\\hat{v}_t} + \\htmlClass{s-eps}{\\epsilon}}\\end{aligned}",
+			"plain": "Keep moving averages of gradients and squared gradients, divide out zero-start bias, and step by the smoothed gradient over the root second moment.",
+			"symbols": ["mt", "vt", "b1", "b2", "gt", "alpha", "eps"],
+			"inPaper": "Algorithm 1 reproduces Adam, whose two per-weight buffers m_t and v_t triple memory requirements."
 		},
-		"step": {
+		"idiv": {
 			"number": 2,
-			"caption": "Relative step",
-			"tex": "\\htmlClass{s-X}{X_t}=\\htmlClass{s-X}{X_{t-1}}-\\max(\\htmlClass{s-e2}{\\epsilon_2},\\mathrm{RMS}(X_{t-1}))\\,\\htmlClass{s-rho}{\\rho_t}\\,\\htmlClass{s-U}{U_t},\\quad \\htmlClass{s-U}{U_t}=\\frac{\\htmlClass{s-G}{G_t}}{\\sqrt{\\htmlClass{s-V}{\\hat V_t}}}",
-			"plain": "Move each matrix by a step sized relative to how large its weights are.",
-			"symbols": ["X", "e2", "rho", "U", "G", "V"],
-			"inPaper": "Scaling the step by the weights' own size removes the need to tune an absolute learning rate. Together with update clipping and no momentum, this is what lets Adafactor train large Transformers stably."
+			"caption": "Nonnegative rank-k approximation via I-divergence",
+			"tex": "\\min_{\\htmlClass{s-Rfac}{R}\\ge 0,\\,\\htmlClass{s-Sfac}{S}\\ge 0} \\sum_{i=1}^{\\htmlClass{s-nrows}{n}}\\sum_{j=1}^{\\htmlClass{s-ncols}{m}} \\left( \\htmlClass{s-Vmat}{V}_{ij}\\log\\frac{\\htmlClass{s-Vmat}{V}_{ij}}{[\\htmlClass{s-Rfac}{R}\\htmlClass{s-Sfac}{S}]_{ij}} - \\htmlClass{s-Vmat}{V}_{ij} + [\\htmlClass{s-Rfac}{R}\\htmlClass{s-Sfac}{S}]_{ij} \\right)",
+			"plain": "Find nonnegative matrices R and S whose product matches V under elementwise generalized KL divergence.",
+			"symbols": ["Rfac", "Sfac", "nrows", "ncols", "Vmat"],
+			"inPaper": "Equation (1) replaces SVD with nonnegative factorization under I-divergence, ensuring every reconstructed variance is nonnegative."
+		},
+		"rank1": {
+			"number": 3,
+			"caption": "Analytic rank-1 minimizer (Lemma 1)",
+			"tex": "\\htmlClass{s-Rfac}{R}\\htmlClass{s-Sfac}{S} = \\frac{\\htmlClass{s-Vmat}{V}\\mathbf{1}_{\\htmlClass{s-ncols}{m}}\\mathbf{1}_{\\htmlClass{s-nrows}{n}}^{\\top}\\htmlClass{s-Vmat}{V}}{\\mathbf{1}_{\\htmlClass{s-nrows}{n}}^{\\top}\\htmlClass{s-Vmat}{V}\\mathbf{1}_{\\htmlClass{s-ncols}{m}}}",
+			"plain": "For k = 1, the optimal product is the outer product of V's row sums and column sums divided by the total sum of V.",
+			"symbols": ["Rfac", "Sfac", "Vmat", "nrows", "ncols"],
+			"inPaper": "Lemma 1 solves the rank-1 I-divergence problem in closed form using only linear sums of V."
+		},
+		"factored": {
+			"number": 4,
+			"caption": "Factored second-moment update (Algorithm 2)",
+			"tex": "\\begin{aligned}\\htmlClass{s-Rt}{R_t} &= \\htmlClass{s-b2}{\\beta_2} R_{t-1} + (1 - \\htmlClass{s-b2}{\\beta_2})(\\htmlClass{s-Gt}{G_t}^2)\\mathbf{1}_{\\htmlClass{s-ncols}{m}}\\\\ \\htmlClass{s-Ct}{C_t} &= \\htmlClass{s-b2}{\\beta_2} C_{t-1} + (1 - \\htmlClass{s-b2}{\\beta_2})\\mathbf{1}_{\\htmlClass{s-nrows}{n}}^{\\top}(\\htmlClass{s-Gt}{G_t}^2)\\\\ \\htmlClass{s-Vhat}{\\hat{V}_t} &= \\frac{\\htmlClass{s-Rt}{R_t}\\htmlClass{s-Ct}{C_t} / (\\mathbf{1}_{\\htmlClass{s-nrows}{n}}^{\\top}\\htmlClass{s-Rt}{R_t})}{1 - \\htmlClass{s-b2}{\\beta_2}^t}\\end{aligned}",
+			"plain": "Track moving averages of row sums and column sums of squared gradients, take their normalized outer product, and apply Adam's bias correction.",
+			"symbols": ["Rt", "Ct", "b2", "Gt", "Vhat", "nrows", "ncols"],
+			"inPaper": "Algorithm 2 embeds Lemma 1 inside Adam with β_1 = 0, cutting matrix accumulator storage to O(n + m)."
+		},
+		"rmsu": {
+			"number": 5,
+			"caption": "RMS of the unscaled parameter update",
+			"tex": "\\mathrm{RMS}(\\htmlClass{s-Ut}{U_t}) = \\mathrm{RMS}_{x \\in \\htmlClass{s-X}{X}}(u_{xt}) = \\sqrt{\\mathrm{Mean}_{x \\in \\htmlClass{s-X}{X}}\\left(\\frac{(\\htmlClass{s-gt}{g_{xt}})^2}{\\hat{v}_{xt}}\\right)}, \\qquad u_{xt} = -\\frac{\\htmlClass{s-gt}{g_{xt}}}{\\sqrt{\\hat{v}_{xt}}}",
+			"plain": "Take the root-mean-square of the proposed adaptive update across all weights in a tensor.",
+			"symbols": ["Ut", "X", "gt"],
+			"inPaper": "Section 5 tracks RMS(U_t) as a health metric: values near 1 mean v̂ matches g^2, while spikes above 1 warn of stale variance estimates."
+		},
+		"clip": {
+			"number": 6,
+			"caption": "Update clipping",
+			"tex": "\\htmlClass{s-Uhat}{\\hat{U}_t} = \\frac{\\htmlClass{s-Ut}{U_t}}{\\max\\!\\left(1,\\ \\mathrm{RMS}(\\htmlClass{s-Ut}{U_t})/\\htmlClass{s-d}{d}\\right)}",
+			"plain": "Keep U_t unchanged when RMS(U_t) ≤ d, and scale it down to RMS equal to d otherwise.",
+			"symbols": ["Uhat", "Ut", "d"],
+			"inPaper": "Section 6 caps the post-scaling step rather than just the raw gradient, curing no-warmup instability when d = 1."
+		},
+		"betahat": {
+			"number": 7,
+			"caption": "Bias correction rewritten as a rising decay rate",
+			"tex": "\\htmlClass{s-b2hat}{\\hat{\\beta}_{2t}} = \\htmlClass{s-b2}{\\beta_2}\\frac{1 - \\htmlClass{s-b2}{\\beta_2}^{\\htmlClass{s-t}{t}-1}}{1 - \\htmlClass{s-b2}{\\beta_2}^{\\htmlClass{s-t}{t}}}, \\qquad \\hat{v}_t = \\htmlClass{s-b2hat}{\\hat{\\beta}_{2t}}\\hat{v}_{t-1} + (1 - \\htmlClass{s-b2hat}{\\hat{\\beta}_{2t}})\\htmlClass{s-gt}{g_t}^2",
+			"plain": "Adam's bias-corrected second moment equals an exponential average directly on v̂ whose decay rate starts at 0 and grows toward β_2.",
+			"symbols": ["b2hat", "b2", "t", "gt"],
+			"inPaper": "Section 7.1 (Algorithm 3) shows Adam implicitly uses a time-varying decay rate."
+		},
+		"decaysched": {
+			"number": 8,
+			"caption": "Polynomial increasing decay schedule",
+			"tex": "\\htmlClass{s-b2hat}{\\hat{\\beta}_{2t}} = 1 - \\frac{1}{\\htmlClass{s-t}{t}^{\\htmlClass{s-c}{c}}}, \\qquad \\htmlClass{s-t}{t} \\ge 1,\\quad 0 < \\htmlClass{s-c}{c} \\le 1",
+			"plain": "Set the second-moment decay at step t to 1 minus t to the minus c, starting at 0 and climbing toward 1.",
+			"symbols": ["b2hat", "t", "c"],
+			"inPaper": "Section 7.2 introduces this schedule (recommended c = 0.8) for fast early reaction and smooth late estimates."
+		},
+		"weights": {
+			"number": 9,
+			"caption": "Normalized and vanishing gradient-history weights",
+			"tex": "\\sum_{i=1}^{\\htmlClass{s-t}{t}} (1 - \\htmlClass{s-b2hat}{\\hat{\\beta}_{2i}}) \\prod_{j=i+1}^{\\htmlClass{s-t}{t}} \\htmlClass{s-b2hat}{\\hat{\\beta}_{2j}} = 1, \\qquad \\lim_{\\htmlClass{s-t}{t} \\to \\infty} (1 - \\htmlClass{s-b2hat}{\\hat{\\beta}_{2i}}) \\prod_{j=i+1}^{\\htmlClass{s-t}{t}} \\htmlClass{s-b2hat}{\\hat{\\beta}_{2j}} = 0",
+			"plain": "History weights sum to 1 whenever β̂_{21} = 0 (no bias correction needed) and fade to 0 as t grows iff c ≤ 1.",
+			"symbols": ["b2hat", "t"],
+			"inPaper": "Section 7.2 proves both conditions by induction and an infinite-product test."
+		},
+		"relstep": {
+			"number": 10,
+			"caption": "Relative step size scaled by parameter RMS",
+			"tex": "\\htmlClass{s-alpha}{\\alpha_t} = \\max\\!\\left(\\htmlClass{s-eps2}{\\epsilon_2},\\ \\mathrm{RMS}(\\htmlClass{s-Xprev}{X_{t-1}})\\right) \\htmlClass{s-rho}{\\rho_t}, \\qquad \\htmlClass{s-rho}{\\rho_t} = \\min\\!\\left(10^{-2},\\ \\frac{1}{\\sqrt{\\htmlClass{s-t}{t}}}\\right)",
+			"plain": "Multiply the capped inverse-square-root schedule ρ_t by the parameter tensor's RMS floored at ε_2.",
+			"symbols": ["alpha", "eps2", "Xprev", "rho", "t"],
+			"inPaper": "Section 8 (Algorithms 4 and 6) scales steps relative to parameter magnitude while letting zero-initialized weights move."
+		},
+		"adafactor": {
+			"number": 11,
+			"caption": "Complete Adafactor matrix update (Algorithm 4)",
+			"tex": "\\begin{aligned}\\htmlClass{s-Rt}{R_t} &= \\htmlClass{s-b2hat}{\\hat{\\beta}_{2t}} R_{t-1} + (1 - \\htmlClass{s-b2hat}{\\hat{\\beta}_{2t}})(\\htmlClass{s-Gt}{G_t}^2 + \\htmlClass{s-eps1}{\\epsilon_1}\\mathbf{1}_{\\htmlClass{s-nrows}{n}}\\mathbf{1}_{\\htmlClass{s-ncols}{m}}^{\\top})\\mathbf{1}_{\\htmlClass{s-ncols}{m}}\\\\ \\htmlClass{s-Ct}{C_t} &= \\htmlClass{s-b2hat}{\\hat{\\beta}_{2t}} C_{t-1} + (1 - \\htmlClass{s-b2hat}{\\hat{\\beta}_{2t}})\\mathbf{1}_{\\htmlClass{s-nrows}{n}}^{\\top}(\\htmlClass{s-Gt}{G_t}^2 + \\htmlClass{s-eps1}{\\epsilon_1}\\mathbf{1}_{\\htmlClass{s-nrows}{n}}\\mathbf{1}_{\\htmlClass{s-ncols}{m}}^{\\top})\\\\ \\htmlClass{s-Vhat}{\\hat{V}_t} &= \\frac{\\htmlClass{s-Rt}{R_t}\\htmlClass{s-Ct}{C_t}}{\\mathbf{1}_{\\htmlClass{s-nrows}{n}}^{\\top}\\htmlClass{s-Rt}{R_t}}, \\qquad \\htmlClass{s-Ut}{U_t} = \\frac{\\htmlClass{s-Gt}{G_t}}{\\sqrt{\\htmlClass{s-Vhat}{\\hat{V}_t}}}, \\qquad \\htmlClass{s-Xt}{X_t} = \\htmlClass{s-Xprev}{X_{t-1}} - \\htmlClass{s-alpha}{\\alpha_t}\\htmlClass{s-Uhat}{\\hat{U}_t}\\end{aligned}",
+			"plain": "Update factored row and column squared-gradient averages with floor ε_1, rebuild V̂_t, normalize, clip if needed, and apply the parameter-scaled step.",
+			"symbols": [
+				"Rt",
+				"Ct",
+				"b2hat",
+				"Gt",
+				"eps1",
+				"nrows",
+				"ncols",
+				"Vhat",
+				"Ut",
+				"Xt",
+				"Xprev",
+				"alpha",
+				"Uhat"
+			],
+			"inPaper": "Algorithm 4 unites every proposal in the paper into the final Adafactor optimizer for weight matrices."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"Adam stores a {{secondmoment|second-moment estimate}} for every parameter, and momentum too. For very large models this extra memory is a real limit."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper proposes",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Adam needs two extra buffers per weight, limiting model size. Adafactor factors the second-moment table into row and column sums, drops momentum, stabilizes steps, and matches Adam on Transformer translation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Adaptive optimizers such as {{rmsprop|RMSProp}}, {{adam|Adam}}, and {{adadelta|Adadelta}} divide parameter updates by the square root of an {{ema|exponential moving average}} of squared past gradients."
+				},
+				{
+					"type": "p",
+					"text": "Storing those per-parameter {{secondmoment|second-moment estimators}} requires auxiliary memory equal to the parameter count, and {{momentum}} doubles that cost."
+				},
+				{
+					"type": "p",
+					"text": "The paper presents four contributions that cut optimizer memory to {{sublinear|sublinear}} scale:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Factored second moments: maintain only row sums and column sums of squared-gradient averages for weight matrices and reconstruct per-parameter estimates from them, matching baseline quality.",
+						"Diagnosing slow-decay instability: adaptive methods take oversized steps when second-moment decay is too slow to track changing gradients.",
+						"Stabilizing momentum-free training: combining {{updateclip|update clipping}} and a rising decay schedule lets momentum-free training match the published Adam regime on {{wmt|WMT 2014}} English-to-German Transformer translation.",
+						"{{relstep|Relative step sizes}}: scaling updates by the RMS magnitude of the parameters makes training resilient to parameter scaling."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Adafactor solves two problems in sequence: first how to compress Adam's variance matrix, and second how to delete Adam's momentum buffer without destabilizing training."
+				}
+			]
 		},
 		{
-			"id": "factor",
-			"title": "Storing rows and columns",
-			"paragraphs": [
-				"For a weight matrix, Adafactor keeps only a running row sum and column sum of squared {{gradient|gradients}}. The full estimate is rebuilt as a {{factor|factored estimate}}.",
-				"The result is {{sublinear|sublinear memory}} for the optimizer state."
-			],
-			"equation": "fac",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction and background",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Compute grew faster than memory, so Adam's tripling of parameter storage blocks bigger models. Factoring matrix accumulators and dropping momentum cuts state from O(nm) to O(n + m).",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Most deep networks train with {{sgd|SGD}} or adaptive variants that divide the gradient by the root of summed ({{adagrad|Adagrad}}) or exponentially averaged ({{rmsprop|RMSProp}}, {{adam|Adam}}, {{adadelta|Adadelta}}) squared gradients."
+				},
+				{
+					"type": "p",
+					"text": "While convergence proofs target sparse convex tasks, practitioners rely on adaptive methods because they beat SGD across dense non-convex deep networks."
+				},
+				{
+					"type": "p",
+					"text": "However, accelerator compute has outpaced memory capacity, making memory a hard limit on model size. Adam keeps two extra numbers per weight, tripling parameter storage."
+				},
+				{
+					"type": "example",
+					"title": "Memory cost on a 1-billion-weight model",
+					"steps": [
+						"Weights in 32-bit float take 4 GB; Adam adds 4 GB for m_t and 4 GB for v_t (12 GB total).",
+						"Replacing an n × m variance matrix with n + m row and column sums and dropping momentum shrinks optimizer state from 2nm to n + m."
+					]
+				},
+				{
+					"type": "p",
+					"text": "For an $n \\times m$ matrix, tracking moving averages of row sums and column sums yields a rank-1 estimate optimal under {{idiv|I-divergence}}, cutting storage from $O(nm)$ to $O(n + m)$."
+				},
+				{
+					"type": "p",
+					"text": "Dropping {{momentum}} removes the remaining $O(nm)$ buffer, but unmasks instability from stale second moments—fixed here by {{updateclip|update clipping}}, rising decay, and {{relstep|relative step sizes}}."
+				}
+			]
 		},
 		{
-			"id": "stability",
-			"title": "Keeping it stable",
-			"paragraphs": [
-				"Dropping momentum and using a decay on the squared average that rises with time can cause large unstable updates, so Adafactor applies {{clip|update clipping}}.",
-				"The step size is also {{relative|relative}} to the parameter {{rmsterm}}, as in the update below."
-			],
-			"equation": "step",
-			"callout": null
+			"id": "adam-review",
+			"title": "A brief review of Adam",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Adam smooths gradients and squared gradients, removes zero-initialization bias, and scales each step by its inverse root second moment.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Algorithm 1 in the paper reviews Kingma and Ba's {{adam|Adam}} for minimizing an expected noisy loss $f(x)$ over $T$ steps. At step $t$, minibatch $f_t$ yields gradient $g_t = \\nabla f_t(x_{t-1})$."
+				},
+				{
+					"type": "p",
+					"text": "Starting from $m_0 = 0$ and $v_0 = 0$, Adam updates both moving averages, applies {{biascorr|bias correction}}, and steps to $x_t$:"
+				},
+				{
+					"type": "eq",
+					"id": "adam"
+				},
+				{
+					"type": "p",
+					"text": "Dividing by $1 - \\beta_1^t$ and $1 - \\beta_2^t$ cancels the pull toward zero caused by initializing $m_0$ and $v_0$ at zero."
+				},
+				{
+					"type": "example",
+					"title": "Two Adam steps on one scalar weight",
+					"steps": [
+						"Take β_1 = 0.9, β_2 = 0.999, α_t = 0.001, ε = 10^(−8), x_0 = 1.0, m_0 = 0, v_0 = 0.",
+						"Step t = 1, g_1 = 0.2: m_1 = 0.02, v_1 = 0.00004. Bias correction gives m̂_1 = 0.02/0.1 = 0.2 and v̂_1 = 0.00004/0.001 = 0.04, so x_1 = 1.0 − 0.001 × 0.2/0.2 = 0.999000.",
+						"Step t = 2, g_2 = 0.4: m_2 = 0.058 (m̂_2 = 0.305263), v_2 = 0.00019996 (v̂_2 = 0.100030), and x_2 = 0.999000 − 0.001 × 0.305263/√0.100030 = 0.998035."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Large-scale runs often replace constant $\\alpha_t$ with linear {{warmup|warmup}} followed by decay; the authors find inverse-square-root decay ($1/\\sqrt{t}$) most stable."
+				}
+			]
+		},
+		{
+			"id": "factored-second-moment",
+			"title": "Factored second moment estimation",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Store only running row sums and column sums of squared gradients instead of an n by m matrix. Minimizing I-divergence over rank-1 nonnegative matrices gives the exact outer-product formula.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In translation and language modeling, bigger models up to billions of parameters keep improving quality, making extra per-weight buffers costly. Consider a weight matrix $W \\in \\mathbb{R}^{n \\times m}$ whose standard squared-gradient average is $V \\in \\mathbb{R}^{n \\times m}$."
+				},
+				{
+					"type": "p",
+					"text": "We want low-rank factors $R \\in \\mathbb{R}^{n \\times k}$ and $S \\in \\mathbb{R}^{k \\times m}$ ($k \\ll n, m$) with $V \\approx RS$ that update quickly and commute with exponential smoothing."
+				},
+				{
+					"type": "p",
+					"text": "Truncated {{svd|SVD}} fails both requirements: singular factors are not linear over matrix addition (breaking exponential averages), and entries can turn negative, breaking $\\sqrt{\\hat{V}_t}$."
+				},
+				{
+					"type": "p",
+					"text": "Instead, the paper uses {{nmf|nonnegative matrix factorization}} under generalized KL divergence ({{idiv|I-divergence}}), $d(p, q) = p \\log(p/q) - p + q \\ge 0$ (with $0/0 = 0$, $0 \\log 0 = 0$, $p/0 = \\infty$ for $p > 0$):"
+				},
+				{
+					"type": "eq",
+					"id": "idiv"
+				},
+				{
+					"type": "p",
+					"text": "While general rank $k$ needs iterative updates, Lemma 1 gives the closed-form minimizer for $k = 1$:"
+				},
+				{
+					"type": "eq",
+					"id": "rank1"
+				},
+				{
+					"type": "p",
+					"text": "Proof sketch from the paper: writing $[RS]_{ij} = R_i S_j$ and setting $\\partial/\\partial R_i = 0$ and $\\partial/\\partial S_j = 0$ gives $R_i = (\\sum_j V_{ij})/(\\sum_j S_j)$ and $S_j = (\\sum_i V_{ij})/(\\sum_i R_i)$. Since $(\\alpha R, S/\\alpha)$ has the same product for any $\\alpha > 0$, fixing $\\sum_i R_i = \\sum_{i,j} V_{ij}$ yields $R = V\\mathbf{1}_m$ and $S = \\mathbf{1}_n^\\top V / (\\mathbf{1}_n^\\top V \\mathbf{1}_m)$."
+				},
+				{
+					"type": "example",
+					"title": "Rank-1 Lemma 1 check on 2 × 2 matrices",
+					"steps": [
+						"Exact rank-1: V = [[1, 2], [2, 4]] has row sums R = [3, 6], col sums C = [3, 6], total 9; R_i C_j / 9 recovers V exactly.",
+						"Non-rank-1: V = [[1, 3], [2, 0]] gives R = [4, 2], C = [3, 3], total 6, so V̂ = [[2, 2], [1, 1]].",
+						"Total I-divergence sum d(V_{ij}, V̂_{ij}) = 1.9095, strictly lower than the constant mean V_mean = [[1.5, 1.5], [1.5, 1.5]] at 2.2493."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Because row sums $V\\mathbf{1}_m$ and column sums $\\mathbf{1}_n^\\top V$ are linear in $V$, summing commutes with exponential moving averages. Algorithm 2 puts this inside Adam with $\\beta_1 = 0$:"
+				},
+				{
+					"type": "eq",
+					"id": "factored"
+				},
+				{
+					"type": "p",
+					"text": "Notice $\\mathbf{1}_n^\\top R_t = C_t \\mathbf{1}_m$, so rows and columns are treated symmetrically. Multiple matrices (with vectors/scalars as special cases) run the update independently in parallel."
+				},
+				{
+					"type": "example",
+					"title": "Factored reconstruction and memory savings (Exercises 1 and 2)",
+					"steps": [
+						"Reconstruction (Exercise 1): V̂_{ij} = (R_i · C_j) / sum_k R_k. With R = [1, 2] (total 3) and C = [1.5, 1.5], V̂ = [[0.5, 0.5], [1.0, 1.0]].",
+						"Memory count (Exercise 2): n + m entries vs. nm (or 2nm for Adam). A 4 × 8 matrix needs 12 floats instead of 32 (64 for Adam).",
+						"A Transformer 512 × 2048 FFN matrix drops from 1,048,576 (2,097,152 for Adam) to 2,560 floats—over 800× smaller than Adam."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Dividing by sum_k R_k assumes R and C track the same G_t^2 matrices. In code, compute (R[:, None] * C[None, :]) / R.sum()."
+				}
+			]
+		},
+		{
+			"id": "prior-work",
+			"title": "Relation to prior work",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "A preliminary version appeared in Shazeer et al. (2017), and Gupta et al. (2014) saved memory by averaging Adagrad accumulators across embedding rows.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "An earlier sketch of this factorization appeared in Appendix D of Shazeer et al. (2017)."
+				},
+				{
+					"type": "p",
+					"text": "Similarly, Gupta et al. (2014) compressed {{adagrad|Adagrad}} by averaging accumulators across each embedding vector rather than keeping one value per coordinate."
+				}
+			]
+		},
+		{
+			"id": "factored-experiments",
+			"title": "Experiments on factored second moments",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Factored estimation matches unfactored Adam on Transformer translation. Row-mean alone also works because frequent token rows need smaller steps, whereas column-mean alone fails.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Tested on the Transformer on WMT 2014 English-to-German (Section 9), factored estimation matches full accumulators both without clipping (Table 2 rows A against C: 25.6 against 25.4 {{bleu|BLEU}} with warmup) and with clipping (rows H against J: 25.4 against 25.6 with warmup, 21.5 against 22.4 without warmup)."
+				},
+				{
+					"type": "p",
+					"text": "The authors also test keeping only row means (row D) or only column means (row E) instead of the outer product."
+				},
+				{
+					"type": "table",
+					"caption": "Factored outer product vs. one-sided means (Table 2, β_1 = 0, β_2 = 0.999)",
+					"head": ["Row", "Second-moment scheme", "BLEU (with warmup)", "BLEU (no warmup)"],
+					"rows": [
+						["(A)", "Full unfactored", "25.6", "0.1"],
+						["(C)", "Factored (row × col)", "25.4", "0.2"],
+						["(D)", "Row-mean only", "25.2", "0.3"],
+						["(E)", "Column-mean only", "0.3", "0.5"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Row-mean matches baseline (25.2 BLEU), whereas column-mean collapses (0.3 BLEU). The reason is the {{weighttie|shared embedding-softmax matrix}}, where each row is one vocabulary token."
+				},
+				{
+					"type": "p",
+					"text": "Frequent-token rows receive much larger gradients than rare-token rows. Row-mean preserves per-token scaling, while column-mean mixes frequent and rare tokens together."
+				},
+				{
+					"type": "example",
+					"title": "Frequent vs. rare token rows",
+					"steps": [
+						"Suppose row 0 ('the') has gradient 0.1 (squared 0.01) and row 1 (rare word) has gradient 0.001 (squared 10^(−6)).",
+						"Row-mean keeps 0.01 vs. 10^(−6), preserving per-token scaling; column-mean averages both to ~0.005 and wrecks training (0.3 BLEU)."
+					]
+				}
+			]
+		},
+		{
+			"id": "no-momentum",
+			"title": "No momentum: dropping the first-moment buffer",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Setting β_1 = 0 eliminates Adam's remaining O(nm) momentum buffer, achieving sublinear memory but exposing training instability.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Even with factored second moments, Adam still holds an $O(nm)$ buffer for the first moment $m_t$. Setting $\\beta_1 = 0$ turns {{momentum}} off and removes that buffer completely."
+				},
+				{
+					"type": "p",
+					"text": "With $\\beta_1 = 0$, $m_t = g_t$ and $\\hat{m}_t = g_t$, leaving only the $O(n + m)$ factored second-moment state."
+				}
+			]
+		},
+		{
+			"id": "no-momentum-experiments",
+			"title": "Experiments without momentum",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "With warmup, dropping momentum preserves BLEU. Without warmup, removing momentum causes training to collapse from 23.1 BLEU to 0.1.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "With a {{warmup|warmup}} schedule, turning momentum off ($\\beta_1 = 0$) gives essentially the same BLEU as keeping momentum ($\\beta_1 = 0.9$)."
+				},
+				{
+					"type": "p",
+					"text": "Removing warmup, however, makes the momentum-free model collapse completely (0.1 BLEU vs. 23.1 BLEU with momentum)."
+				},
+				{
+					"type": "table",
+					"caption": "Momentum on vs. off (Table 2 rows A vs. B)",
+					"head": ["Row", "β̂_{1t}", "β_2", "BLEU (with warmup)", "BLEU (no warmup)"],
+					"rows": [
+						["(A)", "0 (no momentum)", "0.999", "25.6", "0.1"],
+						["(B)", "0.9 (with momentum)", "0.999", "25.4", "23.1"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Paper typo alert: Section 4.1's text prints '(BLEU = 23.6 vs. 23.4)' for Table 2 rows (A) vs. (B) with warmup, whereas Table 2 itself reports 25.6 vs. 25.4 (and 0.1 vs. 23.1 without warmup)."
+				},
+				{
+					"type": "p",
+					"text": "The authors hypothesize that dropping momentum unmasks a hidden instability in Adam itself rather than creating a new defect."
+				}
+			]
+		},
+		{
+			"id": "out-of-date-estimator",
+			"title": "A problem with Adam: out-of-date second moment estimator",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Fast second-moment decay fails to converge, while slow decay lags behind growing gradients, causing oversized updates measured by RMS(U_t) > 1.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Reddi et al. (2018) showed that low $\\beta_2$ (fast decay) causes non-convergence, which Table 1 confirms ($18.4$ vs. $25.6$ BLEU). Yet high $\\beta_2$ ($0.999$, slow decay) causes instability when warmup is turned off ($0.1$ BLEU)."
+				},
+				{
+					"type": "table",
+					"caption": "Paper Table 1 (from Table 2 rows A and G): slow vs. fast decay",
+					"head": ["β_2", "Decay speed", "With warm-up", "No warm-up"],
+					"rows": [
+						["0.999", "Slow", "25.6", "0.1"],
+						["0.9", "Fast", "18.4", "15.6"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Slow decay relies on gradients far in the past. When weights move quickly into steeper regions, $\\hat{v}_{xt}$ lags behind $(g_{xt})^2$ and produces oversized updates. To measure this, the authors track the {{rmsterm|RMS}} of the unscaled update $u_{xt} = -g_{xt}/\\sqrt{\\hat{v}_{xt}}$ over a weight tensor $X$:"
+				},
+				{
+					"type": "eq",
+					"id": "rmsu"
+				},
+				{
+					"type": "p",
+					"text": "When $\\hat{v}_{xt} \\approx (g_{xt})^2$, $\\mathrm{RMS}(U_t)$ stays near $1$. Values much larger than $1$ indicate updates larger than the step size $\\alpha_t$ intended."
+				},
+				{
+					"type": "example",
+					"title": "Slow vs. fast decay after a 10× gradient jump",
+					"steps": [
+						"Suppose v̂ = 0.01 from earlier gradients of 0.1, and g jumps to 1.0 (g^2 = 1.0).",
+						"With β_2 = 0.999: after 1 step v = 0.01099 so RMS(U) = 9.54; after 10 steps v = 0.01986 and RMS(U) = 7.10.",
+						"With β_2 = 0.9: after 1 step v = 0.109 so RMS(U) = 3.03; after 10 steps v = 0.65481 and RMS(U) = 1.24."
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: RMS(U_t) for slow (β_2 = 0.999) vs. fast (β_2 = 0.9) decay",
+					"text": "Plots RMS(U_t) for one Transformer weight matrix during warmup training. The fast-decay curve (red, β_2 = 0.9) stays close to 1, while the slow-decay curve (blue, β_2 = 0.999) fluctuates heavily and spikes well above 1."
+				},
+				{
+					"type": "p",
+					"text": "Because both curves in Figure 1 come from stable warmup runs, instability could not have caused the spikes—instead, warmup merely damped $\\alpha_t$ while slow decay created oversized updates."
+				}
+			]
+		},
+		{
+			"id": "update-clipping",
+			"title": "Update clipping",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "Scale down a tensor's unscaled update U_t whenever RMS(U_t) exceeds a threshold d, capping the actual step size.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To suppress oversized updates directly, Section 6 scales down $U_t$ on each weight matrix or vector $X$ whenever $\\mathrm{RMS}(U_t)$ exceeds a threshold $d$:"
+				},
+				{
+					"type": "eq",
+					"id": "clip"
+				},
+				{
+					"type": "p",
+					"text": "The applied parameter update is $\\alpha_t \\hat{U}_t$. When $\\mathrm{RMS}(U_t) \\le d$, $\\hat{U}_t = U_t$; otherwise, $\\mathrm{RMS}(\\hat{U}_t) = d$ while keeping the same relative coordinate direction."
+				},
+				{
+					"type": "example",
+					"title": "Clipping a 2 × 2 update with d = 1",
+					"steps": [
+						"Take U_t = [[4.0, 2.0], [−2.0, 4.0]]. Mean square is (16 + 4 + 4 + 16)/4 = 10.0, so RMS(U_t) = √10 ≈ 3.162.",
+						"Dividing by max(1, 3.162/1.0) = 3.162 gives Û_t ≈ [[1.265, 0.632], [−0.632, 1.265]], whose RMS is exactly 1.0."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Update clipping puts a speed limit on typical weight movement per step without altering the direction of the adaptive step."
+				}
+			]
+		},
+		{
+			"id": "gradient-vs-update-clipping",
+			"title": "Comparison to gradient clipping",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "Gradient clipping bounds raw gradients before adaptive division, so stale denominators can still blow up steps. Update clipping caps the step after division.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{gradclip|Gradient clipping}} (Pascanu et al., 2013) bounds $\\|g_t\\|$ before any optimizer scaling. That bounds the step in {{sgd|SGD}}, where updates equal $g_t$ times the learning rate."
+				},
+				{
+					"type": "p",
+					"text": "In adaptive methods, dividing by $\\sqrt{\\hat{v}_t}$ can still inflate a clipped gradient into a huge step if $\\hat{v}_t$ is stale. {{updateclip|Update clipping}} caps $U_t$ after dividing by $\\sqrt{\\hat{V}_t}$."
+				}
+			]
+		},
+		{
+			"id": "clipping-experiments",
+			"title": "Experiments with update clipping",
+			"ref": "§6.2",
+			"depth": 2,
+			"simple": "Update clipping with d = 1 cures no-warmup divergence (raising BLEU from 0.1 to 21.5 unfactored and 22.4 factored), whereas d = 2 fails.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Adding update clipping to the slow-decay ($\\beta_2 = 0.999$), momentum-free runs dramatically stabilizes training without warmup at $d = 1.0$, whereas $d = 2.0$ fails ($0.2$ BLEU)."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Paper typo alert: Section 6.2 refers to 'the previously described fast-decay experiments,' but Table 2 rows (A) vs. (H), (I), and (J) all use slow decay (β_2 = 0.999), not fast decay (β_2 = 0.9)."
+				},
+				{
+					"type": "table",
+					"caption": "Update clipping on slow-decay momentum-free runs (Table 2 rows A, H, I, J)",
+					"head": ["Row", "Factored", "Clipping d", "BLEU (with warmup)", "BLEU (no warmup)"],
+					"rows": [
+						["(A)", "no", "none", "25.6", "0.1"],
+						["(H)", "no", "1.0", "25.4", "21.5"],
+						["(I)", "no", "2.0", "25.7", "0.2"],
+						["(J)", "yes", "1.0", "25.6", "22.4"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "With $d = 1.0$, warmup quality stays intact ($25.4$ and $25.6$ BLEU) while no-warmup BLEU jumps from $0.1$ to $21.5$ (unfactored) and $22.4$ (factored)."
+				}
+			]
+		},
+		{
+			"id": "increasing-decay",
+			"title": "Increasing decay parameter",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Fast decay stabilizes early steps while slow decay converges better late in training. Increasing β_2 over time combines both strengths.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Since fast decay ($\\beta_2 = 0.9$) is stable without warmup and slow decay ($\\beta_2 = 0.999$) reaches higher BLEU, Section 7 follows Reddi et al. (2018) by raising the decay rate over training."
+				}
+			]
+		},
+		{
+			"id": "decay-in-adam",
+			"title": "Rewriting Adam's bias correction as an increasing decay rate",
+			"ref": "§7.1",
+			"depth": 2,
+			"simple": "Folding Adam's bias correction into the recurrence shows that Adam already uses an effective decay rate starting at 0 on step 1 and rising toward β_2.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Substituting $v_{t-1} = (1 - \\beta_2^{t-1})\\hat{v}_{t-1}$ into Adam's $\\hat{v}_t = v_t / (1 - \\beta_2^t)$ yields Algorithm 3, an exact reformulation of Adam without a separate {{biascorr|bias-correction}} division:"
+				},
+				{
+					"type": "eq",
+					"id": "betahat"
+				},
+				{
+					"type": "p",
+					"text": "The same algebra holds for $\\beta_1$ and $\\hat{m}_t$. At $t = 1$, $\\hat{\\beta}_{21} = 0$; as $t$ grows, $\\hat{\\beta}_{2t}$ climbs asymptotically toward $\\beta_2$."
+				},
+				{
+					"type": "example",
+					"title": "Checking equivalence to standard Adam (β_2 = 0.999)",
+					"steps": [
+						"With g_1 = 0.2, g_2 = 0.4: at t = 1, β̂_{21} = 0 gives v̂_1 = 0.04 directly.",
+						"At t = 2, β̂_{22} = 0.999(1 − 0.999)/(1 − 0.999^2) = 0.499750, so v̂_2 = 0.499750(0.04) + 0.500250(0.16) = 0.100030—identical to standard Adam."
+					]
+				}
+			]
+		},
+		{
+			"id": "proposed-decay-schedule",
+			"title": "Proposed polynomial decay schedule",
+			"ref": "§7.2",
+			"depth": 2,
+			"simple": "Choosing β̂_{2t} = 1 − t^(−c) starts at 0 so bias correction is automatic, and restricting 0 < c ≤ 1 ensures old gradients eventually vanish.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Replacing Adam's fixed asymptote $\\beta_2$, the authors propose a polynomial family parameterized by $c > 0$:"
+				},
+				{
+					"type": "eq",
+					"id": "decaysched"
+				},
+				{
+					"type": "p",
+					"text": "Expanding $v_t = \\sum_{i=1}^t (1 - \\hat{\\beta}_{2i}) \\prod_{j=i+1}^t \\hat{\\beta}_{2j} g_i^2$ and taking expectations gives two requirements for unbiasedness without bias correction and fading past weights:"
+				},
+				{
+					"type": "eq",
+					"id": "weights"
+				},
+				{
+					"type": "p",
+					"text": "By induction, the weights sum to $1$ at every $t$ whenever $\\hat{\\beta}_{21} = 0$ (no bias correction needed). For the limit to vanish as $t \\to \\infty$, the infinite product $\\prod_{j=2}^\\infty (1 - 1/j^c)$ must go to $0$, which holds if and only if $\\sum_{j=2}^\\infty 1/j^c$ diverges—that is, $c \\le 1$."
+				},
+				{
+					"type": "example",
+					"title": "Comparing c = 0.8, c = 1.0, and invalid c = 2.0",
+					"steps": [
+						"At c = 1.0, β̂_{2t} = (t−1)/t yields the exact arithmetic mean v_t = (1/t) sum_{i=1}^t g_i^2.",
+						"At recommended c = 0.8, β̂_{2t} rises from 0 (t=1) to 0.4257 (t=2), 0.8415 (t=10), 0.9749 (t=100), 0.9960 (t=1,000), and 0.99990 (t=100,000).",
+						"At invalid c = 2.0, prod_{j=2}^t (1 − 1/j^2) = (t+1)/(2t) → 0.5, leaving 50% weight permanently on g_1^2."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "With β̂_{2t} = 1 − t^(−0.8), the averaging window grows smoothly with training length (~40 steps at t = 100, 10,000 steps at t = 100,000) instead of staying fixed at 1,000 steps."
+				}
+			]
+		},
+		{
+			"id": "decay-experiments",
+			"title": "Experiments with increasing decay schedules",
+			"ref": "§7.3",
+			"depth": 2,
+			"simple": "Slower growth (c = 0.5) stabilizes no-warmup runs alone, while c = 0.8 plus update clipping reaches Table 2's highest warmup score (25.9 BLEU).",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Table 2 tests $c \\in \\{0.5, 0.8, 1.0\\}$ without momentum. Only $c = 0.5$ stabilizes the no-warmup run on its own ($21.1$ BLEU), while $c = 0.8$ and $1.0$ still need clipping ($0.1$ BLEU alone)."
+				},
+				{
+					"type": "table",
+					"caption": "Increasing decay schedules (Table 2 rows A, H, K–N)",
+					"head": ["Row", "β̂_{2t}", "Clipping d", "BLEU (with warmup)", "BLEU (no warmup)"],
+					"rows": [
+						["(A)", "constant 0.999", "none", "25.6", "0.1"],
+						["(H)", "constant 0.999", "1.0", "25.4", "21.5"],
+						["(K)", "1 − t^(−0.5)", "none", "25.6", "21.1"],
+						["(L)", "1 − t^(−0.8)", "none", "25.6", "0.1"],
+						["(M)", "1 − t^(−1.0)", "none", "25.4", "0.1"],
+						["(N)", "1 − t^(−0.8)", "1.0", "25.9", "22.4"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Pairing $1 - t^{-0.8}$ with update clipping $d = 1.0$ (row N) delivers the top warmup score ($25.9$ BLEU) and strong no-warmup stability ($22.4$ BLEU)."
+				}
+			]
+		},
+		{
+			"id": "relative-step-size",
+			"title": "Relative step size and the complete Adafactor algorithm",
+			"ref": "§8",
+			"depth": 1,
+			"simple": "Multiplying a dimensionless step schedule by each tensor's parameter RMS (floored at ε_2) sets layer-appropriate step sizes automatically. Combining all four proposals defines Adafactor.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Instead of an absolute learning rate $\\alpha_t$, Section 8 specifies a {{relstep|relative step size}} $\\rho_t$ and multiplies it by each parameter tensor's {{rmsterm|RMS}} floored at $\\epsilon_2$ so zero-initialized weights can leave zero:"
+				},
+				{
+					"type": "eq",
+					"id": "relstep"
+				},
+				{
+					"type": "p",
+					"text": "Combining factored second moments, no momentum, rising decay, update clipping, and relative step size yields Adafactor for weight matrices (Algorithm 4):"
+				},
+				{
+					"type": "eq",
+					"id": "adafactor"
+				},
+				{
+					"type": "p",
+					"text": "For 1D vectors (Algorithm 5), Adafactor maintains an unfactored vector $\\hat{V}_t = \\hat{\\beta}_{2t}\\hat{V}_{t-1} + (1 - \\hat{\\beta}_{2t})(G_t^2 + \\epsilon_1 \\mathbf{1}_n)$ and applies the identical $\\alpha_t$, clipping, and update."
+				},
+				{
+					"type": "p",
+					"text": "Unlike Algorithm 2, Algorithm 4 drops $(1 - \\beta_2^t)$ bias correction (because $\\hat{\\beta}_{21} = 0$) and adds $\\epsilon_1$ inside $G_t^2$ rather than outside $\\sqrt{\\hat{V}_t}$."
+				},
+				{
+					"type": "table",
+					"caption": "Algorithm 6: Recommended Adafactor hyperparameters",
+					"head": ["Hyperparameter", "Value", "Purpose"],
+					"rows": [
+						["ε_1", "10^(−30)", "Prevents division by zero inside √V̂_t"],
+						["ε_2", "10^(−3)", "Minimum parameter RMS so zero weights can escape 0"],
+						["d", "1", "Update-clipping threshold on RMS(U_t)"],
+						["ρ_t", "min(10^(−2), 1/√t)", "Relative step schedule capped at 1%"],
+						["β̂_{2t}", "1 − t^(−0.8)", "Increasing decay starting at 0 on step 1"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Relative step schedule and full matrix trace (Exercise 3)",
+					"steps": [
+						"Schedule ρ_t = min(0.01, 1/√t): equals 0.01 for t ≤ 10,000, crosses at t = 10,000, and gives 1/√40000 = 0.005 at t = 40,000 (Exercise 3).",
+						"Trace t = 1 on X_0 = [[0.04, −0.04], [0.02, 0.06]], G_1 = [[0.1, 0.2], [0.2, 0.4]]: RMS(X_0) = 0.042426, α_1 = 0.000424, β̂_{21} = 0.",
+						"R_1 = [0.05, 0.20]^T, C_1 = [0.05, 0.20], V̂_1 = G_1^2 = [[0.01, 0.04], [0.04, 0.16]], U_1 = [[1, 1], [1, 1]] (RMS = 1, unclipped), X_1 = [[0.03958, −0.04042], [0.01958, 0.05958]].",
+						"Trace t = 2 with G_2 = [[0.3, 0.1], [0.1, 0.2]]: β̂_{22} = 0.42565, α_2 = 0.000422, R_2 = C_2^T = [0.07872, 0.11385]^T, RMS(U_2) = 0.97736 ≤ 1, X_2 = [[0.03887, −0.04062], [0.01938, 0.05925]]."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Section 5 writes u_{xt} = −g_{xt}/√v̂_{xt} with a minus sign, whereas Algorithms 4–5 define U_t = G_t/√V̂_t without it and subtract α_t Û_t; both yield the exact same RMS and update."
+				}
+			]
+		},
+		{
+			"id": "relative-step-experiments",
+			"title": "Experiments on relative step sizes and embedding scaling",
+			"ref": "§8.1",
+			"depth": 2,
+			"simple": "Adafactor adapts cleanly across different embedding initialization and multiplier schemes (25.4–26.6 BLEU), whereas Adam degrades faster (24.2–26.4 BLEU).",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To test parameter-scale invariance, Section 8.1 unties the Transformer's token embeddings from the softmax layer and compares three initialization and forward-multiplier pairs over $50{,}000$ steps with batch size $16{,}384$ tokens."
+				},
+				{
+					"type": "p",
+					"text": "Vaswani et al. (2017) initialize embeddings with $\\sigma = 1/\\sqrt{d_{\\text{model}}}$ ($\\approx 0.0442$ for $d_{\\text{model}} = 512$) and multiply them by $\\sqrt{d_{\\text{model}}}$ in the forward pass so one global $\\alpha_t$ suits every layer. The authors compare that against two naive schemes using forward multiplier $1$."
+				},
+				{
+					"type": "table",
+					"caption": "Paper Table 3: Embedding initialization and multiplier test (50k steps, batch 16,384 tokens)",
+					"head": ["Emb init σ", "Multiplier", "BLEU (Adam)", "BLEU (Adafactor)"],
+					"rows": [
+						["1 / √d_model", "√d_model", "26.4", "26.6"],
+						["1", "1", "25.8", "26.4"],
+						["1 / √d_model", "1", "24.2", "25.4"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Adafactor outperforms Adam in all three settings and loses far less when naive scaling is used ($0.2$ and $1.2$ BLEU drops vs. Adam's $0.6$ and $2.2$ drops)."
+				}
+			]
+		},
+		{
+			"id": "experimental-setup",
+			"title": "Experimental setup: Transformer on WMT 2014 En → De",
+			"ref": "§9",
+			"depth": 1,
+			"simple": "Ablation runs train the Tensor2Tensor Transformer on WMT 2014 English-to-German for 100,000 small-batch steps with either a linear warmup or a flat initial rate.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "All main ablations train the Tensor2Tensor Transformer on {{wmt|WMT 2014}} English-to-German for $100{,}000$ steps using ~$4{,}096$ source and $4{,}096$ target tokens per batch ($8\\times$ smaller than Vaswani et al., finishing in under two hours on one Google TPU v2)."
+				},
+				{
+					"type": "p",
+					"text": "Each optimizer is evaluated under two base schedules $s_t$, setting $\\alpha_t = 0.1\\cdot s_t$ for absolute-step runs and $\\rho_t = s_t$ for relative-step runs:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"With {{warmup|warmup}}: $s_t = \\min(10^{-6}\\cdot t,\\ 1/\\sqrt{t})$ (linear ramp to $0.01$ at step $10{,}000$, then $1/\\sqrt{t}$ decay).",
+						"No warmup: $s_t = \\min(10^{-2},\\ 1/\\sqrt{t})$ (flat at $0.01$ for $10{,}000$ steps, then $1/\\sqrt{t}$ decay)."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Schedule values at t = 1, 10,000, and 100,000",
+					"steps": [
+						"t = 1: s_warm = 10^(−6) (α_1 = 10^(−7)), while s_flat = 0.01 (α_1 = 0.001).",
+						"t = 10,000: both reach 0.01 (α_10000 = 0.001); t = 100,000: both decay to 0.003162."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Plain {{sgd|SGD}} (also zero extra memory) is swept over $\\text{lr} = k \\cdot s_t$ for $k \\in \\{1, 10, 100, 150, 200, 300\\}$."
+				}
+			]
 		},
 		{
 			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"On Transformer translation, Adafactor with these changes matches Adam's quality while using much less optimizer memory.",
-				"It became a standard optimizer for training large language models."
-			],
-			"equation": null,
-			"callout": null
+			"title": "Full experimental results on newstest2013",
+			"ref": "§9.1",
+			"depth": 2,
+			"simple": "Full Adafactor matches Adam with and without warmup using sublinear memory, while plain SGD is weaker and diverges easily.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Table 2 reports {{bleu|BLEU}} on newstest2013 via {{beam|beam search}} (beam $4$, $\\alpha = 0.6$). Scores are lower than Vaswani et al. (2017) because of smaller batches, shorter training, and codebase differences."
+				},
+				{
+					"type": "table",
+					"caption": "Paper Table 2: Complete WMT '14 En → De dev BLEU results (higher is better)",
+					"head": [
+						"Row",
+						"Factored",
+						"β̂_{1t}",
+						"β̂_{2t}",
+						"Clip d",
+						"Step size",
+						"With warmup",
+						"No warmup"
+					],
+					"rows": [
+						["(A)", "no", "0", "β_2 = 0.999", "–", "α_t = 0.1·s_t", "25.6", "0.1"],
+						["(B)", "no", "0.9", "β_2 = 0.999", "–", "α_t = 0.1·s_t", "25.4", "23.1"],
+						["(C)", "yes", "0", "β_2 = 0.999", "–", "α_t = 0.1·s_t", "25.4", "0.2"],
+						["(D)", "row-mean", "0", "β_2 = 0.999", "–", "α_t = 0.1·s_t", "25.2", "0.3"],
+						["(E)", "col-mean", "0", "β_2 = 0.999", "–", "α_t = 0.1·s_t", "0.3", "0.5"],
+						["(F)", "no", "0", "β_2 = 0.99", "–", "α_t = 0.1·s_t", "25.0", "0.4"],
+						["(G)", "no", "0", "β_2 = 0.9", "–", "α_t = 0.1·s_t", "18.4", "15.6"],
+						["(H)", "no", "0", "β_2 = 0.999", "1.0", "α_t = 0.1·s_t", "25.4", "21.5"],
+						["(I)", "no", "0", "β_2 = 0.999", "2.0", "α_t = 0.1·s_t", "25.7", "0.2"],
+						["(J)", "yes", "0", "β_2 = 0.999", "1.0", "α_t = 0.1·s_t", "25.6", "22.4"],
+						["(K)", "no", "0", "1 − t^(−0.5)", "–", "α_t = 0.1·s_t", "25.6", "21.1"],
+						["(L)", "no", "0", "1 − t^(−0.8)", "–", "α_t = 0.1·s_t", "25.6", "0.1"],
+						["(M)", "no", "0", "1 − t^(−1.0)", "–", "α_t = 0.1·s_t", "25.4", "0.1"],
+						["(N)", "no", "0", "1 − t^(−0.8)", "1.0", "α_t = 0.1·s_t", "25.9", "22.4"],
+						["(O)", "yes", "0", "1 − t^(−0.8)", "1.0", "ρ_t = s_t", "25.0", "25.5"],
+						["(P)", "yes", "0.9", "1 − t^(−0.8)", "1.0", "ρ_t = s_t", "24.9", "25.3"],
+						["(Q1)", "SGD", "–", "–", "–", "lr = 1·s_t", "0.6", "0.8"],
+						["(Q2)", "SGD", "–", "–", "–", "lr = 10·s_t", "8.2", "9.1"],
+						["(Q3)", "SGD", "–", "–", "–", "lr = 100·s_t", "22.9", "diverged"],
+						["(Q4)", "SGD", "–", "–", "–", "lr = 150·s_t", "24.0", "diverged"],
+						["(Q5)", "SGD", "–", "–", "–", "lr = 200·s_t", "24.3", "diverged"],
+						["(Q6)", "SGD", "–", "–", "–", "lr = 300·s_t", "diverged", "diverged"]
+					]
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"With warmup, slow-decay and variable-decay runs match (~25.0–25.9 BLEU), while fast decay (G) drops to 18.4.",
+						"Without warmup, baseline (A) collapses (0.1) and is stabilized by momentum (B: 23.1), fast decay (G: 15.6), slow variable decay (K: 21.1), or update clipping (H: 21.5, J: 22.4, N: 22.4).",
+						"Sublinear-memory variants (J) and (O) match Adam with momentum (B), and adding momentum back into Adafactor (P) gives no gain over (O).",
+						"Plain SGD (Q1–Q6) trails in quality (max 24.3), depends heavily on lr, and diverges at lr ≥ 100·s_t without warmup."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Paper typo alert: Section 9.1 writes 'gradient clipping (H)' when row (H) is update clipping. Also, relative step size (O) cannot be compared directly on stability against (N) because α_t and ρ_t differ in scale."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion and practical heuristic",
+			"ref": "§10",
+			"depth": 1,
+			"simple": "Adafactor achieves Adam-level translation quality with sublinear optimizer state, enabling larger models on memory-constrained hardware.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Adafactor matches Adam on WMT 2014 English-to-German translation while storing only {{sublinear|sublinear}} auxiliary state, allowing larger models on existing hardware, and introduces {{updateclip|update clipping}} as a general stabilizer for adaptive methods."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The Acknowledgements credit Geoffrey Hinton's rule of thumb that training works well when parameter updates are roughly 10^(−2) to 10^(−3) times the parameter magnitude—matching ρ_t = min(10^(−2), 1/√t)."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one Adafactor step for a weight matrix",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "A complete Adafactor step updates an n by m matrix in seven tensor operations while keeping only n + m persistent optimizer floats.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For matrix $X_{t-1} \\in \\mathbb{R}^{n \\times m}$ with state vectors $R_{t-1}$ (length $n$) and $C_{t-1}$ (length $m$), step $t \\ge 1$ using $\\epsilon_1 = 10^{-30}$, $\\epsilon_2 = 10^{-3}$, $d = 1$, $c = 0.8$ proceeds as:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Compute $\\rho_t = \\min(10^{-2}, 1/\\sqrt{t})$ and $\\alpha_t = \\max(\\epsilon_2, \\mathrm{RMS}(X_{t-1})) \\cdot \\rho_t$ (scalar).",
+						"Compute gradient $G_t = \\nabla f_t(X_{t-1})$ and $G_t^2 + \\epsilon_1$, shape $(n, m)$.",
+						"Compute $\\hat{\\beta}_{2t} = 1 - t^{-0.8}$ (equals $0$ at $t = 1$, eliminating bias correction).",
+						"Update row sums $R_t = \\hat{\\beta}_{2t} R_{t-1} + (1 - \\hat{\\beta}_{2t}) \\sum_{\\text{cols}}(G_t^2 + \\epsilon_1)$ of shape $(n, 1)$ and column sums $C_t$ of shape $(1, m)$.",
+						"Rebuild $\\hat{V}_t = (R_t C_t) / \\sum_i R_{t,i}$ of shape $(n, m)$ and set $U_t = G_t / \\sqrt{\\hat{V}_t}$.",
+						"Clip if needed: $\\hat{U}_t = U_t / \\max(1, \\mathrm{RMS}(U_t)/d)$ of shape $(n, m)$.",
+						"Update $X_t = X_{t-1} - \\alpha_t \\hat{U}_t$ of shape $(n, m)$; only $R_t$ and $C_t$ ($n + m$ floats) persist."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The three exercises implement the core pieces: Exercise 1 builds V̂_t from R and C in step 5, Exercise 2 computes the n + m state size, and Exercise 3 computes ρ_t in step 1."
+				}
+			]
 		}
 	]
 }

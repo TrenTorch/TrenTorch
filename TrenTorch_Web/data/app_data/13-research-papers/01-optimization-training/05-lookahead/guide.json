@@ -1,170 +1,1137 @@
 {
-	"readMinutes": 16,
+	"readMinutes": 33,
 	"level": "Intermediate",
-	"summary": "Lookahead lets an inner optimizer explore k steps, then pulls a slow copy of the weights part of the way towards where it ended.",
-	"problem": "Training is sensitive to learning rate and noisy along the path.",
-	"idea": "Keep slow weights that interpolate towards fast weights every k steps.",
-	"result": "More stable training and gains across image, language and translation tasks.",
+	"summary": "Lookahead wraps any standard optimizer with two weight copies: fast weights run k inner steps ahead, and slow weights periodically step partway toward them, smoothing oscillations and lowering variance.",
+	"problem": "SGD with momentum and Adam depend heavily on delicate learning-rate tuning, and noisy minibatch gradients make parameters oscillate along steep curvature directions.",
+	"idea": "Keep a slow copy alongside the fast inner-loop weights; every k steps, interpolate the slow weights a fraction alpha toward the fast weights and reset the fast weights there.",
+	"result": "Faster convergence, lower variance, and strong robustness to inner hyperparameters on CIFAR-10/100, ImageNet (75.49% top-1 in 60 epochs on ResNet-50), Penn Treebank (57.72 test perplexity), and WMT-14 translation.",
 	"prerequisites": [
 		{
 			"id": "sgd",
-			"title": "Gradient descent & SGD",
-			"revision": "Parameters move a small step against the gradient of the loss. SGD estimates that gradient from a small random batch of data."
+			"title": "Stochastic gradient descent and minibatch noise",
+			"revision": "SGD estimates the loss gradient from a random minibatch of examples and steps parameters opposite to that noisy gradient. Larger learning rates speed early progress but increase step-to-step variance.",
+			"context": "Lookahead runs any stochastic optimizer inside its inner loop and shrinks the steady-state variance induced by minibatch noise.",
+			"sectionId": "method"
 		},
 		{
-			"id": "adam",
-			"title": "Adam optimizer",
-			"revision": "A common inner optimizer that gives each parameter its own step size using running averages of the gradient."
+			"id": "momentum-adam",
+			"title": "Momentum and adaptive optimizers (Polyak, Adam)",
+			"revision": "Heavy-ball momentum averages past gradients to accelerate along flat directions, while Adam scales each weight's step using running averages of gradients and squared gradients.",
+			"context": "Lookahead complements both families: it wraps SGD, heavy-ball momentum, or Adam and speeds up under-damped momentum oscillations.",
+			"sectionId": "deterministic-quadratic"
 		},
 		{
-			"id": "interp",
-			"title": "Linear interpolation",
-			"revision": "A weighted blend of two points: a fraction alpha of the way from the first to the second."
+			"id": "lerp-ema",
+			"title": "Linear interpolation and exponential moving averages",
+			"revision": "Interpolating from a to b by fraction alpha gives a + alpha(b − a). Repeating that step over a stream of endpoints forms an exponential moving average favoring recent points.",
+			"context": "Each slow sync linearly interpolates toward the latest fast weights, so over many rounds the slow weights trace an exponential moving average.",
+			"sectionId": "method"
 		},
 		{
-			"id": "variance",
-			"title": "Variance of updates",
-			"revision": "Noisy gradients make each update jitter. Averaging over several steps reduces that jitter."
+			"id": "quadratic-hessian",
+			"title": "Quadratic approximations and curvature (Hessian)",
+			"revision": "Near a minimum, a smooth loss behaves like a quadratic bowl whose curvature matrix A sets steepness along each axis. High condition numbers cause gradient steps to zig-zag.",
+			"context": "Both the adaptive alpha rule and the paper's noisy and deterministic convergence proofs analyze quadratic bowls.",
+			"sectionId": "noisy-quadratic"
 		}
 	],
 	"glossary": {
 		"sgd": {
 			"term": "SGD",
 			"abbr": "Stochastic Gradient Descent",
-			"definition": "Training by nudging parameters a little after each small batch of data, against the gradient.",
-			"why": null
+			"definition": "An optimizer that updates weights opposite to a noisy gradient estimated from a random minibatch.",
+			"why": "Primary baseline and inner optimizer in vision tasks."
 		},
-		"fast": {
+		"momentum": {
+			"term": "Classical (heavy-ball) momentum",
+			"abbr": null,
+			"definition": "Polyak's method adding a fraction beta of the previous update to the current gradient step.",
+			"why": "Oscillates when under-damped, which Lookahead exploits."
+		},
+		"adam": {
+			"term": "Adam",
+			"abbr": "Adaptive Moment Estimation",
+			"definition": "An optimizer maintaining running averages of gradients and squared gradients for per-weight step sizes.",
+			"why": "Wrapped by Lookahead on Penn Treebank and WMT-14."
+		},
+		"adamw": {
+			"term": "AdamW",
+			"abbr": null,
+			"definition": "Adam with weight decay decoupled from adaptive gradient scaling.",
+			"why": "Used as the Adam baseline on CIFAR."
+		},
+		"fastweights": {
 			"term": "Fast weights",
 			"abbr": null,
-			"definition": "The parameters updated every step by the inner optimizer.",
-			"why": "They explore ahead."
+			"definition": "Working parameter copy updated every step by the inner optimizer across k inner iterations.",
+			"why": null
 		},
-		"slow": {
+		"slowweights": {
 			"term": "Slow weights",
 			"abbr": null,
-			"definition": "A second copy of the parameters, updated only every k steps by moving towards the fast weights.",
-			"why": "They are what you finally keep."
+			"definition": "Outer parameter copy updated every k steps by interpolating a fraction alpha toward the fast weights.",
+			"why": "The final weights returned by Lookahead."
 		},
-		"inner": {
+		"inneropt": {
 			"term": "Inner optimizer",
 			"abbr": null,
-			"definition": "Any ordinary optimizer, such as SGD or Adam, that Lookahead wraps.",
+			"definition": "Any standard optimizer (such as SGD or Adam) placed inside Lookahead's k-step inner loop.",
 			"why": null
+		},
+		"syncperiod": {
+			"term": "Synchronization period",
+			"abbr": null,
+			"definition": "Number k of fast inner steps between consecutive slow-weight synchronizations.",
+			"why": null
+		},
+		"ema": {
+			"term": "Exponential moving average",
+			"abbr": "EMA",
+			"definition": "A running average weighting the newest item by alpha and prior history by (1 − alpha).",
+			"why": "Slow weights form an EMA of the final fast iterates."
+		},
+		"hessian": {
+			"term": "Hessian",
+			"abbr": null,
+			"definition": "Matrix of second partial derivatives of the loss, measuring local curvature along every direction.",
+			"why": null
+		},
+		"empfisher": {
+			"term": "Empirical Fisher",
+			"abbr": null,
+			"definition": "A positive-semidefinite curvature estimate built from squared minibatch gradients.",
+			"why": "Replaces the full Hessian in adaptive alpha."
 		},
 		"variance": {
 			"term": "Variance",
 			"abbr": null,
-			"definition": "How much a noisy quantity jumps around from one sample to the next.",
-			"why": "Slow weights shrink it."
+			"definition": "Expected squared spread of a random iterate around its mean.",
+			"why": "Lookahead shrinks parameter variance on noisy objectives."
 		},
-		"ema": {
-			"term": "Exponential moving average",
+		"noisyquad": {
+			"term": "Noisy quadratic model",
 			"abbr": null,
-			"definition": "A running average that blends the old value with new ones, so recent values count most.",
+			"definition": "A quadratic bowl whose minimum shifts randomly by Gaussian noise each step to model minibatch variance.",
 			"why": null
+		},
+		"contraction": {
+			"term": "Contraction rate",
+			"abbr": null,
+			"definition": "Worst-case factor rho < 1 by which distance to the optimum shrinks per step; 1 − rho measures speed.",
+			"why": null
+		},
+		"underdamped": {
+			"term": "Under-damped regime",
+			"abbr": null,
+			"definition": "Momentum regime where iterates overshoot and oscillate around the minimum.",
+			"why": "Lookahead accelerates here by jumping across oscillations."
+		},
+		"overdamped": {
+			"term": "Over-damped regime",
+			"abbr": null,
+			"definition": "Momentum regime where iterates approach the minimum monotonically without oscillating.",
+			"why": null
+		},
+		"shorthorizon": {
+			"term": "Short-horizon bias",
+			"abbr": null,
+			"definition": "Tendency of greedy schedules tuned for few steps to outpace long-run methods initially before stalling.",
+			"why": null
+		},
+		"swa": {
+			"term": "Stochastic Weight Averaging",
+			"abbr": "SWA",
+			"definition": "Equal arithmetic averaging of weights collected late in training under higher learning rates.",
+			"why": "Compared and combined with Lookahead in Appendix D.3."
+		},
+		"polyak": {
+			"term": "Polyak-Ruppert averaging",
+			"abbr": null,
+			"definition": "Tail averaging of SGD iterates (ASGD in language modeling) to reduce variance.",
+			"why": null
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": null,
+			"definition": "Exponential of average negative log-likelihood per token; lower means better next-token prediction.",
+			"why": "Metric for Penn Treebank."
+		},
+		"bleu": {
+			"term": "BLEU",
+			"abbr": "Bilingual Evaluation Understudy",
+			"definition": "Translation score from 0 to 100 based on n-gram overlap with human references; higher is better.",
+			"why": "Metric for WMT-14."
 		}
 	},
 	"symbols": {
 		"phi": {
-			"name": "Slow weights",
-			"tex": "\\phi_t",
-			"meaning": "The slow copy after t outer rounds.",
-			"shape": "vector",
-			"analogy": "The patient leader."
+			"name": "phi: slow weights",
+			"tex": "\\phi",
+			"meaning": "Slow parameter vector updated every k steps and returned at the end of training.",
+			"shape": "vector in R^d",
+			"analogy": "The steady expedition leader stepping forward only after watching the scout."
 		},
-		"th": {
-			"name": "Fast weights",
-			"tex": "\\theta_{t,k}",
-			"meaning": "Fast weights after k inner steps in round t.",
-			"shape": "vector",
-			"analogy": "The scout who ran ahead."
+		"theta": {
+			"name": "theta: fast weights",
+			"tex": "\\theta",
+			"meaning": "Fast parameter vector updated k times per outer round by the inner optimizer.",
+			"shape": "vector in R^d",
+			"analogy": "The agile scout sent ahead for k steps."
 		},
-		"a": {
-			"name": "Slow step size",
+		"alpha": {
+			"name": "alpha: slow weights step size",
 			"tex": "\\alpha",
-			"meaning": "Fraction of the way the slow weights move towards the fast ones. Typically 0.5.",
-			"shape": "scalar, 0 to 1",
-			"analogy": "How far the leader follows."
+			"meaning": "Interpolation weight in (0, 1] pulling slow weights toward the k-th fast iterate.",
+			"shape": "scalar in (0, 1]",
+			"analogy": "How much of the scout's trip the leader adopts."
+		},
+		"alphastar": {
+			"name": "alpha*: optimal quadratic step size",
+			"tex": "\\alpha^*",
+			"meaning": "Exact step size minimizing a quadratic loss along the line from theta_{t,0} to theta_{t,k}.",
+			"shape": "scalar",
+			"analogy": "The lowest point on the chord connecting start and finish."
 		},
 		"k": {
-			"name": "Sync period",
+			"name": "k: synchronization period",
 			"tex": "k",
-			"meaning": "Number of fast steps before each slow update.",
-			"shape": "integer",
-			"analogy": "Length of the scouting trip."
+			"meaning": "Number of inner steps between slow-weight synchronizations.",
+			"shape": "positive integer",
+			"analogy": "Length of each scouting excursion."
 		},
 		"A": {
-			"name": "Inner optimizer",
+			"name": "A: inner optimizer",
 			"tex": "A",
-			"meaning": "The update rule of the inner optimizer.",
-			"shape": "function",
-			"analogy": "The scout's way of walking."
+			"meaning": "Any standard optimizer operator returning one step update.",
+			"shape": "operator returning vector in R^d",
+			"analogy": "The scout's stepping rule."
+		},
+		"L": {
+			"name": "L: objective function",
+			"tex": "L",
+			"meaning": "Minibatch training loss.",
+			"shape": "scalar function",
+			"analogy": "The elevation map."
 		},
 		"d": {
-			"name": "Minibatch",
+			"name": "d: minibatch",
 			"tex": "d",
-			"meaning": "The data sampled for one step.",
+			"meaning": "Minibatch sampled from dataset distribution D.",
 			"shape": "set of examples",
-			"analogy": "The terrain sample."
+			"analogy": "A small terrain sample."
+		},
+		"thetastar": {
+			"name": "theta*: optimal parameters",
+			"tex": "\\theta^*",
+			"meaning": "Exact minimizer A^{-1} b of the quadratic objective.",
+			"shape": "vector in R^d",
+			"analogy": "Bottom of the valley."
+		},
+		"Amat": {
+			"name": "A (quadratic): curvature matrix",
+			"tex": "A",
+			"meaning": "Positive-definite Hessian matrix of the quadratic loss model.",
+			"shape": "matrix, d × d",
+			"analogy": "Steepness of the valley walls."
+		},
+		"Ahat": {
+			"name": "A_hat: empirical Fisher",
+			"tex": "\\hat{A}",
+			"meaning": "Diagonal empirical Fisher matrix approximating curvature.",
+			"shape": "matrix, d × d (diagonal)",
+			"analogy": "A cheap local slope gauge."
+		},
+		"x": {
+			"name": "x: parameter point",
+			"tex": "\\mathbf{x}",
+			"meaning": "Parameter vector in the noisy quadratic model.",
+			"shape": "vector in R^d",
+			"analogy": "A standing point on the jittering bowl."
+		},
+		"c": {
+			"name": "c: noisy bowl center",
+			"tex": "\\mathbf{c}",
+			"meaning": "Random minimum sampled from N(x*, Sigma) at each step.",
+			"shape": "random vector in R^d",
+			"analogy": "The target wobbling slightly on each minibatch."
+		},
+		"Sigma": {
+			"name": "Sigma: noise covariance",
+			"tex": "\\Sigma",
+			"meaning": "Diagonal covariance matrix with entries sigma_i^2.",
+			"shape": "matrix, d × d (diagonal)",
+			"analogy": "Spread of the target wobble per axis."
+		},
+		"gamma": {
+			"name": "gamma: inner SGD learning rate",
+			"tex": "\\gamma",
+			"meaning": "Inner SGD step size satisfying 0 < gamma < 2/L.",
+			"shape": "scalar",
+			"analogy": "Size of each inner step."
+		},
+		"VSGD": {
+			"name": "V_SGD*: SGD steady-state variance",
+			"tex": "V_{\\mathrm{SGD}}^*",
+			"meaning": "Asymptotic iterate variance of plain SGD on the noisy quadratic.",
+			"shape": "matrix, d × d (diagonal)",
+			"analogy": "Size of plain SGD's long-run jitter cloud."
+		},
+		"VLA": {
+			"name": "V_LA*: Lookahead variance",
+			"tex": "V_{\\mathrm{LA}}^*",
+			"meaning": "Asymptotic slow-weight variance of Lookahead on the noisy quadratic.",
+			"shape": "matrix, d × d (diagonal)",
+			"analogy": "Lookahead's smaller jitter cloud."
+		},
+		"Lmat": {
+			"name": "L (block): interpolation matrix",
+			"tex": "L",
+			"meaning": "Block matrix computing alpha*theta_{t-1,k} + (1−alpha)*theta_{t-1,0}.",
+			"shape": "block matrix, (k+1)d × (k+1)d",
+			"analogy": "The final sync pull matrix."
+		},
+		"Bmat": {
+			"name": "B: momentum step matrix",
+			"tex": "B",
+			"meaning": "Block matrix advancing one inner classical-momentum step.",
+			"shape": "block matrix, (k+1)d × (k+1)d",
+			"analogy": "One inner momentum tick."
+		},
+		"Tmat": {
+			"name": "T: transition matrix",
+			"tex": "T",
+			"meaning": "Block matrix taking the first inner step while keeping momentum across syncs.",
+			"shape": "block matrix, (k+1)d × (k+1)d",
+			"analogy": "The handoff across the sync boundary."
 		}
 	},
 	"equations": {
-		"fast": {
+		"fastupdate": {
 			"number": 1,
-			"caption": "Fast steps",
-			"tex": "\\htmlClass{s-th}{\\theta_{t,i}}=\\htmlClass{s-th}{\\theta_{t,i-1}}+\\htmlClass{s-A}{A}(L,\\theta_{t,i-1},\\htmlClass{s-d}{d})\\quad\\text{for } i=1,\\dots,\\htmlClass{s-k}{k}",
-			"plain": "Run the inner optimizer for k ordinary steps from the slow weights.",
-			"symbols": ["th", "A", "d", "k"],
-			"inPaper": "Each round starts the fast weights at the current slow weights and lets the inner optimizer wander for k steps. Any optimizer can play this role, which is why Lookahead is a wrapper rather than a new optimizer."
+			"caption": "Inner-loop fast weights update",
+			"tex": "\\htmlClass{s-theta}{\\theta}_{t,i} = \\htmlClass{s-theta}{\\theta}_{t,i-1} + \\htmlClass{s-A}{A}(\\htmlClass{s-L}{L}, \\htmlClass{s-theta}{\\theta}_{t,i-1}, \\htmlClass{s-d}{d}), \\qquad i = 1, \\dots, \\htmlClass{s-k}{k}",
+			"plain": "Starting from the slow weights, step the fast weights forward k times using any inner optimizer.",
+			"symbols": ["theta", "A", "L", "d", "k"],
+			"inPaper": "Algorithm 1 in Section 2 runs this inner loop k times after setting theta_{t,0} = phi_{t-1}. Any optimizer A fits here."
 		},
-		"slow": {
+		"slowupdate": {
 			"number": 2,
-			"caption": "Slow update",
-			"tex": "\\htmlClass{s-phi}{\\phi_{t+1}}=\\htmlClass{s-phi}{\\phi_t}+\\htmlClass{s-a}{\\alpha}\\left(\\htmlClass{s-th}{\\theta_{t,k}}-\\htmlClass{s-phi}{\\phi_t}\\right)",
-			"plain": "Move the slow weights a fraction of the way towards where the fast weights ended.",
-			"symbols": ["phi", "a", "th", "k"],
-			"inPaper": "The slow weights average out the jitter of the fast ones and can step back when the fast weights overshoot. The paper argues this reduces variance and makes the method robust to the inner learning rate."
+			"caption": "Outer-loop slow weights synchronization",
+			"tex": "\\htmlClass{s-phi}{\\phi}_t = \\htmlClass{s-phi}{\\phi}_{t-1} + \\htmlClass{s-alpha}{\\alpha}\\big(\\htmlClass{s-theta}{\\theta}_{t,\\htmlClass{s-k}{k}} - \\htmlClass{s-phi}{\\phi}_{t-1}\\big)",
+			"plain": "Move the slow weights a fraction alpha of the way toward the k-th fast weights.",
+			"symbols": ["phi", "alpha", "theta", "k"],
+			"inPaper": "The core Lookahead update in Algorithm 1 (Exercise 1: lookahead_sync). Values alpha < 1 damp oscillations and lower variance."
+		},
+		"ema": {
+			"number": 3,
+			"caption": "Slow weights as an exponential moving average",
+			"tex": "\\htmlClass{s-phi}{\\phi}_t = \\htmlClass{s-alpha}{\\alpha}\\sum_{j=0}^{t-1}(1 - \\htmlClass{s-alpha}{\\alpha})^j \\htmlClass{s-theta}{\\theta}_{t-j,\\htmlClass{s-k}{k}} + (1 - \\htmlClass{s-alpha}{\\alpha})^t \\htmlClass{s-phi}{\\phi}_0",
+			"plain": "Unrolling Equation (2) shows slow weights form an exponentially decaying average of past k-step fast endpoints.",
+			"symbols": ["phi", "alpha", "theta", "k"],
+			"inPaper": "Section 2 notes this EMA structure holds regardless of the inner optimizer (Exercise 3: slow_trajectory)."
+		},
+		"optalpha": {
+			"number": 4,
+			"caption": "Exact optimal slow step size on a quadratic",
+			"tex": "\\htmlClass{s-alphastar}{\\alpha^*} = \\arg\\min_{\\htmlClass{s-alpha}{\\alpha}} \\htmlClass{s-L}{L}\\big(\\htmlClass{s-theta}{\\theta}_{t,0} + \\htmlClass{s-alpha}{\\alpha}(\\htmlClass{s-theta}{\\theta}_{t,\\htmlClass{s-k}{k}} - \\htmlClass{s-theta}{\\theta}_{t,0})\\big) = \\frac{(\\htmlClass{s-theta}{\\theta}_{t,0} - \\htmlClass{s-thetastar}{\\theta^*})^{\\top}\\htmlClass{s-Amat}{A}(\\htmlClass{s-theta}{\\theta}_{t,0} - \\htmlClass{s-theta}{\\theta}_{t,\\htmlClass{s-k}{k}})}{(\\htmlClass{s-theta}{\\theta}_{t,0} - \\htmlClass{s-theta}{\\theta}_{t,\\htmlClass{s-k}{k}})^{\\top}\\htmlClass{s-Amat}{A}(\\htmlClass{s-theta}{\\theta}_{t,0} - \\htmlClass{s-theta}{\\theta}_{t,\\htmlClass{s-k}{k}})}",
+			"plain": "On a quadratic with Hessian A and optimum theta*, alpha* minimizes loss along the line between start and finish.",
+			"symbols": ["alphastar", "alpha", "L", "theta", "k", "thetastar", "Amat"],
+			"inPaper": "Proposition 1 in Section 2.1 (proved in Appendix B.2), showing why alpha near 0.5 cancels overshoot across steep axes."
+		},
+		"adapalpha": {
+			"number": 5,
+			"caption": "Adaptive slow step size with empirical Fisher",
+			"tex": "\\hat{\\alpha}^* = \\mathrm{clip}\\!\\left(\\frac{\\big(\\htmlClass{s-theta}{\\theta}_{t,0} - (\\htmlClass{s-theta}{\\theta}_{t,\\htmlClass{s-k}{k}} - \\htmlClass{s-Ahat}{\\hat{A}}^{-1}\\hat{\\nabla}\\htmlClass{s-L}{L}(\\htmlClass{s-theta}{\\theta}_{t,\\htmlClass{s-k}{k}}))\\big)^{\\top}\\htmlClass{s-Ahat}{\\hat{A}}(\\htmlClass{s-theta}{\\theta}_{t,0} - \\htmlClass{s-theta}{\\theta}_{t,\\htmlClass{s-k}{k}})}{(\\htmlClass{s-theta}{\\theta}_{t,0} - \\htmlClass{s-theta}{\\theta}_{t,\\htmlClass{s-k}{k}})^{\\top}\\htmlClass{s-Ahat}{\\hat{A}}(\\htmlClass{s-theta}{\\theta}_{t,0} - \\htmlClass{s-theta}{\\theta}_{t,\\htmlClass{s-k}{k}})},\\ \\alpha_{\\text{low}},\\ 1\\right)",
+			"plain": "Approximate A with a diagonal empirical Fisher, estimate theta* with one Newton-style step, and clip to [alpha_low, 1].",
+			"symbols": ["theta", "k", "Ahat", "L"],
+			"inPaper": "Tested in Section 2.1 against fixed alpha on CIFAR-10 Adam; fixed alpha works comparably and avoids Fisher storage for SGD."
+		},
+		"noisyquad": {
+			"number": 6,
+			"caption": "Noisy quadratic loss model",
+			"tex": "\\hat{\\mathcal{L}}(\\htmlClass{s-x}{\\mathbf{x}}) = \\frac{1}{2}(\\htmlClass{s-x}{\\mathbf{x}} - \\htmlClass{s-c}{\\mathbf{c}})^{\\top}\\htmlClass{s-Amat}{A}(\\htmlClass{s-x}{\\mathbf{x}} - \\htmlClass{s-c}{\\mathbf{c}}), \\qquad \\htmlClass{s-c}{\\mathbf{c}} \\sim \\mathcal{N}(\\mathbf{x}^*, \\htmlClass{s-Sigma}{\\Sigma})",
+			"plain": "At each step, the quadratic minimum c is sampled around x* with diagonal covariance Sigma.",
+			"symbols": ["x", "c", "Amat", "Sigma"],
+			"inPaper": "Equation (4) in Section 3.1 models stochastic gradient noise with diagonal A and Sigma and x* = 0."
+		},
+		"exploss": {
+			"number": 7,
+			"caption": "Expected loss decomposition",
+			"tex": "\\mathcal{L}(\\htmlClass{s-theta}{\\theta}^{(t)}) = \\mathbb{E}[\\hat{\\mathcal{L}}(\\htmlClass{s-theta}{\\theta}^{(t)})] = \\frac{1}{2}\\sum_i a_i\\Big(\\mathbb{E}[\\htmlClass{s-theta}{\\theta}_i^{(t)}]^2 + \\mathbb{V}[\\htmlClass{s-theta}{\\theta}_i^{(t)}] + \\sigma_i^2\\Big)",
+			"plain": "Expected loss splits per coordinate into squared mean bias, iterate variance, and noise floor.",
+			"symbols": ["theta"],
+			"inPaper": "Equation (5) in Section 3.1 connects variance reduction directly to lower steady-state loss."
+		},
+		"varfixed": {
+			"number": 8,
+			"caption": "Steady-state variance of SGD vs Lookahead",
+			"tex": "\\begin{aligned}\\htmlClass{s-VSGD}{V_{\\mathrm{SGD}}^*} &= \\frac{\\htmlClass{s-gamma}{\\gamma}^2 \\htmlClass{s-Amat}{A}^2 \\htmlClass{s-Sigma}{\\Sigma}}{I - (I - \\htmlClass{s-gamma}{\\gamma}\\htmlClass{s-Amat}{A})^2}\\\\ \\htmlClass{s-VLA}{V_{\\mathrm{LA}}^*} &= \\frac{\\htmlClass{s-alpha}{\\alpha}^2\\big(I - (I - \\htmlClass{s-gamma}{\\gamma}\\htmlClass{s-Amat}{A})^{2\\htmlClass{s-k}{k}}\\big)}{\\htmlClass{s-alpha}{\\alpha}^2\\big(I - (I - \\htmlClass{s-gamma}{\\gamma}\\htmlClass{s-Amat}{A})^{2\\htmlClass{s-k}{k}}\\big) + 2\\htmlClass{s-alpha}{\\alpha}(1 - \\htmlClass{s-alpha}{\\alpha})\\big(I - (I - \\htmlClass{s-gamma}{\\gamma}\\htmlClass{s-Amat}{A})^{\\htmlClass{s-k}{k}}\\big)}\\,\\htmlClass{s-VSGD}{V_{\\mathrm{SGD}}^*}\\end{aligned}",
+			"plain": "At equal learning rate gamma, Lookahead multiplies SGD's steady-state variance by a factor strictly less than 1 for all alpha in (0, 1).",
+			"symbols": ["VSGD", "VLA", "gamma", "Amat", "Sigma", "alpha", "k"],
+			"inPaper": "Proposition 2 in Section 3.1 (proved in Appendix A); alpha = 1 recovers SGD, while smaller alpha lowers variance."
+		},
+		"ladyn": {
+			"number": 9,
+			"caption": "Slow-weight mean and variance recursions",
+			"tex": "\\begin{aligned}\\mathbb{E}[\\htmlClass{s-phi}{\\phi}_{t+1}] &= \\big[1 - \\htmlClass{s-alpha}{\\alpha} + \\htmlClass{s-alpha}{\\alpha}(I - \\htmlClass{s-gamma}{\\gamma}\\htmlClass{s-Amat}{A})^{\\htmlClass{s-k}{k}}\\big]\\mathbb{E}[\\htmlClass{s-phi}{\\phi}_t]\\\\ \\mathbb{V}[\\htmlClass{s-phi}{\\phi}_{t+1}] &= \\big[1 - \\htmlClass{s-alpha}{\\alpha} + \\htmlClass{s-alpha}{\\alpha}(I - \\htmlClass{s-gamma}{\\gamma}\\htmlClass{s-Amat}{A})^{\\htmlClass{s-k}{k}}\\big]^2 \\mathbb{V}[\\htmlClass{s-phi}{\\phi}_t] + \\htmlClass{s-alpha}{\\alpha}^2\\sum_{i=0}^{\\htmlClass{s-k}{k}-1}(I - \\htmlClass{s-gamma}{\\gamma}\\htmlClass{s-Amat}{A})^{2i}\\htmlClass{s-gamma}{\\gamma}^2\\htmlClass{s-Amat}{A}^2\\htmlClass{s-Sigma}{\\Sigma}\\end{aligned}",
+			"plain": "Across k inner SGD steps, Lookahead contracts the mean slightly slower than raw SGD while injecting alpha^2 times the inner variance.",
+			"symbols": ["phi", "alpha", "gamma", "Amat", "k", "Sigma"],
+			"inPaper": "Lemma 1 in Appendix A accounts for covariance between phi_t and theta_{t,k}; unrolling gives Figures 3, 11, and 12."
+		},
+		"lds": {
+			"number": 10,
+			"caption": "Linear dynamical system for Lookahead with momentum",
+			"tex": "\\begin{bmatrix}\\htmlClass{s-theta}{\\theta}_{t,0}\\\\ \\htmlClass{s-theta}{\\theta}_{t-1,\\htmlClass{s-k}{k}}\\\\ \\vdots\\\\ \\htmlClass{s-theta}{\\theta}_{t-1,1}\\end{bmatrix} = \\htmlClass{s-Lmat}{L}\\htmlClass{s-Bmat}{B}^{\\htmlClass{s-k}{k}-1}\\htmlClass{s-Tmat}{T}\\begin{bmatrix}\\htmlClass{s-theta}{\\theta}_{t-1,0}\\\\ \\htmlClass{s-theta}{\\theta}_{t-2,\\htmlClass{s-k}{k}}\\\\ \\vdots\\\\ \\htmlClass{s-theta}{\\theta}_{t-2,1}\\end{bmatrix}",
+			"plain": "Stacking k + 1 consecutive iterates turns one Lookahead round around classical momentum into a single matrix multiply.",
+			"symbols": ["theta", "k", "Lmat", "Bmat", "Tmat"],
+			"inPaper": "Appendix B.1 builds L, B, and T so the k-th root of the spectral radius gives the per-step contraction rate rho in Figure 4."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"Optimizers such as {{sgd}} and Adam are sensitive to learning rate and to batch noise, so they need careful tuning."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Instead of inventing another gradient scaling or momentum formula, Lookahead wraps any optimizer and periodically pulls a slow weight copy partway toward k fast inner steps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Most deep networks train with variants of {{sgd|SGD}}, typically improved either by adaptive learning rates (AdaGrad, {{adam|Adam}}) or acceleration (heavy-ball and Nesterov {{momentum|momentum}}). Zhang, Lucas, Hinton, and Ba propose Lookahead, an orthogonal method that iteratively updates two parameter sets."
+				},
+				{
+					"type": "p",
+					"text": "Lookahead chooses its outer direction by looking ahead at the sequence of {{fastweights|fast weights}} generated by an {{inneropt|inner optimizer}}. The abstract advances three main claims:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Orthogonal wrapper: Lookahead pairs with any inner optimizer rather than replacing adaptive or momentum rules.",
+						"Higher stability and lower {{variance}}: periodic slow updates stabilize training and cut inner-optimizer variance with negligible extra compute and memory.",
+						"Strong empirical gains with default settings: Lookahead improves SGD and Adam on ImageNet, CIFAR-10/100, neural machine translation, and Penn Treebank."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Let an agile inner optimizer take $k$ bold steps ahead, then move a steady slow copy part of the way there to cancel noise and overshoot."
+				}
+			]
 		},
 		{
-			"id": "idea",
-			"title": "Fast and slow weights",
-			"paragraphs": [
-				"Lookahead keeps two sets of parameters. The {{fast|fast weights}} are updated by an {{inner|inner optimizer}} and the {{slow|slow weights}} only every k steps."
-			],
-			"equation": "fast",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: why tuning SGD and Adam is fragile",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Adaptive and momentum optimizers converge faster than plain SGD, but they demand careful hyperparameter tuning. Lookahead softens that sensitivity.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "First-order {{sgd|SGD}} variants remain standard even in large-scale distributed training, outcompeting complex second-order methods. Adaptive methods (AdaGrad, {{adam|Adam}}) and accelerated methods (Polyak heavy-ball, Nesterov {{momentum}}) accumulate past gradients for speed, yet often require costly hyperparameter tuning."
+				},
+				{
+					"type": "p",
+					"text": "Lookahead is orthogonal to both families: it runs any inner optimizer $k$ times on the {{fastweights|fast weights}}, then updates the {{slowweights|slow weights}} once toward the final fast iterate. The authors show this reduces {{variance}} and lessens sensitivity to suboptimal hyperparameters."
+				},
+				{
+					"type": "p",
+					"text": "Across CIFAR-10/100, ImageNet (ResNet-50 and ResNet-152), Penn Treebank LSTMs, and WMT 2014 English-to-German Transformers, Lookahead speeds convergence and often improves generalization while remaining robust to $k$, $\\alpha$, and the inner optimizer."
+				}
+			]
 		},
 		{
-			"id": "sync",
-			"title": "Synchronisation",
-			"paragraphs": [
-				"After k steps the slow weights move a fraction alpha towards the fast ones, and the fast weights restart there. The slow weights behave like a moving average along the trajectory, much like an {{ema|exponential moving average}}.",
-				"Their path has lower {{variance}} and survives bad inner steps."
-			],
-			"equation": "slow",
-			"callout": null
+			"id": "method",
+			"title": "Method: the Lookahead algorithm",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Each outer round copies slow weights to fast weights, runs k inner steps with any optimizer, and interpolates slow weights a fraction alpha toward the result.",
+			"blocks": [
+				{
+					"type": "figure",
+					"caption": "Figure 1: Lookahead trajectory on ResNet-32 CIFAR-100 (left) and Algorithm 1 (right)",
+					"text": "Left: ResNet-32 test accuracy contours at epoch 100 on CIFAR-100, projected onto the plane of the first, middle, and last fast weights (k = 10). Blue dashed fast weights loop around a basin while purple solid slow weights cut cleanly toward higher test accuracy beyond SGD's reach after 20 updates. Right: Algorithm 1 resets theta_{t,0} = phi_{t-1}, runs k inner updates with optimizer A, and sets phi_t = phi_{t-1} + alpha*(theta_{t,k} - phi_{t-1})."
+				},
+				{
+					"type": "p",
+					"text": "Lookahead maintains {{slowweights|slow weights}} $\\phi$ and {{fastweights|fast weights}} $\\theta$. Every outer round $t$ begins by syncing $\\theta_{t,0} \\leftarrow \\phi_{t-1}$, then applies {{inneropt|inner optimizer}} $A$ for $k$ minibatch steps:"
+				},
+				{
+					"type": "eq",
+					"id": "fastupdate"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Index typo in Section 2 of the paper: its inline fast-weight equation writes $\\theta_{t,i+1} = \\theta_{t,i} + A(L, \\theta_{t,i-1}, d)$ with $i-1$ inside $A$. Algorithm 1 in Figure 1 gives the true rule in Equation (1): evaluate $A$ at $\\theta_{t,i-1}$ to get $\\theta_{t,i}$."
+				},
+				{
+					"type": "p",
+					"text": "After $k$ inner steps, slow weights step a fraction $\\alpha \\in (0, 1]$ toward $\\theta_{t,k}$, and fast weights reset to $\\phi_t$:"
+				},
+				{
+					"type": "eq",
+					"id": "slowupdate"
+				},
+				{
+					"type": "example",
+					"title": "One outer round by hand (k = 3, alpha = 0.5)",
+					"steps": [
+						"Minimize $L(w) = 0.5 w^2$ with noisy gradients $g(w) = w + \\epsilon_i$, $\\phi_0 = 4.0$, $\\gamma = 0.4$, and $\\epsilon = (+1.5, -1.5, +1.0)$.",
+						"Step 1: $\\theta_{1,1} = 4.0 - 0.4(4.0 + 1.5) = 1.80$. Step 2: $\\theta_{1,2} = 1.80 - 0.4(1.80 - 1.5) = 1.68$.",
+						"Step 3: $\\theta_{1,3} = 1.68 - 0.4(1.68 + 1.0) = 0.608$.",
+						"Sync (Exercise 1): $\\phi_1 = 4.0 + 0.5(0.608 - 4.0) = 2.304$."
+					]
+				},
+				{
+					"type": "p",
+					"text": "In 1-indexed training loops (Exercise 2), synchronization occurs whenever $t \\bmod k = 0$. Lookahead tolerates larger inner learning rates because fast weights advance along low-curvature directions while slow interpolation damps oscillations along high-curvature directions."
+				},
+				{
+					"type": "example",
+					"title": "Sync step schedule (Exercise 2)",
+					"steps": [
+						"For $T = 7$ steps and $k = 3$: multiples of 3 in $\\{1, \\dots, 7\\}$ are steps $3$ and $6$.",
+						"For $T = 15$ and $k = 5$: syncs occur at steps $5, 10, 15$."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Unrolling Equation (2) shows that slow weights form an {{ema|exponential moving average (EMA)}} of the final fast iterates $\\theta_{j,k}$, regardless of the inner optimizer:"
+				},
+				{
+					"type": "eq",
+					"id": "ema"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Indexing shift in Section 2: the paper switches from 1-indexed $\\phi_t$ in Algorithm 1 to $\\phi_{t+1} = \\phi_t + \\alpha(\\theta_{t,k}-\\phi_t)$ and prints $(1-\\alpha)^{t-1}\\theta_{0,k} + (1-\\alpha)^t\\phi_0$ instead of $(1-\\alpha)^t\\theta_{0,k} + (1-\\alpha)^{t+1}\\phi_0$. Equation (3) keeps Algorithm 1's 1-indexed convention."
+				},
+				{
+					"type": "example",
+					"title": "Slow-weight EMA trajectory (Exercise 3)",
+					"steps": [
+						"Constant target: $\\phi_0 = 0.0, \\alpha = 0.5$, endpoints $[1.0, 1.0, 1.0]$ give $\\phi_1 = 0.50$, $\\phi_2 = 0.75$, $\\phi_3 = 0.875$.",
+						"Oscillating endpoints $[2.0, 0.0, 2.0]$ give $\\phi_1 = 1.0$, $\\phi_2 = 0.50$, $\\phi_3 = 1.25$, staying far calmer than the raw $0.0\\leftrightarrow 2.0$ jumps."
+					]
+				},
+				{
+					"type": "p",
+					"text": "At each sync, inner optimizer buffers (like momentum) can be maintained, interpolated, or reset (compared in Appendix D.1; maintained in most experiments). Amortized over $k$ steps, compute is $\\mathcal{O}(\\frac{k+1}{k})$ times the inner optimizer with just one extra parameter copy."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"The authors test on CIFAR and ImageNet, language modelling and machine translation, with SGD and Adam as inner optimizers, and see faster convergence and less tuning.",
-				"The cost is one extra copy of the weights and negligible compute."
-			],
-			"equation": null,
-			"callout": null
+			"id": "adaptive-alpha",
+			"title": "Selecting the slow weights step size",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "A quadratic model gives a closed-form optimal alpha*, which can be estimated with an empirical Fisher matrix, though fixed alpha works just as well in practice.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For a quadratic $L(x) = \\frac{1}{2} x^{\\top} A x - b^{\\top} x$ with minimum $\\theta^* = A^{-1} b$, Proposition 1 derives the exact step size $\\alpha^*$ minimizing loss along the chord from $\\theta_{t,0}$ to $\\theta_{t,k}$:"
+				},
+				{
+					"type": "eq",
+					"id": "optalpha"
+				},
+				{
+					"type": "example",
+					"title": "Exact alpha* when fast weights overshoot a steep wall",
+					"steps": [
+						"Let $L(w_1, w_2) = \\frac{1}{2}(10 w_1^2 + w_2^2)$ with $\\theta^* = (0,0)$, $\\theta_{t,0} = (1, 1)$ (loss $5.50$), and $\\theta_{t,k} = (-1, 0.5)$ (loss $5.125$).",
+						"Equation (4) gives $\\alpha^* = \\frac{10(1)(2) + 1(1)(0.5)}{10(4) + 1(0.25)} = \\frac{20.5}{40.25} \\approx 0.5093$.",
+						"At $\\phi_t^* \\approx (-0.0186, 0.7453)$, loss drops nearly $20\\times$ to $0.2795$ (fixed $\\alpha = 0.5$ gives $(0, 0.75)$ with loss $0.2813$)."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Since the true {{hessian|Hessian}} $A$ and $\\theta^*$ are unknown in deep networks, the authors substitute a diagonal {{empfisher|empirical Fisher}} $\\hat{A}$ (as in Adam), approximate $\\theta^* \\approx \\theta_{t,k} - \\hat{A}^{-1}\\hat{\\nabla}L(\\theta_{t,k})$, and clip to $[\\alpha_{\\text{low}}, 1]$:"
+				},
+				{
+					"type": "eq",
+					"id": "adapalpha"
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: CIFAR-10 ResNet-18 training loss with fixed vs adaptive alpha",
+					"text": "Two CIFAR-10 training-loss plots at Adam learning rates 0.001 (left) and 0.003 (right). Both fixed and clipped adaptive Lookahead beat plain Adam and follow nearly identical curves."
+				},
+				{
+					"type": "p",
+					"text": "Because fixed $\\alpha$ achieves similar speedup, often generalizes slightly better, and avoids storing an empirical Fisher matrix when wrapping SGD, all remaining experiments fix $\\alpha$."
+				}
+			]
+		},
+		{
+			"id": "convergence-analysis",
+			"title": "Convergence analysis: overview",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Section 3 studies two quadratic proxies—one stochastic and one deterministic with momentum—to isolate why Lookahead lowers variance and tames oscillations.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To explain Lookahead's gains rigorously, Section 3 analyzes two complementary quadratic settings:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Stochastic noise (Section 3.1): on the {{noisyquad|noisy quadratic model}}, Lookahead with inner SGD reaches strictly lower steady-state {{variance}} than SGD at the same learning rate.",
+						"Curvature oscillations (Section 3.2): on a noise-free quadratic with classical {{momentum}}, Lookahead accelerates in the {{underdamped|under-damped}} oscillatory regime."
+					]
+				}
+			]
+		},
+		{
+			"id": "noisy-quadratic",
+			"title": "Noisy quadratic analysis",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "Under Gaussian target noise modeling minibatches, Lookahead converges to a strictly smaller steady-state variance than SGD at equal learning rate, and reaches matched final loss faster.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Following Schaul et al. (2013) and Wu et al. (2018), each step draws a noisy quadratic center $\\mathbf{c}$ around $\\mathbf{x}^* = \\mathbf{0}$:"
+				},
+				{
+					"type": "eq",
+					"id": "noisyquad"
+				},
+				{
+					"type": "p",
+					"text": "Both $A$ and $\\Sigma$ are assumed diagonal with entries $a_i$ and $\\sigma_i^2$. Diagonalizing $A$ is lossless by rotation invariance, while co-diagonalizing $\\Sigma$ is a standard simplifying assumption. Taking expectations over $\\mathbf{c}$ splits the expected loss into squared mean, {{variance}}, and noise floor:"
+				},
+				{
+					"type": "eq",
+					"id": "exploss"
+				},
+				{
+					"type": "p",
+					"text": "Proposition 2 gives the steady-state variance fixed points of SGD and Lookahead wrapping SGD for $0 < \\gamma < 2/L$ ($L = \\max_i a_i$):"
+				},
+				{
+					"type": "eq",
+					"id": "varfixed"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Paper typo alert: Proposition 2 (and the final equation of Appendix A) prints $\\Sigma^2$ instead of $\\Sigma$. Since $\\Sigma$ is already the covariance matrix with diagonal entries $\\sigma_i^2$ (as used in Equation 6 and the intermediate steps of Appendix A), the power should be $1$, as written in Equation (8)."
+				},
+				{
+					"type": "p",
+					"text": "When $0 < \\gamma < 2/L$, every $|1 - \\gamma a_i| < 1$, so $(1 - \\gamma a_i)^k < 1$ regardless of whether $k$ is even or odd. Hence $2\\alpha(1-\\alpha)(I - (I - \\gamma A)^k) > 0$ for all $\\alpha \\in (0, 1)$, making Lookahead's prefactor strictly smaller than $1$ and proving $V_{\\mathrm{LA}}^* < V_{\\mathrm{SGD}}^*$."
+				},
+				{
+					"type": "example",
+					"title": "Steady-state variance reduction (a = 1, sigma^2 = 1, gamma = 0.5, k = 5)",
+					"steps": [
+						"Plain SGD: $V_{\\mathrm{SGD}}^* = \\frac{0.5^2}{1 - 0.5^2} = \\frac{1}{3} \\approx 0.3333$, giving steady-state expected loss $0.5(0.3333 + 1) = 0.6667$.",
+						"Lookahead ($\\alpha = 0.5$): $0.5^5 = 0.03125$, $0.5^{10} \\approx 0.000977$, so the prefactor is $\\frac{0.25(1 - 0.000977)}{0.25(1 - 0.000977) + 0.5(1 - 0.03125)} \\approx 0.3402$.",
+						"Variance drops nearly $3\\times$ to $V_{\\mathrm{LA}}^* \\approx 0.1134$, lowering steady-state loss to $0.5567$. Setting $\\alpha = 0.2$ gives $0.0381$; $\\alpha = 0.8$ gives $0.2245$; $\\alpha = 1.0$ recovers $0.3333$."
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3: Expected optimization progress on the noisy quadratic (k = 5)",
+					"text": "Excess loss after 1000 updates (vertical axis) versus steady-state final loss (horizontal axis) across learning rates, overlaying 100 Lookahead curves for alpha in (0, 1] against SGD. Across a wide band of alpha, Lookahead sits below SGD at equal final risk."
+				},
+				{
+					"type": "p",
+					"text": "Because SGD can also shrink variance by lowering $\\gamma$, Figure 3 compares both methods at matched steady-state loss after $1000$ updates: Lookahead still converges noticeably faster across a broad range of $\\alpha$."
+				}
+			]
+		},
+		{
+			"id": "deterministic-quadratic",
+			"title": "Deterministic quadratic convergence",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Wrapping classical momentum on a noise-free quadratic slows convergence slightly in the over-damped regime, but speeds it up substantially in the under-damped oscillatory regime.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Removing noise, Section 3.2 analyzes Lookahead wrapping Polyak heavy-ball {{momentum}} on a diagonal quadratic. Appendix B represents one outer round as a linear dynamical system whose eigenvalues determine the worst-case {{contraction|contraction rate}} $\\rho$ satisfying $\\|\\theta_t - \\theta^*\\| \\le \\rho^t \\|\\theta_0 - \\theta^*\\|$."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 4: Contraction speed (1 − rho) of classical momentum vs Lookahead (k = 20, alpha = 0.5)",
+					"text": "Convergence speed 1 − rho versus condition number under fixed momentum beta and optimal learning rate. Classical momentum leads slightly on the left (over-damped, monotone approach), whereas Lookahead stays substantially faster on the right (under-damped, oscillatory regime)."
+				},
+				{
+					"type": "p",
+					"text": "In the {{overdamped|over-damped regime}}, momentum decays monotonically, so pulling back toward stale weights trims progress slightly. In the {{underdamped|under-damped regime}}, iterates oscillate across the minimum, and Lookahead's interpolation skips between opposite phases to speed convergence."
+				},
+				{
+					"type": "example",
+					"title": "Numeric check from Equation (10): under-damped vs over-damped (a = 1, k = 20, alpha = 0.5)",
+					"steps": [
+						"These single-point numbers are computed directly from the paper's Appendix B matrix (Figure 4 plots the curve without printing a table).",
+						"Under-damped ($\\eta = 0.5, \\beta = 0.9$): classical momentum has $\\rho_{\\mathrm{CM}} = \\sqrt{0.9} \\approx 0.9487$ (speed $0.0513$), while Lookahead achieves $\\rho_{\\mathrm{LA}} \\approx 0.9313$ (speed $0.0687$, $34\\%$ faster).",
+						"Over-damped ($\\eta = 0.1, \\beta = 0.2$): classical momentum gives $\\rho_{\\mathrm{CM}} \\approx 0.8702$ (speed $0.1298$), while Lookahead slows to $\\rho_{\\mathrm{LA}} \\approx 0.9690$ (speed $0.0310$)."
+					]
+				}
+			]
+		},
+		{
+			"id": "related-work",
+			"title": "Related work: averaging, Reptile, Katyusha, and extrapolation",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Lookahead relates to SWA, Reptile, Katyusha, and Anderson acceleration, but differs in online feedback, single-task focus, no SVRG overhead, and constant extra memory.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Unlike {{polyak|Polyak-Ruppert averaging}} and {{swa|SWA}}, which average checkpoints near the end of training solely for evaluation, Lookahead feeds its slow EMA back into the fast weights every $k$ steps to speed up training itself."
+				},
+				{
+					"type": "p",
+					"text": "Its outer update resembles Reptile (Nichol et al., 2018), except Reptile samples different tasks per outer loop to meta-learn an initialization whereas Lookahead optimizes a single task. Unlike Katyusha (SVRG gradients pulled back every step) and Anderson acceleration (storing all $k$ iterates), Lookahead pulls back once per $k$ steps with $1$ extra copy."
+				},
+				{
+					"type": "table",
+					"caption": "Comparison with related averaging and acceleration methods",
+					"head": [
+						"Method",
+						"Averaging frequency",
+						"Feeds back into training?",
+						"Extra memory",
+						"Main difference"
+					],
+					"rows": [
+						[
+							"Lookahead",
+							"Every k steps from start",
+							"Yes",
+							"1 copy",
+							"Online EMA of first and last fast weights"
+						],
+						[
+							"SWA / Polyak",
+							"Tail of training",
+							"No",
+							"1 copy",
+							"Arithmetic tail average; needs start epoch"
+						],
+						[
+							"Reptile",
+							"Every k steps across tasks",
+							"Yes",
+							"1 copy",
+							"Multi-task meta-learning initialization"
+						],
+						[
+							"Katyusha",
+							"Every inner step",
+							"Yes",
+							"1 snapshot + full grad",
+							"Uses SVRG variance-reduced gradients"
+						],
+						[
+							"Anderson / RNA",
+							"Every k steps",
+							"Yes",
+							"k copies",
+							"Linearly combines all k inner iterates"
+						]
+					]
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments: benchmark suite and fair budget",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Experiments span CIFAR, ImageNet, Penn Treebank, and WMT-14 with equal training data across optimizers and schedules tuned for the inner baselines.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 5 evaluates Lookahead on CIFAR-10/100, ImageNet, Penn Treebank, and WMT 2014 English-to-German, matching total training data across all optimizers. Even when wrapped around learning-rate schedules tuned for the baseline inner optimizer, Lookahead consistently speeds up convergence."
+				}
+			]
+		},
+		{
+			"id": "cifar",
+			"title": "CIFAR-10 and CIFAR-100 classification",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "On ResNet-18, Lookahead wrapped around SGD drops training loss faster than SGD, Polyak averaging, and AdamW while achieving the top validation accuracy with minimal seed variance.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "CIFAR-10 and CIFAR-100 consist of $50{,}000$ training and $10{,}000$ test $32 \\times 32$ color images over 10 and 100 classes. ResNet-18 models train for 200 epochs (3 seeds, batch size 128), decaying learning rate by $5\\times$ at epochs 60, 120, and 160; here SGD means momentum $0.9$, Adam means {{adamw|AdamW}}, and Lookahead and {{polyak|Polyak}} wrap SGD."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 5 (with Table 1): CIFAR-100 training loss and CIFAR-10/100 validation accuracy",
+					"text": "Left: ResNet-18 training loss over 200 epochs on CIFAR-100 with 1-standard-deviation error bars across 3 seeds. Lookahead descends fastest throughout training. Right: Table 1 reports final validation accuracies."
+				},
+				{
+					"type": "table",
+					"caption": "Table 1 (inside Figure 5): CIFAR ResNet-18 final validation accuracy (%)",
+					"head": ["Optimizer", "CIFAR-10", "CIFAR-100"],
+					"rows": [
+						["SGD", "95.23 ± 0.19", "78.24 ± 0.18"],
+						["Polyak", "95.26 ± 0.04", "77.99 ± 0.42"],
+						["Adam", "94.84 ± 0.16", "76.88 ± 0.39"],
+						["Lookahead", "95.27 ± 0.06", "78.34 ± 0.05"]
+					]
+				}
+			]
+		},
+		{
+			"id": "imagenet",
+			"title": "ImageNet classification (ResNet-50 and ResNet-152)",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "With k = 5 and alpha = 0.5 wrapped around PyTorch SGD, Lookahead supports an aggressive decay schedule reaching 75.49% top-1 on ResNet-50 and 77.96% on ResNet-152 in 60 epochs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "On 1000-class ImageNet ($1.28$M train, $50{,}000$ val), baseline PyTorch SGD uses LR $0.1$, momentum $0.9$, and $10\\times$ decays at epochs 30 and 60 over 90 epochs. Wrapping Lookahead ($k = 5, \\alpha = 0.5$) speeds early loss drop, enabling an aggressive decay at epochs 30, 48, and 58."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 6 (with Table 2): ImageNet ResNet-50 training loss and single-crop validation accuracy",
+					"text": "Left: ResNet-50 training loss comparing SGD and Lookahead on standard and aggressive (*) decay schedules. Right: Table 2 lists single-crop top-1 and top-5 accuracies under aggressive decay."
+				},
+				{
+					"type": "table",
+					"caption": "Table 2 (inside Figure 6): ResNet-50 aggressive-schedule validation accuracy (%)",
+					"head": ["Metric", "Lookahead", "SGD"],
+					"rows": [
+						["Epoch 50 - Top 1", "75.13", "74.43"],
+						["Epoch 50 - Top 5", "92.22", "92.15"],
+						["Epoch 60 - Top 1", "75.49", "75.15"],
+						["Epoch 60 - Top 5", "92.53", "92.56"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "With the same aggressive schedule on ResNet-152, Lookahead reaches $77\\%$ top-1 accuracy in 49 epochs and $77.96\\%$ in 60 epochs—requiring just one line of code on 4 P100 GPUs rather than 1,024-GPU second-order setups."
+				}
+			]
+		},
+		{
+			"id": "language-modeling",
+			"title": "Language modeling on Penn Treebank",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "Lookahead improves both SGD and Adam on a 3-layer Penn Treebank LSTM, with LA(Adam) beating Adam and ASGD across train, validation, and test perplexity.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Following Merity et al. (2017) without fine-tuning, 3-layer LSTMs train for 750 epochs on Penn Treebank after grid-searching baseline SGD (no momentum) and Adam, then wrapping the best baselines with Lookahead."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 7: Training curves on Penn Treebank LSTM (left) and WMT-14 Transformer (right)",
+					"text": "Left (7a): Penn Treebank training perplexity over 750 epochs; LA(Adam) converges fastest and lowest. Right (7b): WMT-14 Transformer training loss over 50k steps; Lookahead outperforms Adam and AdaFactor early and remains stable even without warmup."
+				},
+				{
+					"type": "table",
+					"caption": "Table 3: Penn Treebank LSTM perplexity (lower is better)",
+					"head": ["Optimizer", "Train", "Val.", "Test"],
+					"rows": [
+						["SGD", "43.62", "66.0", "63.90"],
+						["LA(SGD)", "35.02", "65.10", "63.04"],
+						["Adam", "33.54", "61.64", "59.33"],
+						["LA(Adam)", "31.92", "60.28", "57.72"],
+						["Polyak (ASGD)", "–", "61.18", "58.79"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "LA(Adam) achieves the best {{perplexity}} across all splits ($31.92$ train, $60.28$ val, $57.72$ test), beating both plain Adam and {{polyak|ASGD}} ($58.79$ test)."
+				}
+			]
+		},
+		{
+			"id": "nmt",
+			"title": "Neural machine translation on WMT-14",
+			"ref": "§5.4",
+			"depth": 2,
+			"simple": "On a Transformer Base model for WMT-14 English-to-German, Lookahead accelerates early training, edges out Adam and AdaFactor at 50k steps, and tolerates varied learning rates.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "On WMT 2014 English-to-German, a Transformer Base model trains on a single TPU node comparing Adam, AdaFactor, Lookahead(Adam), and Lookahead without warmup, denoted LA(Adam-)."
+				},
+				{
+					"type": "table",
+					"caption": "Table 4: Transformer Base on WMT-14 EN-DE at 50k steps (BLEU, higher is better)",
+					"head": ["Optimizer", "Newstest13", "Newstest14"],
+					"rows": [
+						["Adam", "24.6", "24.6"],
+						["LA(Adam)", "24.68", "24.70"],
+						["LA(Adam-)", "24.3", "24.4"],
+						["AdaFactor", "24.17", "24.51"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Lookahead speeds early convergence (Figure 7b), reaches $24.70$ {{bleu|BLEU}} on Newstest14 at 50k steps, still achieves $24.4$ without warmup, and converges reliably across learning rates $\\{0.02, 0.04, 0.06\\}$ (reaching roughly $27$ BLEU at 250k steps per Appendix C.4)."
+				}
+			]
+		},
+		{
+			"id": "empirical-analysis",
+			"title": "Empirical analysis: robustness and inner-loop behaviour",
+			"ref": "§5.5",
+			"depth": 2,
+			"simple": "Sweeps on CIFAR show Lookahead is robust to inner learning rate, momentum, k, and alpha, while per-batch evaluations show slow syncs restoring accuracy degraded during the inner loop.",
+			"blocks": [
+				{
+					"type": "figure",
+					"caption": "Figure 8: CIFAR-10 training loss across inner learning rates (left) and momentums (right)",
+					"text": "Fixing k = 5 and alpha = 0.5, Lookahead around SGD consistently beats SGD across varied learning rates and momentum values, tolerating larger inner step sizes."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 9 (with Table 5): CIFAR-100 training loss and test accuracy across k and alpha",
+					"text": "Left: CIFAR-100 training loss curves for k in {5, 10} and alpha in {0.5, 0.8} all fall below SGD. Right: Table 5 lists final validation accuracies."
+				},
+				{
+					"type": "table",
+					"caption": "Table 5 (inside Figure 9): CIFAR-100 accuracy (%) across k and alpha (SGD = 77.72%)",
+					"head": ["k", "alpha = 0.5", "alpha = 0.8"],
+					"rows": [
+						["5", "78.24 ± 0.02", "78.27 ± 0.04"],
+						["10", "78.19 ± 0.22", "77.94 ± 0.22"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "All four $(k, \\alpha)$ settings outperform the $77.72\\%$ SGD baseline, confirming insensitivity to Lookahead's own hyperparameters."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 10: Per-batch test accuracy over 60 fast weight updates during epoch 65",
+					"text": "Test accuracy recorded after every minibatch update at epoch 65. Fast-weight updates repeatedly dip due to inner-loop variance, and each slow-weight sync snaps accuracy back onto a smooth rising trajectory."
+				},
+				{
+					"type": "p",
+					"text": "Figure 10 gives direct empirical confirmation of Section 3.1: inner-loop fast steps raise variance and degrade task accuracy, while each slow-weight interpolation recovers the lower-variance outer trajectory."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "Lookahead wraps any standard optimizer to lower variance, stabilize training, and boost convergence across major deep learning benchmarks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "By looking ahead at $k$ {{fastweights|fast-weight}} updates and interpolating {{slowweights|slow weights}} once per round, Lookahead reduces variance and consistently improves convergence across image classification, language modeling, and machine translation."
+				}
+			]
+		},
+		{
+			"id": "app-noisy-quadratic",
+			"title": "Appendix A: noisy quadratic proofs and finite-horizon simulations",
+			"ref": "Appendix A",
+			"depth": 1,
+			"simple": "Appendix A derives Lookahead's exact mean and variance recursions, proves Proposition 2, and compares finite-horizon progress against SGD.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "From Wu et al. (2018), plain SGD on the diagonal noisy quadratic evolves via $\\mathbb{E}[\\mathbf{x}^{(t+1)}] = (I - \\gamma A)\\mathbb{E}[\\mathbf{x}^{(t)}]$ and $\\mathbb{V}[\\mathbf{x}^{(t+1)}] = (I - \\gamma A)^2\\mathbb{V}[\\mathbf{x}^{(t)}] + \\gamma^2 A^2 \\Sigma$. Using $\\mathrm{cov}(\\phi_t, \\theta_{t,k}) = (I - \\gamma A)^k \\mathbb{V}[\\phi_t]$, Lemma 1 derives Lookahead's slow-weight trajectory:"
+				},
+				{
+					"type": "eq",
+					"id": "ladyn"
+				},
+				{
+					"type": "p",
+					"text": "For $0 < \\gamma < 2/L$, Banach's fixed-point theorem guarantees unique fixed points; solving $\\mathbb{V}[\\phi_{t+1}] = \\mathbb{V}[\\phi_t]$ with $\\sum_{i=0}^{k-1} r^{2i} = (1 - r^{2k})/(1 - r^2)$ proves Proposition 2 (Equation 8)."
+				},
+				{
+					"type": "example",
+					"title": "Early-step trade-off in Lemma 1 (short-horizon bias)",
+					"steps": [
+						"Take $a = 1, \\sigma^2 = 1, \\gamma = 0.5, k = 5, \\alpha = 0.4$ starting from $\\mathbb{E}[\\phi_0] = 2.0, \\mathbb{V}[\\phi_0] = 0$.",
+						"After 5 SGD steps: $\\mathbb{E}[x^{(5)}] = 0.0625$, $\\mathbb{V}[x^{(5)}] \\approx 0.3330$, loss $\\approx 0.6685$.",
+						"After 1 Lookahead round: $\\mathbb{E}[\\phi_1] = 1.225$, $\\mathbb{V}[\\phi_1] \\approx 0.0533$, loss $\\approx 1.2770$.",
+						"SGD reduces the mean faster over very short horizons ({{shorthorizon|short-horizon bias}}), whereas Lookahead dominates once variance governs the error."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Simulating worst-case eigenvalues from Li and Feng (2005) with $\\Sigma = A^{-1}$ and $k = 5$ produces Figures 3, 11, and 12."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 11 (a and b): Fixed alpha = 0.4 at T = 1000 (left) and 10-update early horizon (right)",
+					"text": "Left (a): fixed alpha = 0.4 beats SGD across all matched steady-state losses at T = 1000. Right (b): after only 10 steps, very small alpha lags SGD due to slower mean contraction, while moderate-to-large alpha still wins."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 12: Optimal expected loss across every finite time horizon",
+					"text": "Grid search over 100 log-spaced learning rates in [1e-4, 1e-1] for SGD and both learning rate and 50 log-spaced alpha values in [1e-4, 1] for Lookahead (k = 5). Lookahead's best constant hyperparameters dominate SGD at every tested horizon."
+				}
+			]
+		},
+		{
+			"id": "app-deterministic-quadratic",
+			"title": "Appendix B: dynamical system and optimal step size proof",
+			"ref": "Appendix B",
+			"depth": 1,
+			"simple": "Appendix B expresses Lookahead with classical momentum as a (k+1)-block matrix system and proves Proposition 1 for alpha*.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "On a noise-free quadratic $f(x) = \\frac{1}{2} x^{\\top} A x$ with classical momentum step size $\\eta$ and coefficient $\\beta$, stacking $k + 1$ fast iterates writes one outer round as:"
+				},
+				{
+					"type": "eq",
+					"id": "lds"
+				},
+				{
+					"type": "p",
+					"text": "Matrix $T$ applies the first inner step while preserving cross-round momentum, $B$ applies $k - 1$ inner momentum steps, and $L$ computes $\\alpha\\theta_{t-1,k} + (1 - \\alpha)\\theta_{t-1,0}$. Taking the $k$-th root of the largest eigenvalue magnitude of $L B^{k-1} T$ gives the per-step contraction rate $\\rho$ in Figure 4."
+				},
+				{
+					"type": "p",
+					"text": "Appendix B.2 proves Proposition 1 by differentiating $L(\\theta_{t,0} + \\alpha(\\theta_{t,k} - \\theta_{t,0}))$ with respect to $\\alpha$ and substituting $b = A\\theta^*$ to obtain Equation (4)."
+				}
+			]
+		},
+		{
+			"id": "app-experimental-setup",
+			"title": "Appendix C: experimental details and hyperparameter grids",
+			"ref": "Appendix C",
+			"depth": 1,
+			"simple": "Appendix C documents data augmentation, hardware, and exact hyperparameter sweeps for all four benchmark suites.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "CIFAR runs average 3 seeds using 4-pixel zero padding, random $32 \\times 32$ crops, $50\\%$ horizontal flips, and channel normalization on the wider-channel ResNet-18 codebase of DeVries & Taylor (2017), evaluating training loss on slow weights without gradient updates."
+				},
+				{
+					"type": "table",
+					"caption": "Appendix C experimental configurations and hyperparameter grids",
+					"head": ["Task", "Setup & hardware", "Baseline grid & winner", "Lookahead settings"],
+					"rows": [
+						[
+							"CIFAR-10 / 100",
+							"ResNet-18, 200 epochs, batch 128",
+							"SGD: LR 0.05, wd 0.001; AdamW: LR 3e-4, wd 1; Polyak: LR 0.3",
+							"Inner SGD LR 0.1; swept k in {5,10}, alpha in {0.2,0.5,0.8}; best k=5, alpha=0.8"
+						],
+						[
+							"ImageNet",
+							"ResNet-50/152, 4x P100, batch 256, wd 1e-4",
+							"SGD (mom 0.9): swept {0.01..0.3}, best LR 0.1",
+							"Inner SGD LR 0.1, k=5, alpha=0.5; aggressive decay 30/48/58"
+						],
+						[
+							"Penn Treebank",
+							"3-layer 1150-unit LSTM, emb 400, batch 80, clip 0.25",
+							"SGD LR {50..0.1}; Adam LR {0.1..1e-4}; halve on 15-epoch plateau",
+							"Swept k in {5,10,20}, alpha in {0.2,0.5,0.8}; k=5/10, alpha=0.5/0.8 best"
+						],
+						[
+							"WMT-14 EN-DE",
+							"Transformer Base, 1 TPU (8 workers × 2048)",
+							"Default Vaswani Adam and AdaFactor",
+							"alpha=0.5, k in {5,10}, LR in {0.02,0.04,0.06}; best LR 0.04, k=10"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The Penn Treebank LSTM applies dropouts of $0.3$ (hidden), $0.65$ (input embedding), $0.1$ (embedding weights), weight-drop $0.5$, L2 activation scaling $2.0$, temporal activation regularization $1.0$, and weight decay $1.2 \\times 10^{-6}$."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Inconsistency between Appendix C.1 and Appendix D.1: Section 2 and Appendix D.1 state that main experiments maintain inner state and only compare resetting momentum in D.1, whereas Appendix C.1 says the main CIFAR results report the reset-momentum version (and Table 1's $95.27 \\pm 0.06$ differs slightly from Table 6's $95.15 \\pm 0.08$)."
+				}
+			]
+		},
+		{
+			"id": "app-additional-experiments",
+			"title": "Appendix D: inner state, validation curves, and SWA comparison",
+			"ref": "Appendix D",
+			"depth": 1,
+			"simple": "Appendix D tests momentum state handling, confirms validation accuracy tracks training-loss speedups, and shows Lookahead complements SWA.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Appendix D.1 compares maintaining, interpolating, and resetting the inner momentum buffer on CIFAR-10 ResNet-18; all three improve convergence over SGD."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 13: CIFAR-10 training loss for Maintain, Interpolate, and Reset momentum",
+					"text": "Training loss curves on CIFAR-10 comparing the three momentum-handling strategies; Maintain and Interpolate slightly lead Reset, and all three outpace SGD."
+				},
+				{
+					"type": "table",
+					"caption": "Table 6: CIFAR-10 validation accuracy (%) by momentum state rule",
+					"head": ["Inner momentum rule", "CIFAR-10 accuracy"],
+					"rows": [
+						["Maintain", "95.15 ± 0.08"],
+						["Interpolate", "95.16 ± 0.13"],
+						["Reset", "94.91 ± 0.05"]
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 14: Validation accuracy curves on CIFAR-10 (left) and ImageNet (right)",
+					"text": "Validation accuracy over epochs on CIFAR-10 and ImageNet, showing Lookahead stays above SGD throughout training."
+				},
+				{
+					"type": "p",
+					"text": "Appendix D.3 contrasts Lookahead with {{swa|SWA}}. On PreResNet-110 CIFAR-100, SWA requires choosing when tail averaging begins (epoch 10 beats epoch 1), whereas Lookahead runs from initialization with an EMA. On Wide ResNet-28-10, wrapping SGD with Lookahead inside SWA (started at epoch 161) improves both training and the SWA-averaged model."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 15: PreResNet-110 CIFAR-100 test accuracy for SWA vs Lookahead (k = 10, alpha = 0.8)",
+					"text": "Under SWA's learning-rate schedule, SWA starting at epoch 10 beats starting at epoch 1 and leads mid-training, while Lookahead runs from epoch 0 and reaches higher final accuracy."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 16: Combining Lookahead with SWA on Wide ResNet-28-10 CIFAR-100",
+					"text": "Running test accuracy (left) and SWA-averaged accuracy after epoch 161 (right); Lookahead(SGD) improves both curves over plain SGD."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one complete Lookahead training loop, step by step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Walk through the complete Lookahead loop from initialization to slow-weight return, mapping each step directly to the three implementation exercises.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A complete Lookahead run over $T$ minibatch steps with period $k$ and step size $\\alpha$ follows six steps:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Initialize slow weights $\\phi_0$, copy $\\theta \\leftarrow \\phi_0$, and pick inner optimizer $A$, period $k \\in \\{5, 10\\}$, and $\\alpha \\in \\{0.5, 0.8\\}$.",
+						"On each step $t = 1, \\dots, T$, sample minibatch $d$ and update fast weights using Equation (1): $\\theta \\leftarrow \\theta + A(L, \\theta, d)$.",
+						"Check the sync schedule (Exercise 2): if $t \\bmod k \\ne 0$, keep $\\phi$ unchanged and continue.",
+						"Whenever $t \\bmod k = 0$, update slow weights via Equation (2) (Exercise 1): $\\phi \\leftarrow \\phi + \\alpha(\\theta - \\phi)$, then reset $\\theta \\leftarrow \\phi$.",
+						"Across syncs, the slow trajectory forms an EMA of fast endpoints (Equation 3, Exercise 3), lowering variance (Equation 8) and damping momentum oscillations (Equation 10).",
+						"Return the slow weights $\\phi$, paying only one extra parameter copy in memory and $\\mathcal{O}((k+1)/k)$ compute."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Exercises 1, 2, and 3 implement steps 4, 3, and 5 directly: lookahead_sync runs one interpolation, sync_steps finds multiples of k, and slow_trajectory chains the EMA across rounds."
+				}
+			]
 		}
 	]
 }

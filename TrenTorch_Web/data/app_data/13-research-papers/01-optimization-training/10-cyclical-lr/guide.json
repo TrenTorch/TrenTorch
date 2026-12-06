@@ -1,183 +1,1186 @@
 {
-	"readMinutes": 14,
+	"readMinutes": 32,
 	"level": "Beginner",
-	"summary": "Instead of only lowering the learning rate, let it rise and fall between two bounds on a triangular schedule, and find those bounds with a quick test.",
-	"problem": "Picking a single learning rate and a decay schedule takes many tuning runs.",
-	"idea": "Cycle the rate linearly between a minimum and maximum, and read the bounds off a range test.",
-	"result": "Similar or better accuracy in fewer iterations on CIFAR and ImageNet.",
+	"summary": "Instead of lowering the learning rate steadily, cycle it between two bounds found with a short range test to match or beat tuned baselines in fewer iterations.",
+	"problem": "Training deep networks with SGD depends heavily on the learning rate, and finding the best value and decay schedule requires many costly tuning runs.",
+	"idea": "Oscillate the learning rate linearly between minimum and maximum bounds (triangular, triangular2, or exp_range) estimated from a few-epoch LR range test.",
+	"result": "Matches or improves accuracy with zero extra compute: hits 81.4% on CIFAR-10 in 25,000 steps instead of 70,000 (82.2% with exp_range), lifts ResNets and DenseNets, and improves AlexNet (58.4%) and GoogLeNet (64.4%) on ImageNet.",
 	"prerequisites": [
 		{
 			"id": "sgd",
-			"title": "Gradient descent & SGD",
-			"revision": "Parameters move a small step against the gradient of the loss. SGD estimates that gradient from a small random batch of data."
+			"title": "Stochastic gradient descent (SGD)",
+			"revision": "Neural networks learn by stepping parameters opposite the loss gradient, estimated on one random minibatch at a time.",
+			"context": "Cyclical learning rates modify only the scalar step size multiplying the gradient in each SGD update.",
+			"sectionId": "introduction"
 		},
 		{
 			"id": "lr",
-			"title": "Learning rate",
-			"revision": "A number that scales how far each update moves the parameters. Too big diverges, too small crawls."
+			"title": "Learning rate sensitivity",
+			"revision": "The learning rate scales how far weights move per step: too small crawls, while too large overshoots and diverges.",
+			"context": "Seeing why neither extreme works throughout training motivates sweeping across a band of intermediate rates.",
+			"sectionId": "introduction"
 		},
 		{
-			"id": "plateau",
-			"title": "Saddle points & plateaus",
-			"revision": "Flat regions of the loss slow training. A larger step can cross them faster."
+			"id": "saddle",
+			"title": "Saddle points and loss plateaus",
+			"revision": "In high dimensions, flat regions are typically saddle points (curving up in some directions and down in others) where tiny gradients stall training.",
+			"context": "Smith uses saddle-point geometry to explain why temporarily raising the learning rate helps training overall.",
+			"sectionId": "clr-policies"
 		},
 		{
-			"id": "schedule",
-			"title": "Learning rate schedule",
-			"revision": "A rule that changes the rate over time, most often by lowering it."
+			"id": "epoch-iter",
+			"title": "Iterations, minibatches, and epochs",
+			"revision": "One iteration updates weights on one minibatch; one epoch completes a full pass over the dataset (dataset size divided by batch size iterations).",
+			"context": "The paper sets the half-cycle step size to between 2 and 10 epochs in iterations.",
+			"sectionId": "cycle-length"
+		},
+		{
+			"id": "adaptive",
+			"title": "Adaptive optimizers (AdaGrad, RMSProp, Adam)",
+			"revision": "Adaptive methods track per-weight gradient statistics to scale each parameter's step size automatically, adding memory and compute cost.",
+			"context": "Smith contrasts CLR's zero-cost global schedule with adaptive optimizers and tests combining them.",
+			"sectionId": "related-work"
 		}
 	],
 	"glossary": {
 		"sgd": {
 			"term": "SGD",
 			"abbr": "Stochastic Gradient Descent",
-			"definition": "Training by nudging parameters a little after each small batch of data, against the gradient.",
-			"why": null
+			"definition": "Updating network weights after each minibatch by stepping against the estimated loss gradient.",
+			"why": "Every schedule in the paper scales the step size inside SGD or its variants."
 		},
-		"lrg": {
+		"lr": {
 			"term": "Learning rate",
-			"abbr": null,
-			"definition": "A number that scales how far each update moves the parameters.",
-			"why": null
+			"abbr": "LR",
+			"definition": "Scalar multiplier controlling how far weights move along the negative gradient on each update.",
+			"why": "The single most important hyperparameter in deep network training."
 		},
-		"iter": {
+		"clr": {
+			"term": "Cyclical learning rates",
+			"abbr": "CLR",
+			"definition": "Letting the global learning rate rise and fall periodically between lower and upper bounds instead of decaying monotonically.",
+			"why": "Eliminates manual learning-rate grid searches."
+		},
+		"iteration": {
 			"term": "Iteration",
 			"abbr": null,
-			"definition": "One parameter update, made after one minibatch.",
+			"definition": "One parameter update computed from one minibatch.",
+			"why": "CLR schedules compute the rate directly from the iteration counter."
+		},
+		"epoch": {
+			"term": "Epoch",
+			"abbr": null,
+			"definition": "One complete pass over the training dataset, equal to dataset size divided by batch size iterations.",
+			"why": "Cycle lengths and range tests are measured in epochs."
+		},
+		"minibatch": {
+			"term": "Minibatch",
+			"abbr": null,
+			"definition": "A small subset of training examples processed together in one forward and backward pass.",
 			"why": null
 		},
 		"cycle": {
 			"term": "Cycle",
 			"abbr": null,
-			"definition": "One full rise and fall of the learning rate, from the lower bound to the upper bound and back.",
-			"why": null
+			"definition": "One full rise-and-fall period from the lower bound to the upper bound and back.",
+			"why": "Accuracy peaks at the end of each cycle when the rate returns to its minimum."
 		},
 		"stepsize": {
-			"term": "Step size (half cycle)",
+			"term": "Step size (half-cycle)",
 			"abbr": null,
-			"definition": "The number of iterations in half a cycle, one rise or one fall.",
-			"why": "Often set to 2 to 10 epochs."
-		},
-		"rangetest": {
-			"term": "LR range test",
-			"abbr": null,
-			"definition": "A short run in which the learning rate rises steadily while you watch accuracy, to find good lower and upper bounds.",
-			"why": null
+			"definition": "Number of iterations in half a cycle—one climb or one descent (written s in formulas, stepsize in code).",
+			"why": "Recommended to be 2 to 10 epochs."
 		},
 		"saddle": {
 			"term": "Saddle point",
 			"abbr": null,
-			"definition": "A flat point of the loss that is a minimum in some directions and a maximum in others, where training can stall.",
+			"definition": "A flat region where the gradient is near zero, curving upward in some directions and downward in others.",
+			"why": "Higher rates inside a cycle help weights cross flat saddle plateaus faster."
+		},
+		"plateau": {
+			"term": "Plateau",
+			"abbr": null,
+			"definition": "A flat region of the loss or accuracy curve where progress stalls.",
 			"why": null
+		},
+		"rangetest": {
+			"term": "LR range test",
+			"abbr": null,
+			"definition": "A short run of a few epochs where the learning rate increases steadily while watching accuracy or loss to choose bounds.",
+			"why": "Replaces trial-and-error hyperparameter sweeps."
+		},
+		"triangular": {
+			"term": "Triangular policy",
+			"abbr": null,
+			"definition": "The baseline CLR schedule, varying the learning rate linearly up and down between fixed minimum and maximum bounds.",
+			"why": "Matched parabolic and sinusoidal windows while being simplest to code."
+		},
+		"triangular2": {
+			"term": "Triangular2 policy",
+			"abbr": null,
+			"definition": "Same as triangular except the amplitude between bounds is cut in half after every full cycle.",
+			"why": "Lets early cycles explore boldly and later cycles fine-tune."
+		},
+		"exprange": {
+			"term": "Exp_range policy",
+			"abbr": null,
+			"definition": "A CLR schedule whose boundaries both shrink exponentially by γ^t at every iteration.",
+			"why": "Achieved the highest CIFAR-10 accuracy (82.2%) among Caffe policies."
+		},
+		"adaptive": {
+			"term": "Adaptive learning rates",
+			"abbr": null,
+			"definition": "Methods like AdaGrad, RMSProp, AdaDelta, and Adam that compute per-weight step sizes from past gradients.",
+			"why": "A heavier alternative to CLR that can also be paired with CLR."
+		},
+		"hessian": {
+			"term": "Hessian",
+			"abbr": null,
+			"definition": "Matrix of second-order partial derivatives of the loss, measuring curvature.",
+			"why": null
+		},
+		"nesterov": {
+			"term": "Nesterov momentum",
+			"abbr": null,
+			"definition": "A momentum SGD variant that evaluates the gradient at a lookahead point along the velocity vector.",
+			"why": "Paired with CLR on CIFAR-10 to match 70,000-step accuracy in 25,000 steps."
+		},
+		"adam": {
+			"term": "Adam",
+			"abbr": "Adaptive Moment Estimation",
+			"definition": "An optimizer combining momentum with RMSProp-style per-parameter gradient scaling.",
+			"why": null
+		},
+		"rmsprop": {
+			"term": "RMSProp",
+			"abbr": "Root Mean Square Propagation",
+			"definition": "An adaptive optimizer dividing each weight's rate by a running RMS average of recent gradients.",
+			"why": null
+		},
+		"adagrad": {
+			"term": "AdaGrad",
+			"abbr": "Adaptive Gradient",
+			"definition": "An adaptive optimizer scaling down each parameter's rate by the root of its cumulative squared gradients.",
+			"why": null
+		},
+		"adadelta": {
+			"term": "AdaDelta",
+			"abbr": null,
+			"definition": "An AdaGrad extension using a sliding window of squared gradients and Hessian unit matching.",
+			"why": null
+		},
+		"batchnorm": {
+			"term": "Batch normalization",
+			"abbr": "BN",
+			"definition": "A layer normalizing activations across each minibatch to stabilize deep training.",
+			"why": "CLR gave an 11.4% jump on a sigmoid+BN CIFAR-10 model and improved BN-based ResNets."
+		},
+		"sigmoid": {
+			"term": "Sigmoid",
+			"abbr": null,
+			"definition": "An S-shaped activation mapping inputs into (0, 1).",
+			"why": null
+		},
+		"resnet": {
+			"term": "ResNet",
+			"abbr": "Residual Network",
+			"definition": "A deep CNN using identity skip connections that add a block's input to its output.",
+			"why": null
+		},
+		"stochdepth": {
+			"term": "Stochastic Depth",
+			"abbr": "SD",
+			"definition": "A ResNet variant that randomly drops entire residual blocks during training.",
+			"why": null
+		},
+		"densenet": {
+			"term": "DenseNet",
+			"abbr": "Densely Connected Network",
+			"definition": "An architecture where each layer receives concatenated feature maps from all earlier layers in its block.",
+			"why": "Reached 94.9% on CIFAR-10 and 75.9% on CIFAR-100 with CLR."
+		},
+		"cifar": {
+			"term": "CIFAR-10 / CIFAR-100",
+			"abbr": null,
+			"definition": "Standard 32×32 color image benchmarks with 50,000 training and 10,000 test images across 10 or 100 classes.",
+			"why": null
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": "ILSVRC",
+			"definition": "A large-scale dataset with 1,281,167 labeled training images across 1,000 classes.",
+			"why": null
+		},
+		"caffe": {
+			"term": "Caffe",
+			"abbr": null,
+			"definition": "A C++ deep learning framework from Berkeley Vision used for Smith's core CLR experiments.",
+			"why": "Appendix A gives the C++ Caffe solver patch."
+		},
+		"torch7": {
+			"term": "Torch 7",
+			"abbr": null,
+			"definition": "A Lua-based deep learning framework used for the ResNet, Stochastic Depth, and DenseNet experiments.",
+			"why": null
+		},
+		"sgdr": {
+			"term": "SGDR",
+			"abbr": "Stochastic Gradient Descent with Warm Restarts",
+			"definition": "A cosine schedule that periodically restarts the learning rate to a higher value.",
+			"why": "Noted as the closest related method to CLR."
 		}
 	},
 	"symbols": {
-		"it": {
-			"name": "Iteration",
-			"tex": "\\text{it}",
-			"meaning": "Number of updates done so far.",
-			"shape": "integer",
-			"analogy": "The clock."
+		"theta": {
+			"name": "θ: model parameters",
+			"tex": "\\theta",
+			"meaning": "All trainable weights and biases of the neural network.",
+			"shape": "vector (all parameters)",
+			"analogy": "The dials adjusted after every minibatch."
 		},
-		"ss": {
-			"name": "Step size",
-			"tex": "s",
-			"meaning": "Iterations in half a cycle.",
-			"shape": "integer",
-			"analogy": "Half the period."
+		"t": {
+			"name": "t: iteration counter",
+			"tex": "t",
+			"meaning": "Current minibatch update index, starting at 0.",
+			"shape": "scalar (non-negative integer)",
+			"analogy": "The tick count on the training clock."
 		},
-		"c": {
-			"name": "Cycle index",
-			"tex": "c",
-			"meaning": "Which cycle you are in, starting from 1.",
-			"shape": "integer",
-			"analogy": "The lap count."
-		},
-		"x": {
-			"name": "Position in cycle",
-			"tex": "x",
-			"meaning": "Distance from the cycle's peak, 1 at the ends and 0 at the peak.",
-			"shape": "scalar, 0 to 1",
-			"analogy": "How far from the top."
-		},
-		"lo": {
-			"name": "Base rate",
-			"tex": "\\eta_{\\min}",
-			"meaning": "Lower bound of the learning rate.",
+		"L": {
+			"name": "L: loss function",
+			"tex": "L",
+			"meaning": "Scalar objective measuring prediction error on the minibatch.",
 			"shape": "scalar",
-			"analogy": "The valley."
-		},
-		"hi": {
-			"name": "Max rate",
-			"tex": "\\eta_{\\max}",
-			"meaning": "Upper bound of the learning rate.",
-			"shape": "scalar",
-			"analogy": "The peak."
+			"analogy": "The altitude on the error terrain."
 		},
 		"eta": {
-			"name": "Learning rate",
-			"tex": "\\eta",
-			"meaning": "Rate used at this iteration.",
+			"name": "η_t: learning rate at iteration t",
+			"tex": "\\eta_t",
+			"meaning": "Global step size applied at iteration t (written ε_t in Smith's SGD equation).",
 			"shape": "scalar",
-			"analogy": "The current stride."
+			"analogy": "How big a stride the optimizer takes right now."
+		},
+		"etamin": {
+			"name": "η_min: minimum (base) learning rate",
+			"tex": "\\eta_{\\min}",
+			"meaning": "Lower boundary of the cycle band (base_lr in Caffe, opt.LR in Torch 7).",
+			"shape": "scalar",
+			"analogy": "The valley floor of every cycle."
+		},
+		"etamax": {
+			"name": "η_max: maximum learning rate",
+			"tex": "\\eta_{\\max}",
+			"meaning": "Upper boundary of the cycle band (max_lr in the paper).",
+			"shape": "scalar",
+			"analogy": "The peak of the first cycle."
+		},
+		"s": {
+			"name": "s: step size (half-cycle length)",
+			"tex": "s",
+			"meaning": "Iterations in half a cycle—either one climb or one descent (stepsize in the paper).",
+			"shape": "scalar (positive integer)",
+			"analogy": "How many steps it takes to climb from valley to peak."
+		},
+		"c": {
+			"name": "c: 1-indexed cycle number",
+			"tex": "c",
+			"meaning": "Which full rise-and-fall cycle iteration t belongs to, starting at 1.",
+			"shape": "scalar (positive integer)",
+			"analogy": "Your current lap number."
+		},
+		"x": {
+			"name": "x: normalized distance from cycle peak",
+			"tex": "x",
+			"meaning": "Relative position inside the half-cycle: 1 at either valley boundary and 0 at the peak.",
+			"shape": "scalar, 0 to 1",
+			"analogy": "How far you are from the top of the current hill."
+		},
+		"gamma": {
+			"name": "γ: exponential factor",
+			"tex": "\\gamma",
+			"meaning": "Multiplicative base raised to iteration t: below 1 for exp_range decay, above 1 for geometric range tests.",
+			"shape": "scalar",
+			"analogy": "The per-step compound multiplier."
+		},
+		"Ndata": {
+			"name": "N_data: training dataset size",
+			"tex": "N_{\\text{data}}",
+			"meaning": "Total number of labeled training examples.",
+			"shape": "scalar (integer)",
+			"analogy": "Total flashcards in the deck."
+		},
+		"B": {
+			"name": "B: minibatch size",
+			"tex": "B",
+			"meaning": "Training examples averaged per gradient update (batchsize in the paper).",
+			"shape": "scalar (integer)",
+			"analogy": "Flashcards studied per update."
+		},
+		"E": {
+			"name": "E: iterations per epoch",
+			"tex": "E",
+			"meaning": "Minibatch updates needed for one full pass over the training set.",
+			"shape": "scalar (integer)",
+			"analogy": "One full lap through the deck."
+		},
+		"k": {
+			"name": "k: half-cycle epoch multiplier",
+			"tex": "k",
+			"meaning": "Epochs per half-cycle; Smith recommends k between 2 and 10.",
+			"shape": "scalar",
+			"analogy": "How many passes over the data make one climb."
+		},
+		"T": {
+			"name": "T: range-test iterations",
+			"tex": "T",
+			"meaning": "Total iterations in a linear LR range test, where stepsize = max_iter = T.",
+			"shape": "scalar (positive integer)",
+			"analogy": "Length of the short scout run."
 		}
 	},
 	"equations": {
-		"pos": {
+		"sgd": {
 			"number": 1,
-			"caption": "Cycle position",
-			"tex": "\\htmlClass{s-c}{c}=\\left\\lfloor 1+\\frac{\\htmlClass{s-it}{\\text{it}}}{2\\htmlClass{s-ss}{s}}\\right\\rfloor,\\qquad \\htmlClass{s-x}{x}=\\left|\\frac{\\htmlClass{s-it}{\\text{it}}}{\\htmlClass{s-ss}{s}}-2\\htmlClass{s-c}{c}+1\\right|",
-			"plain": "Work out which cycle you are in and how far you are from its peak.",
-			"symbols": ["c", "it", "ss", "x"],
-			"inPaper": "A cycle is two half cycles of s iterations each. The first formula counts the laps, and the second maps the iteration to a number that falls from 1 to 0 and back."
+			"caption": "Stochastic gradient descent parameter update",
+			"tex": "\\htmlClass{s-theta}{\\theta}_{\\htmlClass{s-t}{t}} = \\htmlClass{s-theta}{\\theta}_{\\htmlClass{s-t}{t}-1} - \\htmlClass{s-eta}{\\eta_t} \\frac{\\partial \\htmlClass{s-L}{L}}{\\partial \\htmlClass{s-theta}{\\theta}}",
+			"plain": "Subtract the loss gradient scaled by the current learning rate from the previous weights.",
+			"symbols": ["theta", "t", "eta", "L"],
+			"inPaper": "From Section 1 (Smith writes θ^t and ε_t). CLR changes only the scalar sequence η_t without altering gradient computation."
 		},
-		"lr": {
+		"cycleidx": {
 			"number": 2,
-			"caption": "Triangular rate",
-			"tex": "\\htmlClass{s-eta}{\\eta}=\\htmlClass{s-lo}{\\eta_{\\min}}+(\\htmlClass{s-hi}{\\eta_{\\max}}-\\htmlClass{s-lo}{\\eta_{\\min}})\\max(0,\\,1-\\htmlClass{s-x}{x})",
-			"plain": "Interpolate between the lower and upper bounds according to the position in the cycle.",
-			"symbols": ["eta", "lo", "hi", "x"],
-			"inPaper": "The rate climbs linearly to the maximum and falls back linearly. The paper argues that the brief high-rate phases help leave saddle points even if they briefly raise loss."
+			"caption": "1-indexed cycle number",
+			"tex": "\\htmlClass{s-c}{c} = \\left\\lfloor 1 + \\frac{\\htmlClass{s-t}{t}}{2\\htmlClass{s-s}{s}} \\right\\rfloor",
+			"plain": "Divide the iteration by one full cycle length (2s), add 1, and floor to get the active cycle.",
+			"symbols": ["c", "t", "s"],
+			"inPaper": "Line 1 of Section 3.1's Torch 7 snippet and Exercise 2. Because one full cycle takes 2s steps, c increments every 2s iterations."
+		},
+		"cyclepos": {
+			"number": 3,
+			"caption": "Normalized distance from the cycle peak",
+			"tex": "\\htmlClass{s-x}{x} = \\left| \\frac{\\htmlClass{s-t}{t}}{\\htmlClass{s-s}{s}} - 2\\htmlClass{s-c}{c} + 1 \\right|",
+			"plain": "Measure how far iteration t sits from the midpoint peak of cycle c, falling from 1 to 0 and rising back to 1.",
+			"symbols": ["x", "t", "s", "c"],
+			"inPaper": "Line 2 of Section 3.1's Torch 7 snippet. Equals 1 at cycle start, 0 at midpoint peak t = (2c - 1)s, and returns to 1 at cycle end."
+		},
+		"triangular": {
+			"number": 4,
+			"caption": "Triangular cyclical learning rate",
+			"tex": "\\htmlClass{s-eta}{\\eta_t} = \\htmlClass{s-etamin}{\\eta_{\\min}} + (\\htmlClass{s-etamax}{\\eta_{\\max}} - \\htmlClass{s-etamin}{\\eta_{\\min}})\\max(0,\\, 1 - \\htmlClass{s-x}{x})",
+			"plain": "Linearly interpolate between minimum and maximum learning rates using 1 minus the distance from the peak.",
+			"symbols": ["eta", "etamin", "etamax", "x"],
+			"inPaper": "Line 3 of Section 3.1's Torch 7 snippet and Exercise 1. Produces a symmetric triangle wave between η_min and η_max."
+		},
+		"triangular2": {
+			"number": 5,
+			"caption": "Triangular2 schedule (halving amplitude each cycle)",
+			"tex": "\\htmlClass{s-eta}{\\eta_t} = \\htmlClass{s-etamin}{\\eta_{\\min}} + \\frac{\\htmlClass{s-etamax}{\\eta_{\\max}} - \\htmlClass{s-etamin}{\\eta_{\\min}}}{2^{\\htmlClass{s-c}{c} - 1}}\\max(0,\\, 1 - \\htmlClass{s-x}{x})",
+			"plain": "Same linear triangle as triangular, except the height above the minimum rate halves after each completed cycle.",
+			"symbols": ["eta", "etamin", "etamax", "c", "x"],
+			"inPaper": "Described in Section 3.1 and implemented in Caffe in Appendix A (where 0-indexed cycle c_0 uses 2^{c_0} = 2^{c-1})."
+		},
+		"exprange": {
+			"number": 6,
+			"caption": "Exp_range schedule (exponentially decaying bounds)",
+			"tex": "\\htmlClass{s-eta}{\\eta_t} = \\htmlClass{s-gamma}{\\gamma}^{\\htmlClass{s-t}{t}} \\Big[ \\htmlClass{s-etamin}{\\eta_{\\min}} + (\\htmlClass{s-etamax}{\\eta_{\\max}} - \\htmlClass{s-etamin}{\\eta_{\\min}})\\max(0,\\, 1 - \\htmlClass{s-x}{x}) \\Big]",
+			"plain": "Oscillate linearly between bounds while shrinking both boundaries by γ^t at every iteration.",
+			"symbols": ["eta", "gamma", "t", "etamin", "etamax", "x"],
+			"inPaper": "Section 3.1 states that exp_range varies between boundaries that each decline by γ^iteration."
+		},
+		"stepsize": {
+			"number": 7,
+			"caption": "Epoch length and recommended step size",
+			"tex": "\\htmlClass{s-E}{E} = \\frac{\\htmlClass{s-Ndata}{N_{\\text{data}}}}{\\htmlClass{s-B}{B}}, \\qquad \\htmlClass{s-s}{s} = \\htmlClass{s-k}{k} \\cdot \\htmlClass{s-E}{E} \\quad (2 \\le \\htmlClass{s-k}{k} \\le 10)",
+			"plain": "Compute iterations per epoch by dividing training set size by batch size, then set the half-cycle to between 2 and 10 epochs.",
+			"symbols": ["E", "Ndata", "B", "s", "k"],
+			"inPaper": "Section 3.2 rule of thumb: E = 500 on CIFAR-10 (B = 100) gives s = 2,000 for k = 4; E ≈ 5,005 on ImageNet AlexNet (B = 256) gives s = 30,000 for k = 6."
+		},
+		"lrrangetestlin": {
+			"number": 8,
+			"caption": "Linear LR range test (paper formulation)",
+			"tex": "\\htmlClass{s-eta}{\\eta_t} = \\htmlClass{s-etamin}{\\eta_{\\min}} + (\\htmlClass{s-etamax}{\\eta_{\\max}} - \\htmlClass{s-etamin}{\\eta_{\\min}})\\frac{\\htmlClass{s-t}{t}}{\\htmlClass{s-T}{T}}",
+			"plain": "Ramp the learning rate linearly from η_min to η_max over T iterations by setting stepsize = max_iter = T.",
+			"symbols": ["eta", "etamin", "etamax", "t", "T"],
+			"inPaper": "Section 3.3 implements the LR range test using the triangular policy with stepsize = max_iter = T so training ends at the first peak."
+		},
+		"lrrangetestgeo": {
+			"number": 9,
+			"caption": "Geometric LR range test (exponential sweep)",
+			"tex": "\\htmlClass{s-eta}{\\eta_t} = \\htmlClass{s-etamin}{\\eta_{\\min}} \\, \\htmlClass{s-gamma}{\\gamma}^{\\htmlClass{s-t}{t}}",
+			"plain": "Multiply the starting learning rate by a growth factor γ > 1 each step to sweep across orders of magnitude.",
+			"symbols": ["eta", "etamin", "gamma", "t"],
+			"inPaper": "Not written explicitly in Smith's 2015 paper (which uses Equation 8's linear ramp), but used in modern libraries and Exercise 3 to span multiple orders of magnitude in one short run."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"Training with {{sgd}} depends heavily on the {{lrg|learning rate}}, and the usual practice of only lowering it needs many experiments to tune."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Instead of decaying the learning rate monotonically, cycle it between two bounds found with a quick range test to remove manual tuning and reach higher accuracy faster.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{lr|learning rate}} is widely recognized as the single most important hyperparameter in deep learning. Standard workflows burn significant compute searching for the best initial value and decay schedule."
+				},
+				{
+					"type": "p",
+					"text": "Leslie N. Smith introduces {{clr|cyclical learning rates (CLR)}}, replacing monotonic decay with a global rate that oscillates periodically between reasonable bounds."
+				},
+				{
+					"type": "p",
+					"text": "The abstract makes four central claims:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Eliminates tuning searches: cycling within a band removes the need for numerous experiments to locate the best rate and schedule.",
+						"Stronger accuracy in fewer steps: CLR improves classification accuracy over fixed schedules and often converges in far fewer {{iteration|iterations}}.",
+						"Simple bound discovery: linearly increasing the learning rate over a few {{epoch|epochs}} (the {{rangetest|LR range test}}) yields reliable bounds.",
+						"Broad validation: demonstrated on {{cifar|CIFAR-10 and CIFAR-100}} with {{resnet|ResNets}}, {{stochdepth|Stochastic Depth}}, and {{densenet|DenseNets}}, and on {{imagenet|ImageNet}} with AlexNet and GoogLeNet."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Temporarily pushing the learning rate higher—even if accuracy dips briefly—pays off overall by helping optimization cross flat regions quickly."
+				}
+			]
 		},
 		{
-			"id": "cycle",
-			"title": "Cycling the rate",
-			"paragraphs": [
-				"The authors let the rate rise and fall repeatedly between two bounds. Each {{cycle}} lasts two half cycles of one {{stepsize}}.",
-				"First compute where the {{iter|iteration}} falls in the cycle."
-			],
-			"equation": "pos",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: why fixed decay slows you down",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "SGD updates stall if the learning rate is too small and explode if it is too large; CLR cycles between bounds to match a 70,000-step CIFAR-10 baseline in 25,000 steps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Deep networks drive state-of-the-art vision, speech, translation, captioning, and autonomous driving, yet training them remains a difficult non-convex optimization problem."
+				},
+				{
+					"type": "p",
+					"text": "Weights are typically updated with {{sgd|stochastic gradient descent (SGD)}} at each step $t$:"
+				},
+				{
+					"type": "eq",
+					"id": "sgd"
+				},
+				{
+					"type": "p",
+					"text": "Smith writes $\\epsilon_t$ and $\\theta^t$, whereas we write $\\eta_t$ and $\\theta_t$ so notation matches the coding exercises. Too small an $\\eta_t$ makes training crawl, while too large an $\\eta_t$ makes it diverge."
+				},
+				{
+					"type": "example",
+					"title": "Step-size sensitivity on L(θ) = ½θ² starting at θ₀ = 1.0",
+					"steps": [
+						"Gradient is ∂L/∂θ = θ with minimum θ* = 0.",
+						"Too small (η = 0.01): θ₁₀ = 0.99¹⁰ ≈ 0.9044—barely moves.",
+						"Sweet spot (η = 0.5): θ₁ = 0.5, θ₅ = 0.03125, θ₁₀ ≈ 0.00098—fast convergence.",
+						"Too large (η = 2.5): θ₁ = −1.5, θ₂ = +2.25, θ₃ = −3.375—oscillates and diverges."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Conventional wisdom holds that the learning rate should only decrease monotonically. Smith shows instead that letting a global rate cycle within a band improves performance with essentially zero extra compute compared to {{adaptive|adaptive methods}}."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: CIFAR-10 test classification accuracy during training",
+					"text": "The Caffe baseline (blue curve) slows down across iterations 10,000 to 60,000 and reaches 81.4% after 70,000 iterations. The CLR policy (red curve) oscillates in cycles and attains the same 81.4% accuracy within 25,000 iterations."
+				},
+				{
+					"type": "p",
+					"text": "Section 1 summarizes three main contributions:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"A zero-overhead methodology for setting global learning rates without exhaustive tuning runs.",
+						"Showing that periodically raising and lowering the learning rate helps overall despite short-term accuracy dips.",
+						"Empirical results across CIFAR-10, CIFAR-100, and ImageNet on ResNets, Stochastic Depth, DenseNets, AlexNet, and GoogLeNet."
+					]
+				}
+			]
 		},
 		{
-			"id": "tri",
-			"title": "The triangular schedule",
-			"paragraphs": [
-				"Within the cycle the rate moves in a straight line, giving a triangle shape. Higher rates can help escape a {{saddle|saddle point}}, and lower ones refine the solution."
-			],
-			"equation": "lr",
-			"callout": null
+			"id": "related-work",
+			"title": "Related work: practical tuning and adaptive optimizers",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Earlier work either gave manual tuning guidelines or computed per-weight adaptive rates at higher cost; CLR is free, works on stationary tasks, and can pair with adaptive optimizers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Classic tuning advice appears in Bengio (2012) and Breuel (2015), both stressing how sensitive training is to learning-rate ranges. The main algorithmic alternative is {{adaptive|adaptive learning-rate methods}}, which compute per-weight step sizes at extra memory and compute cost."
+				},
+				{
+					"type": "table",
+					"caption": "Adaptive methods surveyed in Section 2",
+					"head": ["Method", "Core idea", "Contrast with CLR"],
+					"rows": [
+						[
+							"AdaGrad (Duchi et al., 2011)",
+							"Scales LR by root sum of past squared gradients",
+							"Monotonically shrinks step sizes; per-weight accumulators"
+						],
+						[
+							"RMSProp (Tieleman & Hinton, 2012)",
+							"Divides LR by running RMS gradient magnitude",
+							"Still requires global LR tuning and extra state"
+						],
+						[
+							"No More Pesky LR (Schaul et al., 2013)",
+							"Diagonal Hessian curvature; allows LR increases",
+							"Limited LR increases to non-stationary tasks; heavy Hessian cost"
+						],
+						[
+							"AdaDelta (Zeiler, 2012)",
+							"Windowed squared gradients plus Hessian unit matching",
+							"Extra per-weight state vs CLR's scalar schedule"
+						],
+						[
+							"AdaSecant (Gulcehre & Bengio, 2014)",
+							"Uses RMS statistics and gradient variance",
+							"Higher per-parameter overhead"
+						],
+						[
+							"ESGD (Dauphin et al., 2015)",
+							"Unbiased curvature estimator vs biased RMSProp",
+							"More compute than CLR"
+						],
+						[
+							"Adam (Kingma & Ba, 2015)",
+							"Combines momentum and RMSProp moments",
+							"Orthogonal to CLR; paired in Section 4.1.1"
+						],
+						[
+							"Bandit LR (Bache et al., 2014)",
+							"Multi-armed bandit LR selection",
+							"Requires tracking bandit rewards"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Unlike Schaul et al. (2013), who restricted increasing learning rates to non-stationary problems, Smith demonstrates that scheduled increases benefit standard stationary training broadly. Moreover, CLR is compatible with adaptive optimizers (tested in Section 4.1.1) and closely parallels {{sgdr|SGDR}} (Loshchilov and Hutter, 2016)."
+				}
+			]
 		},
 		{
-			"id": "range",
-			"title": "Finding the bounds",
-			"paragraphs": [
-				"An {{rangetest|LR range test}} runs a few epochs with the rate increasing steadily. The rate where accuracy starts to rise is the lower bound, and where it flattens or drops is the upper bound.",
-				"The paper reports equal or better accuracy in fewer iterations on CIFAR-10, CIFAR-100 and ImageNet."
-			],
-			"equation": null,
-			"callout": null
+			"id": "optimal-lr",
+			"title": "Optimal learning rates: challenging monotonic decay",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Designing a cyclical schedule boils down to three choices: the wave shape, the cycle length, and the minimum and maximum bounds.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 3 turns CLR into a concrete recipe by answering three practical questions:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Policy shape (§3.1): how should the learning rate move between bounds?",
+						"Cycle length (§3.2): how many iterations should each half-cycle last?",
+						"Bounds (§3.3): how do we pick minimum and maximum rates for a new model without grid search?"
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Together, these three subsections give an end-to-end schedule with no guesswork."
+				}
+			]
+		},
+		{
+			"id": "clr-policies",
+			"title": "Cyclical learning rate policies and saddle points",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The triangular policy ramps the rate linearly between base_lr and max_lr so high rates cross saddle points fast while low rates refine accuracy at cycle ends.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Raising the learning rate can hurt accuracy briefly while helping long-term convergence. Testing linear {{triangular}}, parabolic Welch, and sinusoidal Hann windows gave identical results, so Smith adopts the linear triangle as the simplest design."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: Triangular learning rate policy",
+					"text": "A symmetric triangle wave oscillating between base_lr and max_lr. Each rise takes stepsize iterations and each fall takes stepsize iterations, making one full cycle 2 × stepsize long."
+				},
+				{
+					"type": "p",
+					"text": "Why does it work? Following Dauphin et al. (2015), deep loss surfaces are slowed primarily by {{saddle|saddle points}} with tiny gradients rather than poor local minima; higher rates traverse saddle {{plateau|plateaus}} rapidly, and cycling ensures near-optimal rates sit inside the band."
+				},
+				{
+					"type": "p",
+					"text": "From Section 3.1's Torch 7 snippet, first compute the 1-indexed {{cycle}} number $c$ from iteration $t$ and half-cycle {{stepsize}} $s$:"
+				},
+				{
+					"type": "eq",
+					"id": "cycleidx"
+				},
+				{
+					"type": "p",
+					"text": "Next compute $x$, the normalized distance from the cycle midpoint peak:"
+				},
+				{
+					"type": "eq",
+					"id": "cyclepos"
+				},
+				{
+					"type": "p",
+					"text": "Finally interpolate linearly between $\\eta_{\\min}$ (base_lr) and $\\eta_{\\max}$ (max_lr):"
+				},
+				{
+					"type": "eq",
+					"id": "triangular"
+				},
+				{
+					"type": "example",
+					"title": "Tracing cycle_index and triangular_lr (s = 4, η_min = 0.001, η_max = 0.006)",
+					"steps": [
+						"t = 0: c = floor(1 + 0/8) = 1; x = |0 − 2 + 1| = 1.0; η₀ = 0.0010.",
+						"t = 2: c = 1; x = |0.5 − 1| = 0.5; η₂ = 0.001 + 0.005 × 0.5 = 0.0035.",
+						"t = 4: c = 1; x = |1.0 − 1| = 0.0; η₄ = 0.0060 (cycle 1 peak).",
+						"t = 6: c = 1; x = |1.5 − 1| = 0.5; η₆ = 0.0035.",
+						"t = 8: c = floor(1 + 8/8) = 2; x = |2.0 − 4 + 1| = 1.0; η₈ = 0.0010.",
+						"t = 10: c = floor(1 + 10/8) = 2; x = |2.5 − 3| = 0.5; η₁₀ = 0.0035."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Torch 7 (Section 3.1) and Exercise 2 use 1-indexed cycles c = floor(1 + t/(2s)) with −2c + 1, whereas Appendix A's Caffe code uses 0-indexed c₀ = floor(t/(2s)) with −(2c₀ + 1). Both produce the exact same learning rate."
+				},
+				{
+					"type": "p",
+					"text": "Smith also defines two decaying-envelope variants. First, {{triangular2}} halves the triangle's height after every completed cycle:"
+				},
+				{
+					"type": "eq",
+					"id": "triangular2"
+				},
+				{
+					"type": "example",
+					"title": "Triangular2 peaks (s = 2,000, η_min = 0.001, η_max = 0.006)",
+					"steps": [
+						"Cycle 1 (t = 2,000, c = 1): amplitude 0.005 / 2⁰ = 0.005, peak η = 0.006000.",
+						"Cycle 2 (t = 6,000, c = 2): amplitude 0.005 / 2¹ = 0.0025, peak η = 0.003500.",
+						"Cycle 3 (t = 10,000, c = 3): amplitude 0.005 / 2² = 0.00125, peak η = 0.002250."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Second, {{exprange|exp_range}} scales both boundaries down by $\\gamma^t$ at every iteration:"
+				},
+				{
+					"type": "eq",
+					"id": "exprange"
+				},
+				{
+					"type": "example",
+					"title": "Exp_range bounds on CIFAR-10 (η_min = 0.001, η_max = 0.006, γ = 0.99994)",
+					"steps": [
+						"t = 2,000 (cycle 1 peak): γ²⁰⁰⁰ ≈ 0.8869, peak η = 0.005322.",
+						"t = 20,000 (cycle 5 end): γ²⁰⁰⁰⁰ ≈ 0.3012, bounds shrink to [0.000301, 0.001807].",
+						"t = 42,000 (82.2% accuracy): γ⁴²⁰⁰⁰ ≈ 0.0805, bounds shrink to [0.000080, 0.000483]."
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Three CLR policies in Section 3.1",
+					"head": ["Policy", "Envelope", "Extra parameters", "Best role"],
+					"rows": [
+						[
+							"triangular",
+							"Fixed bounds",
+							"base_lr, max_lr, stepsize",
+							"Baseline or staged manual drops"
+						],
+						[
+							"triangular2",
+							"Amplitude halves each cycle",
+							"base_lr, max_lr, stepsize",
+							"Automatic fine-tuning without tuning γ"
+						],
+						[
+							"exp_range",
+							"Both bounds shrink by γ^t",
+							"base_lr, max_lr, stepsize, γ",
+							"Smooth annealing; best CIFAR-10 Caffe accuracy (82.2%)"
+						]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper defines exp_range as shrinking both boundaries by γ^t, whereas some libraries (like the Keras CLR repo in Appendix B) decay only the difference (max_lr − base_lr) by γ^t."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Paper inconsistency: Section 3.1 describes Figure 1's red curve as triangular with bounds 0.001–0.006, whereas Section 4.1.1 and Table 2 report it as triangular2 starting at 0.001–0.005 with two manual 10× drops."
+				}
+			]
+		},
+		{
+			"id": "cycle-length",
+			"title": "Estimating the cycle length (step size)",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Divide training size by batch size to get iterations per epoch, set stepsize to 2 to 10 epochs, and stop at the end of a cycle after at least 3 cycles.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The half-cycle {{stepsize}} $s$ is chosen relative to one {{epoch}} ($E$ {{iteration|iterations}}). Smith recommends $s = k \\cdot E$ with $k$ between 2 and 10:"
+				},
+				{
+					"type": "eq",
+					"id": "stepsize"
+				},
+				{
+					"type": "example",
+					"title": "Step sizes in the paper",
+					"steps": [
+						"CIFAR-10 (N_data = 50,000, B = 100): E = 500; k = 4 gives s = 2,000 (cycle = 4,000).",
+						"ImageNet AlexNet (N_data = 1,281,167, B = 256): E ≈ 5,005; k = 6 gives s = 30,000.",
+						"ImageNet GoogLeNet (N_data = 1,281,167, B = 128): E ≈ 10,009; k = 3 gives s = 30,000."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Results are robust to $k$: on CIFAR-10, $s = 8E$ improves only slightly over $s = 2E$. Running 3 cycles trains weights most of the way, and 4 or more cycles improves accuracy further."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Always stop training at a cycle boundary (multiples of 2s), where η_t hits η_min and validation accuracy peaks."
+				}
+			]
+		},
+		{
+			"id": "lr-range-test",
+			"title": "The LR range test: estimating boundary values",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Train for a few epochs while raising the learning rate steadily; set base_lr where accuracy begins climbing and max_lr where it slows, turns noisy, or drops.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{rangetest|LR range test}} finds $\\eta_{\\min}$ and $\\eta_{\\max}$ in one short run of a few epochs. In the paper, Smith sets stepsize = max_iter = $T$ in the triangular policy so the rate rises linearly from $\\eta_{\\min}$ to $\\eta_{\\max}$:"
+				},
+				{
+					"type": "eq",
+					"id": "lrrangetestlin"
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3: CIFAR-10 LR range test over 8 epochs",
+					"text": "Plots test accuracy against increasing learning rate over 8 epochs (4,000 iterations). Accuracy rises right away from 0.001, climbs cleanly to 0.006, and turns ragged and drops beyond 0.006."
+				},
+				{
+					"type": "p",
+					"text": "Pick base_lr where accuracy starts rising and max_lr where it plateaus, turns jagged, or drops. Alternatively, using Bengio's (2012) rule of thumb, set base_lr to $1/3$ or $1/4$ of max_lr."
+				},
+				{
+					"type": "example",
+					"title": "Linear LR range test trace (T = 4,000, 0.0005 to 0.01)",
+					"steps": [
+						"Step increment is (0.0100 − 0.0005) / 4,000 = 2.375 × 10⁻⁶.",
+						"At t = 1,000: η = 0.002875; at t = 2,000: η = 0.005250; at t = 3,000: η = 0.007625.",
+						"Because CIFAR-10 turns ragged above 0.006, choose max_lr = 0.006."
+					]
+				},
+				{
+					"type": "p",
+					"text": "When even the order of magnitude is unknown, linear sweeps spend most steps in the top decade. Later implementations—and Exercise 3—use a geometric sweep instead:"
+				},
+				{
+					"type": "eq",
+					"id": "lrrangetestgeo"
+				},
+				{
+					"type": "example",
+					"title": "Geometric LR range test trace (Exercise 3 and a 100-step sweep)",
+					"steps": [
+						"Exercise 3 hand check (η_min = 10⁻⁴, γ = 2): t = 0 → 10⁻⁴, t = 1 → 2×10⁻⁴, t = 2 → 4×10⁻⁴, t = 3 → 8×10⁻⁴.",
+						"100-step sweep from 10⁻⁵ to 1.0: γ = 10⁰·⁰⁵ ≈ 1.12202 multiplies the rate by 10 every 20 steps (t = 20 → 10⁻⁴, t = 60 → 10⁻², t = 100 → 1.0)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "After one range test, run a single fixed-LR check against a CLR run with [base_lr, max_lr] and keep whichever wins."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments overview: datasets and protocols",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Section 4 validates CLR across CIFAR-10, CIFAR-100, and ImageNet on Caffe CNNs, adaptive optimizers, ResNets, Stochastic Depth, DenseNets, AlexNet, and GoogLeNet.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 4 tests CLR on {{cifar|CIFAR-10, CIFAR-100}}, and {{imagenet|ImageNet}} across classic and modern architectures. Table 1 summarizes the headline Caffe comparisons:"
+				},
+				{
+					"type": "table",
+					"caption": "Table 1 from the paper: Caffe test/validation accuracy",
+					"head": ["Dataset / Model", "LR policy", "Iterations", "Accuracy (%)"],
+					"rows": [
+						["CIFAR-10", "fixed", "70,000", "81.4"],
+						["CIFAR-10", "triangular2", "25,000", "81.4"],
+						["CIFAR-10", "decay", "25,000", "78.5"],
+						["CIFAR-10", "exp", "70,000", "79.1"],
+						["CIFAR-10", "exp_range", "42,000", "82.2"],
+						["AlexNet (ImageNet)", "fixed", "400,000", "58.0"],
+						["AlexNet (ImageNet)", "triangular2", "400,000", "58.4"],
+						["AlexNet (ImageNet)", "exp", "300,000", "56.0"],
+						["AlexNet (ImageNet)", "exp", "460,000", "56.5"],
+						["AlexNet (ImageNet)", "exp_range", "300,000", "56.5"],
+						["GoogLeNet (ImageNet)", "fixed", "420,000", "63.0"],
+						["GoogLeNet (ImageNet)", "triangular2", "420,000", "64.4"],
+						["GoogLeNet (ImageNet)", "exp", "240,000", "58.2"],
+						["GoogLeNet (ImageNet)", "exp_range", "240,000", "60.2"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Across every benchmark, triangular2 and exp_range either match baseline accuracy in far fewer iterations or surpass it outright."
+				}
+			]
+		},
+		{
+			"id": "cifar-overview",
+			"title": "CIFAR-10 and CIFAR-100 setup",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "CIFAR experiments cover Caffe CNNs with ablations and adaptive optimizers (§4.1.1), plus Torch 7 ResNets, Stochastic Depth, and DenseNets (§4.1.2).",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{cifar|CIFAR-10}} has 50,000 training and 10,000 test images across 10 classes, while CIFAR-100 splits the same size into 100 classes of 600 labeled examples each."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Caffe (§4.1.1): tests triangular2, a decay-only ablation, exp_range, sigmoid + batch normalization, and adaptive optimizer pairings.",
+						"Torch 7 (§4.1.2): tests 5-run averages of ResNet, Stochastic Depth, and DenseNet on CIFAR-10 and CIFAR-100."
+					]
+				}
+			]
+		},
+		{
+			"id": "cifar-caffe",
+			"title": "Caffe CIFAR-10: decay ablation, batch norm, and adaptive optimizers",
+			"ref": "§4.1.1",
+			"depth": 2,
+			"simple": "On Caffe CIFAR-10, CLR cuts iterations from 70,000 to 25,000, beats decay-only (81.4% vs 78.5%), jumps 11.4% on sigmoid+BN, and pairs smoothly with adaptive optimizers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "With $E = 500$ and $s = 2,000$, Table 2 lists the three-stage {{triangular2}} run reaching 81.4% in 25,000 iterations instead of 70,000:"
+				},
+				{
+					"type": "table",
+					"caption": "Table 2 from the paper: CIFAR-10 staged CLR schedule (Figure 1)",
+					"head": ["Stage", "base_lr", "max_lr", "stepsize", "Start iter", "End iter"],
+					"rows": [
+						["1", "0.001", "0.005", "2,000", "0", "16,000"],
+						["2", "0.0001", "0.0005", "1,000", "16,000", "22,000"],
+						["3", "0.00001", "0.00005", "500", "22,000", "25,000"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "To verify that rising rates matter, Smith tests a decay-only control starting at 0.007, linearly dropping to 0.001 over 4,000 iterations, and staying at 0.001. It finishes at just 78.5% at 25,000 iterations—2.9% below CLR—proving both increasing and decreasing the rate are essential."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 4: CIFAR-10 accuracy for exp versus exp_range (γ = 0.99994)",
+					"text": "With γ = 0.99994, exp plateaus at 79.1% over 70,000 iterations, whereas exp_range reaches 82.2% by iteration 42,000 (no gain beyond 42,000)."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 5: Sigmoid plus batch-normalization CIFAR-10 example",
+					"text": "On Caffe's sigmoid-plus-batch-norm model, a fixed learning rate finishes at 60.8% training accuracy while CLR climbs to 72.2% (+11.4%)."
+				},
+				{
+					"type": "p",
+					"text": "Smith also pairs CLR with momentum and {{adaptive}} optimizers using range-test bounds (Table 3). Even across a 100× span in base rates (0.0001 to 0.01), the range test works reliably and lets {{nesterov}}, {{adagrad}}, and {{adadelta}} finish in 25,000 iterations:"
+				},
+				{
+					"type": "table",
+					"caption": "Table 3 from the paper: adaptive and momentum optimizers with CLR on CIFAR-10",
+					"head": ["Optimizer", "LR bounds", "Policy", "Iterations", "Test accuracy (%)"],
+					"rows": [
+						["Nesterov", "0.001 (fixed)", "fixed", "70,000", "82.1"],
+						["Nesterov", "0.001 – 0.006", "triangular", "25,000", "81.3"],
+						["Adam", "0.0005 (fixed)", "fixed", "70,000", "81.4"],
+						["Adam", "0.0005 – 0.002", "triangular", "25,000", "79.8"],
+						["Adam", "0.0005 – 0.002", "triangular", "70,000", "81.1"],
+						["RMSProp", "0.0001 (fixed)", "fixed", "70,000", "75.2"],
+						["RMSProp", "0.0001 – 0.0003", "triangular", "25,000", "72.8"],
+						["RMSProp", "0.0001 – 0.0003", "triangular", "70,000", "75.1"],
+						["AdaGrad", "0.003 (fixed)", "fixed", "70,000", "74.6"],
+						["AdaGrad", "0.003 – 0.035", "triangular", "25,000", "76.0"],
+						["AdaDelta", "0.01 (fixed)", "fixed", "70,000", "67.3"],
+						["AdaDelta", "0.01 – 0.1", "triangular", "25,000", "67.3"]
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 6: CIFAR-10 accuracy with adaptive optimizers and CLR",
+					"text": "Shows Nesterov with CLR reaching 81.3% in 25,000 steps alongside Adam with and without CLR both needing 70,000 steps (~81.1%–81.4%)."
+				}
+			]
+		},
+		{
+			"id": "cifar-resnets",
+			"title": "ResNets, Stochastic Depth, and DenseNets on CIFAR-10 and CIFAR-100",
+			"ref": "§4.1.2",
+			"depth": 2,
+			"simple": "Across 5-run Torch 7 averages, adding CLR to ResNet, Stochastic Depth, and DenseNet matches or beats fixed rates of 0.1, 0.2, and 0.3 on both CIFAR-10 and CIFAR-100.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Using public {{torch7|Torch 7}} repositories for {{resnet|ResNet}}, {{stochdepth|Stochastic Depth (SD)}}, and {{densenet|DenseNet}} (all with {{batchnorm|batch normalization}}), Smith compares the default initial LR of 0.1—plus higher fixed LRs 0.2 and 0.3—against CLR with bounds from a range test and cycle length equal to 1/10 of max epochs."
+				},
+				{
+					"type": "p",
+					"text": "Both fixed LRs and CLR bounds follow each repo's scheduled drops (SD uses a 45,000/5,000 train/val split, reporting test accuracy). All values below are 5-run averages:"
+				},
+				{
+					"type": "table",
+					"caption": "Table 4 from the paper: 5-run average test accuracy (%) on CIFAR-10 and CIFAR-100",
+					"head": ["Architecture", "CIFAR-10 Acc (LR)", "CIFAR-100 Acc (LR)"],
+					"rows": [
+						["ResNet", "92.8 (0.1)", "71.2 (0.1)"],
+						["ResNet", "93.3 (0.2)", "71.6 (0.2)"],
+						["ResNet", "91.8 (0.3)", "71.9 (0.3)"],
+						["ResNet + CLR", "93.6 (0.1–0.3)", "72.5 (0.1–0.3)"],
+						["Stochastic Depth", "94.6 (0.1)", "75.2 (0.1)"],
+						["Stochastic Depth", "94.5 (0.2)", "75.2 (0.2)"],
+						["Stochastic Depth", "94.2 (0.3)", "74.6 (0.3)"],
+						["Stochastic Depth + CLR", "94.5 (0.1–0.3)", "75.4 (0.1–0.3)"],
+						["DenseNet", "94.5 (0.1)", "75.2 (0.1)"],
+						["DenseNet", "94.5 (0.2)", "75.3 (0.2)"],
+						["DenseNet", "94.2 (0.3)", "74.5 (0.3)"],
+						["DenseNet + CLR", "94.9 (0.1–0.2)", "75.9 (0.1–0.2)"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "A fixed LR of 0.3 hurts accuracy across the board, confirming that cycling—not merely a larger step size—drives CLR's gains. A separate Caffe DenseNet CIFAR-10 check (5-run averages) similarly yields 91.67%, 92.17%, and 92.46% for fixed 0.1, 0.2, 0.3 versus 93.33% for CLR (0.1–0.3)."
+				}
+			]
+		},
+		{
+			"id": "imagenet-overview",
+			"title": "ImageNet scale-up",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "ImageNet contains 1.28 million training images across 1,000 classes, making manual grid searches expensive and highlighting CLR's efficiency.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{imagenet|ImageNet}} provides $N_{\\text{data}} = 1,281,167$ labeled training images across 1,000 classes. Multi-day runs make manual tuning impractical, so finding bounds in a few epochs is especially valuable."
+				},
+				{
+					"type": "table",
+					"caption": "ImageNet epoch lengths and CLR settings",
+					"head": [
+						"Architecture",
+						"Batch size B",
+						"Iters/epoch E",
+						"stepsize s",
+						"Cycle length (2s)"
+					],
+					"rows": [
+						["AlexNet", "256", "5,005", "30,000 (~6 epochs)", "60,000"],
+						["GoogLeNet", "128", "10,009", "30,000 (~3 epochs)", "60,000"]
+					]
+				}
+			]
+		},
+		{
+			"id": "imagenet-alexnet",
+			"title": "ImageNet with AlexNet",
+			"ref": "§4.2.1",
+			"depth": 2,
+			"simple": "On AlexNet, triangular2 reaches 58.4% vs 58.0% fixed at 400,000 iterations, and exp_range reaches 56.5% 160,000 iterations sooner than exp.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Using Caffe's modified AlexNet with identical initial weights across runs, $B = 256$ gives $E \\approx 5,005$ iterations/epoch, so stepsize = 30,000 sets 6-epoch half-cycles (60,000 iterations/cycle)."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 7: AlexNet LR range test on ImageNet",
+					"text": "Validation accuracy starts climbing around 0.006 and peaks before dropping above 0.015."
+				},
+				{
+					"type": "p",
+					"text": "For a fair comparison against Caffe's fixed baseline (0.01), triangular2 uses [0.01, 0.015] while exp_range uses [0.006, 0.014]."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 8: AlexNet validation accuracy for fixed versus triangular2",
+					"text": "Peaks occur at multiples of 60,000 iterations, finishing at 58.4% for CLR versus 58.0% for fixed at 400,000 iterations."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 9: AlexNet validation accuracy for exp versus exp_range (γ = 0.999995)",
+					"text": "With γ = 0.999995, exp_range oscillates around exp and reaches 56.5% at 300,000 iterations instead of 460,000."
+				},
+				{
+					"type": "example",
+					"title": "Checking γ = 0.999995 on AlexNet",
+					"steps": [
+						"At 300,000 steps: 0.999995³⁰⁰⁰⁰⁰ ≈ 0.2231 (exp_range hits 56.5%).",
+						"At 460,000 steps: 0.999995⁴⁶⁰⁰⁰⁰ ≈ 0.1003 (exp finally matches 56.5%, 160,000 steps later)."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Smith notes that fixed and triangular2 outperformed exp and exp_range by roughly 2% because $\\gamma$ was not tuned."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor naming discrepancy: Table 1 labels the AlexNet and GoogLeNet cyclic runs triangular2, while Figures 8 and 11 captions write triangular."
+				}
+			]
+		},
+		{
+			"id": "imagenet-googlenet",
+			"title": "ImageNet with GoogLeNet / Inception",
+			"ref": "§4.2.2",
+			"depth": 2,
+			"simple": "On Princeton's GoogLeNet without published learning rates, a 4-epoch range test selects [0.01, 0.026], letting triangular2 beat a best-guess fixed baseline by 1.4% (64.4% vs 63.0%).",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Princeton's public GoogLeNet Caffe model had no published solver learning rates. With $B = 128$, $E \\approx 10,009$ iterations/epoch, so Smith chooses stepsize = 30,000 (~3 epochs)."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 10: GoogLeNet 4-epoch LR range test",
+					"text": "Sweeping linearly from 0.001 to 0.065 over 4 epochs shows clean convergence between 0.01 and 0.04, with erratic behavior above 0.025."
+				},
+				{
+					"type": "p",
+					"text": "Smith sets base_lr = 0.01 and max_lr = 0.026 for both triangular2 and exp_range, comparing cycle peaks against fixed (0.01) and exp baselines."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 11: GoogLeNet validation accuracy for fixed versus triangular2",
+					"text": "Across 420,000 iterations (stopped before full plateau due to time limits), triangular2 peaks consistently above fixed, reaching 64.4% vs 63.0% (+1.4%)."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 12: GoogLeNet validation accuracy for exp versus exp_range (γ = 0.99998)",
+					"text": "With γ = 0.99998 over 240,000 iterations, exp_range peaks above exp and reaches 60.2% vs 58.2% (+2.0%)."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor paper details: the text notes erratic behavior above 0.025 yet picks max_lr = 0.026, and contains a small typo ('LCR methods' instead of 'CLR methods')."
+				}
+			]
+		},
+		{
+			"id": "conclusions",
+			"title": "Conclusions and future directions",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "A short LR range test plus a cyclic schedule matches or beats tuned monotonic baselines with zero extra compute and tells you when to drop bounds or stop.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "CLR turns learning-rate tuning into a simple two-step workflow: estimate bounds from a short range test, then cycle between them. Across CIFAR-10, CIFAR-100, and ImageNet, it matches or surpasses tuned monotonic baselines with virtually no computational overhead."
+				},
+				{
+					"type": "p",
+					"text": "Cycles also provide natural checkpoints to drop bounds (after 3–5 cycles) or halt training (at cycle ends). Future directions named by Smith include testing CLR on recurrent networks and building a formal theoretical analysis of cyclic schedules."
+				}
+			]
+		},
+		{
+			"id": "appendix-implementations",
+			"title": "Appendix: Caffe, Torch 7, and Keras implementations",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "Appendices A and B cover Caffe's C++ solver patch and a Keras callback; the key code detail is 0-indexed versus 1-indexed cycle counting.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Appendix A patches SGDSolver::GetLearningRate() in {{caffe|Caffe}}'s sgd_solver.cpp (and adds start_lr_policy and max_lr to caffe.proto), while Appendix B links to the Keras CLR callback (bckenstler/CLR)."
+				},
+				{
+					"type": "table",
+					"caption": "1-indexed (Torch 7 / Exercises) vs 0-indexed (Caffe Appendix A)",
+					"head": ["Quantity", "1-indexed (Torch 7 / Exercises)", "0-indexed (Caffe Appendix A)"],
+					"rows": [
+						["Cycle index", "c = floor(1 + t / (2s))", "c₀ = floor(t / (2s))"],
+						["Position x", "x = |t / s − 2c + 1|", "x = |t / s − (2c₀ + 1)|"],
+						["Triangular2 divisor", "2^(c − 1)", "2^(c₀)"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Verifying equivalence at t = 10, s = 4 (Exercise 2)",
+					"steps": [
+						"1-indexed: c = floor(1 + 10/8) = 2; x = |2.5 − 3| = 0.5; divisor = 2¹ = 2.",
+						"0-indexed: c₀ = 10 // 8 = 1; x = |(10 − 12)/4| = 0.5; divisor = 2¹ = 2."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "LaTeX source typos: Appendix A's triangular2 else branch is missing a closing brace, and Section 3.1's Torch 7 code names the iteration counter epochCounter even though stepsize is in iterations."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: the complete CLR workflow, step by step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Eight ordered steps from dataset size and range test to final trained weights, mapping directly onto the three exercises.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Every formula and rule from the paper fits into one eight-step workflow:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Compute iterations per epoch: $E = N_{\\text{data}} / B$ (e.g., $50,000 / 100 = 500$ on CIFAR-10).",
+						"Set half-cycle step size: $s = k \\cdot E$ with $k \\in [2, 10]$ (e.g., $s = 2,000$ on CIFAR-10, $s = 30,000$ on ImageNet).",
+						"Run the LR range test: sweep linearly (Equation 8) or geometrically (Equation 9, $\\eta_t = \\eta_{\\min} \\gamma^t$, Exercise 3) for a few epochs.",
+						"Read off bounds: pick $\\eta_{\\min}$ where accuracy begins rising (or $1/3$ to $1/4$ of $\\eta_{\\max}$) and $\\eta_{\\max}$ just before accuracy turns ragged or drops.",
+						"Compute 1-indexed cycle number: $c = \\lfloor 1 + t / (2s) \\rfloor$ (Exercise 2).",
+						"Compute peak distance: $x = |t/s - 2c + 1|$, moving from $1$ to $0$ and back to $1$.",
+						"Evaluate the rate: use triangular (Equation 4, Exercise 1), triangular2 (Equation 5), or exp_range (Equation 6) in SGD.",
+						"Train for at least 3–4 cycles ($6s$ to $8s$ steps) and stop at a cycle end where $\\eta_t = \\eta_{\\min}$ and accuracy peaks."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The three coding exercises build the core engine of this workflow: cycle_index (step 5), triangular_lr (steps 6–7), and lr_range_test (step 3)."
+				}
+			]
 		}
 	]
 }

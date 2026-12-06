@@ -1,176 +1,1062 @@
 {
-	"readMinutes": 18,
+	"readMinutes": 32,
 	"level": "Intermediate",
-	"summary": "LARS sets each layer's learning rate from the ratio of its weight norm to its gradient norm, so huge batches stay stable.",
-	"problem": "Very large batches need big learning rates, which make training diverge.",
-	"idea": "Scale each layer's step by how large its weights are relative to its gradient.",
-	"result": "Stable AlexNet and ResNet training with batches up to 32K.",
+	"summary": "LARS gives every neural network layer its own learning rate from the ratio of its weight norm to its gradient norm, letting convolutional networks train stably with mini-batches up to 32,768 images without losing accuracy.",
+	"problem": "Scaling data-parallel training across many GPUs forces large global mini-batches, and multiplying the learning rate to compensate makes early training diverge even when learning-rate warm-up is used.",
+	"idea": "Instead of one global step size for the whole network, scale each layer's step by a trust coefficient times the ratio of that layer's weight norm to its gradient norm (plus weight decay).",
+	"result": "Using LARS on ImageNet, AlexNet scales to batch 8K (58.2% top-1), AlexNet-BN matches its 60.2% baseline at 8K and reaches 59.9% at 32K with longer training, and ResNet-50 scales to 32K with only a 0.7 percentage-point gap.",
 	"prerequisites": [
 		{
 			"id": "sgd",
-			"title": "Gradient descent & SGD",
-			"revision": "Parameters move a small step against the gradient of the loss. SGD estimates that gradient from a small random batch of data."
+			"title": "Mini-batch stochastic gradient descent",
+			"revision": "Each optimization step computes the average loss gradient over a random mini-batch of B examples and subtracts a learning rate times that gradient from the weights.",
+			"context": "LARS builds directly on synchronous mini-batch SGD, modifying how each layer scales the gradient before applying momentum and weight updates.",
+			"sectionId": "background-sgd"
 		},
 		{
 			"id": "batch",
-			"title": "Batch size",
-			"revision": "The number of examples used to estimate one gradient. Bigger batches use more hardware in parallel but need bigger steps to make progress."
+			"title": "Data-parallel training and batch size",
+			"revision": "In data-parallel SGD, N workers each process B/N examples, then average their gradients so all workers share one synchronized update.",
+			"context": "Keeping each worker busy as N grows increases the global batch size B and reduces the number of weight updates per epoch.",
+			"sectionId": "background-sgd"
 		},
 		{
 			"id": "norm",
-			"title": "Vector norm",
-			"revision": "The length of a vector, the square root of the sum of squared entries. It measures how large a set of weights or gradients is."
+			"title": "Euclidean and Frobenius norms",
+			"revision": "The L2 norm of a vector is the square root of its squared entries summed; for a weight matrix or convolution tensor, summing squares over all entries gives the Frobenius norm.",
+			"context": "LARS computes a separate norm for every layer's weight tensor and gradient tensor so one oversized layer never distorts the others.",
+			"sectionId": "layer-imbalance"
+		},
+		{
+			"id": "weightdecay",
+			"title": "Weight decay (L2 regularization)",
+			"revision": "Adding β·w to the gradient pulls weights slightly toward zero at every step, preventing parameters from growing unchecked.",
+			"context": "LARS folds β·||w|| into the trust-ratio denominator so weight decay and the loss gradient share the layer's per-step change budget.",
+			"sectionId": "lars-trust-ratio"
 		},
 		{
 			"id": "momentum",
-			"title": "Momentum",
-			"revision": "A running average of past updates that smooths noise and keeps travelling in consistent directions."
+			"title": "SGD with momentum",
+			"revision": "Momentum maintains a velocity buffer that combines a decayed copy of the previous step with the current gradient update, smoothing noisy directions.",
+			"context": "In Algorithm 1, LARS scales the decayed gradient by the global and local learning rates before accumulating it into the layer's momentum buffer.",
+			"sectionId": "lars-algorithm"
+		},
+		{
+			"id": "batchnorm",
+			"title": "Batch Normalization",
+			"revision": "Batch Normalization centers and rescales layer activations using batch statistics, then applies learned scale and shift parameters.",
+			"context": "Replacing Local Response Normalization with Batch Normalization in AlexNet stabilizes early gradients and widens the usable learning-rate range even before adding LARS.",
+			"sectionId": "alexnet-bn"
 		}
 	],
 	"glossary": {
-		"gradient": {
-			"term": "Gradient",
-			"abbr": null,
-			"definition": "The vector of slopes that says how the loss changes when each parameter is nudged.",
-			"why": null
-		},
 		"sgd": {
 			"term": "SGD",
 			"abbr": "Stochastic Gradient Descent",
-			"definition": "Training by nudging parameters a little after each small batch of data, against the gradient.",
-			"why": null
+			"definition": "An iterative optimizer that estimates the full dataset gradient from a random mini-batch and steps parameters in the opposite direction.",
+			"why": "LARS modifies mini-batch SGD rather than replacing it with a second-order or per-weight optimizer."
 		},
-		"largebatch": {
-			"term": "Large-batch training",
+		"dataparallel": {
+			"term": "Data-parallel training",
 			"abbr": null,
-			"definition": "Using thousands of examples per step so many machines can work together.",
-			"why": "The setting the paper targets."
+			"definition": "Replicating the full model on multiple workers, splitting each mini-batch across them, and averaging their gradients after every forward-backward pass.",
+			"why": "Adding more GPU nodes under synchronous data parallelism directly increases the global batch size."
 		},
-		"norm": {
-			"term": "Norm",
+		"minibatch": {
+			"term": "Mini-batch",
 			"abbr": null,
-			"definition": "The overall size of a vector, the square root of the sum of its squared entries.",
-			"why": null
+			"definition": "A subset of B training examples used to compute one gradient estimate and one parameter update.",
+			"why": "Large-batch regimes push B from hundreds to tens of thousands of examples."
 		},
-		"trust": {
-			"term": "Trust ratio",
+		"lr": {
+			"term": "Learning rate",
+			"abbr": "LR",
+			"definition": "The scalar multiplier that controls how far weights move along the negative gradient on each step.",
+			"why": "Scaling the learning rate upward for large batches causes standard SGD to diverge."
+		},
+		"linearscale": {
+			"term": "Linear LR scaling",
 			"abbr": null,
-			"definition": "The ratio of a layer's weight norm to its gradient norm. It says how big a step is safe for that layer.",
-			"why": "LARS multiplies the step by it."
+			"definition": "A heuristic that multiplies the learning rate by k whenever the batch size is multiplied by k, so progress per epoch stays roughly constant.",
+			"why": "The baseline recipe that LARS shows is insufficient on networks like AlexNet."
 		},
 		"warmup": {
-			"term": "Warm-up",
+			"term": "Learning-rate warm-up",
 			"abbr": null,
-			"definition": "Starting with a small learning rate and raising it over the first steps.",
+			"definition": "Starting training from a small safe learning rate and ramping it smoothly up to the target base rate over the first few epochs.",
+			"why": "Helps stabilize early steps, though AlexNet still diverges or loses accuracy above batch 2K without LARS."
+		},
+		"polydecay": {
+			"term": "Polynomial LR decay",
+			"abbr": null,
+			"definition": "A schedule that shrinks the global learning rate from its initial value toward zero as (1 − t/T)^p over T total steps.",
+			"why": "All AlexNet and ResNet-50 experiments in the paper use power p = 2 polynomial decay."
+		},
+		"bn": {
+			"term": "Batch Normalization",
+			"abbr": "BN",
+			"definition": "A layer that normalizes each channel across the mini-batch to zero mean and unit variance before applying learned affine parameters.",
+			"why": "Replacing LRN with BN in AlexNet reduces the batch-8K accuracy gap from 14% to 2.2% before LARS removes it."
+		},
+		"lrn": {
+			"term": "Local Response Normalization",
+			"abbr": "LRN",
+			"definition": "An older normalization layer from the original AlexNet that divides each activation by a local sum of squared neighboring channel activations.",
+			"why": "Replacing LRN with Batch Normalization dramatically improves AlexNet's tolerance for large learning rates."
+		},
+		"gengap": {
+			"term": "Generalization gap",
+			"abbr": null,
+			"definition": "The drop in test accuracy observed with large batches when the model fits the training set well but generalizes worse due to converging to sharp minima.",
+			"why": "The authors show AlexNet-BN's batch-8K drop is caused by under-training rather than a generalization gap."
+		},
+		"sharpminima": {
+			"term": "Sharp minimizers",
+			"abbr": null,
+			"definition": "Regions of parameter space where the training loss increases steeply under small perturbations, linked by Keskar et al. to poor test generalization.",
 			"why": null
 		},
-		"layer": {
-			"term": "Layer-wise learning rate",
+		"norm": {
+			"term": "L2 / Frobenius norm",
 			"abbr": null,
-			"definition": "A separate learning rate for each layer instead of one for the whole network.",
-			"why": null
+			"definition": "The square root of the sum of squared entries in a vector or multi-dimensional tensor, measuring its overall Euclidean length.",
+			"why": "LARS measures one norm per layer tensor rather than one norm across the whole network."
+		},
+		"trustratio": {
+			"term": "Trust ratio",
+			"abbr": null,
+			"definition": "The ratio of a layer's weight norm to its gradient norm (plus weight decay), scaled by a trust coefficient η to set that layer's local learning rate.",
+			"why": "Keeps every layer's single-step relative change bounded regardless of gradient scale."
+		},
+		"trustcoeff": {
+			"term": "Trust coefficient",
+			"abbr": null,
+			"definition": "The small scalar η (typically 0.001) specifying what fraction of a layer's weight norm a single unit-LR update is allowed to change.",
+			"why": "Provides direct control over relative update magnitude per step."
+		},
+		"weightdecay": {
+			"term": "Weight decay",
+			"abbr": null,
+			"definition": "An L2 regularization penalty of strength β that adds β·w to the loss gradient so large weights shrink gradually.",
+			"why": "Included inside both the LARS local-rate denominator and the momentum update vector."
+		},
+		"momentum": {
+			"term": "Momentum",
+			"abbr": null,
+			"definition": "An exponentially decaying velocity buffer with factor m (0.9 in the paper) that accumulates past parameter updates.",
+			"why": "Used in Algorithm 1 on top of the LARS-scaled gradient."
+		},
+		"adam": {
+			"term": "Adam / RMSProp",
+			"abbr": null,
+			"definition": "Adaptive gradient optimizers that divide each individual parameter's update by a running root-mean-square average of its past gradients.",
+			"why": "Contrasted with LARS, which assigns one rate per layer and scales by weight norm."
+		},
+		"gradaccum": {
+			"term": "Gradient accumulation (iter_size)",
+			"abbr": null,
+			"definition": "Running several smaller forward-backward passes and summing or averaging their gradients before performing one optimizer step.",
+			"why": "Used on NVIDIA DGX-1 to simulate 16K and 32K global batches without running out of GPU memory."
+		},
+		"epoch": {
+			"term": "Epoch",
+			"abbr": null,
+			"definition": "One complete pass through every example in the training dataset.",
+			"why": "Fixing the epoch count while raising batch size cuts the total number of optimization steps."
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": null,
+			"definition": "A large-scale 1,000-class image classification benchmark used to evaluate AlexNet, AlexNet-BN, and ResNet-50.",
+			"why": "All empirical accuracy numbers in the paper are top-1 ImageNet validation accuracies."
 		}
 	},
 	"symbols": {
 		"w": {
-			"name": "Layer weights",
+			"name": "w^l: layer weights",
 			"tex": "w^l",
-			"meaning": "All the weights of layer l.",
-			"shape": "tensor",
-			"analogy": "The layer's position."
+			"meaning": "All learnable parameters belonging to layer l (either a weight tensor or a bias vector).",
+			"shape": "tensor of arbitrary layer shape",
+			"analogy": "The current coordinates of one layer in parameter space."
 		},
 		"g": {
-			"name": "Layer gradient",
+			"name": "∇L(w^l): layer gradient",
 			"tex": "\\nabla L(w^l)",
-			"meaning": "Gradient of the loss with respect to layer l.",
-			"shape": "same as weights",
-			"analogy": "The slope for that layer."
+			"meaning": "Stochastic gradient of the training loss with respect to layer l's parameters.",
+			"shape": "same tensor shape as w^l",
+			"analogy": "The uphill slope telling that layer which way reduces loss fastest."
 		},
-		"eta": {
-			"name": "Trust coefficient",
-			"tex": "\\eta",
-			"meaning": "A small constant controlling how much a layer may change per step.",
-			"shape": "scalar, about 0.001",
-			"analogy": "How bold each layer may be."
+		"B": {
+			"name": "B: mini-batch size",
+			"tex": "B",
+			"meaning": "Total number of training samples averaged together to form one synchronous gradient step.",
+			"shape": "positive integer scalar",
+			"analogy": "How many examples vote on each step."
 		},
-		"beta": {
-			"name": "Weight decay",
-			"tex": "\\beta",
-			"meaning": "Strength of weight decay folded into the denominator.",
-			"shape": "scalar",
-			"analogy": "A leash on the weights."
-		},
-		"lam": {
-			"name": "Local rate",
-			"tex": "\\lambda^l",
-			"meaning": "Learning rate of layer l.",
-			"shape": "scalar",
-			"analogy": "A personal stride length."
+		"lr": {
+			"name": "λ: standard SGD learning rate",
+			"tex": "\\lambda",
+			"meaning": "Single global step size used by standard SGD across every layer in the network.",
+			"shape": "positive scalar",
+			"analogy": "One master stride length forced on every runner regardless of leg length."
 		},
 		"gam": {
-			"name": "Global rate",
+			"name": "γ: LARS global learning rate",
 			"tex": "\\gamma",
-			"meaning": "The base learning rate set by the schedule.",
-			"shape": "scalar",
-			"analogy": "The overall speed dial."
+			"meaning": "Global schedule multiplier applied on top of every layer's local rate λ^l.",
+			"shape": "non-negative scalar",
+			"analogy": "The global throttle controlled by warm-up and polynomial decay."
+		},
+		"gam0": {
+			"name": "γ_0: initial base learning rate",
+			"tex": "\\gamma_0",
+			"meaning": "Starting peak learning rate passed into the polynomial decay schedule.",
+			"shape": "positive scalar",
+			"analogy": "The starting speed setting before decay slows training down."
+		},
+		"eta": {
+			"name": "η: LARS trust coefficient",
+			"tex": "\\eta",
+			"meaning": "Small constant (< 1, set to 0.001 in experiments) bounding how much a layer may change relative to its norm.",
+			"shape": "positive scalar",
+			"analogy": "A fractional speed limit expressing how much we trust one update."
+		},
+		"beta": {
+			"name": "β: weight decay",
+			"tex": "\\beta",
+			"meaning": "L2 regularization coefficient (0.0005 for AlexNet, 0.0001 for ResNet-50).",
+			"shape": "non-negative scalar",
+			"analogy": "An elastic tether pulling weights gently back toward zero."
+		},
+		"laml": {
+			"name": "λ^l: layer-wise local rate",
+			"tex": "\\lambda^l",
+			"meaning": "Adaptive multiplier computed individually for layer l from its weight norm and gradient norm.",
+			"shape": "positive scalar per layer",
+			"analogy": "A custom gear ratio matching each layer's own scale."
+		},
+		"m": {
+			"name": "m: momentum factor",
+			"tex": "m",
+			"meaning": "Decay weight on the previous velocity buffer (0.9 in all paper experiments).",
+			"shape": "scalar in [0, 1)",
+			"analogy": "How much inertia carries over from previous steps."
+		},
+		"v": {
+			"name": "v_t^l: momentum velocity",
+			"tex": "v_t^l",
+			"meaning": "Running accumulated update vector for layer l at step t.",
+			"shape": "same tensor shape as w^l",
+			"analogy": "The rolling speed and direction of layer l."
+		},
+		"t": {
+			"name": "t: current step",
+			"tex": "t",
+			"meaning": "Zero-based index of the current optimization iteration.",
+			"shape": "non-negative integer",
+			"analogy": "Which tick of the training clock we are on."
+		},
+		"T": {
+			"name": "T: total steps",
+			"tex": "T",
+			"meaning": "Total number of weight updates across all training epochs.",
+			"shape": "positive integer",
+			"analogy": "The finish-line step count."
 		}
 	},
 	"equations": {
-		"local": {
+		"sgd": {
 			"number": 1,
-			"caption": "Layer trust ratio",
-			"tex": "\\htmlClass{s-lam}{\\lambda^l}=\\htmlClass{s-eta}{\\eta}\\,\\frac{\\lVert \\htmlClass{s-w}{w^l}\\rVert}{\\lVert \\htmlClass{s-g}{\\nabla L(w^l)}\\rVert+\\htmlClass{s-beta}{\\beta}\\lVert \\htmlClass{s-w}{w^l}\\rVert}",
-			"plain": "A layer's own rate is its weight size divided by its gradient size, with a small allowance for decay.",
-			"symbols": ["lam", "eta", "w", "g", "beta"],
-			"inPaper": "Layers whose gradients are large compared with their weights get a small rate, and the reverse. This keeps every layer's relative update about the same size, which is what prevents divergence when the global rate is raised for a big batch."
+			"caption": "Mini-batch stochastic gradient descent",
+			"tex": "\\htmlClass{s-w}{w_{t+1}} = \\htmlClass{s-w}{w_t} - \\htmlClass{s-lr}{\\lambda}\\,\\frac{1}{\\htmlClass{s-B}{B}}\\sum_{i=1}^{\\htmlClass{s-B}{B}} \\htmlClass{s-g}{\\nabla L(x_i, w_t)}",
+			"plain": "Average the gradient over B training samples, multiply by the learning rate λ, and subtract from the current weights.",
+			"symbols": ["w", "lr", "B", "g"],
+			"inPaper": "Equation (1) defines standard data-parallel SGD. When N GPUs each process B/N samples and average their gradients, every worker holds the same w_t and applies this exact update."
 		},
-		"step": {
+		"linscale": {
 			"number": 2,
-			"caption": "Layer-wise step",
-			"tex": "\\Delta \\htmlClass{s-w}{w^l}=\\htmlClass{s-gam}{\\gamma}\\,\\htmlClass{s-lam}{\\lambda^l}\\,\\htmlClass{s-g}{\\nabla L(w^l)}",
-			"plain": "Each layer moves against its gradient by the global rate times its own local rate.",
-			"symbols": ["w", "gam", "lam", "g"],
-			"inPaper": "The global rate follows a schedule such as polynomial decay with warm-up, and the local rate adjusts it layer by layer. Momentum is then applied to this scaled step."
+			"caption": "Equivalence motivation for linear LR scaling (k = 2)",
+			"tex": "\\htmlClass{s-w}{w_{t+2}} = \\htmlClass{s-w}{w_t} - \\htmlClass{s-lr}{\\lambda}\\,\\frac{1}{\\htmlClass{s-B}{B}}\\left(\\sum_{i=1}^{\\htmlClass{s-B}{B}} \\htmlClass{s-g}{\\nabla L(x_i, w_t)} + \\sum_{j=1}^{\\htmlClass{s-B}{B}} \\htmlClass{s-g}{\\nabla L(x_j, w_{t+1})}\\right) \\approx \\htmlClass{s-w}{w_t} - \\frac{\\lambda_2}{2\\htmlClass{s-B}{B}}\\sum_{i=1}^{2\\htmlClass{s-B}{B}} \\htmlClass{s-g}{\\nabla L(x_i, w_t)}",
+			"plain": "Two sequential steps of size B with rate λ match one step of size 2B with rate 2λ only if gradients barely change between steps.",
+			"symbols": ["w", "lr", "B", "g"],
+			"inPaper": "Equations (2) and (3) justify Krizhevsky's linear scaling rule λ_2 = 2λ. Notice how the approximation breaks down when λ is so large that w_{t+1} shifts far from w_t, changing the gradient."
+		},
+		"frob": {
+			"number": 3,
+			"caption": "Per-layer L2 / Frobenius norm",
+			"tex": "\\lVert \\htmlClass{s-w}{w^l} \\rVert = \\sqrt{\\sum_{j} (w_j^l)^2}",
+			"plain": "Square every parameter entry inside layer l, add them all up, and take the square root.",
+			"symbols": ["w"],
+			"inPaper": "Table 2 and Exercise 3 treat each parameter tensor separately: for a 2D weight matrix this is the Frobenius norm, and for a 1D bias vector it is the standard Euclidean norm."
+		},
+		"larsstep": {
+			"number": 4,
+			"caption": "LARS layer-wise step magnitude",
+			"tex": "\\Delta \\htmlClass{s-w}{w_t^l} = \\htmlClass{s-gam}{\\gamma}\\,\\htmlClass{s-laml}{\\lambda^l}\\,\\htmlClass{s-g}{\\nabla L(w_t^l)}",
+			"plain": "Multiply the layer's gradient by both the global learning rate γ and that layer's own local rate λ^l.",
+			"symbols": ["w", "gam", "laml", "g"],
+			"inPaper": "Equation (4) replaces the single scalar λ of standard SGD with a product of a shared global schedule γ and a per-layer adaptive factor λ^l."
+		},
+		"trust": {
+			"number": 5,
+			"caption": "LARS local learning rate (trust ratio)",
+			"tex": "\\htmlClass{s-laml}{\\lambda^l} = \\htmlClass{s-eta}{\\eta}\\,\\frac{\\lVert \\htmlClass{s-w}{w^l} \\rVert}{\\lVert \\htmlClass{s-g}{\\nabla L(w^l)} \\rVert}",
+			"plain": "Set layer l's local rate to the trust coefficient η times the ratio of its weight norm to its gradient norm.",
+			"symbols": ["laml", "eta", "w", "g"],
+			"inPaper": "Equation (5) ensures the step norm ||λ^l · ∇L(w^l)|| equals η ||w^l|| regardless of how tiny or huge the raw gradient is, curbing both vanishing and exploding updates."
+		},
+		"trustwd": {
+			"number": 6,
+			"caption": "LARS trust ratio with weight decay",
+			"tex": "\\htmlClass{s-laml}{\\lambda^l} = \\htmlClass{s-eta}{\\eta}\\,\\frac{\\lVert \\htmlClass{s-w}{w^l} \\rVert}{\\lVert \\htmlClass{s-g}{\\nabla L(w^l)} \\rVert + \\htmlClass{s-beta}{\\beta}\\,\\lVert \\htmlClass{s-w}{w^l} \\rVert}",
+			"plain": "Add β times the weight norm into the denominator so the trust ratio accounts for the L2 weight-decay term.",
+			"symbols": ["laml", "eta", "w", "g", "beta"],
+			"inPaper": "Equation (6) extends LARS to SGD with weight decay β and is the exact formula implemented in Exercise 1 (trust_ratio). Even when the loss gradient is zero, the denominator stays non-zero if β > 0."
+		},
+		"polydecay": {
+			"number": 7,
+			"caption": "Polynomial global learning-rate decay (power 2)",
+			"tex": "\\htmlClass{s-gam}{\\gamma_t} = \\htmlClass{s-gam0}{\\gamma_0}\\left(1 - \\frac{\\htmlClass{s-t}{t}}{\\htmlClass{s-T}{T}}\\right)^2",
+			"plain": "Shrink the global learning rate quadratically from γ_0 at step 0 down to 0 at final step T.",
+			"symbols": ["gam", "gam0", "t", "T"],
+			"inPaper": "Algorithm 1 pairs LARS with polynomial (power = 2) decay after warm-up, matching the decay policy used for all AlexNet, AlexNet-BN, and ResNet-50 baselines."
+		},
+		"larsmomentum": {
+			"number": 8,
+			"caption": "LARS momentum and weight update",
+			"tex": "\\begin{aligned}\\htmlClass{s-v}{v_{t+1}^l} &= \\htmlClass{s-m}{m}\\,\\htmlClass{s-v}{v_t^l} + \\htmlClass{s-gam}{\\gamma_t}\\,\\htmlClass{s-laml}{\\lambda^l}\\left(\\htmlClass{s-g}{g_t^l} + \\htmlClass{s-beta}{\\beta}\\,\\htmlClass{s-w}{w_t^l}\\right)\\\\ \\htmlClass{s-w}{w_{t+1}^l} &= \\htmlClass{s-w}{w_t^l} - \\htmlClass{s-v}{v_{t+1}^l}\\end{aligned}",
+			"plain": "Scale the decayed gradient by γ_t · λ^l, blend it with the previous momentum buffer, and subtract the result from layer l's weights.",
+			"symbols": ["v", "m", "gam", "laml", "g", "beta", "w"],
+			"inPaper": "The last two lines of Algorithm 1 (with γ_t aligned to the current step). Setting momentum m = 0 reduces this directly to Exercise 2 (lars_update)."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"{{largebatch|Large-batch training}} spreads work over many machines, but scaling the learning rate with the batch size eventually causes divergence. {{warmup|Warm-up}} helps only part of the way.",
-				"The authors observe that the ratio of weight size to {{gradient}} size differs a lot between layers, so one rate cannot suit all."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Training convolutional networks faster across many GPUs makes mini-batches huge and causes standard optimizers to blow up. LARS fixes that instability by adapting the learning rate per layer, scaling AlexNet to batch 8K and ResNet-50 to batch 32K without losing accuracy.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To train large convolutional networks faster, engineers add more compute nodes and run synchronous {{dataparallel|data-parallel}} {{sgd|SGD}}. Because every node needs enough work to stay busy, adding nodes inevitably enlarges the global {{minibatch|mini-batch}} size."
+				},
+				{
+					"type": "p",
+					"text": "Bigger batches often hurt final accuracy. The standard 2017 recipe—{{linearscale|linearly scaling}} the {{lr|learning rate}} with batch size plus {{warmup|learning-rate warm-up}}—is not general enough and still diverges on sensitive architectures."
+				},
+				{
+					"type": "p",
+					"text": "The paper makes three central claims, all tested on {{imagenet|ImageNet}}:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Diagnosis: large-batch divergence happens when a shared global learning rate overwhelms layers whose weights are small relative to their gradients.",
+						"Algorithm: Layer-wise Adaptive Rate Scaling (LARS) computes a separate local rate for each layer from the ratio of its weight norm to its gradient norm.",
+						"Scaling results: LARS scales standard AlexNet to batch 8K and ResNet-50 to batch 32K without losing accuracy."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of LARS as giving each layer a speed limit tied to its own size: tiny layers take tiny steps and huge layers take proportional steps, so raising the global speed dial no longer rips early layers apart."
+				}
+			]
 		},
 		{
-			"id": "ratio",
-			"title": "A rate for each layer",
-			"paragraphs": [
-				"LARS computes a {{layer|layer-wise learning rate}} from the {{norm|norms}} of that layer's weights and gradient. This {{trust|trust ratio}} lets a layer move only a small fraction of its own size per step."
-			],
-			"equation": "local",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: why scaling GPUs forces large batches",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Adding GPUs increases the global batch size, which leaves fewer weight updates per epoch. Raising the learning rate to compensate destabilizes AlexNet even with warm-up, motivating a per-layer adaptive rule distinct from Adam and RMSProp.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Training deep convolutional networks on {{imagenet|ImageNet}} is slow on a single machine, so practitioners add GPU workers. Each worker receives a slice of size $B/N$ from a global mini-batch of size $B$, computes local gradients, and synchronizes."
+				},
+				{
+					"type": "p",
+					"text": "Each worker's local slice must stay large enough to saturate GPU matrix units, so scaling $N$ workers pushes $B$ upward. Keeping the number of {{epoch|epochs}} fixed while increasing $B$ cuts the total number of parameter updates."
+				},
+				{
+					"type": "p",
+					"text": "To make the same training progress in fewer steps, practitioners raise the learning rate. Yet on AlexNet, linear scaling with warm-up breaks past batch 2K: baseline accuracy at $B = 256$ is $57.6\\%$, falling to $53.1\\%$ at $B = 4K$ and $44.8\\%$ at $B = 8K$."
+				},
+				{
+					"type": "p",
+					"text": "Replacing {{lrn|Local Response Normalization}} with {{bn|Batch Normalization}} (creating AlexNet-BN) helps substantially, shrinking the $B = 8K$ accuracy gap from $14\\%$ down to $2.2\\%$. Still, a single global rate cannot balance every layer."
+				},
+				{
+					"type": "p",
+					"text": "Measuring the ratio of layer weight {{norm|norm}} to gradient update norm reveals huge differences across layers. When that ratio is too small relative to the learning rate, updates explode; when it is too large, weights barely move."
+				},
+				{
+					"type": "table",
+					"caption": "How LARS differs from per-weight adaptive optimizers",
+					"head": ["Property", "Adam / RMSProp", "LARS (this paper)"],
+					"rows": [
+						["Granularity of rate", "One rate per individual weight", "One rate per layer tensor"],
+						[
+							"Scaling signal",
+							"Running average of squared past gradients",
+							"Current ratio ||w^l|| / (||∇L(w^l)|| + β||w^l||)"
+						],
+						[
+							"Update magnitude control",
+							"Normalized by gradient history only",
+							"Directly bounded as η||w^l|| relative to weight norm"
+						],
+						[
+							"Large-batch target",
+							"Often needs careful tuning on CNNs",
+							"Scales AlexNet-BN and ResNet-50 up to B = 32K"
+						]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Notice the two design choices the authors emphasize in Section 1: LARS adapts per layer (not per weight) for stability, and scales by the weight norm so every layer moves at a controlled relative speed."
+				}
+			]
 		},
 		{
-			"id": "update",
-			"title": "Using it in training",
-			"paragraphs": [
-				"The local rate rescales the gradient before {{sgd}} with momentum is applied. A global schedule still sets the overall speed."
-			],
-			"equation": "step",
-			"callout": null
+			"id": "background-sgd",
+			"title": "Background: data-parallel SGD and linear LR scaling",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Synchronous SGD averages gradients across B samples at every step. Linear learning-rate scaling assumes one step of size kB with rate kλ matches k sequential steps of size B with rate λ, which fails when λ grows too large.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In standard mini-batch {{sgd|SGD}}, step $t$ draws $B$ training examples $x_1, \\dots, x_B$, averages their loss gradients $\\nabla L(x_i, w_t)$, and updates the weights $w_t$ using a single learning rate $\\lambda$:"
+				},
+				{
+					"type": "eq",
+					"id": "sgd"
+				},
+				{
+					"type": "p",
+					"text": "When $N$ workers share this step, each evaluates $B/N$ examples in parallel and averages the partial sums. Increasing $B$ lets $N$ grow without starving each GPU, provided hyper-parameters are adjusted to match."
+				},
+				{
+					"type": "p",
+					"text": "Krizhevsky (2014) proposed {{linearscale|linear LR scaling}}: if batch size grows by a factor $k$ while keeping epochs, {{momentum|momentum}}, and {{weightdecay|weight decay}} fixed, multiply the learning rate by $k$ as well because you take $k$ times fewer steps."
+				},
+				{
+					"type": "p",
+					"text": "For $k = 2$, the paper compares two consecutive steps of batch $B$ and rate $\\lambda$ against one step of batch $2B$ and rate $\\lambda_2$:"
+				},
+				{
+					"type": "eq",
+					"id": "linscale"
+				},
+				{
+					"type": "example",
+					"title": "Verifying linear scaling when gradients stay nearly constant",
+					"steps": [
+						"Start at scalar weight w_0 = 1.0 with λ = 0.1 and batch size B = 2.",
+						"Step 1 sees gradients (0.4, 0.2), mean 0.3: w_1 = 1.0 − 0.1 × 0.3 = 0.97.",
+						"Step 2 sees gradients (0.3, 0.1), mean 0.2: w_2 = 0.97 − 0.1 × 0.2 = 0.95 (total change −0.05).",
+						"Now merge both batches into B_2 = 4 with λ_2 = 2λ = 0.2: the 4-sample mean gradient is (0.4 + 0.2 + 0.3 + 0.1) / 4 = 0.25.",
+						"One big step gives w_1 = 1.0 − 0.2 × 0.25 = 0.95, matching w_2 exactly because the gradient barely shifted between step 1 and step 2."
+					]
+				},
+				{
+					"type": "p",
+					"text": "That equivalence hinges on the assumption that $\\nabla L(x_j, w_{t+1}) \\approx \\nabla L(x_j, w_t)$. When $k$ is large—say moving from $B = 256$ to $B = 32K$, a factor of $k = 128$—a huge step pushes $w_{t+1}$ far away, breaking the approximation."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor notation typo in Section 2 of the paper: right after Equation (3), the source writes ∇L(x_j, w_{t+1}) ≈ L(x_j, w_t), omitting the gradient symbol ∇ on the right-hand side. It should read ∇L(x_j, w_{t+1}) ≈ ∇L(x_j, w_t)."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"With LARS the authors train AlexNet with batch 8K and ResNet-50 with batch 32K on ImageNet, losing little accuracy.",
-				"Batch Normalization makes AlexNet easier to scale, which is why the paper uses the variant with it."
-			],
-			"equation": null,
-			"callout": null
+			"id": "background-warmup",
+			"title": "Warm-up, square-root scaling, and the generalization gap",
+			"ref": "§2 · Warm-up",
+			"depth": 2,
+			"simple": "Batch Normalization and learning-rate warm-up helped push Inception and ResNet-50 to batches around 5K–8K, while square-root scaling still fell short on AlexNet. Another hypothesis blamed sharp minima for large-batch accuracy drops.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Using linear scaling alone, Krizhevsky trained AlexNet at $B = 1K$ with roughly $1\\%$ accuracy loss, but scaling past $2K$ diverged. Networks equipped with {{bn|Batch Normalization}} fared better: Inception reached $B = 6400$ and ResNet-152 reached $B = 5K$."
+				},
+				{
+					"type": "p",
+					"text": "Hoffer et al. (2017) tested a gentler square-root scaling rule ($\\lambda \\propto \\sqrt{k}$) paired with Ghost Batch Normalization on AlexNet at $B = 8K$. Even so, accuracy only reached $53.93\\%$, well below their $58\\%$ baseline."
+				},
+				{
+					"type": "p",
+					"text": "Because high learning rates are deadliest right after random initialization, Goyal et al. (2017) introduced {{warmup|LR warm-up}}: start with a small learning rate, ramp smoothly up to the linear-scaled target over a few epochs, then switch to normal decay. This scaled ResNet-50 to $B = 8K$ without accuracy loss."
+				},
+				{
+					"type": "p",
+					"text": "Meanwhile, Keskar et al. (2016) documented a {{gengap|generalization gap}}: large-batch optimizers tended to converge to {{sharpminima|sharp minimizers}} whose training loss was low but test accuracy lagged. Data augmentation and small-batch warm-starting did not fully resolve their gap."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "In 2017, the field had two competing explanations for why batch 8K hurt accuracy: either optimization blows up / stalls early on, or large batches find sharp minima that overfit. Section 3 tests which culprit actually hits AlexNet."
+				}
+			]
+		},
+		{
+			"id": "alexnet-baseline",
+			"title": "Analysis of AlexNet training with large batches",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Even with 2.5 epochs of warm-up, standard AlexNet with Local Response Normalization cannot survive large learning rates: at batch 4K and 8K it loses 5 to 14 percentage points or diverges completely.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors start with BVLC AlexNet trained for $100$ epochs using SGD, {{momentum|momentum}} $0.9$, and quadratic {{polydecay|polynomial decay}} (power $= 2$). At baseline $B = 512$, averaging over the last $5$ epochs yields roughly $58\\%$ top-1 accuracy."
+				},
+				{
+					"type": "p",
+					"text": "Scaling to $B = 4K$ ($8\\times$ larger) with linear scaling suggests raising base LR from $0.01$ to $0.08$. Even with a $2.5$-epoch linear warm-up starting from $0.001$, training diverges whenever base LR exceeds $0.06$."
+				},
+				{
+					"type": "p",
+					"text": "At $B = 4K$, the best reachable accuracy is $53.1\\%$ (at LR $= 0.05$). At $B = 8K$, the usable LR ceiling drops even further: the best run reaches only $44.8\\%$ (at LR $= 0.03$), and LR $= 0.05$ collapses to random-guess accuracy ($0.1\\%$ across 1,000 ImageNet classes)."
+				},
+				{
+					"type": "table",
+					"caption": "Table 1a: Standard AlexNet with 2.5-epoch warm-up fails at B = 4K and B = 8K",
+					"head": ["Batch size", "Base LR", "Top-1 accuracy (%)"],
+					"rows": [
+						["512 (baseline)", "0.02", "58.8"],
+						["4096", "0.04", "53.0"],
+						["4096 (best at 4K)", "0.05", "53.1"],
+						["4096", "0.06", "51.6"],
+						["4096", "0.07", "0.1 (diverged)"],
+						["8192", "0.02", "29.8"],
+						["8192 (best at 8K)", "0.03", "44.8"],
+						["8192", "0.04", "43.1"],
+						["8192", "0.05", "0.1 (diverged)"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Numbering inconsistency in Section 3: the text states the B = 512 BVLC AlexNet baseline uses initial LR = 0.01 and achieves 58% (while Section 1 cites 57.6% for B = 256), whereas Table 1a lists the B = 512 baseline row as Base LR = 0.02 and 58.8% accuracy."
+				}
+			]
+		},
+		{
+			"id": "alexnet-bn",
+			"title": "Replacing LRN with Batch Normalization: AlexNet-BN",
+			"ref": "§3 · BatchNorm",
+			"depth": 2,
+			"simple": "Swapping AlexNet's Local Response Normalization layers for Batch Normalization lets the network tolerate much larger learning rates even without warm-up, cutting the batch-8K accuracy loss from 14% to 2.2%.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To stabilize early activations, the authors replace {{lrn|Local Response Normalization}} in AlexNet with {{bn|Batch Normalization}}, calling the variant AlexNet-BN. Trained for $128$ epochs at $B = 512$ with base LR $= 0.02$, momentum $0.9$, and weight decay $0.0005$, the baseline hits $60.2\\%$."
+				},
+				{
+					"type": "p",
+					"text": "AlexNet-BN tolerates far larger learning rates even with zero warm-up. At $B = 4K$, linear scaling predicts $0.02 \\times 8 = 0.16$, and the best run achieves $58.9\\%$ at LR $= 0.18$."
+				},
+				{
+					"type": "p",
+					"text": "At $B = 8K$, linear scaling predicts $0.02 \\times 16 = 0.32$, and AlexNet-BN reaches $58.0\\%$ at LR $= 0.30$. Batch Normalization also widens the safe learning-rate range dramatically: accuracy stays above $56.5\\%$ all the way up to LR $= 0.41$."
+				},
+				{
+					"type": "table",
+					"caption": "Table 1b: AlexNet-BN (no warm-up) tolerates linear-scaled LRs up to B = 8K",
+					"head": ["Batch size", "Base LR", "Top-1 accuracy (%)"],
+					"rows": [
+						["512 (baseline)", "0.02", "60.2"],
+						["4096", "0.16", "58.1"],
+						["4096 (best at 4K)", "0.18", "58.9"],
+						["4096", "0.21", "58.5"],
+						["4096", "0.30", "57.1"],
+						["8192", "0.23", "57.6"],
+						["8192 (best at 8K)", "0.30", "58.0"],
+						["8192", "0.32", "57.7"],
+						["8192", "0.41", "56.5"]
+					]
+				}
+			]
+		},
+		{
+			"id": "loss-gap",
+			"title": "Optimization difficulty vs. the generalization gap",
+			"ref": "§3 · Loss gap",
+			"depth": 2,
+			"simple": "Even with Batch Normalization, batch 8K trails the batch 512 baseline by 2.2%. Comparing training and test loss curves shows no extra train-test gap, proving the problem is under-training rather than poor generalization.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Despite Batch Normalization, AlexNet-BN at $B = 8K$ ($58.0\\%$) still lags the $B = 512$ baseline ($60.2\\%$) by $2.2$ percentage points. Is this the {{gengap|generalization gap}} from {{sharpminima|sharp minimizers}}?"
+				},
+				{
+					"type": "p",
+					"text": "If a model converges to a sharp minimum that memorizes training data without generalizing, its training loss should match small-batch training while its test loss stays worse, widening the train-test loss gap."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: AlexNet-BN gap between training and testing loss",
+					"text": "Compares the difference between training loss and testing loss across training progress for AlexNet-BN at small batch (B = 256) versus large batch (B = 8K). The two curves track each other closely with no significant widening of the train-test loss gap for B = 8K."
+				},
+				{
+					"type": "p",
+					"text": "Because the train-test gap does not widen at $B = 8K$, the authors conclude the $2.2\\%$ drop is not a generalization failure. Instead, the optimizer simply did not make enough optimization progress—training itself was under-optimized."
+				}
+			]
+		},
+		{
+			"id": "layer-imbalance",
+			"title": "LARS motivation: layer-wise weight-to-gradient imbalance",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "At initialization, the ratio of a layer's weight norm to its gradient norm differs by more than 200 times across AlexNet-BN layers. Any single learning rate big enough to train fc6.w fast enough will destabilize conv1.w.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Standard SGD updates every layer with the same scalar $\\lambda$: $w_{t+1} = w_t - \\lambda \\nabla L(w_t)$. If the update norm $\\|\\lambda \\nabla L(w_t)\\|$ approaches or exceeds the weight norm $\\|w_t\\|$ in any layer, that layer can overshoot and diverge."
+				},
+				{
+					"type": "p",
+					"text": "To measure each layer's scale cleanly, the paper computes a separate L2 {{norm|norm}} over every weight tensor and bias vector (the Frobenius norm for multi-dimensional tensors, as practiced in Exercise 3):"
+				},
+				{
+					"type": "eq",
+					"id": "frob"
+				},
+				{
+					"type": "example",
+					"title": "Per-layer norms stay independent (Exercise 3)",
+					"steps": [
+						"Suppose a tiny network has three tensors: a 2×2 ones weight matrix W_1, a bias vector b_1 = (3.0, 4.0), and a second bias b_2 = (0.0, 1.0).",
+						"W_1 has Frobenius norm √(1² + 1² + 1² + 1²) = √4 = 2.0.",
+						"b_1 has Euclidean norm √(3² + 4²) = 5.0, and b_2 has norm √(0² + 1²) = 1.0.",
+						"Keeping [2.0, 5.0, 1.0] separate preserves each layer's scale, whereas one global norm √(4 + 25 + 1) ≈ 5.477 would let b_1 dominate b_2."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The authors measured $\\|w\\|$, $\\|\\nabla L(w)\\|$, and their ratio $\\|w\\| / \\|\\nabla L(w)\\|$ at the first iteration of AlexNet-BN across all 16 parameter tensors (8 layers, each split into weights .w and biases .b)."
+				},
+				{
+					"type": "table",
+					"caption": "Table 2: AlexNet-BN weight norms, gradient norms, and ratios at iteration 1",
+					"head": ["Tensor", "||w||", "||∇L(w)||", "||w|| / ||∇L(w)|| (paper)"],
+					"rows": [
+						["conv1.b", "1.86", "0.22", "8.48"],
+						["conv1.w", "0.098", "0.017", "5.76"],
+						["conv2.b", "5.546", "0.165", "33.6"],
+						["conv2.w", "0.16", "0.002", "83.5"],
+						["conv3.b", "9.40", "0.135", "69.9"],
+						["conv3.w", "0.196", "0.0015", "127"],
+						["conv4.b", "8.15", "0.109", "74.6"],
+						["conv4.w", "0.196", "0.0013", "148"],
+						["conv5.b", "6.65", "0.09", "73.6"],
+						["conv5.w", "0.16", "0.0002", "69"],
+						["fc6.b", "30.7", "0.26", "117"],
+						["fc6.w", "6.4", "0.005", "1345"],
+						["fc7.b", "20.5", "0.30", "68"],
+						["fc7.w", "6.4", "0.013", "489"],
+						["fc8.b", "20.2", "0.22", "93"],
+						["fc8.w", "0.316", "0.016", "19"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Look at the extremes: conv1.w has a ratio of just $5.76$, whereas fc6.w has a ratio of $1345$—more than $233\\times$ larger. Weights and biases inside the very same layer also differ sharply."
+				},
+				{
+					"type": "example",
+					"title": "Why a single global learning rate traps SGD",
+					"steps": [
+						"Take the B = 8K AlexNet-BN rate λ = 0.30 from Table 1b.",
+						"For conv1.w (ratio 5.76), one step moves weights by 0.30 / 5.76 ≈ 5.21% of ||w||.",
+						"For fc6.w (ratio 1345), one step moves weights by only 0.30 / 1345 ≈ 0.022% of ||w|| — about 233.5 times slower relatively.",
+						"Push λ up to 6.0 to speed up fc6.w (still only 0.45% of ||w||) and conv1.w jumps by 6.0 / 5.76 ≈ 104.2% of its entire weight norm in a single step, blowing up training."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Table 2 arithmetic check: dividing the printed rounded numbers gives 6.4 / 0.005 = 1280 for fc6.w (printed 1345, consistent with unrounded norms), and for conv5.w the printed numbers 0.16 / 0.0002 divide to 800 whereas the paper prints 69 (consistent with a typo in the printed gradient norm, e.g., 0.0023 instead of 0.0002)."
+				}
+			]
+		},
+		{
+			"id": "lars-trust-ratio",
+			"title": "The LARS trust ratio and local learning rate",
+			"ref": "§4 · Trust ratio",
+			"depth": 2,
+			"simple": "LARS introduces a per-layer local learning rate equal to a small trust coefficient η times the layer's weight-to-gradient norm ratio, with weight decay folded into the denominator.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Instead of using LR warm-up to baby-sit the most sensitive layer while starving the others, LARS assigns each layer $l$ its own local learning rate $\\lambda^l$ alongside a shared global rate $\\gamma$:"
+				},
+				{
+					"type": "eq",
+					"id": "larsstep"
+				},
+				{
+					"type": "p",
+					"text": "The local rate $\\lambda^l$ is defined via a small {{trustcoeff|trust coefficient}} $\\eta < 1$ that expresses what fraction of a layer's weight norm we allow a single step (at $\\gamma = 1$) to move:"
+				},
+				{
+					"type": "eq",
+					"id": "trust"
+				},
+				{
+					"type": "p",
+					"text": "Look closely at what happens to the update norm: $\\|\\lambda^l \\nabla L(w^l)\\| = \\eta \\frac{\\|w^l\\|}{\\|\\nabla L(w^l)\\|} \\|\\nabla L(w^l)\\| = \\eta \\|w^l\\|$. The raw gradient magnitude cancels out completely, so LARS only uses the gradient's direction and prevents vanishing or exploding layer updates."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes this can be viewed as a special case of block-diagonal gradient rescaling (Lafond et al., 2017). When {{weightdecay|weight decay}} $\\beta$ is active, the effective gradient becomes $\\nabla L(w^l) + \\beta w^l$, so LARS places $\\beta \\|w^l\\|$ into the denominator as well:"
+				},
+				{
+					"type": "eq",
+					"id": "trustwd"
+				},
+				{
+					"type": "example",
+					"title": "Computing trust_ratio by hand (Exercise 1)",
+					"steps": [
+						"Let w = (3.0, 4.0) and gradient g = (0.6, 0.8), with trust coefficient η = 0.5.",
+						"Compute norms: ||w|| = √(3² + 4²) = 5.0 and ||g|| = √(0.6² + 0.8²) = 1.0.",
+						"Without weight decay (β = 0.0): λ^l = 0.5 × 5.0 / 1.0 = 2.5.",
+						"With weight decay (β = 0.1): denominator becomes 1.0 + 0.1 × 5.0 = 1.5, so λ^l = 0.5 × 5.0 / 1.5 ≈ 1.6667 (strictly smaller because decay uses part of the step budget).",
+						"Gradient-scale invariance check: multiply g by 100 to (60, 80) with β = 0. Now ||g|| = 100 and λ^l = 0.5 × 5.0 / 100 = 0.025, so the step norm ||λ^l g|| = 0.025 × 100 = 2.5 = η||w|| remains unchanged."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Why put ||∇L(w^l)|| + β||w^l|| in the denominator instead of ||∇L(w^l) + β w^l||? By the triangle inequality ||∇L + βw|| ≤ ||∇L|| + β||w||, using the sum of norms guarantees the relative update never exceeds η even if the gradient and weight decay happen to cancel in opposite directions."
+				}
+			]
+		},
+		{
+			"id": "lars-algorithm",
+			"title": "Complete SGD with LARS algorithm",
+			"ref": "§4 · Algorithm 1",
+			"depth": 2,
+			"simple": "Algorithm 1 combines the per-layer trust ratio with polynomial global learning-rate decay, weight decay, and momentum, updating every layer tensor independently at each step.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Algorithm 1 puts all pieces together for $T$ training steps. Given initial base rate $\\gamma_0$, {{momentum|momentum}} $m$, {{weightdecay|weight decay}} $\\beta$, and LARS trust coefficient $\\eta$, each layer starts with $t = 0$ and velocity $v_0^l = 0$."
+				},
+				{
+					"type": "p",
+					"text": "At each iteration $t < T$, the global learning rate follows {{polydecay|polynomial decay}} (power $= 2$, after any warm-up phase):"
+				},
+				{
+					"type": "eq",
+					"id": "polydecay"
+				},
+				{
+					"type": "p",
+					"text": "Next, for each layer $l$, LARS computes the stochastic gradient $g_t^l = \\nabla L(w_t^l)$, evaluates the local trust ratio $\\lambda^l$ (Equation 6), updates the momentum velocity with the decayed gradient $g_t^l + \\beta w_t^l$, and subtracts the velocity from $w_t^l$:"
+				},
+				{
+					"type": "eq",
+					"id": "larsmomentum"
+				},
+				{
+					"type": "example",
+					"title": "Tracing a full LARS update step (Exercise 2 and Algorithm 1)",
+					"steps": [
+						"Simple step without momentum (Exercise 2): w = (3.0, 4.0), g = (0.6, 0.8), γ = 0.1, η = 0.5, β = 0.0.",
+						"From Exercise 1, λ^l = 2.5. Effective multiplier is γ · λ^l = 0.1 × 2.5 = 0.25, so w_new = (3.0, 4.0) − 0.25 × (0.6, 0.8) = (2.85, 3.80).",
+						"General non-aligned step with weight decay and momentum: take w = (3.0, 4.0), g = (0.8, −0.6) (orthogonal to w, ||g|| = 1.0), v_0 = (0, 0), γ_0 = 10.0, η = 0.001, β = 0.0005, m = 0.9.",
+						"Trust ratio: λ^l = 0.001 × 5.0 / (1.0 + 0.0005 × 5.0) = 0.005 / 1.0025 ≈ 0.004988.",
+						"Decayed gradient: g + βw = (0.8 + 0.0015, −0.6 + 0.0020) = (0.8015, −0.5980). Update v_1 = 0 + 10.0 × 0.004988 × (0.8015, −0.5980) ≈ (0.03998, −0.02983).",
+						"New weights: w_1 = w − v_1 ≈ (2.9600, 4.0298), a relative move ||v_1|| / ||w|| ≈ 0.9975%, bounded cleanly by γ · η = 1.0%."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Two typos appear in the printed Algorithm 1 block in Section 4: first, the line computing λ^l writes ||w_t^l|| / (||g_t^l|| + β||w_t^l||) without multiplying by η, contradicting Equations (5) and (6) directly above it; second, the schedule line computes γ_t while the momentum line reads γ_{t+1}. Also note a notation difference in Exercise 2's README, which writes η·λ_l instead of γ·λ^l in its prose formula while its code tests follow Algorithm 1 using lr for γ."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Implementation safeguard (beyond the paper's equations): in code, if a bias vector is initialized to all zeros (||w^l|| = 0) or a tensor has zero gradient and β = 0, dividing by zero can occur. Production LARS implementations typically skip scaling (set λ^l = 1) whenever ||w^l|| = 0 or the denominator is 0, whereas the three unit-tested exercises assume non-zero denominators."
+				}
+			]
+		},
+		{
+			"id": "local-lr-dynamics",
+			"title": "How local learning rates evolve across layers and batches",
+			"ref": "§4 · Local LR",
+			"depth": 2,
+			"simple": "Tracking LARS local learning rates over training shows that weight-to-gradient ratios start high and drop sharply within a few epochs, and differ markedly between weights, biases, early layers, and late layers across batch sizes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Earlier in Section 4, the authors observe that the ratio $\\|w\\| / \\|\\nabla L(w)\\|$ is highest during the initial phase and drops rapidly after just a few epochs. This explains why LR warm-up works at moderate batch sizes: it keeps steps tiny until weights and gradients reach calmer ratios."
+				},
+				{
+					"type": "p",
+					"text": "With LARS, the local rate $\\lambda^l$ adapts automatically throughout training rather than following a single hand-tuned warm-up curve for all layers."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: LARS local learning rate for different layers and batch sizes",
+					"text": "Four-panel plot showing the trajectory of the local learning rate λ^l over training for AlexNet-BN across different batch sizes, comparing (a) conv1 weights, (b) conv1 bias, (c) conv5 weights, and (d) conv5 bias. Each tensor type and batch size follows a distinct local rate profile, with early values behaving differently from later epochs."
+				},
+				{
+					"type": "p",
+					"text": "Because conv1 weights, conv1 biases, conv5 weights, and conv5 biases each sit at very different norm ratios—and because larger batches change gradient variance and norm dynamics—no fixed global scalar can mimic Figure 2's four trajectories simultaneously."
+				}
+			]
+		},
+		{
+			"id": "training-alexnet-lars",
+			"title": "Training AlexNet and AlexNet-BN with LARS",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "With LARS (η = 0.001), both standard AlexNet and AlexNet-BN match their small-batch baselines at batch 8K, and AlexNet-BN reaches batch 16K within 0.9% and batch 32K within ~2.4–2.6% in 100 epochs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors retrain both AlexNet and AlexNet-BN using LARS on an NVIDIA DGX-1 for $100$ epochs, with SGD momentum $0.9$, weight decay $0.0005$, quadratic {{polydecay|polynomial decay}}, and trust coefficient $\\eta = 0.001$."
+				},
+				{
+					"type": "p",
+					"text": "To fit $B = 16K$ and $B = 32K$ into GPU memory, they use {{gradaccum|gradient accumulation}} via Caffe's iter_size parameter, processing smaller sub-batches sequentially and applying the weight update only after the last chunk."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3: AlexNet-BN trained with batch 8K without LARS vs. with LARS",
+					"text": "Side-by-side training curves for AlexNet-BN at B = 8K comparing (a) training without LARS and (b) training with LARS, showing how LARS restores smooth convergence up to the 60.1% baseline accuracy."
+				},
+				{
+					"type": "p",
+					"text": "Notice how large the base global learning rates $\\gamma_0$ become under LARS—values like $10$, $14$, or $23$—because $\\eta = 0.001$ already scales the local rate $\\lambda^l$ down by a thousandfold. What matters is the effective relative step $\\gamma_0 \\cdot \\eta$."
+				},
+				{
+					"type": "table",
+					"caption": "Table 3: AlexNet (2-epoch warm-up) and AlexNet-BN (5-epoch warm-up) trained with LARS for 100 epochs",
+					"head": [
+						"Batch size",
+						"AlexNet γ_0",
+						"AlexNet acc (%)",
+						"AlexNet-BN γ_0",
+						"AlexNet-BN acc (%)"
+					],
+					"rows": [
+						["512", "2", "58.7", "2", "60.2"],
+						["4K", "10", "58.5", "10", "60.4"],
+						["8K", "10", "58.2", "14", "60.1"],
+						["16K", "14", "55.0", "23", "59.3"],
+						["32K", "TBD", "TBD", "22", "57.8"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "At $B = 8K$, standard AlexNet reaches $58.2\\%$ (nearly matching its $58.7\\%$ LARS baseline at $B = 512$, and a huge jump from $44.8\\%$ without LARS). AlexNet-BN reaches $60.4\\%$ at $B = 4K$ and $60.1\\%$ at $B = 8K$, eliminating the $2.2\\%$ gap seen in Section 3."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor inconsistency in Section 5: Table 3b reports 57.8% accuracy for AlexNet-BN at B = 32K (a 2.4 percentage-point drop from 60.2%), whereas the surrounding text describes '~2.6%' accuracy loss (matching 57.6% in an earlier draft table) and the next paragraph cites ≈ 57.5% for LRs in [17, 28]."
+				}
+			]
+		},
+		{
+			"id": "lr-stability-window",
+			"title": "Wide learning-rate stability intervals at 16K and 32K",
+			"ref": "§5 · LR window",
+			"depth": 2,
+			"simple": "Unlike fragile unscaled large-batch runs, AlexNet-BN with LARS achieves near-peak accuracy across broad plateaus of global learning rates at both batch 16K and batch 32K.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "One practical worry with large-batch training is razor-thin hyper-parameter sensitivity: if only one magic learning rate converges, tuning at scale becomes prohibitively expensive."
+				},
+				{
+					"type": "p",
+					"text": "The authors sweep the base global learning rate $\\gamma_0$ on AlexNet-BN at $B = 16K$ and $B = 32K$. Rather than a narrow spike, accuracy forms a broad plateau."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 4: AlexNet-BN accuracy as a function of base LR at B = 16K and B = 32K",
+					"text": "Plots final validation accuracy against base global learning rate γ_0 for AlexNet-BN at batch sizes 16K and 32K. Both curves display a wide flat region near the peak rather than a fragile optimum."
+				},
+				{
+					"type": "p",
+					"text": "Concretely, at $B = 16K$ any base LR in $[13, 22]$ yields roughly $59.3\\%$ accuracy, and at $B = 32K$ any base LR in $[17, 28]$ yields roughly $57.5\\%$."
+				},
+				{
+					"type": "example",
+					"title": "Translating global γ_0 into per-step weight change",
+					"steps": [
+						"Take η = 0.001 and γ_0 = 20 (right in the middle of the [17, 28] plateau for B = 32K).",
+						"At t = 0 with weight decay β = 0, each layer's initial step has norm γ_0 · ||λ^l g|| = 20 × 0.001 × ||w^l|| = 0.02 ||w^l||, i.e., 2% of its own weight norm.",
+						"As polynomial decay shrinks γ_t = 20(1 − t/T)² across training, that per-step budget drops smoothly from 2% at the start to 0.5% halfway through (t = 0.5T) and 0% at the end."
+					]
+				}
+			]
+		},
+		{
+			"id": "training-resnet50-lars",
+			"title": "Scaling ResNet-50 up to batch 32K",
+			"ref": "§5 · ResNet-50",
+			"depth": 2,
+			"simple": "With 5 epochs of warm-up and quadratic polynomial decay over 90 epochs, LARS scales ResNet-50 to batch 16K with zero accuracy loss (73.0%) and batch 32K within 0.7 percentage points (72.3%).",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Next, the authors test ResNet-50 (version 1 from He et al., 2016) trained for $90$ epochs with SGD momentum $0.9$ and weight decay $0.0001$. Their $B = 256$ baseline uses polynomial decay (power $= 2$) from LR $= 0.2$ and scores $73.0\\%$ top-1 accuracy."
+				},
+				{
+					"type": "p",
+					"text": "A footnote explains why this baseline is $73.0\\%$ rather than the $75\\%$ reported by Goyal et al. (2017): the authors used minimal data augmentation (pre-scale to $256\\times 256$, random $224\\times 224$ crop, horizontal flip) and single-model, single-center-crop evaluation rather than heavy augmentation and multi-crop testing."
+				},
+				{
+					"type": "table",
+					"caption": "Table 4: ResNet-50 with LARS across batch sizes up to 32K (90 epochs)",
+					"head": [
+						"Batch size",
+						"LR policy",
+						"Global γ_0",
+						"Warm-up (epochs)",
+						"Top-1 accuracy (%)"
+					],
+					"rows": [
+						["256 (baseline)", "poly(2)", "0.2", "N/A", "73.0"],
+						["8K", "LARS + poly(2)", "0.6", "5", "72.7"],
+						["16K", "LARS + poly(2)", "2.5", "5", "73.0"],
+						["32K", "LARS + poly(2)", "2.9", "5", "72.3"]
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 5: Scaling ResNet-50 up to B = 32K with LARS",
+					"text": "Training and validation trajectories for ResNet-50 scaled with LARS up to batch size 32K over 90 epochs using 5-epoch warm-up and quadratic polynomial decay, reaching 72.3% top-1 accuracy."
+				},
+				{
+					"type": "example",
+					"title": "Polynomial decay schedule for ResNet-50 at B = 32K (γ_0 = 2.9)",
+					"steps": [
+						"After the 5-epoch warm-up brings the rate to γ_0 = 2.9, polynomial decay follows γ_t = 2.9 (1 − t/T)².",
+						"At quarter progress (t/T = 0.25): γ_t = 2.9 × 0.75² = 1.63125.",
+						"At half progress (t/T = 0.50): γ_t = 2.9 × 0.50² = 0.72500.",
+						"At three-quarter progress (t/T = 0.75): γ_t = 2.9 × 0.25² = 0.18125, tapering smoothly to 0 at t = T."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Notice that even at $B = 16K$ ($64\\times$ larger than $256$), ResNet-50 hits the exact $73.0\\%$ baseline, and at $B = 32K$ ($128\\times$ larger!) it finishes at $72.3\\%$, within $0.7$ percentage points."
+				}
+			]
+		},
+		{
+			"id": "batch-vs-steps",
+			"title": "Large batch vs. number of optimization steps",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "At batch 32K, AlexNet-BN still trails the 100-epoch baseline by ~2.4% because massive batches reduce the number of updates without giving proportionally better gradients. Simply training longer from 100 to 200 epochs restores accuracy to 59.9%.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Why did AlexNet-BN at $B = 32K$ reach only $57.8\\%$ in $100$ epochs even with LARS and a large global learning rate? Does LARS hit a fundamental accuracy wall at $32K$?"
+				},
+				{
+					"type": "p",
+					"text": "The authors argue the bottleneck is simply the total number of optimization steps. Once a batch is huge, the stochastic gradient closely approximates the full-dataset gradient, so making the batch even larger buys very little extra gradient accuracy per step."
+				},
+				{
+					"type": "p",
+					"text": "Meanwhile, fixing the epoch budget while raising $B$ from $512$ to $32K$ cuts the total number of weight updates by $32768 / 512 = 64\\times$. Fewer updates mean fewer opportunities for the optimizer to traverse the loss landscape."
+				},
+				{
+					"type": "table",
+					"caption": "Table 5: AlexNet-BN at B = 32K recovers baseline accuracy when trained for more epochs",
+					"head": ["Number of epochs", "Top-1 accuracy (%)"],
+					"rows": [
+						["100", "57.8"],
+						["125", "59.2"],
+						["150", "59.5"],
+						["175", "59.5"],
+						["200", "59.9"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Extending training from $100$ to $200$ epochs doubles the step count and raises $B = 32K$ accuracy from $57.8\\%$ to $59.9\\%$, effectively matching the $60.2\\%$ baseline."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "If every gradient at B = 32K is already nearly noise-free, doubling B again yields diminishing returns on gradient quality while halving your step count. Beyond a critical batch size, progress depends on step count, not just epochs."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion and open scaling limits",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "LARS overcomes the instability of large global learning rates by adapting the step size per layer, extending reliable ImageNet training to batch 32K while leaving scaling beyond 32K as an open challenge.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Large mini-batches are essential for harnessing many parallel accelerators, yet simply multiplying a single global learning rate causes early divergence even when paired with warm-up."
+				},
+				{
+					"type": "p",
+					"text": "By measuring the wide variation in weight-to-gradient norm ratios across layers and introducing Layer-wise Adaptive Rate Scaling (LARS), the authors stabilize large-batch SGD across both sensitive non-BN networks and modern residual architectures."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Standard AlexNet scales to B = 8K at 58.2% accuracy (vs. 44.8% without LARS).",
+						"AlexNet-BN scales to B = 8K without loss (60.1%) and reaches 59.9% at B = 32K with 200 epochs.",
+						"ResNet-50 scales to B = 16K with zero loss (73.0%) and B = 32K within 0.7% (72.3%).",
+						"Open problem noted by the authors: scaling these networks above B = 32K without accuracy loss remains unresolved in this work."
+					]
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one LARS step, layer by layer",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "A single LARS training step computes each layer's weight norm and gradient norm separately, forms its trust ratio, multiplies by the decayed global rate, and updates momentum and weights.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is one complete LARS iteration at step $t$ across a network with $L$ parameter tensors $w_t^1, \\dots, w_t^L$, mapping directly to the three coding exercises:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Distribute a global mini-batch of B samples across N workers (using gradient accumulation if B exceeds GPU memory) and average the gradients to obtain g_t^l = ∇L(w_t^l) for every layer l (shape matching w_t^l).",
+						"Compute the global learning rate γ_t = γ_0 (1 − t/T)² (after any warm-up phase) — a single scalar shared by all layers.",
+						"Compute each layer's weight norm ||w_t^l|| (Euclidean / Frobenius norm over all tensor entries, Exercise 3: layer_norms) and gradient norm ||g_t^l|| separately, producing one scalar pair per layer.",
+						"Compute each layer's trust ratio λ^l = η · ||w_t^l|| / (||g_t^l|| + β||w_t^l||) (Exercise 1: trust_ratio) — a positive scalar custom-fitted to layer l.",
+						"Form the decayed gradient (g_t^l + β w_t^l), scale it by γ_t · λ^l, and update the momentum buffer v_{t+1}^l = m v_t^l + γ_t λ^l (g_t^l + β w_t^l) (same shape as w_t^l).",
+						"Subtract the velocity from the weights: w_{t+1}^l = w_t^l − v_{t+1}^l (with m = 0, this is Exercise 2: lars_update)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Every piece of LARS serves one principle: keep the step direction from the averaged mini-batch gradient (plus weight decay), but normalize each layer's step size by its own weight-to-gradient ratio so no single layer races ahead or stalls behind."
+				}
+			]
 		}
 	]
 }

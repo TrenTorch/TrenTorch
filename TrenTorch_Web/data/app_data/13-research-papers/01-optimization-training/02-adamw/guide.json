@@ -1,185 +1,1201 @@
 {
-	"readMinutes": 18,
+	"readMinutes": 34,
 	"level": "Intermediate",
-	"summary": "Adding an L2 penalty is not the same as weight decay under Adam, so the decay should be applied separately from the adaptive step.",
-	"problem": "Adam with L2 regularization generalises worse than SGD with momentum.",
-	"idea": "Apply weight decay directly to the weights, outside the adaptive gradient scaling.",
-	"result": "Better generalisation and a decay setting that is independent of the learning rate.",
+	"summary": "L2 regularization and weight decay are identical for plain SGD, but they diverge completely in adaptive optimizers like Adam; decoupling decay from the adaptive gradient step restores true multiplicative shrinkage and closes the generalization gap with SGD.",
+	"problem": "Adam is fast and widely used, yet on image classification benchmarks it often generalizes worse than SGD with momentum, largely because deep learning libraries implement weight decay as an L2 penalty inside the gradient.",
+	"idea": "Remove the weight decay term from the gradient before Adam computes its first and second moments, and apply a direct multiplicative shrinkage step to the weights alongside the adaptive gradient update.",
+	"result": "AdamW decouples the optimal weight decay from the learning rate, cuts test error by about 15 percent relative to Adam with L2 regularization on CIFAR-10 and ImageNet32x32, and with warm restarts (AdamWR) matches anytime performance up to 10 times faster.",
 	"prerequisites": [
 		{
-			"id": "adam",
-			"title": "Adam optimizer",
-			"revision": "Adam divides a smoothed gradient by a smoothed gradient magnitude, per parameter. Parameters with large past gradients take smaller steps."
-		},
-		{
-			"id": "l2",
-			"title": "L2 regularization",
-			"revision": "Adding a penalty on the squared size of the weights to the loss. Its gradient is just a multiple of the weights."
-		},
-		{
-			"id": "wd",
-			"title": "Weight decay",
-			"revision": "Shrinking each weight by a small fraction at every step. For plain SGD this equals L2 regularization."
-		},
-		{
 			"id": "sgd",
-			"title": "Gradient descent & SGD",
-			"revision": "Parameters move a small step against the gradient of the loss. SGD estimates that gradient from a small random batch of data."
+			"title": "Gradient descent and SGD",
+			"revision": "Gradient descent nudges parameters opposite the loss gradient scaled by a learning rate; SGD estimates that gradient on random mini-batches.",
+			"context": "Proposition 1 starts from plain SGD updates to prove why L2 regularization and weight decay coincide there before contrasting adaptive methods.",
+			"sectionId": "decoupling"
+		},
+		{
+			"id": "momentum",
+			"title": "Momentum in SGD",
+			"revision": "Momentum maintains an exponential moving average of past updates so optimization accelerates along consistent directions and dampens noisy oscillations.",
+			"context": "Algorithm 1 compares L2 regularization against decoupled weight decay (SGDW) in SGD with momentum, the vision baseline AdamW aims to match.",
+			"sectionId": "decoupling"
+		},
+		{
+			"id": "l2reg",
+			"title": "L2 regularization",
+			"revision": "L2 regularization adds half the squared L2 norm of the weights, scaled by a penalty coefficient, directly to the training loss.",
+			"context": "The paper's central discovery is that folding this penalty gradient into Adam's adaptive denominator breaks its intended regularizing effect.",
+			"sectionId": "decoupling"
+		},
+		{
+			"id": "adam",
+			"title": "The Adam optimizer",
+			"revision": "Adam tracks moving averages of the gradient and squared gradient, applies bias correction, and divides each coordinate's step by the square root of its second moment.",
+			"context": "Seeing how Adam rescales every gradient coordinate by past gradient magnitudes explains why coupled L2 under-regularizes high-gradient weights.",
+			"sectionId": "decoupling"
+		},
+		{
+			"id": "lrschedule",
+			"title": "Learning rate schedules and cosine annealing",
+			"revision": "Training schedules shrink a global learning rate multiplier over time, often following a smooth half-cosine curve down to zero.",
+			"context": "The paper shows Adam benefits substantially from scheduled multipliers and introduces warm restarts (AdamWR) in the experiments and appendix.",
+			"sectionId": "schedules"
 		}
 	],
 	"glossary": {
-		"gradient": {
-			"term": "Gradient",
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "An optimizer that updates model weights using gradients estimated on small random mini-batches.",
+			"why": "Serves as the baseline where L2 regularization and weight decay are equivalent."
+		},
+		"momentum": {
+			"term": "Momentum",
 			"abbr": null,
-			"definition": "The vector of slopes that says how the loss changes when each parameter is nudged.",
-			"why": null
+			"definition": "A running average of past updates added to the current step to accelerate along persistent directions.",
+			"why": "SGD with momentum is the vision benchmark baseline Adam previously trailed."
 		},
 		"l2": {
 			"term": "L2 regularization",
 			"abbr": null,
-			"definition": "A penalty equal to a constant times the squared weights, added to the loss to keep weights small.",
-			"why": "The thing that behaves differently under Adam."
+			"definition": "Adding a quadratic penalty proportional to the sum of squared weights directly to the loss function.",
+			"why": "Libraries labeled this weight decay even though it behaves differently inside Adam."
 		},
-		"decay": {
+		"wdecay": {
 			"term": "Weight decay",
 			"abbr": null,
-			"definition": "Multiplying the weights by a number slightly below 1 at each step so they shrink.",
-			"why": "The paper applies it directly to the weights."
+			"definition": "Multiplying every weight by a factor slightly below 1 at each step so weights shrink exponentially independently of the loss gradient.",
+			"why": "Decoupling this shrinkage from Adam's gradient scaling creates AdamW."
 		},
 		"adaptive": {
-			"term": "Adaptive method",
+			"term": "Adaptive gradient method",
 			"abbr": null,
-			"definition": "An optimizer that rescales each parameter's step using past gradients, as Adam does.",
-			"why": null
+			"definition": "An optimizer such as AdaGrad, RMSProp, Adam, or AMSGrad that computes a per-parameter step size from past gradients.",
+			"why": "Adaptive rescaling breaks the equivalence between L2 regularization and weight decay."
+		},
+		"adam": {
+			"term": "Adam",
+			"abbr": "Adaptive Moment Estimation",
+			"definition": "An adaptive optimizer that maintains bias-corrected exponential moving averages of gradients and squared gradients per parameter.",
+			"why": "The target optimizer improved by decoupled weight decay."
+		},
+		"precond": {
+			"term": "Preconditioner",
+			"abbr": null,
+			"definition": "A scaling matrix applied to the gradient vector, giving different parameters different effective step sizes.",
+			"why": "Propositions 2 and 3 analyze adaptive optimizers via a preconditioner matrix M_t."
+		},
+		"biascorr": {
+			"term": "Bias correction",
+			"abbr": null,
+			"definition": "Dividing zero-initialized moving averages by 1 minus their decay rate to the power of the step count.",
+			"why": "Kept unchanged in Algorithm 2 for early training steps."
 		},
 		"generalize": {
-			"term": "Generalisation",
+			"term": "Generalization",
 			"abbr": null,
-			"definition": "How well a trained model performs on data it has not seen.",
-			"why": null
+			"definition": "How accurately a trained model predicts on unseen test data rather than only fitting training examples.",
+			"why": "AdamW lowers test error even at matched training loss."
 		},
-		"schedule": {
-			"term": "Learning rate schedule",
+		"separable": {
+			"term": "Separable hyperparameter space",
 			"abbr": null,
-			"definition": "A rule that changes the learning rate during training.",
-			"why": "Decay can follow the same schedule."
+			"definition": "A tuning landscape where the optimal value of one hyperparameter stays nearly constant when another changes.",
+			"why": "Decoupling makes tuning learning rate and weight decay much easier."
+		},
+		"cosine": {
+			"term": "Cosine annealing",
+			"abbr": null,
+			"definition": "A learning rate schedule that lowers a multiplier smoothly along half a cosine curve over a set epoch budget.",
+			"why": "Substantially lowers test error for both Adam and AdamW."
+		},
+		"warmrestart": {
+			"term": "Warm restarts",
+			"abbr": null,
+			"definition": "Periodically resetting the schedule multiplier back to its peak while keeping trained weights intact.",
+			"why": "Gives AdamWR strong anytime performance up to 10 times faster."
+		},
+		"anytime": {
+			"term": "Anytime performance",
+			"abbr": null,
+			"definition": "The quality of the best model found if training stops at any intermediate budget.",
+			"why": "Warm restarts deliver strong solutions much earlier in long runs."
+		},
+		"bayesfilter": {
+			"term": "Bayesian filtering",
+			"abbr": null,
+			"definition": "Sequentially updating a posterior distribution over parameters using a transition prior and batch likelihoods.",
+			"why": "Shows decoupled weight decay emerges directly from the transition prior."
+		},
+		"normwd": {
+			"term": "Normalized weight decay",
+			"abbr": null,
+			"definition": "Scaling the per-step decay factor by the square root of batch size divided by dataset size times epochs.",
+			"why": "Keeps optimal weight decay stable across epoch budgets and datasets."
+		},
+		"shakeshake": {
+			"term": "Shake-Shake regularization",
+			"abbr": null,
+			"definition": "Stochastic regularization for multi-branch residual networks that randomly weights branches on forward and backward passes.",
+			"why": "Used in the 26-layer ResNets for CIFAR-10 and ImageNet32x32 experiments."
+		},
+		"minibatch": {
+			"term": "Mini-batch",
+			"abbr": null,
+			"definition": "A small subset of training examples used to estimate the gradient on one optimizer step.",
+			"why": "Batch size b sets how many decay steps occur per epoch."
+		},
+		"sharpminima": {
+			"term": "Sharp vs. flat optima",
+			"abbr": null,
+			"definition": "Low-loss regions where loss rises steeply (sharp) or gently (flat) under small weight perturbations.",
+			"why": "Penalizing high-gradient weights more strongly may favor flatter minima."
 		}
 	},
 	"symbols": {
-		"th": {
-			"name": "Parameters",
-			"tex": "\\theta_{t-1}",
-			"meaning": "The weights before the update.",
-			"shape": "vector",
-			"analogy": "Your current position."
+		"theta": {
+			"name": "θ_t: parameter vector",
+			"tex": "\\bm{\\theta}_t",
+			"meaning": "All trainable weights of the network at optimization step t.",
+			"shape": "vector of length n",
+			"analogy": "Current coordinates on the loss landscape."
 		},
-		"g": {
-			"name": "Loss gradient",
+		"thprev": {
+			"name": "θ_{t−1}: previous parameters",
+			"tex": "\\bm{\\theta}_{t-1}",
+			"meaning": "Weights right before applying step t.",
+			"shape": "vector of length n",
+			"analogy": "Where you stood before the current step."
+		},
+		"thnext": {
+			"name": "θ_{t+1}: next parameters",
+			"tex": "\\bm{\\theta}_{t+1}",
+			"meaning": "Weights immediately after applying the update at step t.",
+			"shape": "vector of length n",
+			"analogy": "Where you land after the step."
+		},
+		"gradf": {
+			"name": "∇f_t: batch loss gradient",
 			"tex": "\\nabla f_t",
-			"meaning": "Gradient of the data loss alone, without any penalty.",
-			"shape": "vector",
-			"analogy": "The slope of the real task."
+			"meaning": "Gradient of the unregularized loss function on mini-batch t.",
+			"shape": "vector of length n",
+			"analogy": "Slope of the task loss without any penalty."
+		},
+		"ft": {
+			"name": "f_t: batch loss function",
+			"tex": "f_t",
+			"meaning": "Objective value computed on the t-th mini-batch before adding regularization.",
+			"shape": "scalar function",
+			"analogy": "Data misfit score for one batch."
+		},
+		"ftreg": {
+			"name": "f_t^reg: L2-regularized loss",
+			"tex": "f_t^{\\text{reg}}",
+			"meaning": "Batch loss plus the quadratic L2 penalty on parameter norms.",
+			"shape": "scalar function",
+			"analogy": "Task loss plus a rubber band pulling weights toward zero."
+		},
+		"fsreg": {
+			"name": "f_t^sreg: scale-adjusted regularized loss",
+			"tex": "f_t^{\\text{sreg}}",
+			"meaning": "Effective objective minimized by a fixed-preconditioner optimizer under decoupled weight decay.",
+			"shape": "scalar function",
+			"analogy": "A rubber band whose stiffness adapts to each coordinate's gradient scale."
+		},
+		"alpha": {
+			"name": "α: base learning rate",
+			"tex": "\\alpha",
+			"meaning": "Initial step size scaling the gradient update before any schedule multiplier.",
+			"shape": "scalar",
+			"analogy": "Baseline stride length."
 		},
 		"lam": {
-			"name": "Decay strength",
+			"name": "λ: weight decay rate",
 			"tex": "\\lambda",
-			"meaning": "How strongly weights are shrunk or penalised.",
+			"meaning": "Fraction by which weights shrink directly per step (scaled by η_t when scheduled).",
 			"shape": "scalar",
-			"analogy": "How tight the leash is."
+			"analogy": "Percentage tax charged on weight magnitudes each step."
 		},
-		"v": {
-			"name": "Gradient scale",
-			"tex": "\\sqrt{\\hat v_t}",
-			"meaning": "Adam's corrected typical gradient size per parameter.",
-			"shape": "vector",
-			"analogy": "The local bumpiness gauge."
-		},
-		"m": {
-			"name": "Corrected momentum",
-			"tex": "\\hat m_t",
-			"meaning": "Adam's smoothed gradient after bias correction.",
-			"shape": "vector",
-			"analogy": "The compass."
-		},
-		"a": {
-			"name": "Step size",
-			"tex": "\\alpha",
-			"meaning": "Base step size of the adaptive step.",
+		"lamp": {
+			"name": "λ′: L2 penalty coefficient",
+			"tex": "\\lambda'",
+			"meaning": "Coefficient multiplying half the squared L2 norm in the regularized objective; equals λ / α for SGD.",
 			"shape": "scalar",
-			"analogy": "Stride length."
+			"analogy": "Penalty strength inside the loss, tied to step size."
 		},
-		"eta": {
-			"name": "Schedule multiplier",
+		"mt": {
+			"name": "m_t: first moment estimate",
+			"tex": "\\mathbf{m}_t",
+			"meaning": "Exponential moving average of past gradients, initialized at zero.",
+			"shape": "vector of length n",
+			"analogy": "Smoothed compass pointing along recent slopes."
+		},
+		"vt": {
+			"name": "v_t: second moment estimate",
+			"tex": "\\mathbf{v}_t",
+			"meaning": "Exponential moving average of past squared gradients, initialized at zero.",
+			"shape": "vector of length n",
+			"analogy": "Running meter of how bumpy each coordinate has been."
+		},
+		"mhat": {
+			"name": "m̂_t: corrected first moment",
+			"tex": "\\hat{\\mathbf{m}}_t",
+			"meaning": "First moment divided by (1 − β₁^t) to remove zero-initialization bias.",
+			"shape": "vector of length n",
+			"analogy": "Compass reading rescaled for early steps."
+		},
+		"vhat": {
+			"name": "v̂_t: corrected second moment",
+			"tex": "\\hat{\\mathbf{v}}_t",
+			"meaning": "Second moment divided by (1 − β₂^t) to remove zero-initialization bias.",
+			"shape": "vector of length n",
+			"analogy": "Bumpiness meter calibrated for early steps."
+		},
+		"b1": {
+			"name": "β₁: first-moment decay",
+			"tex": "\\beta_1",
+			"meaning": "Exponential decay rate for the gradient moving average (typically 0.9).",
+			"shape": "scalar in [0, 1)",
+			"analogy": "Memory length of the gradient compass."
+		},
+		"b2": {
+			"name": "β₂: second-moment decay",
+			"tex": "\\beta_2",
+			"meaning": "Exponential decay rate for the squared-gradient moving average (typically 0.999).",
+			"shape": "scalar in [0, 1)",
+			"analogy": "Memory length of the bumpiness meter."
+		},
+		"tstep": {
+			"name": "t: step index",
+			"tex": "t",
+			"meaning": "1-based counter of optimizer updates performed so far.",
+			"shape": "scalar integer",
+			"analogy": "Tick number on the training clock."
+		},
+		"etat": {
+			"name": "η_t: schedule multiplier",
 			"tex": "\\eta_t",
-			"meaning": "A factor from the schedule that scales the whole update.",
+			"meaning": "Time-varying multiplier scaling both the gradient step and decoupled decay.",
 			"shape": "scalar",
-			"analogy": "A volume knob over time."
+			"analogy": "Master throttle knob turned down over a cycle."
 		},
 		"eps": {
-			"name": "Epsilon",
+			"name": "ε: stability constant",
 			"tex": "\\epsilon",
-			"meaning": "Tiny constant for safety.",
+			"meaning": "Tiny constant added to the denominator (default 10^−8) to avoid division by zero.",
 			"shape": "scalar",
-			"analogy": "Cushion in the denominator."
+			"analogy": "Safety cushion against divide-by-zero spikes."
+		},
+		"Mt": {
+			"name": "M_t: preconditioner matrix",
+			"tex": "\\mathbf{M}_t",
+			"meaning": "Positive-definite scaling matrix applied to the gradient by an adaptive optimizer.",
+			"shape": "matrix, n × n",
+			"analogy": "Coordinate-wise gearbox turning slope into step size."
+		},
+		"svec": {
+			"name": "s: inverse preconditioner diagonal",
+			"tex": "\\mathbf{s}",
+			"meaning": "Positive per-coordinate scale vector when M_t = diag(s)^−1 is fixed.",
+			"shape": "vector of length n",
+			"analogy": "Typical gradient amplitude recorded for each weight."
+		},
+		"mupost": {
+			"name": "μ_post: posterior mean",
+			"tex": "\\bm{\\mu}_{\\text{post}}",
+			"meaning": "Updated mean estimate of the optimal parameters after seeing mini-batch t+1.",
+			"shape": "vector of length n",
+			"analogy": "Updated belief about where the optimum sits."
+		},
+		"muprior": {
+			"name": "μ_prior: prior mean",
+			"tex": "\\bm{\\mu}_{\\text{prior}}",
+			"meaning": "Predicted mean of the optimal parameters after applying the state-transition prior.",
+			"shape": "vector of length n",
+			"analogy": "Expected drifted optimum before reading the next batch."
+		},
+		"Sigpost": {
+			"name": "Σ_post: posterior covariance",
+			"tex": "\\bm{\\Sigma}_{\\text{post}}",
+			"meaning": "Uncertainty matrix of the filtering posterior; acts as the adaptive preconditioner.",
+			"shape": "matrix, n × n",
+			"analogy": "Larger uncertainty lets new data move the weight more."
+		},
+		"glog": {
+			"name": "g: log-likelihood gradient",
+			"tex": "\\mathbf{g}",
+			"meaning": "Gradient of the mini-batch log-likelihood in the Bayesian filtering formulation.",
+			"shape": "vector of length n",
+			"analogy": "Pull exerted by the current batch of observations."
+		},
+		"Amat": {
+			"name": "A: state-transition decay matrix",
+			"tex": "\\mathbf{A}",
+			"meaning": "Matrix shrinking the prior estimate in the Gaussian transition; equals λI for isotropic decay.",
+			"shape": "matrix, n × n",
+			"analogy": "Gentle friction keeping the drifting estimate bounded."
+		},
+		"Qmat": {
+			"name": "Q: transition noise covariance",
+			"tex": "\\mathbf{Q}",
+			"meaning": "Covariance of Gaussian perturbations in the state-transition distribution.",
+			"shape": "matrix, n × n",
+			"analogy": "How much optimal weights are allowed to wander per step."
+		},
+		"eta": {
+			"name": "η: effective step size",
+			"tex": "\\eta",
+			"meaning": "Effective learning rate multiplying both the adaptive update and weight decay in code.",
+			"shape": "scalar",
+			"analogy": "Combined step-size dial (lr) passed into an optimizer."
+		},
+		"Tsteps": {
+			"name": "T: step or epoch count",
+			"tex": "T",
+			"meaning": "Number of pure decay steps in compounding, or total epochs in normalized weight decay.",
+			"shape": "scalar integer",
+			"analogy": "Duration of the training run."
+		},
+		"lamnorm": {
+			"name": "λ_norm: normalized weight decay",
+			"tex": "\\lambda_{\\text{norm}}",
+			"meaning": "Budget-invariant weight decay equal to the decay rate for a single batch pass.",
+			"shape": "scalar",
+			"analogy": "Total decay budget before dividing across mini-batches."
+		},
+		"bsize": {
+			"name": "b: mini-batch size",
+			"tex": "b",
+			"meaning": "Number of training examples per mini-batch (128 in the paper's experiments).",
+			"shape": "scalar integer",
+			"analogy": "Samples inspected before each update."
+		},
+		"Bsize": {
+			"name": "B: dataset size",
+			"tex": "B",
+			"meaning": "Total training examples per epoch (50,000 for CIFAR-10; 1.2M for ImageNet32x32).",
+			"shape": "scalar integer",
+			"analogy": "Total size of the training library."
+		},
+		"etamin": {
+			"name": "η_min^(i): minimum schedule multiplier",
+			"tex": "\\eta_{\\min}^{(i)}",
+			"meaning": "Lower bound of cosine annealing during restart cycle i (0 in the simplified schedule).",
+			"shape": "scalar",
+			"analogy": "Idle floor at the end of a cycle."
+		},
+		"etamax": {
+			"name": "η_max^(i): maximum schedule multiplier",
+			"tex": "\\eta_{\\max}^{(i)}",
+			"meaning": "Upper bound of cosine annealing at the start of restart cycle i (1 in the simplified schedule).",
+			"shape": "scalar",
+			"analogy": "Full throttle right after a warm restart."
+		},
+		"Tcur": {
+			"name": "T_cur: current epoch progress",
+			"tex": "T_{\\text{cur}}",
+			"meaning": "Fractional epochs elapsed since the most recent restart.",
+			"shape": "scalar",
+			"analogy": "Odometer since the last reset."
+		},
+		"Ti": {
+			"name": "T_i: cycle budget",
+			"tex": "T_i",
+			"meaning": "Number of epochs planned for the i-th restart cycle before resetting T_cur to 0.",
+			"shape": "scalar integer",
+			"analogy": "Length of the current lap before restarting."
 		}
 	},
 	"equations": {
-		"l2": {
+		"wdecay": {
 			"number": 1,
-			"caption": "L2 inside Adam",
-			"tex": "\\htmlClass{s-g}{g_t}=\\htmlClass{s-g}{\\nabla f_t}(\\htmlClass{s-th}{\\theta_{t-1}})+\\htmlClass{s-lam}{\\lambda}\\,\\htmlClass{s-th}{\\theta_{t-1}}",
-			"plain": "The penalty adds a multiple of the weights to the gradient, and Adam then rescales that sum.",
-			"symbols": ["g", "th", "lam"],
-			"inPaper": "Because the penalty is folded into the gradient it passes through the second-moment division. Weights whose gradients have been large are shrunk less, so the regularization is uneven and no longer equals weight decay."
+			"caption": "Original weight decay update",
+			"tex": "\\htmlClass{s-thnext}{\\bm{\\theta}_{t+1}} = (1 - \\htmlClass{s-lam}{\\lambda})\\,\\htmlClass{s-theta}{\\bm{\\theta}_t} - \\htmlClass{s-alpha}{\\alpha}\\,\\htmlClass{s-gradf}{\\nabla f_t}(\\htmlClass{s-theta}{\\bm{\\theta}_t})",
+			"plain": "Shrink every weight by a fixed fraction λ, then subtract the scaled loss gradient.",
+			"symbols": ["thnext", "lam", "theta", "alpha", "gradf"],
+			"inPaper": "Equation (1) of the paper, citing Hanson and Pratt (1988). Shrinking θ_t directly without passing through gradient scaling makes every weight decay exponentially at rate λ."
+		},
+		"l2reg": {
+			"number": 2,
+			"caption": "Equivalent L2 penalty for plain SGD",
+			"tex": "\\htmlClass{s-ftreg}{f_t^{\\text{reg}}}(\\htmlClass{s-theta}{\\bm{\\theta}}) = \\htmlClass{s-ft}{f_t}(\\htmlClass{s-theta}{\\bm{\\theta}}) + \\frac{\\htmlClass{s-lamp}{\\lambda'}}{2}\\lVert \\htmlClass{s-theta}{\\bm{\\theta}} \\rVert_2^2, \\qquad \\htmlClass{s-lamp}{\\lambda'} = \\frac{\\htmlClass{s-lam}{\\lambda}}{\\htmlClass{s-alpha}{\\alpha}}",
+			"plain": "Adding half of λ′ times the squared weight norm to the batch loss matches weight decay λ in plain SGD when λ′ equals λ divided by α.",
+			"symbols": ["ftreg", "theta", "ft", "lamp", "lam", "alpha"],
+			"inPaper": "Proposition 1 states this exact reparameterization. Even in plain SGD, changing α forces you to rescale λ′ inversely to preserve the same shrinkage per step."
+		},
+		"biascorr": {
+			"number": 3,
+			"caption": "Adam bias correction for moments",
+			"tex": "\\htmlClass{s-mhat}{\\hat{\\mathbf{m}}_t} = \\frac{\\htmlClass{s-mt}{\\mathbf{m}_t}}{1 - \\htmlClass{s-b1}{\\beta_1}^{\\htmlClass{s-tstep}{t}}}, \\qquad \\htmlClass{s-vhat}{\\hat{\\mathbf{v}}_t} = \\frac{\\htmlClass{s-vt}{\\mathbf{v}_t}}{1 - \\htmlClass{s-b2}{\\beta_2}^{\\htmlClass{s-tstep}{t}}}",
+			"plain": "Divide the running first and second moments by 1 minus their decay factors raised to step t.",
+			"symbols": ["mhat", "mt", "b1", "tstep", "vhat", "vt", "b2"],
+			"inPaper": "Lines 9 and 10 of Algorithm 2 keep Adam's standard bias correction unchanged, counteracting the zero initialization of m_0 and v_0."
 		},
 		"adamw": {
-			"number": 2,
-			"caption": "Decoupled update",
-			"tex": "\\htmlClass{s-th}{\\theta_t}=\\htmlClass{s-th}{\\theta_{t-1}}-\\htmlClass{s-eta}{\\eta_t}\\left(\\htmlClass{s-a}{\\alpha}\\,\\frac{\\htmlClass{s-m}{\\hat m_t}}{\\sqrt{\\hat v_t}+\\htmlClass{s-eps}{\\epsilon}}+\\htmlClass{s-lam}{\\lambda}\\,\\htmlClass{s-th}{\\theta_{t-1}}\\right)",
-			"plain": "Take the usual adaptive step and shrink the weights separately by a fixed fraction.",
-			"symbols": ["th", "eta", "a", "m", "eps", "lam"],
-			"inPaper": "The decay term sits outside the division, so every weight decays at the same relative rate. This restores the behaviour of SGD, lets the best decay value stay stable when the learning rate changes, and gives the paper its better results."
+			"number": 4,
+			"caption": "AdamW decoupled weight update",
+			"tex": "\\htmlClass{s-theta}{\\bm{\\theta}_t} = \\htmlClass{s-thprev}{\\bm{\\theta}_{t-1}} - \\htmlClass{s-etat}{\\eta_t}\\left(\\htmlClass{s-alpha}{\\alpha}\\,\\frac{\\htmlClass{s-mhat}{\\hat{\\mathbf{m}}_t}}{\\sqrt{\\htmlClass{s-vhat}{\\hat{\\mathbf{v}}_t}} + \\htmlClass{s-eps}{\\epsilon}} + \\htmlClass{s-lam}{\\lambda}\\,\\htmlClass{s-thprev}{\\bm{\\theta}_{t-1}}\\right)",
+			"plain": "Update weights with the scheduled adaptive gradient step and subtract scheduled decoupled weight decay outside the denominator.",
+			"symbols": ["theta", "thprev", "etat", "alpha", "mhat", "vhat", "eps", "lam"],
+			"inPaper": "Line 12 of Algorithm 2 defines AdamW. Placing λ θ_{t−1} outside the division by √v̂_t + ε ensures weights with large gradients still shrink at rate η_t λ."
+		},
+		"inequiv": {
+			"number": 5,
+			"caption": "Condition for L2 and decay equivalence",
+			"tex": "\\htmlClass{s-lam}{\\lambda}\\,\\htmlClass{s-theta}{\\bm{\\theta}_t} = \\htmlClass{s-alpha}{\\alpha}\\,\\htmlClass{s-lamp}{\\lambda'}\\,\\htmlClass{s-Mt}{\\mathbf{M}_t}\\htmlClass{s-theta}{\\bm{\\theta}_t} \\quad\\text{only if } \\htmlClass{s-Mt}{\\mathbf{M}_t} = k\\mathbf{I}",
+			"plain": "L2 regularization matches uniform weight decay for all parameter vectors only when preconditioner M_t is a scalar multiple of the identity.",
+			"symbols": ["lam", "theta", "alpha", "lamp", "Mt"],
+			"inPaper": "Core algebraic condition of Proposition 2. Any adaptive optimizer scaling different coordinates differently cannot reproduce weight decay with any L2 coefficient λ′."
+		},
+		"sreg": {
+			"number": 6,
+			"caption": "Scale-adjusted L2 for fixed preconditioners",
+			"tex": "\\htmlClass{s-fsreg}{f_t^{\\text{sreg}}}(\\htmlClass{s-theta}{\\bm{\\theta}}) = \\htmlClass{s-ft}{f_t}(\\htmlClass{s-theta}{\\bm{\\theta}}) + \\frac{\\htmlClass{s-lamp}{\\lambda'}}{2}\\lVert \\htmlClass{s-theta}{\\bm{\\theta}} \\odot \\sqrt{\\htmlClass{s-svec}{\\mathbf{s}}} \\rVert_2^2, \\qquad \\htmlClass{s-lamp}{\\lambda'} = \\frac{\\htmlClass{s-lam}{\\lambda}}{\\htmlClass{s-alpha}{\\alpha}}",
+			"plain": "Under a fixed diagonal preconditioner diag(s)^−1, decoupled weight decay minimizes a loss whose L2 penalty weights each coordinate by gradient scale s_i.",
+			"symbols": ["fsreg", "theta", "ft", "lamp", "svec", "lam", "alpha"],
+			"inPaper": "Proposition 3 proves decoupled weight decay penalizes weights with larger typical gradient scale s_i more heavily than L2 does (written in the consistent form from Appendix A)."
+		},
+		"bayes": {
+			"number": 7,
+			"caption": "Bayesian filtering update and transition prior",
+			"tex": "\\begin{aligned}\\htmlClass{s-mupost}{\\bm{\\mu}_{\\text{post}}} &= \\htmlClass{s-muprior}{\\bm{\\mu}_{\\text{prior}}} + \\htmlClass{s-Sigpost}{\\bm{\\Sigma}_{\\text{post}}} \\htmlClass{s-glog}{\\mathbf{g}}\\\\[4pt] P(\\htmlClass{s-thnext}{\\bm{\\theta}_{t+1}} \\mid \\htmlClass{s-theta}{\\bm{\\theta}_t}) &= \\mathcal{N}\\big((\\mathbf{I} - \\htmlClass{s-Amat}{\\mathbf{A}})\\htmlClass{s-theta}{\\bm{\\theta}_t},\\, \\htmlClass{s-Qmat}{\\mathbf{Q}}\\big)\\end{aligned}",
+			"plain": "The posterior mean adds the uncertainty-weighted likelihood gradient to the prior mean, while the transition prior shrinks the mean by (I − A) independently of uncertainty.",
+			"symbols": ["mupost", "muprior", "Sigpost", "glog", "thnext", "theta", "Amat", "Qmat"],
+			"inPaper": "Equations (3) and (4) summarize Aitchison (2018): setting A = λI turns the transition prior into decoupled weight decay."
+		},
+		"effdecay": {
+			"number": 8,
+			"caption": "Compounded effective decay over T steps",
+			"tex": "\\text{remaining} = \\big(1 - \\htmlClass{s-eta}{\\eta}\\,\\htmlClass{s-lam}{\\lambda}\\big)^{\\htmlClass{s-Tsteps}{T}}",
+			"plain": "With zero gradient, T repeated decoupled decay steps with step size η and decay λ leave (1 − ηλ)^T of each weight remaining.",
+			"symbols": ["eta", "lam", "Tsteps"],
+			"inPaper": "This compounding formula shows why total shrinkage grows with the number of updates, motivating normalized weight decay in Appendix B.1."
+		},
+		"normwd": {
+			"number": 9,
+			"caption": "Normalized weight decay",
+			"tex": "\\htmlClass{s-lam}{\\lambda} = \\htmlClass{s-lamnorm}{\\lambda_{\\text{norm}}}\\sqrt{\\frac{\\htmlClass{s-bsize}{b}}{\\htmlClass{s-Bsize}{B}\\,\\htmlClass{s-Tsteps}{T}}}",
+			"plain": "Compute per-step decay λ from λ_norm scaled by the square root of batch size b over dataset size B times epochs T.",
+			"symbols": ["lam", "lamnorm", "bsize", "Bsize", "Tsteps"],
+			"inPaper": "Appendix B.1 defines λ_norm as the decay for one single batch pass, keeping optimal settings invariant across budgets and datasets."
+		},
+		"cosine": {
+			"number": 10,
+			"caption": "Cosine annealing with warm restarts",
+			"tex": "\\htmlClass{s-etat}{\\eta_t} = \\htmlClass{s-etamin}{\\eta_{\\min}^{(i)}} + \\frac{1}{2}\\big(\\htmlClass{s-etamax}{\\eta_{\\max}^{(i)}} - \\htmlClass{s-etamin}{\\eta_{\\min}^{(i)}}\\big)\\left(1 + \\cos\\!\\left(\\frac{\\pi\\,\\htmlClass{s-Tcur}{T_{\\text{cur}}}}{\\htmlClass{s-Ti}{T_i}}\\right)\\right)",
+			"plain": "Smoothly lower the schedule multiplier along a cosine curve from η_max to η_min over T_i epochs, then reset T_cur to zero to restart.",
+			"symbols": ["etat", "etamin", "etamax", "Tcur", "Ti"],
+			"inPaper": "Equations (6) and (7) in Appendix B.2 adapt SGDR to AdamW; with η_max = 1 and η_min = 0, this simplifies to 0.5 + 0.5 cos(π T_cur / T_i)."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"For plain SGD, an {{l2|L2 penalty}} and {{decay|weight decay}} give identical updates, so people use the names interchangeably. Many frameworks therefore implement decay as an L2 term even for Adam.",
-				"Yet Adam with L2 often {{generalize|generalises}} worse than SGD with momentum, which the authors trace to this mismatch."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "L2 regularization and weight decay are identical in standard SGD, but not in adaptive optimizers like Adam. Decoupling weight decay from the gradient step makes hyperparameters easier to tune and improves Adam's generalization.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Deep learning practitioners routinely treat {{l2|L2 regularization}} and {{wdecay|weight decay}} as synonyms. For standard {{sgd|SGD}}, the two are mathematically identical once rescaled by the learning rate."
+				},
+				{
+					"type": "p",
+					"text": "Loshchilov and Hutter show this equivalence fails for {{adaptive|adaptive gradient methods}} such as {{adam|Adam}}. Because major libraries implemented L2 regularization inside the gradient and called it weight decay, Adam suffered a hidden regularization flaw."
+				},
+				{
+					"type": "p",
+					"text": "The authors propose decoupling weight decay from the gradient update (AdamW and SGDW) and make three core claims:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Inequivalence exposed: L2 regularization is not equivalent to weight decay in adaptive methods because Adam scales the penalty gradient by past gradient magnitudes.",
+						"Separable tuning: Decoupling weight decay separates the optimal decay factor from the learning rate for both SGD and Adam.",
+						"Better {{generalize|generalization}}: AdamW substantially improves test accuracy on CIFAR-10 and ImageNet32x32, letting Adam compete with SGD with {{momentum}}."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "L2 regularization adds a penalty to the loss (so Adam divides it by past gradient scale), whereas weight decay shrinks weights directly outside the gradient."
+				}
+			]
 		},
 		{
-			"id": "why",
-			"title": "Why L2 and decay differ",
-			"paragraphs": [
-				"Under an {{adaptive|adaptive method}}, the penalty gradient is divided by the gradient scale, so weights with big gradients get less shrinkage. The paper shows the two are not equivalent."
-			],
-			"equation": "l2",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: why Adam trailed SGD on vision tasks",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Adam became the default optimizer for many neural networks, yet SGD with momentum kept winning image classification benchmarks. The authors trace much of that gap to broken L2 regularization inside Adam.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Adaptive optimizers—AdaGrad, RMSProp, {{adam|Adam}}, and AMSGrad—became defaults for feed-forward and recurrent networks. Yet state-of-the-art vision results on CIFAR-10 and CIFAR-100 still relied on {{sgd|SGD}} with {{momentum}}."
+				},
+				{
+					"type": "p",
+					"text": "Wilson et al. (2017) showed adaptive methods generalized worse than SGD with momentum on image classification, character-level language modeling, and constituency parsing. Earlier explanations blamed sharp local minima or intrinsic adaptive step-size flaws."
+				},
+				{
+					"type": "p",
+					"text": "This paper tests {{l2|L2 regularization}} against true {{wdecay|weight decay}} and summarizes five findings:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"L2 regularization and weight decay are not identical: reparameterization matches them in SGD, but in Adam L2 regularizes weights with large gradient or parameter amplitudes less than weight decay does.",
+						"L2 regularization is ineffective in Adam: major libraries implemented L2 instead of true weight decay, hurting Adam on vision benchmarks.",
+						"True weight decay is equally effective in SGD and Adam once decoupled from the adaptive update.",
+						"Optimal weight decay depends on total batch updates: longer runs need smaller per-step decay factors.",
+						"Adam still benefits strongly from a scheduled global multiplier such as {{cosine|cosine annealing}}."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Across CIFAR-10 and ImageNet32x32 (100 to 1800 epochs, fixed, step-drop, and cosine schedules), AdamW cuts test error by 15 percent relative to Adam with L2 and creates a more {{separable|separable}} tuning space."
+				}
+			]
 		},
 		{
-			"id": "fix",
-			"title": "Decoupling the decay",
-			"paragraphs": [
-				"The remedy is to leave the penalty out of the {{gradient}} and subtract a multiple of the weights at the end of the step. They call the result AdamW.",
-				"As a bonus the best decay and learning rate become more independent, and decay can follow a {{schedule|learning rate schedule}}."
-			],
-			"equation": "adamw",
-			"callout": null
+			"id": "decoupling",
+			"title": "Decoupling weight decay from gradient updates",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Weight decay multiplies parameters by (1 − λ) at each step. In plain SGD that matches adding an L2 penalty to the loss, but in Adam the adaptive denominator weakens the penalty on weights with large gradients.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Following Hanson and Pratt (1988), original {{wdecay|weight decay}} shrinks weights exponentially at rate $\\lambda$ alongside the {{minibatch|mini-batch}} gradient step:"
+				},
+				{
+					"type": "eq",
+					"id": "wdecay"
+				},
+				{
+					"type": "p",
+					"text": "Proposition 1 notes that for plain SGD without momentum, this matches minimizing an L2-regularized loss:"
+				},
+				{
+					"type": "eq",
+					"id": "l2reg"
+				},
+				{
+					"type": "p",
+					"text": "Even in plain SGD, equivalence ties $\\lambda'$ to $1/\\alpha$. If you change $\\alpha$ without adjusting $\\lambda'$, the effective per-step shrinkage changes too."
+				},
+				{
+					"type": "example",
+					"title": "SGD with L2 vs. decoupled SGDW when learning rate changes",
+					"steps": [
+						"Start with θ₀ = 2.0, ∇f₁(θ₀) = 0.4, α = 0.1, λ = 0.01 (no momentum, η₁ = 1).",
+						"Decoupled decay: θ₁ = (1 − 0.01)(2.0) − 0.1(0.4) = 1.98 − 0.04 = 1.94.",
+						"Equivalent L2 penalty uses λ′ = λ / α = 0.1, giving gradient 0.4 + 0.1(2.0) = 0.6 and θ₁ = 2.0 − 0.1(0.6) = 1.94.",
+						"Now double α to 0.2 with fixed λ′ = 0.1: L2 gives 2.0 − 0.2(0.6) = 1.88 (shrinkage doubled to 2%), whereas SGDW keeps shrinkage at 1%: (1 − 0.01)(2.0) − 0.2(0.4) = 1.90."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Algorithm 1 extends this separation to SGD with {{momentum}}, yielding SGDW. Removing $\\lambda \\bm{\\theta}_{t-1}$ from $\\mathbf{g}_t$ keeps decay out of momentum $\\mathbf{m}_t$ and subtracts $\\eta_t \\lambda \\bm{\\theta}_{t-1}$ directly in the weight update."
+				},
+				{
+					"type": "table",
+					"caption": "Algorithm 1: SGD with L2 vs. SGDW (momentum β₁, schedule η_t)",
+					"head": ["Step", "SGD with L2", "SGDW (decoupled)"],
+					"rows": [
+						["Gradient", "g_t ← ∇f_t(θ_{t−1}) + λ θ_{t−1}", "g_t ← ∇f_t(θ_{t−1})"],
+						["Schedule", "η_t ← SetScheduleMultiplier(t)", "η_t ← SetScheduleMultiplier(t)"],
+						["Momentum", "m_t ← β₁ m_{t−1} + η_t α g_t", "m_t ← β₁ m_{t−1} + η_t α g_t"],
+						["Update", "θ_t ← θ_{t−1} − m_t", "θ_t ← θ_{t−1} − m_t − η_t λ θ_{t−1}"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Next, Algorithm 2 turns to Adam (defaults $\\alpha = 0.001, \\beta_1 = 0.9, \\beta_2 = 0.999, \\epsilon = 10^{-8}$). At step $t \\ge 1$, Adam updates $\\mathbf{m}_t = \\beta_1 \\mathbf{m}_{t-1} + (1 - \\beta_1)\\mathbf{g}_t$ and $\\mathbf{v}_t = \\beta_2 \\mathbf{v}_{t-1} + (1 - \\beta_2)\\mathbf{g}_t^2$, then applies {{biascorr|bias correction}}:"
+				},
+				{
+					"type": "eq",
+					"id": "biascorr"
+				},
+				{
+					"type": "example",
+					"title": "Tracing bias correction at steps t = 1 and t = 2 (Exercise 2)",
+					"steps": [
+						"Set β₁ = 0.9, β₂ = 0.999, m₀ = 0, v₀ = 0, and constant gradient g₁ = g₂ = 1.0.",
+						"At t = 1: m₁ = 0.1 and 1 − β₁¹ = 0.1, so m̂₁ = 0.1 / 0.1 = 1.0; v₁ = 0.001 and 1 − β₂¹ = 0.001, so v̂₁ = 1.0.",
+						"At t = 2: m₂ = 0.9(0.1) + 0.1(1.0) = 0.19 and 1 − β₁² = 1 − 0.81 = 0.19, giving m̂₂ = 0.19 / 0.19 = 1.0.",
+						"For v₂ at t = 2: v₂ = 0.999(0.001) + 0.001(1.0) = 0.001999 and 1 − β₂² = 0.001999, giving v̂₂ = 1.0."
+					]
+				},
+				{
+					"type": "p",
+					"text": "When L2 adds $\\lambda \\bm{\\theta}_{t-1}$ into $\\mathbf{g}_t$, both $\\mathbf{m}_t$ and $\\mathbf{v}_t$ mix weights with task gradients. AdamW computes moments from $\\nabla f_t(\\bm{\\theta}_{t-1})$ alone and subtracts decay outside the denominator:"
+				},
+				{
+					"type": "eq",
+					"id": "adamw"
+				},
+				{
+					"type": "table",
+					"caption": "Algorithm 2: Adam with L2 vs. AdamW (α = 0.001, β₁ = 0.9, β₂ = 0.999, ε = 10^−8)",
+					"head": ["Step", "Adam with L2", "AdamW (decoupled)"],
+					"rows": [
+						["Gradient", "g_t ← ∇f_t(θ_{t−1}) + λ θ_{t−1}", "g_t ← ∇f_t(θ_{t−1})"],
+						[
+							"Moments",
+							"m_t, v_t from g_t; bias-correct to m̂_t, v̂_t",
+							"m_t, v_t from g_t; bias-correct to m̂_t, v̂_t"
+						],
+						["Schedule", "η_t ← SetScheduleMultiplier(t)", "η_t ← SetScheduleMultiplier(t)"],
+						[
+							"Update",
+							"θ_t ← θ_{t−1} − η_t α m̂_t / (√v̂_t + ε)",
+							"θ_t ← θ_{t−1} − η_t (α m̂_t / (√v̂_t + ε) + λ θ_{t−1})"
+						]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "In PyTorch and Exercise 1, α and η_t are merged into one step size lr (written η in Exercise 1) that multiplies both terms: w_{t+1} = w_t − lr * (m_hat / (sqrt(v_hat) + eps) + wd * w_t), equivalent to multiplying weights by (1 − lr * wd) before the Adam step."
+				},
+				{
+					"type": "example",
+					"title": "Zero-gradient decay and gradient-scale mismatch (Exercise 1)",
+					"steps": [
+						"Zero loss-gradient check (Exercise 1): take w = 2.0, m̂_t = 0, √v̂_t = 0.1, lr = 0.01, wd = 0.1, ε = 10^−8. AdamW yields 2.0 − 0.01(0 + 0.1 × 2.0) = 1.998 (exact 0.999 shrink factor).",
+						"With coupled L2 and zero loss gradient, g_t = wd · w feeds into both moments; at steady state m̂_t / √v̂_t ≈ sign(w) = +1, subtracting a constant 0.01 whether w is 2.0 or 0.02.",
+						"Scale contrast: let θ₁ = 1.0 have √v̂₁ = 0.1 and θ₂ = 1.0 have √v̂₂ = 10.0, with α = 0.001, η_t = 1, λ′ = 0.01 (ε ≈ 0). Coupled L2 shrinks θ₁ by 0.0001 (0.01%) but θ₂ by only 0.000001 (0.0001%)—100× weaker—while AdamW shrinks both by λ."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Proposition 2 formalizes this for any optimizer with {{precond|preconditioner}} $\\mathbf{M}_t \\neq k\\mathbf{I}$. Matching an L2 step $-\\alpha \\lambda' \\mathbf{M}_t \\bm{\\theta}_t$ with weight decay $-\\lambda \\bm{\\theta}_t$ for all $\\bm{\\theta}_t$ requires:"
+				},
+				{
+					"type": "eq",
+					"id": "inequiv"
+				},
+				{
+					"type": "p",
+					"text": "Because adaptive methods scale coordinates unevenly, $\\mathbf{M}_t \\neq k\\mathbf{I}$, so no L2 coefficient $\\lambda'$ can match weight decay."
+				},
+				{
+					"type": "p",
+					"text": "Proposition 3 builds intuition using a fixed diagonal preconditioner $\\mathbf{M}_t = \\mathrm{diag}(\\mathbf{s})^{-1}$ ($s_i > 0$). There, decoupled weight decay $\\lambda$ matches running without decay on a scale-adjusted L2 loss:"
+				},
+				{
+					"type": "eq",
+					"id": "sreg"
+				},
+				{
+					"type": "p",
+					"text": "Although practical Adam updates $\\mathbf{M}_t$ each step, the intuition holds: weights with large typical gradient scale $s_i$ are penalized more strongly (proportional to $\\sqrt{s_i}$ in norm), which may steer optimization away from brittle {{sharpminima|sharp optima}}."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Typo in the paper: Section 2 prints Proposition 3's penalty as (λ′ / 2α) ||θ ⊙ √s||_2^2 with λ′ = λ / α, leaving an extra α in the denominator. Appendix A's proof drops that extra α and uses the consistent (λ′ / 2) ||θ ⊙ √s||_2^2 shown above."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"On image classification with small networks, AdamW closes much of the gap to SGD with momentum and makes hyperparameter search easier.",
-				"The same idea is adopted widely, including for large language models."
-			],
-			"equation": null,
-			"callout": "If your framework applies weight_decay inside the gradient for Adam, you get the older, coupled behaviour."
+			"id": "bayesian-filtering",
+			"title": "Justification via Bayesian filtering",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Viewing adaptive optimization as Bayesian filtering naturally puts weight decay in the prior step between batches, whereas L2 regularization behaves like a static prior overwhelmed by data.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Aitchison (2018) connects AdamW to a unified view of adaptive methods as {{bayesfilter|Bayesian filtering}}. Optimization tracks a posterior $P(\\bm{\\theta}_t \\mid \\mathbf{y}_{1:t})$ over optimal weights given the mini-batches $\\mathbf{y}_{1:t}$ seen so far."
+				},
+				{
+					"type": "p",
+					"text": "Each step applies a Gaussian state-transition prior $P(\\bm{\\theta}_{t+1} \\mid \\bm{\\theta}_t)$ before incorporating the new mini-batch likelihood $P(\\mathbf{y}_{t+1} \\mid \\bm{\\theta}_{t+1})$ via Bayes' rule:"
+				},
+				{
+					"type": "eq",
+					"id": "bayes"
+				},
+				{
+					"type": "p",
+					"text": "Here $\\mathbf{g}$ is the mini-batch log-likelihood gradient and posterior covariance $\\bm{\\Sigma}_{\\text{post}}$ serves as the adaptive preconditioner, taking larger steps on uncertain parameters."
+				},
+				{
+					"type": "p",
+					"text": "Setting $\\mathbf{A} = \\lambda \\mathbf{I}$ in the transition prior prevents unbounded weight growth by multiplying the mean by $(1 - \\lambda)$ directly—recovering decoupled weight decay without multiplying decay by $\\bm{\\Sigma}_{\\text{post}}$."
+				},
+				{
+					"type": "example",
+					"title": "One Bayesian filtering update with transition decay",
+					"steps": [
+						"Take θ_t = 1.0, transition decay λ = 0.01 (A = 0.01 I), posterior uncertainty Σ_post = 0.02, and log-likelihood gradient g = 0.5.",
+						"State transition shrinks the prior mean directly: μ_prior = (1 − 0.01)(1.0) = 0.99.",
+						"Likelihood step adds uncertainty-scaled gradient: μ_post = 0.99 + 0.02 × 0.5 = 1.00.",
+						"Decay acted on the prior directly rather than passing through Σ_post = 0.02, which would have shrunk it 50-fold."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Unlike a static L2 Gaussian prior that vanishes relative to the likelihood as mini-batches accumulate, transition-prior weight decay stays active even in infinitely long runs."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experimental validation: setup and datasets",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The experiments evaluate 26-layer Shake-Shake ResNets on CIFAR-10 and ImageNet32x32 with batch size 128 over 100-epoch and 1800-epoch runs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Experiments follow Gastaldi (2017), who reached 2.86 percent test error on CIFAR-10 with {{shakeshake|Shake-Shake regularization}} on a 3-branch residual network, using fb.resnet.torch."
+				},
+				{
+					"type": "p",
+					"text": "All runs use {{minibatch|mini-batch}} size $b = 128$ and standard CIFAR data augmentation across two networks and two datasets:"
+				},
+				{
+					"type": "table",
+					"caption": "Networks and datasets in Section 4",
+					"head": ["Component", "Specification", "Scale details"],
+					"rows": [
+						[
+							"26 2x64d ResNet",
+							"Depth 26, 2 residual branches, base width 64",
+							"11.6M parameters (100-epoch grids)"
+						],
+						[
+							"26 2x96d ResNet",
+							"Depth 26, 2 residual branches, base width 96",
+							"25.6M parameters (1800-epoch runs)"
+						],
+						["CIFAR-10", "10 classes, 32×32 RGB images", "50,000 training images"],
+						[
+							"ImageNet32x32",
+							"1,000 classes, downsampled 32×32 ImageNet",
+							"1.2M training images (24× longer epochs)"
+						]
+					]
+				}
+			]
+		},
+		{
+			"id": "schedules",
+			"title": "Evaluating decoupled weight decay with learning rate schedules",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "AdamW beats Adam with L2 across fixed, step-drop, and cosine annealing schedules, and cosine annealing substantially outperforms the other schedules.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Because Adam adapts per-coordinate step sizes, global schedules are often omitted. Testing a 26 2x64d ResNet for 100 epochs on CIFAR-10 compares Adam (L2) and AdamW across three schedules:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Fixed learning rate: $\\eta_t = 1$ for all 100 epochs.",
+						"Step-drop schedule: learning rate dropped at epochs 30, 60, and 80.",
+						"{{cosine|Cosine annealing}}: smooth half-cosine decay over 100 epochs."
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: Test error heatmaps across α and λ for three schedules on CIFAR-10",
+					"text": "A 2×3 grid of Top-1 test error heatmaps after 100 epochs on 26 2x64d ResNet. Top row shows Adam with L2; bottom row shows AdamW. Columns compare fixed learning rate (left), step-drop at epochs 30, 60, 80 (middle), and cosine annealing (right). AdamW beats Adam across all three schedules, the margin grows under stronger schedules, and cosine annealing achieves the lowest errors and cleanest separable basin."
+				},
+				{
+					"type": "p",
+					"text": "Figure 1 shows both that AdamW consistently outperforms Adam+L2 and that {{cosine|cosine annealing}} delivers clear gains over fixed and step-drop schedules, motivating cosine annealing for the remaining experiments."
+				}
+			]
+		},
+		{
+			"id": "separable-hyperparams",
+			"title": "Decoupling weight decay and initial learning rate",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "With L2 regularization, optimal learning rate and penalty sit on a diagonal ridge. Decoupling aligns the optimal basin with the axes for both SGDW and AdamW.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Sweeping initial learning rate $\\alpha$ and decay $\\lambda$ on CIFAR-10 (100 epochs, cosine annealing) tests whether decoupling makes hyperparameters {{separable|separable}} for SGD vs. SGDW and Adam vs. AdamW."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: Top-1 test error grids on CIFAR-10 after 100 epochs (SGD vs. SGDW, Adam vs. AdamW)",
+					"text": "Four heatmaps with Top-10 hyperparameter settings marked by black circles. Top left (SGD with L2): optimal settings lie along a diagonal band where α and λ must change together. Top right (SGDW): the optimal region becomes horizontal/vertical and separable. Bottom left (Adam with L2): diagonal coupling remains, overall error is worse than SGD, and nonzero λ does not beat λ = 0. Bottom right (AdamW): the basin becomes broad, axis-aligned, and competitive with SGD and SGDW."
+				},
+				{
+					"type": "p",
+					"text": "In SGD with L2, top-10 settings follow a diagonal ridge such as $(\\alpha = 1/2, \\lambda = 1/8 \\times 0.001)$, so changing either hyperparameter alone degrades accuracy. In SGDW, even fixing a poor $\\alpha = 1/1024$ and tuning $\\lambda$ alone still finds the strong setting $\\lambda = 1/4 \\times 0.001$."
+				},
+				{
+					"type": "p",
+					"text": "In Adam with L2, nonzero regularization fails to beat $\\lambda = 0$ at all. AdamW restores effective regularization, separates $\\alpha$ from $\\lambda$, and rivals SGD and SGDW."
+				}
+			]
+		},
+		{
+			"id": "generalization",
+			"title": "Better generalization of AdamW over long runs",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Over 1800 epochs, AdamW reaches lower training loss than Adam with L2 and achieves lower test error even at matched training loss values.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "On the larger 26 2x96d ResNet trained for 1800 epochs on CIFAR-10 at default $\\alpha = 0.001$, the authors compare 12 L2 settings for Adam against 7 {{normwd|normalized weight decay}} settings for AdamW."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3: 1800-epoch learning curves and test error vs. training loss on CIFAR-10 (26 2x96d ResNet)",
+					"text": "Four panels at α = 0.001. Top left and top right show training loss and Top-1 test error over epochs: Adam and AdamW coincide during the first half of training, then AdamW drops lower in both loss and error. Bottom left shows final test error across decay strengths, favoring AdamW. Bottom right plots test error against training loss for the best settings, showing AdamW achieves much lower test error at identical training loss values."
+				},
+				{
+					"type": "p",
+					"text": "Plotting test error against training loss proves AdamW's advantage is genuine {{generalize|generalization}} rather than faster optimization alone. Supplementary Figure 4 confirms the same result on ImageNet32x32."
+				}
+			]
+		},
+		{
+			"id": "adamwr",
+			"title": "AdamWR with warm restarts for better anytime performance",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "Pairing AdamW with normalized weight decay and SGDR warm restarts yields AdamWR, cutting test error by 15 percent relative to Adam and matching final accuracy up to 10 times faster.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Earlier attempts to add {{warmrestart|warm restarts}} to Adam trailed SGDR because coupled L2 under-regularized Adam and varying restart cycle lengths shifted optimal decay. Combining decoupled decay with {{normwd|normalized weight decay}} produces AdamWR and SGDWR."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 4: Anytime test error with warm restarts on CIFAR-10 and ImageNet32x32",
+					"text": "Top-1 test error on CIFAR-10 (left) and Top-5 test error on ImageNet32x32 (right) at default α = 0.001. AdamW achieves a 15 percent relative test-error reduction over Adam on both datasets. AdamWR matches that accuracy at the first restart—up to 10 times earlier than single-cycle runs—closing most of the gap with SGDWR on CIFAR-10 and matching SGDWR on ImageNet32x32."
+				},
+				{
+					"type": "table",
+					"caption": "Summary of AdamW and AdamWR results at α = 0.001 (Section 4.4)",
+					"head": ["Comparison", "CIFAR-10 (Top-1)", "ImageNet32x32 (Top-5)"],
+					"rows": [
+						["AdamW vs. Adam (L2)", "15% relative error reduction", "15% relative error reduction"],
+						[
+							"AdamWR anytime speedup",
+							"Up to 10× faster at first restart",
+							"Up to 10× faster at first restart"
+						],
+						["AdamWR vs. SGDWR", "Closes most of the gap", "Comparable performance"]
+					]
+				}
+			]
+		},
+		{
+			"id": "other-datasets",
+			"title": "Use of AdamW on other datasets and architectures",
+			"ref": "§4.5",
+			"depth": 2,
+			"simple": "Independent teams adopted AdamW in face detection, EEG classification, Transformers, and K-FAC, consistently outperforming coupled L2.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Several external research groups subsequently applied AdamW across diverse tasks and confirmed gains over coupled L2 regularization:"
+				},
+				{
+					"type": "table",
+					"caption": "External results cited in Section 4.5",
+					"head": ["Study", "Domain and model", "Reported outcome with AdamW"],
+					"rows": [
+						[
+							"Wang et al. (2018)",
+							"WIDER FACE face detection",
+							"Nearly 10× faster predictions with comparable accuracy"
+						],
+						[
+							"Völker et al. (2018)",
+							"Intracranial EEG, Deep4Net",
+							"73.68% test accuracy vs. 71.37% for Adam (same hyperparameters)"
+						],
+						[
+							"Völker et al. (2018)",
+							"Intracranial EEG, ResNet",
+							"72.04% test accuracy vs. 61.34% for Adam (statistically significant)"
+						],
+						[
+							"Radford et al. (2018)",
+							"Transformer NLU (GPT)",
+							"New state of the art across natural language understanding tasks"
+						],
+						[
+							"Zhang et al. (2018)",
+							"CIFAR ResNet and VGG (SGD, Adam, K-FAC)",
+							"Decoupled weight decay beat L2 wherever they differed"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Völker et al.'s direct ResNet comparison at identical hyperparameters underscores how strongly fixing coupled L2 can boost accuracy (61.34% to 72.04%)."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion and future work",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Decoupling weight decay fixes a major cause of Adam's weaker generalization, works cleanly with warm restarts, and likely generalizes to AdaGrad and AMSGrad.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper exposes the inequivalence of L2 regularization and weight decay in adaptive methods and shows that decoupling decay (AdamW) substantially improves {{generalize|generalization}} while warm restarts (AdamWR) deliver strong {{anytime|anytime performance}}."
+				},
+				{
+					"type": "p",
+					"text": "Future directions include evaluating AdamW on more regularization-heavy tasks, combining it with normalized direction-preserving Adam (Zhang et al., 2017), and verifying similar gains for AdaGrad and AMSGrad."
+				}
+			]
+		},
+		{
+			"id": "formal-analysis",
+			"title": "Appendix A: formal analysis of weight decay vs. L2 regularization",
+			"ref": "Appendix A",
+			"depth": 1,
+			"simple": "Appendix A proves Propositions 1, 2, and 3 by directly comparing one update step of L2 regularization against decoupled weight decay.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Appendix A establishes the three propositions from Section 2 by expanding single-step iterates:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Proposition 1 (SGD): Minimizing $f_t^{\\text{reg}}(\\bm{\\theta}) = f_t(\\bm{\\theta}) + \\frac{\\lambda'}{2}\\|\\bm{\\theta}\\|_2^2$ gives $\\bm{\\theta}_t - \\alpha \\nabla f_t(\\bm{\\theta}_t) - \\alpha \\lambda' \\bm{\\theta}_t$, matching $(1 - \\lambda)\\bm{\\theta}_t - \\alpha \\nabla f_t(\\bm{\\theta}_t)$ when $\\lambda' = \\lambda / \\alpha$.",
+						"Proposition 2 (Adaptive methods): Preconditioner $\\mathbf{M}_t$ turns L2 decay into $-\\alpha \\lambda' \\mathbf{M}_t \\bm{\\theta}_t$, matching $-\\lambda \\bm{\\theta}_t$ for all $\\bm{\\theta}_t$ only if $\\mathbf{M}_t = k\\mathbf{I}$.",
+						"Proposition 3 (Fixed diagonal $\\mathbf{M}_t = \\mathrm{diag}(\\mathbf{s})^{-1}$): Loss $f_t^{\\text{sreg}}(\\bm{\\theta}) = f_t(\\bm{\\theta}) + \\frac{\\lambda'}{2}\\|\\bm{\\theta} \\odot \\sqrt{\\mathbf{s}}\\|_2^2$ adds gradient $\\lambda' \\bm{\\theta}_t \\odot \\mathbf{s}$; dividing by $\\mathbf{s}$ and multiplying by $\\alpha$ leaves $-\\alpha \\lambda' \\bm{\\theta}_t = -\\lambda \\bm{\\theta}_t$ when $\\lambda' = \\lambda / \\alpha$."
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Summary of Propositions 1–3 in Appendix A",
+					"head": [
+						"Optimizer class",
+						"Preconditioner M_t",
+						"Equivalent L2 objective for weight decay λ"
+					],
+					"rows": [
+						["Standard SGD", "I (identity)", "f_t(θ) + (λ′ / 2) ||θ||_2^2 with λ′ = λ / α"],
+						["General adaptive optimizer", "M_t ≠ kI", "None exists for arbitrary θ_t"],
+						[
+							"Fixed diagonal preconditioner",
+							"diag(s)^−1 (s_i > 0)",
+							"f_t(θ) + (λ′ / 2) ||θ ⊙ √s||_2^2 with λ′ = λ / α"
+						]
+					]
+				}
+			]
+		},
+		{
+			"id": "practical-improvements",
+			"title": "Appendix B: additional practical improvements of Adam",
+			"ref": "Appendix B",
+			"depth": 1,
+			"simple": "Normalized weight decay and cosine warm restarts make AdamW robust across different epoch budgets, dataset sizes, and restart schedules.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Even after decoupling $\\lambda$ from $\\alpha$, raw weight decay still depends on total training steps and fixed learning rates converge slowly."
+				},
+				{
+					"type": "p",
+					"text": "Appendix B introduces {{normwd|normalized weight decay}} (§B.1) and {{cosine|cosine annealing}} with {{warmrestart|warm restarts}} (§B.2) to build AdamWR."
+				}
+			]
+		},
+		{
+			"id": "normalized-wd",
+			"title": "Normalized weight decay and effective compounding",
+			"ref": "§B.1",
+			"depth": 2,
+			"simple": "Repeated decay multiplies weights by (1 − ηλ)^T over T steps, so longer budgets or smaller batches compound more shrinkage. Scaling λ by √(b / BT) stabilizes optimal decay.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Without gradients, each decoupled step multiplies weights by $(1 - \\eta \\lambda)$ (using code step size $\\eta$), so $T$ steps compound exponentially (Exercise 3):"
+				},
+				{
+					"type": "eq",
+					"id": "effdecay"
+				},
+				{
+					"type": "p",
+					"text": "Because more {{minibatch|mini-batch}} updates (smaller batch size $b$ or more epochs $T$) apply this factor more times, raw $\\lambda$ depends on training budget. The authors introduce {{normwd|normalized weight decay}} $\\lambda_{\\text{norm}}$:"
+				},
+				{
+					"type": "eq",
+					"id": "normwd"
+				},
+				{
+					"type": "p",
+					"text": "Here $b$ is batch size, $B$ is dataset size, and $T$ is epochs (or epochs in the current restart cycle for AdamWR); $\\lambda_{\\text{norm}}$ equals the decay for one single batch pass. Note $T$ counts steps in Equation 8 (Exercise 3) and epochs in Equation 9."
+				},
+				{
+					"type": "example",
+					"title": "Compounding decay (Exercise 3) and CIFAR-10 vs. ImageNet32x32 scaling",
+					"steps": [
+						"Exercise 3 check: with η = 0.1, λ = 0.5, one step leaves 1 − 0.05 = 0.95; after T = 2 steps, 0.95² = 0.9025 remains. With η = 0.001, λ = 0.01 over T = 1000 steps, (1 − 10^−5)^1000 ≈ 0.99005.",
+						"Normalized scaling: fix λ_norm = 0.05, b = 128, T = 100 epochs.",
+						"CIFAR-10 (B = 50,000): √(128 / (50,000 × 100)) ≈ 0.005060, giving λ = 0.05 × 0.005060 ≈ 2.53 × 10^−4.",
+						"ImageNet32x32 (B = 1,200,000, 24× larger): √(128 / (1,200,000 × 100)) ≈ 0.001033, giving λ ≈ 5.16 × 10^−5—so raw CIFAR-10 λ would be √24 ≈ 4.90 (roughly 5×) too large on ImageNet32x32."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The authors note √(b / BT) is an empirical heuristic observed on CIFAR-10 and verified on ImageNet32x32 rather than a unique law; the key lesson is normalizing by budget size."
+				}
+			]
+		},
+		{
+			"id": "cosine-restarts",
+			"title": "Cosine annealing and warm restarts (AdamWR)",
+			"ref": "§B.2",
+			"depth": 2,
+			"simple": "AdamWR cools the multiplier η_t along a cosine curve over T_i epochs, then jumps η_t back to 1 while doubling T_i.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Following SGDR (Loshchilov and Hutter, 2016), {{cosine|cosine annealing}} schedules $\\eta_t$ inside cycle $i$ using fractional epoch progress $T_{\\text{cur}}$:"
+				},
+				{
+					"type": "eq",
+					"id": "cosine"
+				},
+				{
+					"type": "p",
+					"text": "Fixing $\\eta_{\\max}^{(i)} = 1$ and $\\eta_{\\min}^{(i)} = 0$ simplifies this to $\\eta_t = 0.5 + 0.5\\cos(\\pi T_{\\text{cur}} / T_i)$. When $T_{\\text{cur}} = T_i$, a {{warmrestart|warm restart}} resets $T_{\\text{cur}} = 0$ without resetting weights and scales $T_i$ by $T_{\\text{mult}}$ (e.g. $T_{\\text{mult}} = 2$)."
+				},
+				{
+					"type": "p",
+					"text": "Setting $\\lambda$ via {{normwd|normalized weight decay}} with $T = T_i$ lets one $\\lambda_{\\text{norm}}$ work across short early cycles and long later cycles, defining AdamWR and SGDWR."
+				}
+			]
+		},
+		{
+			"id": "schedule-example",
+			"title": "Appendix C: example setting of the schedule multiplier",
+			"ref": "Appendix C",
+			"depth": 1,
+			"simple": "With T₀ = 100 epochs and T_mult = 2, restarts fire at epochs 100, 300, 700, and 1500, producing recommended checkpoints right before each reset.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Appendix C illustrates {{warmrestart|warm restarts}} with $T_0 = 100$ and $T_{\\text{mult}} = 2$ over 1500 epochs."
+				},
+				{
+					"type": "figure",
+					"caption": "SuppFigure 1: Schedule multiplier η_t over 1500 epochs (T₀ = 100, T_mult = 2)",
+					"text": "Four successive half-cosine decays from 1.0 down to 0.0: cycle 0 spans 100 epochs (to epoch 100), cycle 1 spans 200 epochs (to 300), cycle 2 spans 400 epochs (to 700), and cycle 3 spans 800 epochs (to 1500)."
+				},
+				{
+					"type": "table",
+					"caption": "Restart cycles and snapshot epochs for T₀ = 100, T_mult = 2",
+					"head": ["Cycle i", "Length T_i", "Epoch span", "Snapshot at (η_t = 0)"],
+					"rows": [
+						["0", "100", "0 to 100", "Epoch 100"],
+						["1", "200", "100 to 300", "Epoch 300"],
+						["2", "400", "300 to 700", "Epoch 700"],
+						["3", "800", "700 to 1500", "Epoch 1500"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Evaluating η_t inside Cycle 0 (T₀ = 100)",
+					"steps": [
+						"T_cur = 0: η_t = 0.5 + 0.5 cos(0) = 1.0000.",
+						"T_cur = 25: η_t = 0.5 + 0.5 cos(π/4) = 0.8536.",
+						"T_cur = 50: η_t = 0.5 + 0.5 cos(π/2) = 0.5000.",
+						"T_cur = 75: η_t = 0.5 + 0.5 cos(3π/4) = 0.1464.",
+						"T_cur = 100: η_t = 0.5 + 0.5 cos(π) = 0.0000 (recommended checkpoint before resetting T_cur = 0)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor notation clash in Appendix C: the text writes η_{t=100} = 0 using t for the epoch index, whereas Algorithms 1 and 2 use t for the mini-batch iteration counter."
+				}
+			]
+		},
+		{
+			"id": "additional-results",
+			"title": "Appendix D: additional results and budget invariance",
+			"ref": "Appendix D",
+			"depth": 1,
+			"simple": "Supplementary plots show 1800 epochs of standard Adam barely match 100 epochs of AdamW, confirm normalized weight decay stays invariant across budgets and datasets, and verify ImageNet32x32 gains.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Appendix D provides five supplementary figures covering long fixed-rate baselines, {{normwd|normalized weight decay}} invariance, and ImageNet32x32 curves."
+				},
+				{
+					"type": "figure",
+					"caption": "SuppFigure 2: Standard Adam (L2 + fixed learning rate) over 1800 epochs on CIFAR-10",
+					"text": "A 4×4 logarithmic grid for the 26 2x96d ResNet trained with standard Adam for 1800 epochs. Even with 18× more epochs and a larger network, standard Adam only rivals 100 epochs of AdamW on the smaller 26 2x64d ResNet."
+				},
+				{
+					"type": "figure",
+					"caption": "SuppFigure 3: Raw vs. normalized weight decay across budgets and datasets",
+					"text": "Rows 1–2 (CIFAR-10 at 25, 100, 400 epochs) show optimal raw λ drifting smaller with longer runs, while optimal λ_norm stays stable near 0.025–0.05. Rows 3–4 (AdamWR and SGDWR on ImageNet32x32) show the exact same λ_norm values of 0.025 and 0.05 remain near-optimal across datasets and optimizers."
+				},
+				{
+					"type": "figure",
+					"caption": "SuppFigures 4, 5, and 6: ImageNet32x32 generalization and full training loss curves",
+					"text": "SuppFigure 4 confirms lower training cross-entropy and stronger Top-5 generalization for AdamW on ImageNet32x32 (26 2x96d ResNet). SuppFigures 5 and 6 add training loss curves to Figure 4, showing AdamW converges faster than SGDW on CIFAR-10 and that warm-restart variants AdamWR and SGDWR generalize even better than AdamW and SGDW."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Cross-reference typos in Appendix D: the paper cites 'Eq. (7)' (cosine annealing) instead of the normalized weight decay formula from Appendix B.1, and writes 'SuppFigure 4' when referring to the normalization grid in SuppFigure 3."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one complete AdamW update step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Every step of AdamW computes the pure task gradient, updates and bias-corrects both moments, takes the adaptive step, and shrinks every weight directly by the same scheduled fraction.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Combining the paper and all three coding exercises, here is one complete step $t \\ge 1$ of AdamW (and AdamWR) on an $n$-dimensional parameter vector $\\bm{\\theta}_{t-1}$:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Compute the pure mini-batch loss gradient $\\mathbf{g}_t = \\nabla f_t(\\bm{\\theta}_{t-1})$ (shape $(n,)$)—keep $\\lambda \\bm{\\theta}_{t-1}$ out of $\\mathbf{g}_t$.",
+						"Update first and second moments: $\\mathbf{m}_t = \\beta_1 \\mathbf{m}_{t-1} + (1 - \\beta_1)\\mathbf{g}_t$ and $\\mathbf{v}_t = \\beta_2 \\mathbf{v}_{t-1} + (1 - \\beta_2)\\mathbf{g}_t^2$ (shape $(n,)$).",
+						"Apply bias correction (Exercise 2): $\\hat{\\mathbf{m}}_t = \\mathbf{m}_t / (1 - \\beta_1^t)$ and $\\hat{\\mathbf{v}}_t = \\mathbf{v}_t / (1 - \\beta_2^t)$ (shape $(n,)$).",
+						"Compute schedule multiplier $\\eta_t$ (cosine annealing with warm restarts when $T_{\\text{cur}} = T_i$) and optional normalized decay $\\lambda = \\lambda_{\\text{norm}} \\sqrt{b / (B T_i)}$ (scalars).",
+						"Apply the decoupled update (Exercise 1): subtract $\\eta_t \\alpha \\hat{\\mathbf{m}}_t / (\\sqrt{\\hat{\\mathbf{v}}_t} + \\epsilon)$ and simultaneously shrink weights by $-\\eta_t \\lambda \\bm{\\theta}_{t-1}$ (shape $(n,)$).",
+						"Remember that $T$ pure-decay steps compound to $(1 - \\eta \\lambda)^T$ remaining weight (Exercise 3), explaining why longer runs require smaller per-step $\\lambda$."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Keep L2 out of the gradient, bias-correct the moments, and shrink every weight outside the adaptive denominator—that single separation restores uniform decay, decouples tuning, and closes Adam's generalization gap."
+				}
+			]
 		}
 	]
 }
