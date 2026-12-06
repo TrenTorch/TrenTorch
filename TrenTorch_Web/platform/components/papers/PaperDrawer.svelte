@@ -19,7 +19,7 @@
 </script>
 
 <aside
-	class="bg-card fixed top-0 right-0 bottom-0 z-[60] flex w-[340px] max-w-[92vw] flex-col border-l border-border shadow-sm transition-transform duration-200 motion-reduce:transition-none {open
+	class="fixed top-0 right-0 bottom-0 z-[60] flex w-[340px] max-w-[92vw] flex-col border-l border-border bg-popover text-popover-foreground shadow-md transition-transform duration-200 motion-reduce:transition-none {open
 		? 'translate-x-0'
 		: 'translate-x-full'}"
 	aria-label={title}

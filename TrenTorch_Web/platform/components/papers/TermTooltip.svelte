@@ -5,7 +5,9 @@
 
 	type Target = { kind: 'term' | 'symbol'; id: string; anchor: HTMLElement };
 	let target = $state<Target | null>(null);
-	let pos = $state({ left: 0, top: 0 });
+	let anchorRect = $state<DOMRect | null>(null);
+	let tipEl = $state<HTMLElement | null>(null);
+	let pos = $state<{ left: number; top: number } | null>(null);
 
 	const SYMBOL_CLASS = /^s-([a-z0-9]+)$/i;
 
@@ -34,15 +36,24 @@
 	function show(next: Target | null) {
 		if (next && target && next.anchor === target.anchor) return;
 		target = next;
-		if (next) {
-			const r = next.anchor.getBoundingClientRect();
-			const width = Math.min(288, window.innerWidth - 16);
-			pos = {
-				left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)),
-				top: r.bottom + 8
-			};
-		}
+		pos = null;
+		anchorRect = next ? next.anchor.getBoundingClientRect() : null;
 	}
+
+	// Measure after render, then place above the anchor (below if no room, clamped to viewport).
+	$effect(() => {
+		if (!tipEl || !anchorRect) return;
+		const r = anchorRect;
+		const w = tipEl.offsetWidth;
+		const h = tipEl.offsetHeight;
+		const vw = window.innerWidth;
+		const vh = window.innerHeight;
+		const left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, vw - w - 8));
+		let top = r.top - h - 8;
+		if (top < 120) top = r.bottom + 8;
+		if (top + h > vh - 8) top = vh - h - 8;
+		pos = { left, top: Math.max(8, top) };
+	});
 
 	// Moving between children of the same term or symbol keeps the tooltip as it is.
 	function onOver(e: PointerEvent) {
@@ -80,6 +91,8 @@
 	export function dismiss(): boolean {
 		if (!target) return false;
 		target = null;
+		anchorRect = null;
+		pos = null;
 		return true;
 	}
 
@@ -101,8 +114,11 @@
 {#if term || symbol}
 	<div
 		role="tooltip"
-		class="bg-card pointer-events-none fixed z-[70] w-72 max-w-[calc(100vw-1rem)] rounded-md border border-border p-3 text-sm leading-snug text-foreground shadow-sm"
-		style="left: {pos.left}px; top: {pos.top}px"
+		class="pointer-events-none fixed z-[70] w-72 max-w-[calc(100vw-1rem)] rounded-md border border-border bg-popover p-3 text-sm leading-snug text-popover-foreground shadow-md"
+		bind:this={tipEl}
+		style="left: {pos?.left ?? 0}px; top: {pos?.top ?? 0}px; visibility: {pos
+			? 'visible'
+			: 'hidden'}"
 	>
 		{#if term}
 			<p class="font-mono font-semibold">{term.term}</p>

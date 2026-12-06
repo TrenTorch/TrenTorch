@@ -231,7 +231,7 @@
 					<li>
 						<a
 							href={resolve('/ide/[id]', { id: impl.slug })}
-							class="bg-card flex items-center gap-4 rounded-xl border border-border p-4 transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+							class="flex items-center gap-4 rounded-xl border border-border bg-muted p-4 transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
 						>
 							<span class="font-mono text-sm text-muted-foreground">{index + 1}</span>
 							<span class="flex-1 font-medium">{impl.title}</span>

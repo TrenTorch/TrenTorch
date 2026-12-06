@@ -84,7 +84,7 @@
 			aria-label="Show outline"
 			aria-expanded="false"
 			aria-controls="paper-outline"
-			class="bg-card fixed top-32 left-6 z-30 hidden size-9 place-items-center rounded-md border border-border text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none min-[900px]:grid"
+			class="fixed top-32 left-6 z-30 hidden size-9 place-items-center rounded-md border border-border bg-popover text-muted-foreground text-popover-foreground shadow-md hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none min-[900px]:grid"
 		>
 			<PanelLeftOpen class="size-4" aria-hidden="true" />
 		</button>

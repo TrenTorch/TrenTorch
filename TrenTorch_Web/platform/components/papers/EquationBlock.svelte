@@ -23,7 +23,7 @@
 	}
 </script>
 
-<div class="bg-card my-5 rounded-md border border-border">
+<div class="my-5 rounded-md border border-border bg-muted">
 	<div class="flex items-center justify-between gap-3 px-4 pt-3">
 		<span class="font-mono text-[11px] tracking-wide text-muted-foreground uppercase"
 			>{equation.caption}</span

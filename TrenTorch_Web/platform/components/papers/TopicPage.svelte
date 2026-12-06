@@ -86,7 +86,7 @@
 	<header class="dot-texture">
 		<a
 			href={resolve('/papers')}
-			class="bg-card mb-5 inline-flex items-center gap-2 rounded-full border border-border px-3.5 py-1.5 font-mono text-xs text-muted-foreground transition-colors hover:border-primary hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+			class="mb-5 inline-flex items-center gap-2 rounded-full border border-border bg-muted px-3.5 py-1.5 font-mono text-xs text-muted-foreground transition-colors hover:border-primary hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
 		>
 			<ArrowLeft class="size-3.5" aria-hidden="true" />
 			All tracks

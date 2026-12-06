@@ -74,7 +74,7 @@
 			{/if}
 		</figure>
 	{:else if block.type === 'example'}
-		<div class="bg-card my-4 rounded-md border border-border px-4 py-3">
+		<div class="my-4 rounded-md border border-border bg-muted px-4 py-3">
 			<p class="mb-2 font-mono text-[11px] tracking-wide text-muted-foreground uppercase">
 				Worked example: {@html block.title}
 			</p>
@@ -95,7 +95,7 @@
 			<p>{@html block.html}</p>
 		</div>
 	{:else if block.type === 'figure'}
-		<figure class="bg-card my-4 rounded-md border border-border px-4 py-3">
+		<figure class="my-4 rounded-md border border-border bg-muted px-4 py-3">
 			<figcaption
 				class="mb-1.5 font-mono text-[11px] tracking-wide text-muted-foreground uppercase"
 			>
