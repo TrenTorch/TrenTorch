@@ -1,219 +1,874 @@
 {
-	"readMinutes": 16,
-	"level": "Intermediate",
-	"summary": "A clipped probability-ratio objective keeps policy updates small with plain first-order optimisation, matching TRPO's stability at far lower complexity.",
-	"problem": "TRPO is reliable but complicated, and plain policy gradients are unstable with repeated updates.",
-	"idea": "Clip the probability ratio so that moving the policy too far earns no extra reward.",
-	"result": "Strong results on continuous control and Atari with simple code.",
+	"readMinutes": 25,
+	"level": "Advanced",
+	"summary": "PPO trains a policy by taking several epochs of minibatch steps on each batch of experience, using a clipped probability-ratio objective that keeps updates close to the old policy without the second-order machinery of TRPO.",
+	"problem": "Policy gradient methods use each batch of data for only one update, which is wasteful, and TRPO fixes the stability problem with a complicated constrained solver that is hard to combine with dropout or shared networks.",
+	"idea": "Maximise a surrogate that uses the probability ratio between new and old policy, clipped to the range from 0.8 to 1.2, so there is no reward for moving the policy far, and take several epochs of Adam steps on it.",
+	"result": "PPO beats the tuned baselines on most of seven MuJoCo tasks, learns humanoid running and steering, and wins more Atari games than A2C in sample efficiency, while ACER wins more on final score.",
 	"prerequisites": [
 		{
-			"id": "pgrad",
+			"id": "policygrad",
 			"title": "Policy gradient",
-			"revision": "Raise the probability of actions with positive advantage and lower it for negative advantage."
+			"revision": "A policy gradient method increases the probability of actions that led to high returns. The gradient of the expected return can be estimated from sampled trajectories and then used for stochastic gradient ascent.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "advantage",
+			"title": "Advantage estimate",
+			"revision": "The advantage of an action is how much better it is than the average action in that state. Its estimate is noisy, so practical methods reduce the noise with a value function.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
 			"id": "ratio",
 			"title": "Probability ratio",
-			"revision": "The new policy’s probability of an action divided by the old policy’s. It equals 1 when nothing has changed."
+			"revision": "The probability ratio compares the probability of an action under the new policy with its probability under the old policy. A ratio of one means the policies agree on that action.",
+			"context": null,
+			"sectionId": "clipped"
 		},
 		{
-			"id": "adv",
-			"title": "Advantage estimation",
-			"revision": "An advantage estimate says how much better an action was than average. GAE is a common way to compute it."
+			"id": "trpo",
+			"title": "Trust region methods",
+			"revision": "Trust region methods limit how far the policy may move in one update, usually with a KL constraint. TRPO is the best known example, and it needs a conjugate gradient solver.",
+			"context": null,
+			"sectionId": "background"
 		}
 	],
 	"glossary": {
-		"policy": {
-			"term": "Policy",
-			"abbr": null,
-			"definition": "The agent's rule for choosing actions, usually a network that outputs action probabilities.",
-			"why": null
+		"ppo": {
+			"term": "Proximal policy optimisation",
+			"abbr": "PPO",
+			"definition": "A family of policy gradient methods that take several epochs of minibatch steps on a surrogate objective with clipped probability ratios.",
+			"why": "The method this paper proposes."
 		},
-		"pg": {
-			"term": "Policy gradient",
-			"abbr": null,
-			"definition": "Improve a policy by nudging its parameters so that actions with high advantage become more likely.",
-			"why": null
+		"trpo": {
+			"term": "Trust region policy optimisation",
+			"abbr": "TRPO",
+			"definition": "A policy optimiser that maximises a surrogate subject to a KL constraint, solved with conjugate gradient.",
+			"why": "The method PPO tries to match with first-order steps."
 		},
-		"advantage": {
-			"term": "Advantage",
+		"surrogate": {
+			"term": "Surrogate objective",
 			"abbr": null,
-			"definition": "How much better an action is than the average action in that state.",
-			"why": "Multiplies the ratio in the objective."
+			"definition": "A function whose gradient equals the policy gradient estimate, which can be maximised with minibatch steps.",
+			"why": "The quantity PPO maximises."
 		},
-		"valuefn": {
-			"term": "Value function",
-			"abbr": null,
-			"definition": "The expected return from a state if the agent keeps following its policy.",
-			"why": null
-		},
-		"entropy": {
-			"term": "Entropy",
-			"abbr": null,
-			"definition": "A measure of how spread out a probability distribution is. High entropy means the policy stays random and keeps exploring.",
-			"why": "Added as a bonus so the policy keeps exploring."
-		},
-		"offpolicy": {
-			"term": "Off-policy learning",
-			"abbr": null,
-			"definition": "Learning from data that was collected by a different (older or exploratory) policy than the one being improved.",
-			"why": null
-		},
-		"sgd": {
-			"term": "Gradient descent",
-			"abbr": null,
-			"definition": "Adjust parameters a little in the direction that lowers a loss.",
-			"why": null
-		},
-		"actorcritic": {
-			"term": "Actor-critic",
-			"abbr": null,
-			"definition": "Two parts trained together: an actor that picks actions and a critic that estimates values to guide it.",
-			"why": null
+		"ratio": {
+			"term": "Probability ratio",
+			"abbr": "r",
+			"definition": "The new policy's probability of an action divided by the old policy's probability of the same action.",
+			"why": "The core quantity PPO clips."
 		},
 		"clip": {
 			"term": "Clipping",
 			"abbr": null,
-			"definition": "Forcing a number to stay inside a fixed range, so anything beyond the limits is cut back to the limit.",
-			"why": "The core trick of this paper."
+			"definition": "Limiting a value to lie inside an interval, here the ratio to between 1 minus epsilon and 1 plus epsilon.",
+			"why": "The mechanism that removes the incentive to move far."
 		},
-		"epochs": {
+		"pessimistic": {
+			"term": "Pessimistic bound",
+			"abbr": null,
+			"definition": "A lower bound on the true objective. PPO takes the minimum of clipped and unclipped terms, which makes the objective a lower bound.",
+			"why": "Why the clip can only make the objective smaller."
+		},
+		"kl": {
+			"term": "KL divergence",
+			"abbr": "KL",
+			"definition": "A measure of how different two probability distributions are. It is zero only when they are equal.",
+			"why": "Used by TRPO and by the adaptive penalty variant."
+		},
+		"gae": {
+			"term": "Generalised advantage estimation",
+			"abbr": "GAE",
+			"definition": "An advantage estimator that mixes temporal-difference errors with a decay parameter lambda, trading bias against variance.",
+			"why": "The advantage estimator used in the algorithm section."
+		},
+		"actorcritic": {
+			"term": "Actor-critic",
+			"abbr": null,
+			"definition": "A method with a policy (the actor) and a value function (the critic), where the critic helps estimate advantages.",
+			"why": "The style of the algorithm in the paper."
+		},
+		"minibatch": {
+			"term": "Minibatch",
+			"abbr": null,
+			"definition": "A random subset of a batch of data used for one gradient step.",
+			"why": "PPO reuses each batch across several minibatch steps."
+		},
+		"epoch": {
 			"term": "Epoch",
 			"abbr": null,
-			"definition": "One pass over the collected batch. PPO reuses the same batch for several of them.",
-			"why": null
+			"definition": "One full pass over the data collected in a batch.",
+			"why": "PPO runs several epochs on each batch."
+		},
+		"entropy": {
+			"term": "Entropy bonus",
+			"abbr": null,
+			"definition": "A term that rewards a policy for keeping its action distribution spread out, to encourage exploration.",
+			"why": "Added to the objective in equation 8."
+		},
+		"adam": {
+			"term": "Adam",
+			"abbr": "Adam",
+			"definition": "An adaptive gradient optimiser that scales each parameter's step by a running estimate of its gradient size.",
+			"why": "The usual optimiser for the PPO updates."
+		},
+		"a2c": {
+			"term": "Advantage actor-critic",
+			"abbr": "A2C",
+			"definition": "A synchronous version of A3C that updates from parallel actors with an advantage estimate.",
+			"why": "A baseline in the experiments."
+		},
+		"acer": {
+			"term": "Actor-critic with experience replay",
+			"abbr": "ACER",
+			"definition": "An off-policy actor-critic method that reuses old experience with importance weights.",
+			"why": "A baseline on Atari."
+		},
+		"cem": {
+			"term": "Cross-entropy method",
+			"abbr": "CEM",
+			"definition": "A derivative-free search that samples parameters and refits to the best ones.",
+			"why": "A baseline on locomotion."
+		},
+		"mujoco": {
+			"term": "MuJoCo",
+			"abbr": null,
+			"definition": "A physics simulator for articulated robots, used for the continuous control benchmark.",
+			"why": "The engine behind the seven benchmark tasks."
+		},
+		"roboschool": {
+			"term": "Roboschool",
+			"abbr": null,
+			"definition": "An open-source robot simulator built on the same ideas as MuJoCo tasks, used for the humanoid experiments.",
+			"why": "The engine for the humanoid tasks."
+		},
+		"ale": {
+			"term": "Arcade Learning Environment",
+			"abbr": null,
+			"definition": "An emulator for Atari 2600 games that gives image observations and scores.",
+			"why": "The Atari benchmark."
+		},
+		"entropy_coef": {
+			"term": "Coefficient",
+			"abbr": null,
+			"definition": "A fixed number that scales one term of a loss.",
+			"why": "c1 and c2 are such coefficients."
+		},
+		"stdev": {
+			"term": "Log standard deviation",
+			"abbr": null,
+			"definition": "The logarithm of the spread of a Gaussian policy. Annealing it reduces exploration over training.",
+			"why": "Used in the humanoid hyperparameters."
 		}
 	},
 	"symbols": {
-		"rt": {
-			"name": "Probability ratio",
-			"tex": "r_t(\\theta)",
-			"meaning": "New policy probability of the action divided by old policy probability.",
-			"shape": "scalar, positive",
-			"analogy": "How much the strategy changed on this move."
-		},
-		"A": {
-			"name": "Advantage",
-			"tex": "\\hat{A}_t",
-			"meaning": "Estimated advantage of the action taken.",
-			"shape": "scalar",
-			"analogy": "Move quality."
-		},
-		"ep": {
-			"name": "Clip range",
-			"tex": "\\epsilon",
-			"meaning": "Half-width of the allowed ratio band, typically 0.2.",
-			"shape": "scalar",
-			"analogy": "The size of the safe zone."
-		},
-		"th": {
-			"name": "Policy parameters",
+		"theta": {
+			"name": "θ: policy parameters",
 			"tex": "\\theta",
-			"meaning": "Weights of the policy being trained.",
+			"meaning": "The parameters of the policy network.",
 			"shape": "vector",
-			"analogy": "The current strategy."
+			"analogy": "The policy's settings."
+		},
+		"thetaold": {
+			"name": "θ_old: old parameters",
+			"tex": "\\theta_{\\text{old}}",
+			"meaning": "The parameters before the current update.",
+			"shape": "vector",
+			"analogy": "The settings before the step."
+		},
+		"Ahat": {
+			"name": "Â: advantage estimate",
+			"tex": "\\hat{A}_t",
+			"meaning": "A noisy estimate of how good an action was compared with average.",
+			"shape": "scalar per step",
+			"analogy": "How much better a move was than expected."
+		},
+		"beta": {
+			"name": "β: penalty weight",
+			"tex": "\\beta",
+			"meaning": "The weight on the KL penalty in the penalised objective.",
+			"shape": "scalar",
+			"analogy": "How hard to punish a large change."
+		},
+		"delta": {
+			"name": "δ: KL limit",
+			"tex": "\\delta",
+			"meaning": "The limit on the average KL in TRPO.",
+			"shape": "scalar",
+			"analogy": "How far the policy may move."
+		},
+		"LPG": {
+			"name": "L^PG: policy gradient loss",
+			"tex": "L^{\\mathrm{PG}}",
+			"meaning": "The loss whose gradient is the policy gradient estimate.",
+			"shape": "scalar",
+			"analogy": "The score the basic method climbs."
+		},
+		"LCPI": {
+			"name": "L^CPI: ratio objective",
+			"tex": "L^{\\mathrm{CPI}}",
+			"meaning": "The unclipped surrogate using the probability ratio.",
+			"shape": "scalar",
+			"analogy": "The score before clipping."
+		},
+		"LCLIP": {
+			"name": "L^CLIP: clipped objective",
+			"tex": "L^{\\mathrm{CLIP}}",
+			"meaning": "The clipped surrogate that PPO maximises.",
+			"shape": "scalar",
+			"analogy": "The score PPO actually climbs."
+		},
+		"LKL": {
+			"name": "L^KLPEN: penalised objective",
+			"tex": "L^{\\mathrm{KLPEN}}",
+			"meaning": "The surrogate with a KL penalty.",
+			"shape": "scalar",
+			"analogy": "The score with a penalty instead of a clip."
+		},
+		"rt": {
+			"name": "r_t: ratio",
+			"tex": "r_t",
+			"meaning": "The probability ratio at timestep t.",
+			"shape": "scalar",
+			"analogy": "How much more likely the new policy makes this move."
+		},
+		"eps": {
+			"name": "ε: clip width",
+			"tex": "\\epsilon",
+			"meaning": "The width of the clip interval, 0.2 in the main experiments.",
+			"shape": "scalar",
+			"analogy": "How far the ratio may move."
 		},
 		"c1": {
-			"name": "Value coefficient",
+			"name": "c1: value weight",
 			"tex": "c_1",
 			"meaning": "Weight on the value-function loss.",
 			"shape": "scalar",
 			"analogy": "How much to care about the critic."
 		},
 		"c2": {
-			"name": "Entropy coefficient",
+			"name": "c2: entropy weight",
 			"tex": "c_2",
 			"meaning": "Weight on the entropy bonus.",
 			"shape": "scalar",
-			"analogy": "How much to reward curiosity."
+			"analogy": "How much to reward exploration."
 		},
-		"lc": {
-			"name": "Clipped objective",
-			"tex": "L^{\\text{CLIP}}",
-			"meaning": "The clipped policy objective.",
+		"S": {
+			"name": "S: entropy",
+			"tex": "S",
+			"meaning": "The entropy of the policy's action distribution.",
 			"shape": "scalar",
-			"analogy": "Policy score with a safety rail."
+			"analogy": "How spread out the policy is."
 		},
-		"lv": {
-			"name": "Value loss",
-			"tex": "L^{\\text{VF}}",
-			"meaning": "Squared error of the value function.",
-			"shape": "scalar",
-			"analogy": "Critic mistakes."
+		"gamma": {
+			"name": "γ: discount",
+			"tex": "\\gamma",
+			"meaning": "The discount factor on future rewards.",
+			"shape": "scalar in (0, 1)",
+			"analogy": "How much later rewards count."
 		},
-		"sb": {
-			"name": "Entropy bonus",
-			"tex": "S[\\pi_\\theta]",
-			"meaning": "Entropy of the policy.",
-			"shape": "scalar",
-			"analogy": "Spread of choices."
+		"lambda": {
+			"name": "λ: GAE parameter",
+			"tex": "\\lambda",
+			"meaning": "The decay that mixes temporal-difference errors in the advantage.",
+			"shape": "scalar in [0, 1]",
+			"analogy": "How far ahead the estimate looks."
 		}
 	},
 	"equations": {
-		"clip": {
+		"pg": {
 			"number": 1,
-			"caption": "Clipped objective",
-			"tex": "\\htmlClass{s-lc}{L^{\\text{CLIP}}}(\\htmlClass{s-th}{\\theta})=\\mathbb{E}\\Big[\\min\\big(\\htmlClass{s-rt}{r_t(\\theta)}\\htmlClass{s-A}{\\hat{A}_t},\\;\\mathrm{clip}(\\htmlClass{s-rt}{r_t(\\theta)},1-\\htmlClass{s-ep}{\\epsilon},1+\\htmlClass{s-ep}{\\epsilon})\\htmlClass{s-A}{\\hat{A}_t}\\big)\\Big]",
-			"plain": "Take the smaller of the plain and the range-limited ratio-weighted advantage, so large policy moves earn no extra credit.",
-			"symbols": ["lc", "th", "rt", "A", "ep"],
-			"inPaper": "Once the ratio leaves the band in the direction that the advantage favours, the gradient vanishes, so the policy has no reason to move further. This gives a built-in trust region from an ordinary loss, allowing several epochs of minibatch updates on each batch."
+			"caption": "Policy gradient estimator",
+			"tex": "\\hat{g} = \\hat{\\mathbb{E}}_t\\Big[\\nabla_{\\htmlClass{s-theta}{\\theta}} \\log \\pi_{\\htmlClass{s-theta}{\\theta}}(a_t \\mid s_t)\\, \\htmlClass{s-Ahat}{\\hat{A}_t}\\Big]",
+			"plain": "The gradient is an average over timesteps of the log-probability gradient times the advantage.",
+			"symbols": ["theta", "Ahat"],
+			"inPaper": "The most common policy gradient estimator. The paper says it is the starting point for every method in the comparison."
 		},
-		"total": {
+		"lpg": {
 			"number": 2,
-			"caption": "Combined loss",
-			"tex": "L=\\mathbb{E}\\big[\\htmlClass{s-lc}{L^{\\text{CLIP}}}-\\htmlClass{s-c1}{c_1}\\htmlClass{s-lv}{L^{\\text{VF}}}+\\htmlClass{s-c2}{c_2}\\htmlClass{s-sb}{S[\\pi_\\theta}]\\big]",
-			"plain": "Maximise the clipped policy score, minus a critic error term, plus a bonus for keeping the policy random.",
-			"symbols": ["lc", "c1", "lv", "c2", "sb"],
-			"inPaper": "When the policy and the value function share a network, one loss trains both. The entropy term guards against the policy becoming too deterministic too soon."
+			"caption": "Policy gradient loss",
+			"tex": "\\htmlClass{s-LPG}{L^{\\mathrm{PG}}}(\\htmlClass{s-theta}{\\theta}) = \\hat{\\mathbb{E}}_t\\Big[\\log \\pi_{\\htmlClass{s-theta}{\\theta}}(a_t \\mid s_t)\\, \\htmlClass{s-Ahat}{\\hat{A}_t}\\Big]",
+			"plain": "This is the loss that automatic differentiation differentiates to get the gradient in equation 1.",
+			"symbols": ["LPG", "theta", "Ahat"],
+			"inPaper": "The paper notes that doing several steps on this one loss with the same data is not well justified and often gives destructive updates."
+		},
+		"trpo": {
+			"number": 3,
+			"caption": "TRPO surrogate with KL constraint",
+			"tex": "\\underset{\\htmlClass{s-theta}{\\theta}}{\\text{maximize}}\\; \\hat{\\mathbb{E}}_t\\Big[\\frac{\\pi_{\\htmlClass{s-theta}{\\theta}}(a_t\\mid s_t)}{\\pi_{\\htmlClass{s-thetaold}{\\theta_{\\text{old}}}}(a_t\\mid s_t)}\\, \\htmlClass{s-Ahat}{\\hat{A}_t}\\Big] \\quad \\text{subject to}\\quad \\hat{\\mathbb{E}}_t\\big[\\mathrm{KL}\\big] \\le \\htmlClass{s-delta}{\\delta}",
+			"plain": "Maximise the ratio-weighted advantage, while keeping the average KL below delta.",
+			"symbols": ["theta", "thetaold", "Ahat", "delta"],
+			"inPaper": "The constrained problem that PPO is meant to replace with a simpler objective."
+		},
+		"pen": {
+			"number": 4,
+			"caption": "Penalty version of the TRPO problem",
+			"tex": "\\underset{\\htmlClass{s-theta}{\\theta}}{\\text{maximize}}\\; \\hat{\\mathbb{E}}_t\\Big[\\frac{\\pi_{\\htmlClass{s-theta}{\\theta}}(a_t\\mid s_t)}{\\pi_{\\htmlClass{s-thetaold}{\\theta_{\\text{old}}}}(a_t\\mid s_t)}\\, \\htmlClass{s-Ahat}{\\hat{A}_t} - \\htmlClass{s-beta}{\\beta}\\,\\mathrm{KL}\\Big]",
+			"plain": "Maximise the same ratio-weighted advantage, minus a weight times the KL.",
+			"symbols": ["theta", "thetaold", "Ahat", "beta"],
+			"inPaper": "The paper says the theory supports a penalty, but a single fixed beta works poorly across tasks, which motivates the rest of the paper."
+		},
+		"lcpi": {
+			"number": 5,
+			"caption": "Ratio surrogate",
+			"tex": "\\htmlClass{s-LCPI}{L^{\\mathrm{CPI}}}(\\htmlClass{s-theta}{\\theta}) = \\hat{\\mathbb{E}}_t\\big[\\htmlClass{s-rt}{r_t}(\\htmlClass{s-theta}{\\theta})\\, \\htmlClass{s-Ahat}{\\hat{A}_t}\\big]",
+			"plain": "The average of the probability ratio times the advantage.",
+			"symbols": ["LCPI", "rt", "theta", "Ahat"],
+			"inPaper": "The objective from conservative policy iteration. Without a constraint it can make the update too large."
+		},
+		"lclip": {
+			"number": 6,
+			"caption": "Clipped surrogate objective",
+			"tex": "\\htmlClass{s-LCLIP}{L^{\\mathrm{CLIP}}}(\\htmlClass{s-theta}{\\theta}) = \\hat{\\mathbb{E}}_t\\Big[\\min\\big(\\htmlClass{s-rt}{r_t}(\\htmlClass{s-theta}{\\theta})\\, \\htmlClass{s-Ahat}{\\hat{A}_t},\\; \\mathrm{clip}\\big(\\htmlClass{s-rt}{r_t}(\\htmlClass{s-theta}{\\theta}), 1-\\htmlClass{s-eps}{\\epsilon}, 1+\\htmlClass{s-eps}{\\epsilon}\\big)\\, \\htmlClass{s-Ahat}{\\hat{A}_t}\\big)\\Big]",
+			"plain": "Take the smaller of the ratio objective and the clipped ratio objective, then average over timesteps.",
+			"symbols": ["LCLIP", "rt", "theta", "Ahat", "eps"],
+			"inPaper": "The main objective of the paper. It is a lower bound on the unclipped objective, so the policy gets no reward for pushing the ratio outside the interval."
+		},
+		"lkl": {
+			"number": 7,
+			"caption": "KL penalised surrogate (adaptive variant)",
+			"tex": "\\htmlClass{s-LKL}{L^{\\mathrm{KLPEN}}}(\\htmlClass{s-theta}{\\theta}) = \\hat{\\mathbb{E}}_t\\Big[\\htmlClass{s-rt}{r_t}(\\htmlClass{s-theta}{\\theta})\\, \\htmlClass{s-Ahat}{\\hat{A}_t} - \\htmlClass{s-beta}{\\beta}\\,\\mathrm{KL}\\Big]",
+			"plain": "This is equation 4 in the adaptive form, with beta changed after each update.",
+			"symbols": ["LKL", "rt", "theta", "Ahat", "beta"],
+			"inPaper": "The second approach. The paper reports that it performed worse than the clipped objective, but keeps it as an important baseline."
+		},
+		"lcombo": {
+			"number": 8,
+			"caption": "Combined objective with value loss and entropy",
+			"tex": "\\htmlClass{s-LCLIP}{L^{\\mathrm{CLIP}}}(\\htmlClass{s-theta}{\\theta}) - \\htmlClass{s-c1}{c_1}\\, L^{\\mathrm{VF}} + \\htmlClass{s-c2}{c_2}\\, \\htmlClass{s-S}{S}[\\pi_{\\htmlClass{s-theta}{\\theta}}](s_t)",
+			"plain": "The clipped objective, minus a weighted squared error for the value function, plus a weighted entropy bonus.",
+			"symbols": ["LCLIP", "theta", "c1", "c2", "S"],
+			"inPaper": "Used when the policy and value function share parameters. The paper says the value weight c1 is irrelevant in its MuJoCo runs, because the networks are not shared."
+		},
+		"mnih": {
+			"number": 9,
+			"caption": "Fixed-length advantage estimate",
+			"tex": "\\htmlClass{s-Ahat}{\\hat{A}_t} = -V(s_t) + r_t + \\htmlClass{s-gamma}{\\gamma} r_{t+1} + \\cdots + \\htmlClass{s-gamma}{\\gamma}^{T-t} V(s_T)",
+			"plain": "The advantage is the sum of discounted rewards over the segment, minus the value at the start, with the value at the end added as a bootstrap.",
+			"symbols": ["Ahat", "gamma"],
+			"inPaper": "Used by the A2C style method on fixed-length segments. It does not look beyond timestep T."
+		},
+		"gae": {
+			"number": 10,
+			"caption": "Truncated generalised advantage estimate",
+			"tex": "\\htmlClass{s-Ahat}{\\hat{A}_t} = \\delta_t + (\\htmlClass{s-gamma}{\\gamma}\\htmlClass{s-lambda}{\\lambda})\\delta_{t+1} + \\cdots + (\\htmlClass{s-gamma}{\\gamma}\\htmlClass{s-lambda}{\\lambda})^{T-t+1}\\delta_{T-1}, \\qquad \\delta_t = r_t + \\htmlClass{s-gamma}{\\gamma} V(s_{t+1}) - V(s_t)",
+			"plain": "Each advantage is a weighted sum of temporal-difference errors, with weights that shrink by gamma times lambda at each step.",
+			"symbols": ["Ahat", "gamma", "lambda"],
+			"inPaper": "The paper says this reduces to equation 9 when lambda equals one. It is the estimator the algorithm uses."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"{{pg|Policy gradient}} methods are unstable if you reuse data for many updates, and TRPO's constraint is hard to implement and incompatible with some network designs.",
-				"PPO aims for TRPO-like reliability using only ordinary {{sgd|gradient descent}}."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "PPO gets most of the benefit of TRPO with first-order optimisation, and it can take several epochs of minibatch steps on each batch.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The paper proposes a family of policy gradient methods that alternate between collecting data and optimising a surrogate with stochastic gradient ascent.",
+						"The new objective allows several epochs of minibatch updates on the same data, where standard methods use each sample once.",
+						"The paper says PPO has some of the benefits of TRPO, is simpler to implement, and has better sample complexity in its experiments.",
+						"The experiments cover simulated locomotion and Atari, and PPO outperforms other online policy gradient methods there."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The abstract says PPO is better in sample complexity, not in every measure. Table 2 below shows ACER winning more Atari games on final score."
+				}
+			]
 		},
 		{
-			"id": "ratio",
-			"title": "The probability ratio",
-			"paragraphs": [
-				"Compare the current {{policy}} to the one that collected the data through the ratio of their probabilities for the action taken. This ratio is 1 at the start and drifts as training continues."
-			],
-			"equation": null,
-			"callout": null
+			"id": "intro",
+			"title": "1. Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "The paper aims for the data efficiency and reliability of TRPO using only first-order optimisation, and it proposes a clipped probability-ratio objective for that.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper names three leading approaches to reinforcement learning with neural networks: deep Q-learning, vanilla policy gradient methods and trust region or natural policy gradient methods. It argues that none is ideal: Q-learning fails on many simple problems, vanilla policy gradient has poor data efficiency and robustness, and TRPO is complicated and does not work with dropout or shared parameters."
+				},
+				{
+					"type": "p",
+					"text": "The aim is an algorithm with TRPO's data efficiency and reliable performance that uses only first-order optimisation. The proposed objective uses clipped probability ratios and forms a pessimistic estimate, a lower bound, of the policy's performance."
+				},
+				{
+					"type": "p",
+					"text": "Each iteration alternates between sampling data from the current policy and running several epochs of optimisation on that data. The paper says the clipped version works best of the surrogate variants it compares, and that PPO beats the continuous control baselines it tests."
+				},
+				{
+					"type": "p",
+					"text": "On Atari, the paper says PPO is significantly better than A2C in sample complexity and similar to ACER, while being much simpler. Footnote 1 notes that DQN works well on Atari with discrete actions but has not been shown to work well on the continuous control benchmarks."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep two ideas apart: the surrogate that PPO maximises, and the number of epochs it takes on each batch. The surrogate is what makes reuse of the data safe."
+				}
+			]
 		},
 		{
-			"id": "clipobj",
-			"title": "The clipped objective",
-			"paragraphs": [
-				"Multiply the ratio by the {{advantage}}, but {{clip|clip}} the ratio to a narrow band and take the more pessimistic of the two values."
-			],
-			"equation": "clip",
-			"callout": null
+			"id": "background",
+			"title": "2. Background: policy optimisation",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Policy gradient methods estimate a gradient and climb it, and trust region methods add a constraint to keep each step safe.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Policy gradient methods compute an estimator of the policy gradient and plug it into stochastic gradient ascent. The most common estimator, equation 1, averages the gradient of the log-probability of each action times its advantage."
+				},
+				{
+					"type": "eq",
+					"id": "pg"
+				},
+				{
+					"type": "p",
+					"text": "Implementations differentiate a loss whose gradient is this estimator. Equation 2 is that loss. The paper notes that taking several steps on this single loss with the same trajectory is not well justified, and that it often leads to destructively large updates."
+				},
+				{
+					"type": "eq",
+					"id": "lpg"
+				},
+				{
+					"type": "p",
+					"text": "TRPO maximises a surrogate subject to a constraint on the average KL divergence, as in equation 3. It is solved approximately with conjugate gradient after a linear approximation to the objective and a quadratic approximation to the constraint."
+				},
+				{
+					"type": "eq",
+					"id": "trpo"
+				},
+				{
+					"type": "p",
+					"text": "The theory behind TRPO suggests a penalty instead of a constraint, equation 4. The paper says a single fixed coefficient beta does not work well across problems, or even within one problem as the characteristics change during learning. So it is not enough to pick a fixed beta and run stochastic gradient ascent on the penalised objective."
+				},
+				{
+					"type": "eq",
+					"id": "pen"
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The constraint in TRPO is a safety rail on the size of each step. PPO's clip is a different rail: it stops rewarding moves that go too far, but it does not forbid them."
+				}
+			]
 		},
 		{
-			"id": "total",
-			"title": "The full loss",
-			"paragraphs": [
-				"In an {{actorcritic}} setup the policy and {{valuefn|value function}} share layers, so the clipped objective is combined with a value loss and an {{entropy}} bonus."
-			],
-			"equation": "total",
-			"callout": "Each batch is used for several {{epochs|epochs}} of minibatch updates."
+			"id": "clipped",
+			"title": "3. Clipped surrogate objective",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "PPO replaces the raw ratio objective with a clipped one that is a pessimistic lower bound, so there is no gain from moving the ratio outside a fixed interval.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Let $r_t(\\theta)$ be the ratio of the new policy's probability of the action to the old policy's probability, so that $r_t(\\theta_{\\text{old}}) = 1$. The ratio objective, equation 5, is what conservative policy iteration maximises. Without a constraint, maximising it leads to an excessively large update."
+				},
+				{
+					"type": "eq",
+					"id": "lcpi"
+				},
+				{
+					"type": "p",
+					"text": "The main objective, equation 6, takes the minimum of the unclipped term and a term where the ratio is clipped to the interval from one minus epsilon to one plus epsilon. The paper uses epsilon equal to 0.2 as its example value."
+				},
+				{
+					"type": "eq",
+					"id": "lclip"
+				},
+				{
+					"type": "p",
+					"text": "The minimum makes the objective a lower bound on the unclipped one. When the advantage is positive, the clip stops the reward from growing once the ratio passes one plus epsilon. When the advantage is negative, the clip stops the penalty from growing once the ratio passes one minus epsilon."
+				},
+				{
+					"type": "example",
+					"title": "Two clip cases worked by hand (ours)",
+					"steps": [
+						"Positive advantage: take ratio 1.5 and advantage 2. The unclipped term is 1.5 times 2, which is 3. The clipped ratio is 1.2, so the clipped term is 1.2 times 2, which is 2.4. The minimum is 2.4, so the gain stops at the clip.",
+						"Negative advantage: take ratio 0.5 and advantage minus 1. The unclipped term is minus 0.5. The clipped ratio is 0.8, so the clipped term is minus 0.8. The minimum is minus 0.8, so the penalty stops growing at the clip."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that the clipped objective equals the ratio objective to first order around the old policy, where the ratio is one. They differ only as the policy moves away from the old one. Its Figure 1 plots a single timestep of the clipped objective, and Figure 2 interpolates between the old and updated parameters to show that the clipped objective peaks at a small distance from the initial policy."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The clip is one-sided in effect. The objective is pessimistic, but the clip does not hold the ratio inside the interval. A large step can still happen if many samples point the same way."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Experiments and takeaways",
-			"paragraphs": [
-				"PPO matched or beat other methods on simulated robot control and many Atari games, while being far simpler than TRPO.",
-				"Its simplicity and robustness made it the standard algorithm for reinforcement learning, including the policy-optimisation stage of language-model alignment."
-			],
-			"equation": null,
-			"callout": null
+			"id": "klpen",
+			"title": "4. Adaptive KL penalty coefficient",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "An alternative to clipping is a KL penalty whose coefficient is adjusted after each update to hit a target divergence.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's second approach, equation 7, uses the KL penalty and adapts beta so the average KL after each update stays near a target value d_targ. The paper says this was worse than the clipped surrogate in its experiments, but it is included as an important baseline."
+				},
+				{
+					"type": "eq",
+					"id": "lkl"
+				},
+				{
+					"type": "p",
+					"text": "The simplest version runs several epochs of minibatch steps on the penalised objective, then measures the average KL d. If d is below d_targ divided by 1.5, beta is halved. If d is above d_targ times 1.5, beta is doubled. The 1.5 and 2 are heuristic, and the paper says the algorithm is not very sensitive to them."
+				},
+				{
+					"type": "example",
+					"title": "One adaptive step by hand (ours)",
+					"steps": [
+						"Start with beta equal to 1 and target d_targ equal to 0.01.",
+						"Suppose the measured KL is d equal to 0.05, which is above 1.5 times 0.01, so 0.05 is above 0.015.",
+						"Beta is doubled to 2 for the next update."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says that policy updates sometimes have a KL very different from the target, but these are rare and beta adjusts quickly. The initial beta is a hyperparameter but matters little in practice."
+				}
+			]
+		},
+		{
+			"id": "algorithm",
+			"title": "5. The algorithm",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "PPO differs from a vanilla policy gradient implementation only in the loss, so it can be built by changing one line of an existing method.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The surrogate losses can be computed and differentiated with a minor change to a typical policy gradient implementation: construct the loss $L^{\\mathrm{CLIP}}$ or $L^{\\mathrm{KLPEN}}$ instead of $L^{\\mathrm{PG}}$, then take several steps of gradient ascent on it."
+				},
+				{
+					"type": "p",
+					"text": "Most advantage estimators use a learned value function. If the policy and value function share parameters, the loss must include a squared-error value term and an entropy bonus, combined as in equation 8."
+				},
+				{
+					"type": "eq",
+					"id": "lcombo"
+				},
+				{
+					"type": "p",
+					"text": "The paper considers two advantage estimators. The fixed-length one, equation 9, is the estimator used by A2C-style methods, and it does not look beyond timestep T. The truncated generalised advantage estimator, equation 10, generalises it: it reduces to equation 9 when lambda equals one."
+				},
+				{
+					"type": "eq",
+					"id": "mnih"
+				},
+				{
+					"type": "eq",
+					"id": "gae"
+				},
+				{
+					"type": "example",
+					"title": "Generalised advantage by hand (ours)",
+					"steps": [
+						"Take gamma 0.99, lambda 0.95, rewards 1, 0, 2 and values 0.5, 0.4, 0.3 with bootstrap value 0.2.",
+						"The temporal-difference errors are about 0.896, minus 0.103, and 1.898 for the three steps, taking the next value from the bootstrap at the end.",
+						"Working backwards with the recursion gives the advantage at step 0, and it matches the explicit weighted sum of equation 10 exactly."
+					]
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"For each iteration, each of N parallel actors runs the policy for T timesteps.",
+						"Each actor computes advantage estimates for those timesteps.",
+						"The surrogate is built on the N times T samples, and optimised with minibatch SGD, or usually Adam, for K epochs.",
+						"The old parameters are set to the new ones, and the loop repeats."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's Algorithm 1 is written for the actor-critic style. The batch size T times N and the number of epochs K are the two numbers that most change how much each batch is reused."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "6. Experiments",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The experiments first pick the best surrogate on a cheap MuJoCo benchmark, then compare PPO with tuned baselines on continuous tasks, humanoids and Atari.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments are split into four parts: a comparison of surrogate variants on a cheap continuous benchmark, a comparison with other continuous control methods, a humanoid showcase, and a comparison with A2C and ACER on Atari."
+				}
+			]
+		},
+		{
+			"id": "surrogates",
+			"title": "6.1 Comparison of surrogate objectives",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "Among the variants tested on seven MuJoCo tasks, clipping with epsilon 0.2 gives the best average normalised score of 0.82.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares the clipped objective with no clipping or penalty, with clipping at three values of epsilon, and with adaptive and fixed KL penalties. The benchmark is seven simulated tasks in OpenAI Gym on the MuJoCo engine, each run for one million timesteps with three seeds, giving 21 runs per setting."
+				},
+				{
+					"type": "p",
+					"text": "The policy is a fully connected network with two hidden layers of 64 tanh units, outputting the mean of a Gaussian with a learned standard deviation. The value function does not share parameters with the policy, and there is no entropy bonus."
+				},
+				{
+					"type": "table",
+					"caption": "Average normalised score over 21 runs (paper Table 1)",
+					"head": ["Algorithm", "Avg. normalised score"],
+					"rows": [
+						["No clipping or penalty", "-0.39"],
+						["Clipping, epsilon 0.1", "0.76"],
+						["Clipping, epsilon 0.2", "0.82"],
+						["Clipping, epsilon 0.3", "0.70"],
+						["Adaptive KL, target 0.003", "0.68"],
+						["Adaptive KL, target 0.01", "0.74"],
+						["Adaptive KL, target 0.03", "0.71"],
+						["Fixed KL, beta 0.3", "0.62"],
+						["Fixed KL, beta 1", "0.71"],
+						["Fixed KL, beta 3", "0.72"],
+						["Fixed KL, beta 10", "0.69"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Scores were shifted and scaled so that the random policy scores 0 and the best result scores 1, then averaged. The no-clipping score is negative because on half cheetah it is worse than the random policy."
+				},
+				{
+					"type": "example",
+					"title": "Reading Table 1 (ours)",
+					"steps": [
+						"Best clip, epsilon 0.2, scores 0.82. Best adaptive KL, target 0.01, scores 0.74, so the gap is 0.08.",
+						"The clip is fairly insensitive: epsilon 0.1 gives 0.76 and epsilon 0.3 gives 0.70.",
+						"Removing both the clip and the penalty drops the score to minus 0.39, so some form of constraint is essential."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Each row is tuned over its own hyperparameter, but the score is an average over only seven tasks with three seeds. Differences of a few hundredths are not strong evidence."
+				}
+			]
+		},
+		{
+			"id": "continuous",
+			"title": "6.2 Comparison to other continuous control methods",
+			"ref": "§6.2",
+			"depth": 2,
+			"simple": "PPO beats TRPO, CEM, vanilla policy gradient with adaptive step size, A2C and A2C with trust region on most of the continuous tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares PPO with the clipped surrogate against tuned implementations of TRPO, the cross-entropy method, vanilla policy gradient with an adaptive step size, A2C, and A2C with a trust region. A2C is the synchronous version of A3C, which the paper says performed the same or better in its tests."
+				},
+				{
+					"type": "p",
+					"text": "The paper says PPO outperforms the previous methods on almost all of the continuous control environments. Figure 3 plots learning curves for HalfCheetah, Hopper, InvertedDoublePendulum, InvertedPendulum, Reacher, Swimmer and Walker2d for one million timesteps."
+				},
+				{
+					"type": "figure",
+					"caption": "Learning curves on seven continuous control tasks (caption)",
+					"text": "Comparison of several algorithms on MuJoCo-style environments for one million timesteps. The figure shows PPO against the baselines on each task."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A learning curve tells you about speed as well as the final score. A method that climbs faster uses fewer samples to reach the same return."
+				}
+			]
+		},
+		{
+			"id": "humanoid",
+			"title": "6.3 Humanoid running and steering",
+			"ref": "§6.3",
+			"depth": 2,
+			"simple": "PPO learns forward running, steering to a target, and getting up after being pelted, on three Roboschool humanoid tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The three tasks are a humanoid that runs forward, a version where the target position changes every 200 timesteps or when the goal is reached, and a harder version where the robot is pelted with cubes and must get up. Still frames of a learned policy appear in Figure 5, and learning curves for the three tasks in Figure 4."
+				},
+				{
+					"type": "p",
+					"text": "Heess and colleagues, working concurrently, used the adaptive KL penalty for similar humanoid tasks. The paper's hyperparameters for these tasks are in Table 4, with 32 actors for locomotion and 128 for the flagrun tasks, a horizon of 512, and 15 epochs of minibatch size 4096."
+				},
+				{
+					"type": "table",
+					"caption": "Roboschool hyperparameters (paper Table 4, summarised)",
+					"head": ["Hyperparameter", "Value"],
+					"rows": [
+						["Horizon (T)", "512"],
+						["Num. epochs", "15"],
+						["Minibatch size", "4096"],
+						["Discount (gamma)", "0.99"],
+						["GAE parameter (lambda)", "0.95"],
+						["Number of actors", "32 locomotion, 128 flagrun"],
+						["Log std. of action distribution", "linear anneal from -0.7 to -1.6"]
+					]
+				}
+			]
+		},
+		{
+			"id": "atari",
+			"title": "6.4 Atari",
+			"ref": "§6.4",
+			"depth": 2,
+			"simple": "On 49 Atari games, PPO wins more games than A2C and ACER on average reward over training, but ACER wins more on final score.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares PPO with tuned A2C and ACER on the Arcade Learning Environment. All three use the same policy network as the A2C paper. PPO's hyperparameters are in Table 5, and the A2C and ACER values are tuned for this benchmark. Appendix B gives results and learning curves for all 49 games."
+				},
+				{
+					"type": "p",
+					"text": "Two metrics are used: the average reward per episode over all of training, which favours fast learning, and the average over the last 100 episodes, which favours final performance. A game counts as won if the metric is best averaged over three trials."
+				},
+				{
+					"type": "table",
+					"caption": "Number of games won (paper Table 2)",
+					"head": ["Metric", "A2C", "ACER", "PPO", "Tie"],
+					"rows": [
+						["Average over all of training", "1", "18", "30", "0"],
+						["Average over last 100 episodes", "1", "28", "19", "1"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Checking the win counts (ours)",
+					"steps": [
+						"Each row adds to 49 games: 1 + 18 + 30 + 0 = 49 and 1 + 28 + 19 + 1 = 49.",
+						"PPO wins 30 of 49 on the all-training metric, but only 19 on the final-score metric, where ACER wins 28.",
+						"So PPO learns faster on most games, while ACER reaches higher final scores on more of them."
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Selected final scores after 10M timesteps (paper Table 6)",
+					"head": ["Game", "A2C", "ACER", "PPO"],
+					"rows": [
+						["Alien", "1141.7", "1655.4", "1850.3"],
+						["Amidar", "380.8", "827.6", "674.6"],
+						["WizardOfWor", "859.0", "2308.3", "4185.3"],
+						["Zaxxon", "16.3", "29.0", "5008.7"],
+						["Assault", "1562.9", "4653.8", "4971.9"],
+						["Centipede", "3496.5", "8904.8", "4386.4"],
+						["KungFuMaster", "24900.3", "27599.3", "23310.3"],
+						["StarGunner", "26204.0", "49817.7", "32689.0"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Zaxxon by hand (ours)",
+					"steps": [
+						"On Zaxxon, PPO scores 5008.7 and A2C scores 16.3.",
+						"The ratio is about 307, so the difference is large on that game, although the paper's win count gives no such weight to size."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The rows shown here are a selection from the paper's Table 6, chosen for illustration. The win counts in Table 2 are the paper's main Atari summary."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "7. Conclusion",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "PPO keeps the stability of trust region methods while needing only a few lines of change to a vanilla policy gradient implementation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says PPO has the stability and reliability of trust region methods, is much simpler to implement, needs only a few lines of change to a vanilla policy gradient code, works in more general settings such as joint policy and value architectures, and has better overall performance."
+				},
+				{
+					"type": "p",
+					"text": "The paper's acknowledgements thank colleagues at OpenAI for comments. Nothing in the conclusion goes beyond the experiments reported above."
+				}
+			]
+		},
+		{
+			"id": "appendix",
+			"title": "Appendix: Hyperparameters",
+			"ref": "Appendix A",
+			"depth": 1,
+			"simple": "The appendix lists the settings used for the MuJoCo benchmark and for the Atari experiments.",
+			"blocks": [
+				{
+					"type": "table",
+					"caption": "MuJoCo benchmark hyperparameters (paper Table 3)",
+					"head": ["Hyperparameter", "Value"],
+					"rows": [
+						["Horizon (T)", "2048"],
+						["Adam stepsize", "3 x 10^-4"],
+						["Num. epochs", "10"],
+						["Minibatch size", "64"],
+						["Discount (gamma)", "0.99"],
+						["GAE parameter (lambda)", "0.95"]
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Atari hyperparameters (paper Table 5)",
+					"head": ["Hyperparameter", "Value"],
+					"rows": [
+						["Horizon (T)", "128"],
+						["Adam stepsize", "2.5 x 10^-4 times alpha"],
+						["Num. epochs", "3"],
+						["Minibatch size", "32 x 8"],
+						["Discount (gamma)", "0.99"],
+						["GAE parameter (lambda)", "0.95"],
+						["Number of actors", "8"],
+						["Clipping parameter", "0.1 times alpha"],
+						["VF coefficient c1", "1"],
+						["Entropy coefficient c2", "0.01"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "In the Atari table, alpha is linearly annealed from 1 to 0 over training. The clip and the learning rate both shrink with it, so the late-training updates are small."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one PPO iteration",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One PPO iteration collects a batch with parallel actors, computes advantages, then runs several epochs of minibatch steps on the clipped surrogate.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Run the current policy in parallel environments to collect a batch.",
+						"Compute advantages with the truncated generalised estimator.",
+						"Build the clipped surrogate, with the value and entropy terms if parameters are shared.",
+						"Take several epochs of minibatch Adam steps on that loss.",
+						"Set the old policy to the new one and repeat."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "PPO reuses each batch several times, and the clip is what makes that reuse safe."
+				}
+			]
 		}
 	]
 }

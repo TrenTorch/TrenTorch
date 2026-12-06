@@ -1,229 +1,726 @@
 {
 	"readMinutes": 19,
 	"level": "Advanced",
-	"summary": "One network guides Monte Carlo tree search and is trained from the search's own results via self-play, mastering chess, shogi and Go from the rules alone.",
-	"problem": "Strong game programs relied on hand-tuned evaluation and domain knowledge.",
-	"idea": "Let a policy-value network steer a tree search and learn from the games it plays against itself.",
-	"result": "Beat world-champion programs in all three games after hours of self-play.",
+	"summary": "AlphaZero learns chess, shogi and Go from self-play alone, using one neural network that outputs move probabilities and a position value, guiding a general Monte Carlo tree search with no handcrafted knowledge beyond the rules.",
+	"problem": "Strong chess and shogi programs relied on alpha-beta search, handcrafted evaluation functions and domain tuning refined over decades, and it was unclear whether a general self-play method could match them.",
+	"idea": "Train one deep network by self-play, using the search's visit counts as targets for the policy and game outcomes as targets for the value, and use the same algorithm and settings for all three games.",
+	"result": "After training, AlphaZero beat Stockfish in chess with 28 wins and 72 draws and no losses in 100 games, beat Elmo in shogi with 90 wins, 2 draws and 8 losses, and beat the three-day AlphaGo Zero in Go with 60 wins and 40 losses.",
 	"prerequisites": [
 		{
 			"id": "mcts",
-			"title": "Tree search",
-			"revision": "Search plays out many possible futures from the current position. It spends more effort on promising moves."
+			"title": "Monte Carlo tree search",
+			"revision": "Monte Carlo tree search builds a tree of positions by running simulated games from the current position. Each simulation adds a node, and the results are averaged back up the tree.",
+			"context": null,
+			"sectionId": "method"
 		},
 		{
 			"id": "selfplay",
 			"title": "Self-play",
-			"revision": "The agent plays against its own current version, generating training games without any human data."
+			"revision": "Self-play means an agent plays against copies of itself, so the training data comes from the agent's own games. The agent improves as its opponents do.",
+			"context": null,
+			"sectionId": "method"
 		},
 		{
-			"id": "softmax",
-			"title": "Softmax and cross-entropy",
-			"revision": "Softmax turns scores into probabilities. Cross-entropy measures how well predicted probabilities match a target distribution."
+			"id": "alphabeta",
+			"title": "Alpha-beta search",
+			"revision": "Alpha-beta search explores game trees depth-first and prunes branches that cannot change the result. It needs a good move order and an evaluation function at the leaves.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "loss",
+			"title": "Cross-entropy and squared error",
+			"revision": "Cross-entropy measures how well a predicted distribution matches a target distribution. Squared error measures how far a predicted number is from its target.",
+			"context": null,
+			"sectionId": "method"
 		}
 	],
 	"glossary": {
-		"policy": {
-			"term": "Policy",
-			"abbr": null,
-			"definition": "The agent's rule for choosing actions, usually a network that outputs action probabilities.",
-			"why": "Output as move priors that guide the search."
+		"alphazero": {
+			"term": "AlphaZero",
+			"abbr": "AlphaZero",
+			"definition": "A general self-play algorithm that trains one network to guide Monte Carlo tree search, with no game-specific knowledge beyond the rules.",
+			"why": "The method this paper describes."
 		},
-		"valuefn": {
-			"term": "Value function",
-			"abbr": null,
-			"definition": "The expected return from a state if the agent keeps following its policy.",
-			"why": "Output as the predicted game result."
-		},
-		"reward": {
-			"term": "Reward",
-			"abbr": null,
-			"definition": "A number the environment hands back after each action. It says how good that step was.",
-			"why": null
-		},
-		"entropy": {
-			"term": "Entropy",
-			"abbr": null,
-			"definition": "A measure of how spread out a probability distribution is. High entropy means the policy stays random and keeps exploring.",
-			"why": null
-		},
-		"sgd": {
-			"term": "Gradient descent",
-			"abbr": null,
-			"definition": "Adjust parameters a little in the direction that lowers a loss.",
-			"why": null
+		"alphagozero": {
+			"term": "AlphaGo Zero",
+			"abbr": "AlphaGo Zero",
+			"definition": "The earlier self-play program that learned Go, using binary win and loss outcomes.",
+			"why": "The method AlphaZero generalises."
 		},
 		"mcts": {
 			"term": "Monte Carlo tree search",
 			"abbr": "MCTS",
-			"definition": "A search that builds a tree of positions by repeatedly simulating moves and averaging the results.",
-			"why": "The planner at the heart of AlphaZero."
+			"definition": "A search that runs simulations from the root, guided by priors and value estimates, and returns a distribution over moves from visit counts.",
+			"why": "The search AlphaZero uses instead of alpha-beta."
 		},
-		"puct": {
-			"term": "PUCT",
-			"abbr": "Predictor + Upper Confidence bounds applied to Trees",
-			"definition": "A rule for choosing which move to explore next, balancing the average result so far with a prior and a bonus for rarely tried moves.",
-			"why": null
-		},
-		"selfplay": {
-			"term": "Self-play",
+		"prior": {
+			"term": "Prior probability",
 			"abbr": null,
-			"definition": "Generating training games by letting the agent play against itself.",
-			"why": "The only source of data."
+			"definition": "The network's probability for a move before any search, used to guide the search.",
+			"why": "The policy output used in the search."
 		},
 		"visit": {
 			"term": "Visit count",
 			"abbr": null,
-			"definition": "How many times the search tried a move from a position.",
-			"why": "Becomes the training target for the policy."
+			"definition": "How many simulations passed through a move at the root of the search.",
+			"why": "The search's answer, used as the training target for the policy."
 		},
 		"dirichlet": {
 			"term": "Dirichlet noise",
+			"abbr": "Dir",
+			"definition": "Random noise added to the prior at the root, so that the search explores moves the network would not pick.",
+			"why": "Scaled to the number of legal moves."
+		},
+		"outcome": {
+			"term": "Game outcome",
+			"abbr": "z",
+			"definition": "The result of a game, scored as minus one for a loss, zero for a draw and plus one for a win.",
+			"why": "The value target."
+		},
+		"elo": {
+			"term": "Elo rating",
+			"abbr": "Elo",
+			"definition": "A rating that predicts the chance one player beats another from the difference in ratings.",
+			"why": "Used to compare strength over training."
+		},
+		"stockfish": {
+			"term": "Stockfish",
+			"abbr": "Stockfish",
+			"definition": "A strong open-source alpha-beta chess engine.",
+			"why": "The chess opponent in the matches."
+		},
+		"elmo": {
+			"term": "Elmo",
+			"abbr": "Elmo",
+			"definition": "A strong shogi engine that used alpha-beta search.",
+			"why": "The shogi opponent in the matches."
+		},
+		"tpu": {
+			"term": "Tensor processing unit",
 			"abbr": null,
-			"definition": "Random noise drawn from a Dirichlet distribution and mixed into the priors at the root to force some exploration.",
-			"why": null
+			"definition": "A chip for neural network training and inference.",
+			"why": "The hardware for the search."
+		},
+		"l2": {
+			"term": "L2 regularisation",
+			"abbr": "L2",
+			"definition": "A penalty on the squared size of the weights, which discourages large weights.",
+			"why": "Controlled by the coefficient c."
+		},
+		"planes": {
+			"term": "Feature plane",
+			"abbr": null,
+			"definition": "A grid the size of the board holding one kind of information, such as where one type of piece sits.",
+			"why": "The network input is a stack of these."
+		},
+		"alphabeta": {
+			"term": "Alpha-beta search",
+			"abbr": null,
+			"definition": "A minimax search that prunes branches that cannot change the result.",
+			"why": "The search Stockfish and Elmo use."
+		},
+		"quiescence": {
+			"term": "Quiescence search",
+			"abbr": null,
+			"definition": "A search that follows only captures and checks until the position is quiet.",
+			"why": "Used at the leaves of Stockfish's search."
+		},
+		"shogi": {
+			"term": "Shogi",
+			"abbr": null,
+			"definition": "Japanese chess, played on a larger board where captured pieces can be dropped back.",
+			"why": "One of the three games."
+		},
+		"go": {
+			"term": "Go",
+			"abbr": null,
+			"definition": "A board game with a 19 by 19 grid, the first game AlphaGo Zero learned.",
+			"why": "One of the three games."
 		}
 	},
 	"symbols": {
-		"q": {
-			"name": "Mean action value",
-			"tex": "Q(s,a)",
-			"meaning": "Average result of simulations that took move a.",
-			"shape": "scalar",
-			"analogy": "Track record of the move."
+		"theta": {
+			"name": "θ: network parameters",
+			"tex": "\\theta",
+			"meaning": "The weights of the deep network.",
+			"shape": "vector",
+			"analogy": "The network's settings."
 		},
 		"p": {
-			"name": "Prior probability",
-			"tex": "P(s,a)",
-			"meaning": "Network's initial belief that move a is good.",
-			"shape": "scalar, 0 to 1",
-			"analogy": "Gut feeling."
-		},
-		"n": {
-			"name": "Visit count",
-			"tex": "N(s,a)",
-			"meaning": "Times the search has tried move a.",
-			"shape": "integer",
-			"analogy": "Times tried."
-		},
-		"c": {
-			"name": "Exploration constant",
-			"tex": "c_{\\text{puct}}",
-			"meaning": "Weight of the exploration bonus.",
-			"shape": "scalar",
-			"analogy": "Curiosity dial."
-		},
-		"z": {
-			"name": "Game outcome",
-			"tex": "z",
-			"meaning": "Final result of a self-play game: win, draw or loss.",
-			"shape": "scalar in -1 to 1",
-			"analogy": "The final score."
+			"name": "p: move probabilities",
+			"tex": "\\mathbf{p}",
+			"meaning": "The policy vector the network outputs for each legal move.",
+			"shape": "vector",
+			"analogy": "The network's guess at good moves."
 		},
 		"v": {
-			"name": "Predicted value",
+			"name": "v: value",
 			"tex": "v",
-			"meaning": "Network's estimate of the outcome from the position.",
-			"shape": "scalar in -1 to 1",
-			"analogy": "Who looks to be winning."
+			"meaning": "The network's estimate of the expected outcome from a position.",
+			"shape": "scalar in [-1, 1]",
+			"analogy": "How well the position looks."
+		},
+		"z": {
+			"name": "z: outcome",
+			"tex": "z",
+			"meaning": "The game outcome, minus one, zero or plus one.",
+			"shape": "scalar",
+			"analogy": "Who really won."
 		},
 		"pi": {
-			"name": "Search policy",
+			"name": "π: search probabilities",
 			"tex": "\\boldsymbol{\\pi}",
-			"meaning": "Move probabilities from search visit counts.",
-			"shape": "vector over moves",
-			"analogy": "What deliberation concluded."
-		},
-		"pp": {
-			"name": "Network policy",
-			"tex": "\\mathbf{p}",
-			"meaning": "Network's move probabilities.",
-			"shape": "vector over moves",
-			"analogy": "Gut feeling."
-		},
-		"cr": {
-			"name": "Regularisation weight",
-			"tex": "c",
-			"meaning": "Strength of the weight penalty.",
-			"shape": "scalar, small",
-			"analogy": "How much to keep weights modest."
-		},
-		"th": {
-			"name": "Network weights",
-			"tex": "\\theta",
-			"meaning": "All parameters of the network.",
+			"meaning": "The distribution over moves from visit counts at the root.",
 			"shape": "vector",
-			"analogy": "The brain."
+			"analogy": "What the search thinks is best."
+		},
+		"c": {
+			"name": "c: regularisation weight",
+			"tex": "c",
+			"meaning": "The coefficient on the L2 penalty.",
+			"shape": "scalar",
+			"analogy": "How hard to shrink the weights."
+		},
+		"alpha": {
+			"name": "α: Dirichlet concentration",
+			"tex": "\\alpha",
+			"meaning": "The concentration of the Dirichlet noise at the root.",
+			"shape": "scalar",
+			"analogy": "How noisy the root exploration is."
+		},
+		"celo": {
+			"name": "c_elo: logistic scale",
+			"tex": "c_{\\mathrm{elo}}",
+			"meaning": "The scale of the Elo logistic curve.",
+			"shape": "scalar",
+			"analogy": "How steep the win chance changes."
 		}
 	},
 	"equations": {
-		"puct": {
-			"number": 1,
-			"caption": "Move selection",
-			"tex": "a=\\arg\\max_{a}\\Big(\\htmlClass{s-q}{Q(s,a)}+\\htmlClass{s-c}{c_{\\text{puct}}}\\,\\htmlClass{s-p}{P(s,a)}\\,\\frac{\\sqrt{\\sum_b N(s,b)}}{1+\\htmlClass{s-n}{N(s,a)}}\\Big)",
-			"plain": "Pick the move with the best mix of its average result and an exploration bonus that favours likely, rarely tried moves.",
-			"symbols": ["q", "c", "p", "n"],
-			"inPaper": "Inside each simulation the search follows this rule down the tree, so the network's priors focus effort on plausible moves while the bonus shrinks as a move is tried more often."
-		},
 		"loss": {
+			"number": 1,
+			"caption": "Network training loss",
+			"tex": "(\\htmlClass{s-p}{\\mathbf{p}}, \\htmlClass{s-v}{v}) = f_{\\theta}(s), \\qquad l = (\\htmlClass{s-z}{z} - \\htmlClass{s-v}{v})^2 - \\htmlClass{s-pi}{\\boldsymbol{\\pi}}^{\\top} \\log \\htmlClass{s-p}{\\mathbf{p}} + \\htmlClass{s-c}{c}\\, \\lVert\\theta\\rVert^2",
+			"plain": "The loss is the squared error on the value, plus the cross-entropy between search probabilities and network policy, plus an L2 penalty.",
+			"symbols": ["p", "v", "z", "pi", "c"],
+			"inPaper": "The paper's single training loss. The policy term pushes the network towards the search's visit distribution, and the value term pushes it towards the game outcome."
+		},
+		"elo": {
+			"number": 3,
+			"caption": "Elo win probability",
+			"tex": "p(a \\text{ defeats } b) = \\frac{1}{1 + \\exp\\big(\\htmlClass{s-celo}{c_{\\mathrm{elo}}}\\,(e(b) - e(a))\\big)}",
+			"plain": "The chance that a beats b is a logistic function of the gap between their ratings.",
+			"symbols": ["celo"],
+			"inPaper": "The paper uses this to turn tournament results into Elo ratings for each player."
+		},
+		"dir": {
 			"number": 2,
-			"caption": "Training loss",
-			"tex": "l=(\\htmlClass{s-z}{z}-\\htmlClass{s-v}{v})^2-\\htmlClass{s-pi}{\\boldsymbol{\\pi}}^{\\top}\\log \\htmlClass{s-pp}{\\mathbf{p}}+\\htmlClass{s-cr}{c}\\lVert\\htmlClass{s-th}{\\theta}\\rVert^2",
-			"plain": "Make the value match the game outcome, make the move probabilities match the search's choices, and keep weights small.",
-			"symbols": ["z", "v", "pi", "pp", "cr", "th"],
-			"inPaper": "The search acts as a policy improvement step: its visit counts are a better move distribution than the raw network output, and the network learns to imitate it. Better network then gives better search, a loop that needs no human games."
+			"caption": "Dirichlet noise at the root",
+			"tex": "\\mathrm{Dir}(\\htmlClass{s-alpha}{\\alpha})",
+			"plain": "A random vector of move probabilities drawn from a Dirichlet distribution, mixed into the prior at the root.",
+			"symbols": ["alpha"],
+			"inPaper": "The concentration is scaled by the approximate number of legal moves: 0.3 for chess, 0.15 for shogi and 0.03 for Go."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"Top chess and shogi engines used handcrafted evaluation functions and deep search tuned by experts for each game.",
-				"The question is whether a single general algorithm, given only the rules, can learn all of them from scratch."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "AlphaZero learns chess, shogi and Go from self-play with one general algorithm, beating strong programs in chess and shogi and the three-day AlphaGo Zero in Go.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The paper's abstract says that chess is the most studied game in AI history, and that the strongest programs combine search, domain adaptations and handcrafted evaluation.",
+						"The {{alphagozero|AlphaGo Zero}} program had recently reached superhuman {{go|Go}} play from self-play, from random starting weights.",
+						"{{alphazero|AlphaZero}} generalises that approach, replacing the handcrafted knowledge with a general search and a single network.",
+						"The paper reports that the same algorithm mastered chess, {{shogi|shogi}} and Go, from the rules alone."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The results are against specific opponents at fixed time controls, with a single machine and four TPUs. They do not show that every game is solved by the method."
+				}
+			]
 		},
 		{
-			"id": "idea",
-			"title": "Network plus search",
-			"paragraphs": [
-				"A neural network takes a board and outputs move {{policy|probabilities}} and a {{valuefn|value}}. These guide {{mcts|MCTS}}, which in turn produces stronger moves than the network alone.",
-				"Games are generated by {{selfplay}} and the network is trained on them, with no human data or opening books."
-			],
-			"equation": null,
-			"callout": null
+			"id": "intro",
+			"title": "1. Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "The paper asks whether a general self-play method, with no handcrafted chess knowledge, can match decades of engine development in chess and shogi.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Chess has been the grand challenge of artificial intelligence since Babbage, Turing, Shannon and von Neumann. The strongest chess programs combine {{alphabeta|alpha-beta search}} with carefully tuned evaluation and move ordering, refined over decades. Deep Blue beat the world champion in 1997, and engines have kept improving since."
+				},
+				{
+					"type": "p",
+					"text": "Shogi is harder computationally, because it is played on a larger board and captured pieces change sides and can be dropped anywhere. The strongest shogi programs use the same family of search."
+				},
+				{
+					"type": "p",
+					"text": "AlphaGo Zero learned Go from self-play with a deep network and tree search. The paper says Go suits the architecture because its rules are translation-invariant and defined in terms of liberties, while chess and shogi are position-dependent and asymmetric. The question is whether the same general idea can work for these games."
+				},
+				{
+					"type": "p",
+					"text": "AlphaZero replaces the handcrafted evaluation with a deep network that gives move probabilities and a value, learned entirely from self-play. It replaces alpha-beta search with a general {{mcts|Monte Carlo tree search}}, guided by the network."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Two things change at once: the learning method and the search. The paper's comparison is between the whole package and the older engines, not between the two pieces in isolation."
+				}
+			]
+		},
+		{
+			"id": "background",
+			"title": "2. Background to the search",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The background contrasts alpha-beta search with the general Monte Carlo search, and explains the role of the network in guiding each simulation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Traditional engines use alpha-beta search. It needs a good move order, a transposition table, an opening book and an endgame tablebase, and it depends heavily on domain-specific pruning and evaluation. The paper describes these as the knowledge that AlphaZero does without."
+				},
+				{
+					"type": "p",
+					"text": "AlphaZero uses a general Monte Carlo tree search. Each simulation traverses the tree from the root to a leaf, choosing moves that have a low {{visit|visit count}}, a high move probability and a high value, using the current network. The search then returns a distribution over moves from the visit counts at the root."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The network acts like a hunch and the search acts like a check. The hunch says where to look, and the search says whether the hunch was right."
+				}
+			]
+		},
+		{
+			"id": "classic",
+			"title": "2.1 What a classic engine does",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "A classic engine such as Stockfish scores positions with handcrafted features, then searches with alpha-beta pruning, quiescence and many heuristics.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper describes {{stockfish|Stockfish}} as the reference for a classic chess program. Each position is described by a sparse vector of handcrafted features, including material values, piece-square tables, mobility, pawn structure and king safety. Each feature has a weight, set partly by hand and partly by automatic tuning, and the position is scored by a linear combination of the features."
+				},
+				{
+					"type": "p",
+					"text": "This raw score is only trusted in quiet positions with no unresolved captures or checks. A domain-specialised {{quiescence|quiescence search}} resolves those tactics before the score is used. The final evaluation comes from a minimax search that uses {{alphabeta|alpha-beta pruning}} to cut branches that cannot change the result."
+				},
+				{
+					"type": "p",
+					"text": "Engines also prune with null-move and futility rules, reduce the depth of unpromising moves using history and exchange evaluation, and order moves with iterative deepening and killer and history heuristics. They keep a transposition table, an opening book, and endgame tablebases for six and sometimes seven pieces."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Every one of these pieces is written by people. AlphaZero replaces the handcrafted evaluation and the hand-tuned pruning with a learned network and a search guided by that network."
+				}
+			]
+		},
+		{
+			"id": "method",
+			"title": "3. Self-play training",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "A single network is trained on positions from its own games, with the search's move distribution as the policy target and the final result as the value target.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The network takes a board position and outputs move probabilities and a scalar value estimating the expected outcome. Games are played by selecting moves for both players from the search, and at the end the terminal position is scored: minus one for a loss, zero for a draw, and plus one for a win."
+				},
+				{
+					"type": "p",
+					"text": "The parameters are updated to minimise the error between predicted value and {{outcome|game outcome}}, and to make the network's policy match the search probabilities. The loss is equation 1, with an {{l2|L2}} term whose coefficient is c."
+				},
+				{
+					"type": "eq",
+					"id": "loss"
+				},
+				{
+					"type": "p",
+					"text": "Updated parameters are used in subsequent self-play games. Training starts from randomly initialised parameters and uses no human games."
+				},
+				{
+					"type": "p",
+					"text": "Unlike AlphaGo Zero, AlphaZero estimates and optimises the expected outcome, which handles draws and other results. AlphaGo Zero optimised the probability of winning, assuming binary results."
+				},
+				{
+					"type": "p",
+					"text": "AlphaZero also drops the augmentations that AlphaGo Zero used for Go, namely the eight symmetries of each position and the random rotation or reflection during search. The paper says chess and shogi are not symmetric, so these cannot be assumed."
+				},
+				{
+					"type": "p",
+					"text": "AlphaGo Zero tuned its search hyperparameters by Bayesian optimisation. AlphaZero reuses the same hyperparameters for all games, with one exception: the noise added to the root prior, which depends on the game."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Reusing the same hyperparameters is a claim about the settings in this paper. It is not evidence that the same settings work for every game."
+				}
+			]
 		},
 		{
 			"id": "search",
-			"title": "How search chooses moves",
-			"paragraphs": [
-				"At each node the search picks a move with a {{puct}} rule, shown below. It prefers moves with good results, high priors or few {{visit|visits}}.",
-				"At the root, {{dirichlet|noise}} is mixed into the priors so that new moves are tried."
-			],
-			"equation": "puct",
-			"callout": null
+			"title": "3.1 Search and noise",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "Each move uses 800 simulations, moves are picked in proportion to visit counts, and Dirichlet noise at the root is scaled to the number of legal moves.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "During training each search runs 800 simulations. Moves are chosen in proportion to root visit counts, and during evaluation the paper selects moves greedily from those counts."
+				},
+				{
+					"type": "p",
+					"text": "{{dirichlet|Dirichlet noise}}, equation 2, is added to the prior probabilities at the root, so that the search still explores moves the network would not pick. The concentration is scaled inversely to the approximate number of legal moves: 0.3 for chess, 0.15 for shogi and 0.03 for Go."
+				},
+				{
+					"type": "eq",
+					"id": "dir"
+				},
+				{
+					"type": "table",
+					"caption": "Training settings (paper table, summarised)",
+					"head": ["Setting", "Chess", "Shogi", "Go"],
+					"rows": [
+						["Mini-batches", "700k", "700k", "700k"],
+						["Training time", "9 hours", "12 hours", "34 hours"],
+						["Training games", "44 million", "24 million", "21 million"],
+						["Simulations per move", "800", "800", "800"],
+						["Approximate time per move", "about 40 ms", "about 80 ms", "about 200 ms"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "The learning rate schedule (ours)",
+					"steps": [
+						"The learning rate starts at 0.2 and is dropped three times.",
+						"After each drop it is one tenth of the previous value: 0.02, then 0.002, then 0.0002.",
+						"So the last phase of training uses a learning rate one thousand times smaller than the first."
+					]
+				}
+			]
 		},
 		{
-			"id": "train",
-			"title": "Learning from search",
-			"paragraphs": [
-				"After each move, the {{visit|visit counts}} are turned into a target policy, and the final game result is the value target.",
-				"Training minimises a combined loss with {{sgd|gradient descent}}."
-			],
-			"equation": "loss",
-			"callout": null
+			"id": "rep",
+			"title": "3.2 Board and move representation",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "The network reads the board as stacks of binary {{planes|feature planes}}, and its output is a fixed grid of move types with illegal moves masked out.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The network input is a stack of planes the size of the board, covering a history of T equals 8 past positions for chess and shogi. Each position is oriented to the player to move. The planes are binary indicators of each player's pieces by type, plus planes for shogi captured pieces and for counts such as the total move count, castling rights and the no-progress count."
+				},
+				{
+					"type": "p",
+					"text": "For chess the policy is an 8 by 8 by 73 stack of planes, giving 4,672 possible moves. Each square identifies where to pick up a piece, and the 73 planes give the move type: 56 queen-style moves, 8 knight moves and 9 underpromotions."
+				},
+				{
+					"type": "example",
+					"title": "Counting the chess moves (ours)",
+					"steps": [
+						"8 times 8 squares times 73 planes gives 4,672 moves.",
+						"The 73 planes are 56 queen moves (7 distances times 8 directions), 8 knight moves and 9 underpromotions, which sums to 73."
+					]
+				},
+				{
+					"type": "p",
+					"text": "For shogi the policy is a 9 by 9 by 139 stack, giving 11,259 moves. It has 64 plus 2 planes for ordinary queen and knight moves, 64 plus 2 planes for promoting moves, and 7 planes for dropping a captured piece back on the board."
+				},
+				{
+					"type": "p",
+					"text": "For Go the policy follows AlphaGo Zero: a flat distribution over 19 by 19 plus 1 moves, covering stone placements and the pass. A flat distribution was also tried for chess and shogi and gave almost the same result, but trained slightly more slowly."
+				},
+				{
+					"type": "p",
+					"text": "Illegal moves are masked out by setting their probabilities to zero, and the remaining probabilities are re-normalised."
+				}
+			]
+		},
+		{
+			"id": "settings",
+			"title": "3.3 Training settings",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Each search used 800 simulations, the learning rate was dropped three times, and the training budget differed by game.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "During training each MCTS used 800 simulations. The learning rate was 0.2 for each game and was dropped three times, to 0.02, 0.002 and 0.0002. Moves are selected in proportion to the root visit count. Dirichlet noise is added to the {{prior|prior probabilities}} at the root, scaled in inverse proportion to the approximate number of legal moves. Each MCTS ran on a single machine with 4 {{tpu|TPUs}}."
+				},
+				{
+					"type": "table",
+					"caption": "Selected training statistics (paper table)",
+					"head": ["Setting", "Chess", "Shogi", "Go"],
+					"rows": [
+						["Mini-batches", "700k", "700k", "700k"],
+						["Training time", "9h", "12h", "34h"],
+						["Training games", "44 million", "24 million", "21 million"],
+						[
+							"Thinking time per move",
+							"800 sims, about 40 ms",
+							"800 sims, about 80 ms",
+							"800 sims, about 200 ms"
+						]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Reading the settings table (ours)",
+					"steps": [
+						"Go trained for 34 hours against 9 for chess, with 21 million games against 44 million.",
+						"Go spent about 200 ms per move against about 40 ms for chess, which is five times as long per move."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table reports training budgets for one run per game. The per-game differences come from board size and game length, so they are not a tuning result."
+				}
+			]
+		},
+		{
+			"id": "domain",
+			"title": "3.4 Domain knowledge",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "AlphaZero is given only the rules and a few structural choices, not handcrafted evaluation or opening knowledge.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper lists the domain knowledge it does use. The network input and output are structured as planes that match the board grid. The rules of the game are used inside the search to simulate moves, detect termination and score terminal positions, and the rules also define the input and output planes for castling, repetition and piece drops."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The network architecture is matched to the grid structure of the board.",
+						"The game rules are used during the search, to simulate moves, detect the end of the game and score terminal positions.",
+						"The rules define the input planes, such as castling and repetition, and the output planes for piece moves, promotions and shogi drops.",
+						"The typical number of legal moves scales the exploration noise.",
+						"Chess and shogi games that exceed a maximum length, set from typical game length, are drawn. Go games are ended and scored with Tromp-Taylor rules."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper states that AlphaZero uses no other domain knowledge beyond these points. In particular it has no handcrafted evaluation, no pruning rules and no opening book."
+				}
+			]
+		},
+		{
+			"id": "training",
+			"title": "4. Training curves",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Elo curves show AlphaZero passing Stockfish in chess after about four hours, Elmo in shogi after under two hours, and AlphaGo Lee in Go after eight hours.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Figure 1 plots {{elo|Elo}} against training steps for chess, shogi and Go. Ratings are computed from matches at one second per move. In chess, AlphaZero passes Stockfish after about four hours, roughly 300k steps. In shogi it passes {{elmo|Elmo}} after under two hours, about 110k steps. In Go it passes AlphaGo Lee after eight hours, about 165k steps."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that AlphaGo Master and AlphaGo Zero were trained for about one hundred times as long. The paper does not reproduce that effort, so the Go comparison is with an earlier and shorter training run."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Training steps and wall-clock time are both reported. They are different axes, and the ranking of the three games depends on which one you read."
+				}
+			]
 		},
 		{
 			"id": "results",
-			"title": "Experiments and takeaways",
-			"paragraphs": [
-				"Within a few hours the system beat top engines in chess and shogi, and a leading Go program, with the same settings across games.",
-				"The takeaway is that search and learning reinforce each other, and that a general method can surpass decades of game-specific engineering."
-			],
-			"equation": null,
-			"callout": null
+			"title": "5. Tournament results",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "In 100-game matches at one minute per move, AlphaZero beats Stockfish, Elmo and the three-day AlphaGo Zero.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The fully trained instances played 100-game matches at one minute per move against Stockfish, Elmo and the three-day AlphaGo Zero. AlphaZero used a single machine with four TPUs. Stockfish and Elmo ran at their strongest skill level with 64 threads and a 1 GB hash table."
+				},
+				{
+					"type": "table",
+					"caption": "AlphaZero results against each opponent (paper table)",
+					"head": ["Match", "AZ as White (W/D/L)", "AZ as Black (W/D/L)"],
+					"rows": [
+						["Chess vs Stockfish", "25 / 25 / 0", "3 / 47 / 0"],
+						["Shogi vs Elmo", "43 / 2 / 5", "47 / 0 / 3"],
+						["Go vs AlphaGo Zero (3 day)", "31 / -- / 19", "29 / -- / 21"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Totals over the 100 games (ours)",
+					"steps": [
+						"Chess: 28 wins, 72 draws and 0 losses against Stockfish.",
+						"Shogi: 90 wins, 2 draws and 8 losses against Elmo. The text says AlphaZero lost eight games to Elmo, which matches.",
+						"Go: 60 wins and 40 losses against AlphaGo Zero, with no draws. Each colour's row adds to 50, so the two rows make 100."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The Elo comparison uses a logistic model, equation 3, for the chance that one player beats another from their rating gap. The paper uses it to turn tournament results into the Elo curves."
+				},
+				{
+					"type": "eq",
+					"id": "elo"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The chess and shogi opponents were run at their strongest skill levels on the paper's hardware, and the time controls are one minute per move. Changing either could change the result."
+				}
+			]
+		},
+		{
+			"id": "scaling",
+			"title": "5.1 Search speed and scaling",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "AlphaZero searches far fewer positions per second than the alpha-beta engines, and the paper plots how its Elo scales with thinking time.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares search speed with the alpha-beta engines. AlphaZero searches about 80 thousand positions per second in chess, a much smaller number than the alpha-beta engines, which the paper compares directly."
+				},
+				{
+					"type": "p",
+					"text": "Figure 2 plots Elo against thinking time per move for chess against Stockfish and for shogi against Elmo. The curves show how performance changes as the thinking time grows."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A network-guided search can afford to look at fewer positions, because each look is more informed. The paper's point is that the search is more selective, not that it is faster per node."
+				}
+			]
+		},
+		{
+			"id": "evalsetup",
+			"title": "5.2 Evaluation setup",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "Chess and shogi were compared against fixed-strength engines under tournament conditions, and Elo ratings were estimated with BayesElo.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For chess the baseline was {{stockfish|Stockfish}}, which uses a {{quiescence|quiescence search}} at its leaves, version 8 on 64 CPU threads with a 1 GB hash. For shogi it was {{elmo|Elmo}} version WCSC27 combined with YaneuraOu 2017 on 64 CPU threads with a 1 GB hash, with the king-entering rule set to no entering king."
+				},
+				{
+					"type": "p",
+					"text": "Elo ratings come from a tournament with one second per move, between training iterations and a baseline. The chance that player a beats player b is a logistic function of the rating difference, with constant 1 over 400, fitted by Bayesian logistic regression in BayesElo. The baseline ratings are anchored to published values."
+				},
+				{
+					"type": "p",
+					"text": "Head-to-head matches used computer chess tournament conditions: one minute per move, pondering disabled, and resignation enabled. Stockfish and Elmo resigned after 10 consecutive moves at minus 900 centipawns, and AlphaZero resigned below a 5 percent win rate."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The resignation rules differ between programs, so a result depends on those rules. Compare the numbers only within one set of conditions."
+				}
+			]
+		},
+		{
+			"id": "speed",
+			"title": "5.3 Evaluation speed",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "AlphaZero evaluates far fewer positions per second than Stockfish or Elmo, so its strength comes from better choices rather than raw speed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports evaluation speed in positions per second. AlphaZero managed about 80,000 in chess, 40,000 in shogi and 16,000 in Go. Stockfish managed about 70 million in chess, and Elmo about 35 million in shogi."
+				},
+				{
+					"type": "example",
+					"title": "A ratio from the table (ours)",
+					"steps": [
+						"70 million divided by 80,000 is 875.",
+						"So Stockfish evaluated about 875 positions for each one AlphaZero evaluated in chess."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "AlphaZero spends its budget on the positions its network already thinks are promising, so each evaluation does more work."
+				}
+			]
+		},
+		{
+			"id": "openings",
+			"title": "6. Chess knowledge",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper analyses the most common human openings and shows AlphaZero's moves in chess, and notes that it rediscovered and changed many lines.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper analyses the most common human openings, those played more than 100,000 times in an online database. For each, it shows the human move and the move AlphaZero plays in the same position, with win, draw and loss counts for both lines."
+				},
+				{
+					"type": "p",
+					"text": "The examples include the English Opening and the Queen's Gambit. The full analysis is in the supplementary material, and the openings table is the main evidence in the paper body."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Read the openings table as examples, not as a full statistical study. The paper shows a handful of lines in detail."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "7. Discussion",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "AlphaZero shows that a general self-play method with no handcrafted knowledge can reach or pass the strongest programs in chess, shogi and Go.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's conclusion is that the same general algorithm, with the same settings, learned three games from the rules alone. It removes the need for handcrafted evaluation functions and domain-specific search enhancements."
+				},
+				{
+					"type": "p",
+					"text": "The limits are stated in the text: the search uses perfect knowledge of the rules inside the simulations, the comparisons use particular hardware and time controls, and the paper does not reproduce the longer training runs of AlphaGo Master and AlphaGo Zero."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one AlphaZero training step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One AlphaZero training step plays self-play games with the search, stores each position with its search distribution and final outcome, and updates the network.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Run an 800-simulation search from each position in a self-play game, with noise at the root.",
+						"Pick moves in proportion to visit counts and play the game to the end.",
+						"Store each position, its search distribution and the final outcome.",
+						"Update the network with the loss in equation 1, using a learning rate that falls at fixed points.",
+						"Use the updated network in the next self-play games."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The network learns from the search, and the search gets better as the network does. Each side pulls the other up."
+				}
+			]
 		}
 	]
 }

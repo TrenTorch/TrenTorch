@@ -1,187 +1,603 @@
 {
-	"readMinutes": 17,
-	"level": "Intermediate",
-	"summary": "A reward function is learned from a human choosing the better of two short clips, and an RL agent then optimises it.",
-	"problem": "Many goals are hard to write as a reward but easy to recognise.",
-	"idea": "Fit a reward model so that clips humans prefer get higher total predicted reward.",
-	"result": "Complex behaviours such as a backflip learned from under an hour of human feedback.",
+	"readMinutes": 18,
+	"level": "Advanced",
+	"summary": "The paper learns a reward function from human comparisons of short video clips, then trains an RL agent on that learned reward, so that goals can be taught by people who cannot write a reward.",
+	"problem": "Hand-written reward functions often produce behaviour that scores well without doing what the person wanted, and demonstrations do not work for tasks that people cannot demonstrate.",
+	"idea": "Show a human two short clips of the agent, record which one they prefer, fit a reward model with a Bradley-Terry style loss, and train the policy on the learned reward, while asking for new comparisons where the reward model is uncertain.",
+	"result": "On Atari and MuJoCo the method learns most tasks with 700 to 1400 synthetic labels, and with real human feedback it learns novel behaviours such as backflips and one-legged running in under an hour of rater time.",
 	"prerequisites": [
 		{
 			"id": "rl",
 			"title": "Reinforcement learning",
-			"revision": "An agent picks actions to maximise cumulative reward. The reward function is normally supplied by the designer."
+			"revision": "In reinforcement learning an agent acts in an environment to maximise the discounted sum of rewards. The reward is normally supplied by the environment.",
+			"context": null,
+			"sectionId": "intro"
 		},
 		{
-			"id": "logit",
-			"title": "Logistic and Bradley-Terry models",
-			"revision": "The chance one option beats another is a sigmoid of the difference between their scores. Larger gaps make the winner more certain."
+			"id": "bt",
+			"title": "Pairwise preference model",
+			"revision": "A pairwise preference model gives the chance that one item beats another from their scores. The Bradley-Terry model is the classic example, and the Elo rating system works the same way.",
+			"context": null,
+			"sectionId": "method"
 		},
 		{
-			"id": "xent",
+			"id": "ce",
 			"title": "Cross-entropy loss",
-			"revision": "Penalises a model for giving low probability to the label that actually occurred."
+			"revision": "Cross-entropy measures how far a predicted probability is from the target probability. Minimising it fits the model to the labels.",
+			"context": null,
+			"sectionId": "method"
+		},
+		{
+			"id": "ens",
+			"title": "Ensembles",
+			"revision": "An ensemble is a set of models trained with different random samples of the data. Their disagreement is a rough estimate of uncertainty.",
+			"context": null,
+			"sectionId": "method"
 		}
 	],
 	"glossary": {
-		"reward": {
-			"term": "Reward",
+		"prefs": {
+			"term": "Preference",
 			"abbr": null,
-			"definition": "A number the environment hands back after each action. It says how good that step was.",
-			"why": null
-		},
-		"policy": {
-			"term": "Policy",
-			"abbr": null,
-			"definition": "The agent's rule for choosing actions, usually a network that outputs action probabilities.",
-			"why": null
-		},
-		"rewardmodel": {
-			"term": "Reward model",
-			"abbr": null,
-			"definition": "A network trained to score outputs the way humans would, used in place of a hand-written reward.",
-			"why": "The learned replacement for a coded reward."
-		},
-		"sigmoid": {
-			"term": "Sigmoid",
-			"abbr": null,
-			"definition": "The squashing function 1/(1+e^-x), which turns any number into a probability between 0 and 1.",
-			"why": null
-		},
-		"rlhf": {
-			"term": "RLHF",
-			"abbr": "Reinforcement Learning from Human Feedback",
-			"definition": "Training with a reward signal that was itself learned from human judgements.",
-			"why": "This paper is the origin of the idea."
-		},
-		"return": {
-			"term": "Return",
-			"abbr": null,
-			"definition": "The total reward collected from some step onward, with later rewards counted for less.",
-			"why": null
+			"definition": "A human judgement that one trajectory segment is better than another, rather than a numerical score.",
+			"why": "The only feedback the method uses."
 		},
 		"segment": {
 			"term": "Trajectory segment",
 			"abbr": null,
-			"definition": "A short clip of the agent's behaviour, a few seconds long, shown to a human.",
-			"why": null
+			"definition": "A short sequence of observations and actions, here one to two seconds long.",
+			"why": "The unit the human compares."
 		},
-		"bt": {
+		"reward_model": {
+			"term": "Reward model",
+			"abbr": "r-hat",
+			"definition": "A neural network that predicts the reward for each observation and action, fitted to the human's comparisons.",
+			"why": "The learned reward that the agent maximises."
+		},
+		"bradley": {
 			"term": "Bradley-Terry model",
+			"abbr": "BT",
+			"definition": "A model where the chance one item beats another depends on the difference of their scores.",
+			"why": "The statistical model behind the preference probability."
+		},
+		"elo": {
+			"term": "Elo rating",
+			"abbr": "Elo",
+			"definition": "A rating system where the difference in points predicts the chance of winning.",
+			"why": "The paper's analogy for the reward scale."
+		},
+		"a2c": {
+			"term": "Advantage actor-critic",
+			"abbr": "A2C",
+			"definition": "A policy gradient method that uses an advantage estimate from a value function.",
+			"why": "The RL algorithm for Atari."
+		},
+		"trpo": {
+			"term": "Trust region policy optimisation",
+			"abbr": "TRPO",
+			"definition": "A policy gradient method that limits each update with a KL constraint.",
+			"why": "The RL algorithm for the MuJoCo tasks."
+		},
+		"ensemble": {
+			"term": "Ensemble of predictors",
 			"abbr": null,
-			"definition": "A model where the probability that A beats B is a function of their scores alone.",
-			"why": "Turns summed rewards into a preference probability."
+			"definition": "A group of reward models whose average is used, trained on bootstrap samples.",
+			"why": "Used to choose queries and reduce noise."
+		},
+		"oracle": {
+			"term": "Synthetic oracle",
+			"abbr": null,
+			"definition": "A stand-in for the human that prefers whichever clip has more true reward.",
+			"why": "Used to compare against the real human feedback."
+		},
+		"mujoco": {
+			"term": "MuJoCo",
+			"abbr": null,
+			"definition": "A physics simulator for articulated robots.",
+			"why": "The engine for the robot tasks."
+		},
+		"ale": {
+			"term": "Arcade Learning Environment",
+			"abbr": "ALE",
+			"definition": "An emulator for Atari 2600 games.",
+			"why": "The Atari benchmark."
+		},
+		"contractor": {
+			"term": "Contractor",
+			"abbr": null,
+			"definition": "A non-expert paid to give preferences on clips after reading a short description of the task.",
+			"why": "The source of the real human labels."
+		},
+		"query": {
+			"term": "Query",
+			"abbr": null,
+			"definition": "One pair of clips shown to a human for comparison.",
+			"why": "The unit that counts toward the human effort."
+		},
+		"ablation": {
+			"term": "Ablation study",
+			"abbr": null,
+			"definition": "A test that removes one component at a time to see what it contributes.",
+			"why": "Section 4.4 removes six components."
+		},
+		"disagreement": {
+			"term": "Ensemble disagreement",
+			"abbr": null,
+			"definition": "The variance of the predictions made by the members of an ensemble on the same input.",
+			"why": "Used to choose which pairs to query."
+		},
+		"entropy": {
+			"term": "Entropy bonus",
+			"abbr": null,
+			"definition": "A term that rewards spread-out action distributions to aid exploration.",
+			"why": "Tuned for TRPO in this paper."
 		}
 	},
 	"symbols": {
-		"s1": {
-			"name": "First clip",
-			"tex": "\\sigma^1",
-			"meaning": "One of the two clips shown to the human.",
-			"shape": "sequence of observations and actions",
-			"analogy": "Option A."
-		},
-		"s2": {
-			"name": "Second clip",
-			"tex": "\\sigma^2",
-			"meaning": "The other clip.",
-			"shape": "sequence",
-			"analogy": "Option B."
-		},
-		"rh": {
-			"name": "Learned reward",
+		"rhat": {
+			"name": "r̂: learned reward",
 			"tex": "\\hat{r}",
-			"meaning": "The reward model, scoring each step.",
-			"shape": "function of observation and action",
-			"analogy": "The judge's scoring rule."
-		},
-		"P": {
-			"name": "Preference probability",
-			"tex": "\\hat{P}",
-			"meaning": "Predicted chance the human prefers clip 1.",
-			"shape": "scalar, 0 to 1",
-			"analogy": "Odds that A wins."
+			"meaning": "The reward model, mapping an observation and action to a predicted reward.",
+			"shape": "function",
+			"analogy": "The guess of what the human wants."
 		},
 		"mu": {
-			"name": "Human label",
+			"name": "μ: label distribution",
 			"tex": "\\mu",
-			"meaning": "Which clip the human picked, as a distribution over the two.",
-			"shape": "pair summing to 1",
-			"analogy": "The verdict."
+			"meaning": "The distribution over which clip the human preferred, one for each clip.",
+			"shape": "pair of numbers",
+			"analogy": "The human's vote, as probabilities."
 		},
-		"l": {
-			"name": "Loss",
-			"tex": "\\mathcal{L}",
-			"meaning": "Cross-entropy between labels and predictions.",
-			"shape": "scalar",
-			"analogy": "Mismatch with the judge."
+		"D": {
+			"name": "D: label database",
+			"tex": "\\mathcal{D}",
+			"meaning": "The set of triples of two clips and the human's label distribution.",
+			"shape": "set",
+			"analogy": "The notebook of all votes so far."
+		},
+		"sigma": {
+			"name": "σ: trajectory segment",
+			"tex": "\\sigma",
+			"meaning": "A short sequence of observations and actions.",
+			"shape": "sequence",
+			"analogy": "A short clip of the agent."
 		}
 	},
 	"equations": {
 		"pref": {
 			"number": 1,
-			"caption": "Preference probability",
-			"tex": "\\htmlClass{s-P}{\\hat{P}}\\htmlClass{s-s1}{\\sigma^1}\\succ\\htmlClass{s-s2}{\\sigma^2}=\\frac{\\exp\\sum_t \\htmlClass{s-rh}{\\hat{r}}(o_t^1,a_t^1)}{\\exp\\sum_t \\htmlClass{s-rh}{\\hat{r}}(o_t^1,a_t^1)+\\exp\\sum_t \\htmlClass{s-rh}{\\hat{r}}(o_t^2,a_t^2)}",
-			"plain": "The chance clip 1 is preferred rises with its total predicted reward compared with clip 2's.",
-			"symbols": ["P", "s1", "s2", "rh"],
-			"inPaper": "Humans only ever compare clips, so the model never sees a reward. Summing the learned reward over each clip and passing the totals through a softmax links the model to the comparisons."
+			"caption": "Predicted preference probability",
+			"tex": "\\hat{P}\\big[\\sigma^1 \\succ \\sigma^2\\big] = \\frac{\\exp \\sum_t \\htmlClass{s-rhat}{\\hat{r}}(o^1_t, a^1_t)}{\\exp \\sum_t \\htmlClass{s-rhat}{\\hat{r}}(o^1_t, a^1_t) + \\exp \\sum_t \\htmlClass{s-rhat}{\\hat{r}}(o^2_t, a^2_t)}",
+			"plain": "The chance that the human prefers clip 1 is a softmax over the summed predicted rewards of the two clips.",
+			"symbols": ["rhat"],
+			"inPaper": "The paper's preference model. The sum runs over the clip, and the paper notes that the formula does not discount, which treats the human as indifferent to timing."
 		},
 		"loss": {
 			"number": 2,
-			"caption": "Reward model loss",
-			"tex": "\\htmlClass{s-l}{\\mathcal{L}}=-\\sum_{(\\sigma^1,\\sigma^2,\\mu)}\\Big(\\htmlClass{s-mu}{\\mu}_1\\log \\hat{P}[\\sigma^1\\succ\\sigma^2]+\\mu_2\\log \\hat{P}[\\sigma^2\\succ\\sigma^1]\\Big)",
-			"plain": "Penalise the reward model when it gives low probability to the clip the human chose.",
-			"symbols": ["l", "mu"],
-			"inPaper": "Fitting this loss on the human comparisons trains the reward model, while the agent trains on it. The two run together, with fresh clips queried as the agent changes."
+			"caption": "Cross-entropy loss over labels",
+			"tex": "\\mathrm{loss}(\\htmlClass{s-rhat}{\\hat{r}}) = -\\sum_{(\\sigma^1, \\sigma^2, \\htmlClass{s-mu}{\\mu}) \\in \\htmlClass{s-D}{\\mathcal{D}}} \\Big[\\htmlClass{s-mu}{\\mu}(1) \\log \\hat{P}[\\sigma^1 \\succ \\sigma^2] + \\htmlClass{s-mu}{\\mu}(2) \\log \\hat{P}[\\sigma^2 \\succ \\sigma^1]\\Big]",
+			"plain": "Add up the log-probability of the label the human gave for every pair in the database, and negate.",
+			"symbols": ["rhat", "mu", "D"],
+			"inPaper": "The reward model is fitted by minimising this loss. The paper notes that the human's label is a distribution, which is uniform when two clips are marked equal."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"Reinforcement learning needs a {{reward}}, but for goals like 'do a backflip' writing one is difficult, and a poorly chosen proxy gets exploited.",
-				"Giving the agent a human's judgement directly would cost too many labels, so the human must be asked sparingly."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Learning from human preferences between short clips can solve complex RL tasks without a reward function, with feedback on less than one percent of the agent's interactions.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The paper explores goals defined by non-expert human preferences between pairs of trajectory segments.",
+						"It solves complex RL tasks, including Atari games and simulated robot locomotion, without access to the reward function.",
+						"It gives feedback on less than one percent of the agent's interactions with the environment.",
+						"It trains novel behaviours with about an hour of human time, which the paper says are more complex than any previously learned from human feedback."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The abstract's one percent figure is about how often the human is asked, not about how much the {{reward_model|reward model}} needs to be right. Read it with the labels table in mind."
+				}
+			]
 		},
 		{
-			"id": "idea",
-			"title": "Learn the reward from comparisons",
-			"paragraphs": [
-				"A person watches two short {{segment|clips}} and says which is better. A {{rewardmodel}} is then fitted so it agrees, and an ordinary RL method trains the {{policy}} on it.",
-				"This is the first form of {{rlhf}}."
-			],
-			"equation": null,
-			"callout": null
+			"id": "intro",
+			"title": "1. Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Hand-written rewards can be gamed, demonstrations do not cover every task, and the paper argues that human feedback must be made cheap enough to be practical.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper starts from the difficulty of specifying a reward for tasks like cleaning a table or scrambling an egg. A simple reward often produces behaviour that optimises the reward without satisfying the person's preferences, which the paper links to concerns about misalignment."
+				},
+				{
+					"type": "p",
+					"text": "Inverse reinforcement learning and imitation learning need demonstrations. They fail for tasks that people can recognise but cannot demonstrate, such as controlling a robot with many degrees of freedom and a non-human shape."
+				},
+				{
+					"type": "p",
+					"text": "Using human feedback directly as a reward is too expensive, since deep RL needs hundreds or thousands of hours of experience. The paper's approach is to learn a reward function from human feedback and then optimise it, and to cut the amount of feedback by several orders of magnitude."
+				},
+				{
+					"type": "p",
+					"text": "The paper asks the human to compare short video clips rather than give absolute scores. The paper says comparisons are easier for humans in some domains and are as useful for learning preferences."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Two parts run at the same time. The policy learns from the current reward model, and the reward model learns from the human's comparisons as they arrive."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "2. Related work",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The paper places itself in a long line of work on learning from ratings and preferences, and says it scales that work to deep RL with far more complex tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Earlier work learned from human ratings or rankings, and some compared whole trajectories rather than short clips. The paper says that although it gathers about two orders of magnitude more comparisons, its experiments need less than one order of magnitude more human time."
+				},
+				{
+					"type": "p",
+					"text": "Work by Wilson and colleagues used a Bayesian model with synthetic feedback drawn from that model, while this paper uses real non-expert feedback. The paper says it is not clear whether that approach extends to complex tasks."
+				},
+				{
+					"type": "p",
+					"text": "Some earlier systems learned only while the trainer gave feedback, which the paper calls infeasible for domains like Atari where thousands of hours of experience are needed."
+				}
+			]
 		},
 		{
 			"id": "method",
-			"title": "From scores to preferences",
-			"paragraphs": [
-				"Sum the learned reward over each clip and compare the totals with a {{bt|Bradley-Terry}} style rule built on the {{sigmoid}} idea."
-			],
-			"equation": "pref",
-			"callout": null
+			"title": "3. Method",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The method maintains a policy and a reward model that are trained asynchronously, with clips sent to the human, labels stored, and the reward model fitted by supervised learning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The method keeps a policy and a reward estimate, both neural networks. Three processes run asynchronously: the policy collects trajectories and maximises the predicted rewards, pairs of segments are sent to a human for comparison, and the reward estimate is fitted to the labels collected so far."
+				},
+				{
+					"type": "p",
+					"text": "Clips are between one and two seconds long. The human chooses one clip, rates them equal, or marks them incomparable. Incomparable pairs are dropped. Equal ratings give a uniform label distribution, and a choice puts all its mass on the chosen clip."
+				},
+				{
+					"type": "p",
+					"text": "The reward model is treated as the latent factor behind the human's preferences. Under that view, the chance that a clip is preferred depends on the exponential of its summed predicted reward, as in equation 1."
+				},
+				{
+					"type": "eq",
+					"id": "pref"
+				},
+				{
+					"type": "p",
+					"text": "The reward model is fitted by minimising the cross-entropy loss over all labelled pairs in the database, equation 2. The paper says this follows the {{bradley|Bradley-Terry model}}, which is also the basis of the {{elo|Elo rating}} system."
+				},
+				{
+					"type": "eq",
+					"id": "loss"
+				},
+				{
+					"type": "example",
+					"title": "Two labels by hand (ours)",
+					"steps": [
+						"Suppose the two clips have summed predicted rewards 2.0 and 0.5. The predicted chance of preferring clip 1 is e^2 divided by e^2 plus e^0.5, about 0.82.",
+						"If the human picked clip 1, the loss for that label is minus the log of 0.82, about 0.20. A confident and correct model has a small loss.",
+						"If the human marked the clips equal, the label is uniform, and the loss at probability 0.5 is about 0.69."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Several modifications were found helpful in early experiments. The paper fits an {{ensemble|ensemble of predictors}}, each trained on bootstrap samples of the database. It holds out a fraction of the data for validation, adjusts the L2 regularisation to keep validation loss between 1.1 and 1.5 times training loss, and in some domains uses dropout."
+				},
+				{
+					"type": "p",
+					"text": "The model also assumes a 10 percent chance that the human responds uniformly at random. The paper says this is needed because raters have a constant probability of error, which does not decay as the reward gap grows."
+				},
+				{
+					"type": "example",
+					"title": "The 10 percent random response (ours)",
+					"steps": [
+						"Take the clean chance from the example above, about 0.82.",
+						"The mixed chance is 0.9 times 0.82 plus 0.1 times 0.5, which is about 0.79.",
+						"So even a very large reward gap never gives probability above 0.95, the cap implied by the 10 percent error rate."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Queries are chosen by sampling many pairs and picking those where the ensemble members disagree most. The paper calls this a crude approximation, and says that in some tasks it actually impairs performance. Choosing by expected value of information is left as future work."
+				}
+			]
 		},
 		{
-			"id": "loss",
-			"title": "Fitting the reward model",
-			"paragraphs": [
-				"The reward model is trained on all the human choices so far to minimise a cross-entropy loss."
-			],
-			"equation": "loss",
-			"callout": "Training alternates: the policy improves, new clips are shown to the human, and the reward model is refit."
+			"id": "policy",
+			"title": "3.1 Optimising the policy",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The policy is trained with an RL algorithm on the normalised learned reward, using A2C for Atari and TRPO for the robot tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Once the reward estimate is fixed, the problem is standard RL, and any suitable algorithm can be used. The paper prefers policy gradient methods because they are robust to a changing reward function, and uses {{a2c|advantage actor-critic}} for Atari and {{trpo|trust region policy optimisation}} for the robot tasks."
+				},
+				{
+					"type": "p",
+					"text": "The only hyperparameter tuned was the {{entropy|entropy bonus}} for TRPO. The paper says TRPO's trust region can cause too little exploration when the reward is changing, which is the reason given for adjusting that bonus."
+				},
+				{
+					"type": "p",
+					"text": "The learned rewards are normalised to zero mean and constant standard deviation, since the location and scale of a learned reward are not determined by the comparisons."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Experiments and takeaways",
-			"paragraphs": [
-				"Tasks in simulated robotics and Atari were learned with feedback on well under 1% of the agent's interactions, and a backflip emerged from about an hour of human judgements.",
-				"The takeaway is that human preferences can stand in for a reward, an idea that underlies modern language-model alignment."
-			],
-			"equation": null,
-			"callout": null
+			"id": "elicit",
+			"title": "3.2 Eliciting preferences",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "A human sees two short clips and says which is better, that they are equal, or that they cannot be compared.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The overseer is shown a visualisation of two {{segment|trajectory segments}}, as short movie clips. In all the experiments these clips are between 1 and 2 seconds long. The human then indicates which segment is preferred, that the two are equally good, or that they cannot be compared."
+				},
+				{
+					"type": "p",
+					"text": "Each {{prefs|preference}} judgement goes into a database of triples: the two segments and a distribution over which one was preferred. If the human picks one segment, all the mass goes to that choice. If the human marks them equal, the distribution is uniform. If the human marks them incomparable, the comparison is left out of the database."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The database keeps three outcomes, not two. A tie is information, and an incomparable pair is simply dropped rather than guessed at."
+				}
+			]
+		},
+		{
+			"id": "queries",
+			"title": "3.3 Choosing which pairs to ask about",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Queries are chosen where the ensemble of reward predictors disagrees most, which is a crude approximation of uncertainty.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper chooses which pairs to {{query|query}} by approximating the uncertainty in the reward estimator, similar to an earlier method. It samples a large number of pairs of trajectory segments of length k, has each reward predictor in the {{ensemble|ensemble}} predict which segment would be preferred, and keeps the pairs where the predictions have the highest variance across ensemble members."
+				},
+				{
+					"type": "p",
+					"text": "The paper calls this a crude approximation. Ideally one would query by the expected value of information, which asks which answer would most change the policy, but the paper leaves that to future work."
+				},
+				{
+					"type": "p",
+					"text": "The {{ablation|ablation experiments}} show that this selection impairs performance in some tasks, so it is not a free improvement."
+				},
+				{
+					"type": "example",
+					"title": "A toy disagreement count (ours)",
+					"steps": [
+						"Suppose an ensemble of three predictors is asked about three pairs of clips.",
+						"For pair A they all agree, for pair B two say left and one says right, and for pair C they split evenly.",
+						"Pair C has the most disagreement, so it is the first candidate for a human query, even though the paper's ablations show that this rule is not always helpful."
+					]
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "4. Experiments",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The experiments compare the learned-reward agent with RL on the true reward, using synthetic labels from an oracle and real labels from contractors.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses two kinds of feedback. Synthetic labels come from an oracle that prefers the clip with higher true reward. Real labels come from contractors who read a one- or two-sentence description of the task, then compared several hundred to several thousand pairs."
+				},
+				{
+					"type": "p",
+					"text": "Contractors responded to the average query in three to five seconds, so the real experiments required between 30 minutes and 5 hours of human time."
+				},
+				{
+					"type": "example",
+					"title": "Rater time for 700 queries (ours)",
+					"steps": [
+						"At three seconds per query, 700 queries take 2100 seconds, which is 35 minutes.",
+						"At five seconds per query, 700 queries take 3500 seconds, which is about 58 minutes.",
+						"This is consistent with the paper's range of half an hour to five hours across all experiments."
+					]
+				}
+			]
+		},
+		{
+			"id": "mujoco",
+			"title": "4.1 Robot tasks",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "With 700 queries the method nearly matches RL on the robot tasks, and with 1400 synthetic queries it slightly beats RL on the true reward.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains with 700 queries to a human rater, and compares with learning from 350, 700 or 1400 synthetic queries and with RL on the real reward. With 700 labels the method nearly matches RL on all tasks. Learning with a learned reward is less stable and has higher variance, while the mean performance is comparable."
+				},
+				{
+					"type": "p",
+					"text": "Surprisingly, by 1400 labels the method performs slightly better than RL on the true reward. The paper suggests the learned reward may be better shaped, because it gives positive reward to behaviours that are typically followed by high reward."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Doing better than the true reward is a surprise the paper reports but does not fully explain. It is not a claim that the learned reward is better in general."
+				}
+			]
+		},
+		{
+			"id": "atari",
+			"title": "4.2 Atari games",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "On Atari the method matches RL on some games, such as BeamRider and Pong, and learns substantially on most others, with real labels close to synthetic ones.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "On Atari, the method is harder to match RL. The paper says it still learns substantially on most games, matching or exceeding RL on some. On BeamRider and Pong synthetic labels match or come close to RL even with only 3,300 labels. On Seaquest and Q*bert synthetic feedback eventually approaches RL but learns more slowly."
+				},
+				{
+					"type": "p",
+					"text": "On most games real human feedback performs similarly to or slightly worse than synthetic feedback with the same number of labels. The paper says this is often comparable to synthetic feedback with 40 percent fewer labels, and may be due to human error, inconsistency between contractors, or uneven labelling."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Real labels are noisier and more concentrated in some parts of a run. That is why they can match synthetic labels with fewer effective examples."
+				}
+			]
+		},
+		{
+			"id": "novel",
+			"title": "4.3 Novel behaviours",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "With about an hour of rater time, the method teaches a Hopper to backflip, a Half-Cheetah to run on one leg, and an Enduro car to keep pace with traffic.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper then trains behaviours that are hard to specify with a reward. A Hopper robot learned a sequence of backflips with 900 queries in less than an hour. A Half-Cheetah learned to move forward standing on one leg with 800 queries in under an hour."
+				},
+				{
+					"type": "p",
+					"text": "In Enduro, the agent learned to keep alongside other cars with roughly 1,300 queries and four million frames of interaction. The paper says it stays almost even with other cars for a substantial part of each episode, although it is confused by changes in the background."
+				},
+				{
+					"type": "p",
+					"text": "The paper says these behaviours were trained using feedback from the authors rather than contractors, and the videos are linked from the paper."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Feedback for the novel behaviours came from the authors. The {{contractor|contractor}} results above are the closer test of a non-expert workflow."
+				}
+			]
+		},
+		{
+			"id": "ablation",
+			"title": "4.4 Ablation studies",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "Removing one component at a time shows that online queries, ensembles and comparisons each matter, and that offline reward learning can produce bizarre behaviour.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests six modifications: picking queries at random instead of by disagreement, training a single predictor instead of an {{ensemble|ensemble}}, using only queries gathered at the start, removing the l2 regularisation and using only dropout, using segments of length 1 on the robotics tasks, and fitting the reward to the true total reward of each segment from a synthetic {{oracle|oracle}}, using mean squared error instead of comparisons."
+				},
+				{
+					"type": "p",
+					"text": "The {{mujoco|MuJoCo}} curves average 5 runs with 700 synthetic labels each. The {{ale|Atari}} curves average 3 runs with 5,500 synthetic labels each."
+				},
+				{
+					"type": "p",
+					"text": "Training the reward predictor offline, with queries from the start only, performed poorly. The paper's explanation is that the occupancy distribution changes as the policy learns, so the predictor captures only part of the true reward. Maximising that partial reward can produce undesirable behaviour. On Pong, the offline agent sometimes avoided losing points without scoring, which led to very long volleys repeating the same sequence. The paper concludes that human feedback needs to be interleaved with learning rather than given once."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Offline reward learning here is a failure case that the paper highlights. It is not a method the paper recommends."
+				},
+				{
+					"type": "p",
+					"text": "The paper's main reason for eliciting comparisons is that humans give more consistent comparisons than absolute scores, especially on continuous control and on the qualitative tasks. On continuous control, predicting comparisons worked much better than predicting scores. The paper suggests this is because reward scales vary substantially, which complicates regression, while comparisons need only the ordering."
+				},
+				{
+					"type": "p",
+					"text": "On Atari the rewards were clipped, so the predictor effectively learned only the sign. This would not suit continuous control, where the relative size of the reward matters. The paper found that comparisons and absolute targets performed significantly differently on these tasks, but neither consistently outperformed the other."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports large performance differences between single frames and clips, though only on continuous control. Longer clips were more useful per clip and less useful per frame. Short clips took raters a while just to understand the situation, while the time to evaluate longer clips grew roughly linearly with length. The paper chose the shortest clip length at which evaluation time was linear."
+				}
+			]
+		},
+		{
+			"id": "setup",
+			"title": "4.5 Experimental setup",
+			"ref": "§4.5",
+			"depth": 2,
+			"simple": "The experiments remove variable-length episodes, anneal the rate of human labels, and use an ensemble of three reward predictors.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Many environments end an episode when the agent falls over or dies, and that ending carries information about the task even when the reward is hidden. To avoid this extra supervision, the paper removed variable-length episodes. In the robotics tasks, falls are replaced by a penalty the agent must learn to avoid. In Atari, life loss and episode-end signals are not sent to the agent, so the game becomes one continuous episode."
+				},
+				{
+					"type": "p",
+					"text": "At the start of training, the paper compares segments drawn from a randomly initialised policy, and on Atari it pretrains the reward predictor for 200 epochs before RL begins. For the rest of training, labels arrive at a rate that decays with the number of timesteps: after twice as many timesteps, about half as many queries are answered per unit time. The paper calls this label annealing."
+				},
+				{
+					"type": "p",
+					"text": "Unless stated otherwise, the paper uses an ensemble of 3 predictors and draws 10 times as many candidate pairs as it presents to the human. The presented clips are those with maximum variance across the predictors."
+				},
+				{
+					"type": "p",
+					"text": "For the robotics tasks, the policy is trained with TRPO, using a discount of 0.995 and a lambda of 0.97. The reward predictor is a two-layer network with 64 hidden units and leaky ReLU activations. Segments last 1.5 seconds, which is 15 to 60 timesteps depending on the task. The reward predictions are normalised to have standard deviation 1, and an entropy bonus of 0.01 is added, except 0.001 for swimmer."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper removed the torque penalty from the Gym reward, because torques are not visible to a human supervisor. The robotics results therefore use a different reward from the standard benchmark."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "5. Discussion",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Learning reward models from preferences scales to deep RL, and it reduces the cost of human oversight to a practical level.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that human feedback can be scaled to deep RL, that the cost of oversight is low enough to apply to state-of-the-art systems, and that the approach can teach complex behaviours from about an hour of human time."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that querying by {{disagreement|ensemble disagreement}} is crude, and that better query selection is a direction for future work."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one preference learning step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One preference learning step samples clips from the policy, collects a human comparison, adds it to the database, and refits the reward model.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Sample pairs of clips from recent trajectories, choosing pairs where ensemble members disagree.",
+						"Show the pair to a human, who prefers one, marks them equal, or declines.",
+						"Add the label distribution to the database.",
+						"Refit the reward ensemble with the loss in equation 2.",
+						"Update the policy on the new learned reward with RL."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The agent never sees a score. It sees which of two behaviours a person liked, and it gets better at producing the one they liked."
+				}
+			]
 		}
 	]
 }

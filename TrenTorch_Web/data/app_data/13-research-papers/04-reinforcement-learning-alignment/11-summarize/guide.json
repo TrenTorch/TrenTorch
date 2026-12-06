@@ -1,234 +1,671 @@
 {
 	"readMinutes": 18,
 	"level": "Advanced",
-	"summary": "A summariser is tuned with RL against a reward model trained on human comparisons, with a KL penalty that keeps it close to its supervised starting point.",
-	"problem": "Models trained to copy reference summaries miss what people actually prefer.",
-	"idea": "Train a reward model on human comparisons, then optimise the policy with PPO plus a KL penalty.",
-	"result": "Human labelers preferred the RL summaries to the reference summaries and to much larger supervised models.",
+	"summary": "The paper trains a reward model on human comparisons of Reddit post summaries, then optimises a summarisation policy against that reward with PPO and a KL penalty, producing summaries that humans prefer over much larger supervised models and over the reference summaries.",
+	"problem": "Summarisation models are trained to imitate reference summaries and scored with ROUGE, but neither measures what people actually prefer, and maximum likelihood weights every word equally.",
+	"idea": "Collect human comparisons between candidate summaries, fit a reward model with a pairwise logistic loss, and fine-tune the policy with reinforcement learning against that reward, keeping the policy close to the supervised model with a KL term.",
+	"result": "A 1.3 billion parameter policy trained from human feedback is preferred 61 percent of the time over the reference summaries, against 43 percent for a supervised model ten times its size.",
 	"prerequisites": [
 		{
 			"id": "sft",
 			"title": "Supervised fine-tuning",
-			"revision": "A pretrained language model is further trained to copy human-written targets. It is the usual starting point for RLHF."
+			"revision": "Supervised fine-tuning trains a pretrained language model to predict human reference text. It is the usual way to adapt a model to a task such as summarisation.",
+			"context": null,
+			"sectionId": "intro"
 		},
 		{
-			"id": "rm",
-			"title": "Reward from comparisons",
-			"revision": "A network scores a text and is trained so the human-preferred text gets the higher score. A sigmoid of the score difference gives the preference probability."
+			"id": "rl",
+			"title": "Reinforcement learning with PPO",
+			"revision": "PPO is a policy gradient method that limits how far each update can move the policy. It is commonly used to fine-tune language models against a reward signal.",
+			"context": null,
+			"sectionId": "method"
 		},
 		{
-			"id": "ppo",
-			"title": "PPO",
-			"revision": "A policy-gradient algorithm that clips the probability ratio so each update stays small."
+			"id": "kl",
+			"title": "KL divergence",
+			"revision": "The KL divergence measures how far one distribution is from another. Adding a KL penalty keeps a fine-tuned policy close to its starting point.",
+			"context": null,
+			"sectionId": "method"
+		},
+		{
+			"id": "rouge",
+			"title": "ROUGE",
+			"revision": "ROUGE scores a summary by its word overlap with reference summaries. It is cheap to compute but does not measure quality directly.",
+			"context": null,
+			"sectionId": "intro"
 		}
 	],
 	"glossary": {
-		"llm": {
-			"term": "Language model",
+		"temp": {
+			"term": "Sampling temperature",
 			"abbr": null,
-			"definition": "A network that predicts the next token of text and can generate whole passages one token at a time.",
-			"why": null
+			"definition": "A setting that flattens or sharpens the model's output distribution before sampling. Lower values give more predictable text.",
+			"why": "The paper samples the supervised baseline at low temperature."
 		},
-		"sft": {
-			"term": "Supervised fine-tuning",
-			"abbr": "SFT",
-			"definition": "Further training of a pretrained language model on human-written examples of the desired output.",
-			"why": null
-		},
-		"rewardmodel": {
-			"term": "Reward model",
+		"likert": {
+			"term": "Likert scale",
 			"abbr": null,
-			"definition": "A network trained to score outputs the way humans would, used in place of a hand-written reward.",
-			"why": "Trained on human comparisons of summaries."
-		},
-		"rlhf": {
-			"term": "RLHF",
-			"abbr": "Reinforcement Learning from Human Feedback",
-			"definition": "Training with a reward signal that was itself learned from human judgements.",
-			"why": null
-		},
-		"kl": {
-			"term": "KL divergence",
-			"abbr": "Kullback-Leibler divergence",
-			"definition": "A non-negative number measuring how far one probability distribution is from another. Zero means they are identical.",
-			"why": "Penalty that keeps the tuned model from drifting away from the supervised one."
-		},
-		"policy": {
-			"term": "Policy",
-			"abbr": null,
-			"definition": "The agent's rule for choosing actions, usually a network that outputs action probabilities.",
-			"why": null
-		},
-		"sigmoid": {
-			"term": "Sigmoid",
-			"abbr": null,
-			"definition": "The squashing function 1/(1+e^-x), which turns any number into a probability between 0 and 1.",
-			"why": null
-		},
-		"logprob": {
-			"term": "Log-probability",
-			"abbr": null,
-			"definition": "The logarithm of a probability. Sums replace products, which keeps numbers stable.",
-			"why": null
+			"definition": "A rating scale with ordered points, here 7 points on four quality axes.",
+			"why": "Used for the transfer and axis evaluations."
 		},
 		"overopt": {
-			"term": "Over-optimisation",
+			"term": "Overoptimisation",
 			"abbr": null,
-			"definition": "Pushing so hard on a learned reward that the output scores high on the proxy while becoming worse for people.",
-			"why": "Why the KL penalty is used."
+			"definition": "Optimising a proxy reward so hard that the true quality stops improving or falls.",
+			"why": "The effect the paper studies as the policy moves further from the start."
 		},
-		"bon": {
-			"term": "Best-of-n",
+		"lengthctl": {
+			"term": "Length control",
 			"abbr": null,
-			"definition": "Sample n outputs and keep the one the reward model scores highest.",
-			"why": "Used as a comparison and a way to test the reward model."
+			"definition": "Adjusting for summary length so that longer summaries do not get credit for length alone.",
+			"why": "The paper reports the effect of length on preferences."
+		},
+		"rm": {
+			"term": "Reward model",
+			"abbr": "RM",
+			"definition": "A network that outputs a scalar score for a post and a summary, trained from human comparisons.",
+			"why": "The learned reward that the policy optimises."
+		},
+		"comparison": {
+			"term": "Pairwise comparison",
+			"abbr": null,
+			"definition": "A human judgement of which of two summaries is better.",
+			"why": "The training signal for the reward model."
+		},
+		"sft": {
+			"term": "Supervised baseline",
+			"abbr": "SFT",
+			"definition": "A model fine-tuned to predict the reference summaries.",
+			"why": "The starting point and the comparison baseline."
+		},
+		"kl_penalty": {
+			"term": "KL penalty",
+			"abbr": "KL",
+			"definition": "A term that subtracts beta times the log ratio of the RL policy to the supervised policy.",
+			"why": "Keeps the policy near the baseline."
+		},
+		"bonferroni": {
+			"term": "Standard error",
+			"abbr": null,
+			"definition": "The standard deviation of an estimate across repeated sampling, used to show uncertainty.",
+			"why": "The error bars in the paper's figures."
+		},
+		"rougeG": {
+			"term": "ROUGE",
+			"abbr": "ROUGE",
+			"definition": "A word-overlap metric for summaries.",
+			"why": "The automatic metric the paper argues against."
 		},
 		"tldr": {
 			"term": "TL;DR dataset",
 			"abbr": null,
-			"definition": "Reddit posts paired with short summaries written by their authors. Used for training and evaluation.",
-			"why": null
+			"definition": "Reddit posts paired with their author-written TL;DR summaries.",
+			"why": "The training and evaluation data."
+		},
+		"cnndm": {
+			"term": "CNN/DailyMail",
+			"abbr": null,
+			"definition": "A news summarisation dataset with reference highlights.",
+			"why": "Used to test generalisation to news."
+		},
+		"bon": {
+			"term": "Best-of-N sampling",
+			"abbr": null,
+			"definition": "Sampling N summaries from a policy and keeping the one the reward model scores highest.",
+			"why": "A cheap way to optimise against the reward model."
+		},
+		"ppo": {
+			"term": "Proximal policy optimisation",
+			"abbr": "PPO",
+			"definition": "A policy gradient method with clipped updates.",
+			"why": "The RL algorithm used."
+		},
+		"labeler": {
+			"term": "Labeler",
+			"abbr": null,
+			"definition": "A paid worker who gives comparisons and Likert ratings.",
+			"why": "The source of the human judgements."
 		}
 	},
 	"symbols": {
-		"rphi": {
-			"name": "Reward model score",
-			"tex": "r_\\phi(x,y)",
-			"meaning": "The learned score of summary y for post x.",
-			"shape": "scalar",
-			"analogy": "A judge's mark."
-		},
-		"x": {
-			"name": "Post",
-			"tex": "x",
-			"meaning": "The text to be summarised.",
-			"shape": "token sequence",
-			"analogy": "The article."
-		},
-		"y": {
-			"name": "Summary",
-			"tex": "y",
-			"meaning": "A generated summary.",
-			"shape": "token sequence",
-			"analogy": "The answer."
-		},
-		"pr": {
-			"name": "RL policy",
-			"tex": "\\pi^{\\text{RL}}",
-			"meaning": "The summariser being tuned.",
-			"shape": "model",
-			"analogy": "The student."
-		},
-		"ps": {
-			"name": "Reference policy",
-			"tex": "\\pi^{\\text{SFT}}",
-			"meaning": "The supervised model used as an anchor.",
-			"shape": "model",
-			"analogy": "The starting version."
-		},
-		"b": {
-			"name": "KL weight",
-			"tex": "\\beta",
-			"meaning": "Strength of the penalty for straying.",
-			"shape": "scalar",
-			"analogy": "Length of the leash."
-		},
-		"R": {
-			"name": "Total reward",
-			"tex": "R(x,y)",
-			"meaning": "The reward given to PPO.",
-			"shape": "scalar",
-			"analogy": "Mark minus penalty."
-		},
-		"yw": {
-			"name": "Preferred summary",
-			"tex": "y_w",
-			"meaning": "The summary the human picked.",
-			"shape": "token sequence",
-			"analogy": "Winner."
-		},
-		"yl": {
-			"name": "Rejected summary",
-			"tex": "y_l",
-			"meaning": "The summary the human did not pick.",
-			"shape": "token sequence",
-			"analogy": "Loser."
-		},
-		"sg": {
-			"name": "Sigmoid",
-			"tex": "\\sigma",
-			"meaning": "Maps any number to 0..1.",
+		"rtheta": {
+			"name": "r_θ: reward model",
+			"tex": "r_{\\theta}",
+			"meaning": "The scalar score for a post and summary.",
 			"shape": "function",
-			"analogy": "Probability squasher."
+			"analogy": "How good the summary looks to the model."
+		},
+		"beta": {
+			"name": "β: KL weight",
+			"tex": "\\beta",
+			"meaning": "The strength of the KL penalty.",
+			"shape": "scalar",
+			"analogy": "How hard to tether the policy."
+		},
+		"sigma": {
+			"name": "σ: logistic",
+			"tex": "\\sigma",
+			"meaning": "The logistic function.",
+			"shape": "function",
+			"analogy": "The S-shaped squash that turns a score gap into a chance."
+		},
+		"D": {
+			"name": "D: comparison data",
+			"tex": "D",
+			"meaning": "The dataset of human comparisons.",
+			"shape": "set",
+			"analogy": "The votes collected so far."
 		}
 	},
 	"equations": {
-		"rew": {
+		"rmloss": {
 			"number": 1,
-			"caption": "KL-penalised reward",
-			"tex": "\\htmlClass{s-R}{R(x,y)}=\\htmlClass{s-rphi}{r_\\phi(x,y)}-\\htmlClass{s-b}{\\beta}\\log\\frac{\\htmlClass{s-pr}{\\pi^{\\text{RL}}}(y\\mid x)}{\\htmlClass{s-ps}{\\pi^{\\text{SFT}}}(y\\mid x)}",
-			"plain": "Reward the summary according to the reward model, minus a penalty for how much more likely the tuned model finds it than the supervised model.",
-			"symbols": ["R", "rphi", "b", "pr", "ps"],
-			"inPaper": "The log-ratio term guards against over-optimisation, where the policy exploits quirks of the reward model. It also keeps outputs varied and fluent by tying the policy to the supervised model."
+			"caption": "Reward model loss",
+			"tex": "\\mathrm{loss}(\\htmlClass{s-rtheta}{r_{\\theta}}) = -\\,\\mathbb{E}_{(x, y_0, y_1, i) \\sim \\htmlClass{s-D}{D}}\\Big[\\log\\big(\\htmlClass{s-sigma}{\\sigma}(\\htmlClass{s-rtheta}{r_{\\theta}}(x, y_i) - \\htmlClass{s-rtheta}{r_{\\theta}}(x, y_{1-i}))\\big)\\Big]",
+			"plain": "For each pair of summaries, the loss is small when the model scores the human-preferred summary higher by a clear margin.",
+			"symbols": ["rtheta", "D", "sigma"],
+			"inPaper": "The paper's reward model loss. The pair's labelled winner is index i, and the loss uses the logistic of the score difference."
 		},
-		"rm": {
+		"kl": {
 			"number": 2,
-			"caption": "Comparison loss",
-			"tex": "\\mathrm{loss}(\\phi)=-\\mathbb{E}\\Big[\\log \\htmlClass{s-sg}{\\sigma}\\big(\\htmlClass{s-rphi}{r_\\phi}(x,\\htmlClass{s-yw}{y_w})-r_\\phi(x,\\htmlClass{s-yl}{y_l})\\big)\\Big]",
-			"plain": "Train the reward model to score the human-preferred summary above the rejected one.",
-			"symbols": ["sg", "rphi", "yw", "yl"],
-			"inPaper": "This is the paper's reward-model training objective. It turns pairs of human choices into a scalar score that PPO can then optimise."
+			"caption": "KL-penalised reward for RL",
+			"tex": "R(x, y) = \\htmlClass{s-rtheta}{r_{\\theta}}(x, y) - \\htmlClass{s-beta}{\\beta} \\log\\left[\\frac{\\pi^{\\mathrm{RL}}_{\\phi}(y \\mid x)}{\\pi^{\\mathrm{SFT}}(y \\mid x)}\\right]",
+			"plain": "The reward is the model's score, minus a penalty proportional to how much the policy has moved away from the supervised model.",
+			"symbols": ["rtheta", "beta"],
+			"inPaper": "The paper says the KL term acts as an entropy bonus, which stops collapse to one mode, and keeps the policy near outputs the reward model has seen."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"Summarisers trained with {{sft|supervised learning}} on reference summaries, and scored by overlap metrics, do not capture what readers value.",
-				"The authors ask whether tuning directly on human preference can do better, using the Reddit {{tldr}} data."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Training summarisation models on {{comparison|human comparisons}} produces summaries that humans prefer to much larger supervised models and to the reference summaries.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The paper argues that summarisation is trained to imitate reference summaries and scored by {{rougeG|ROUGE}}, neither of which captures what people want.",
+						"It collects human comparisons between summaries, fits a {{rm|reward model}} to them, and optimises a policy against that reward with reinforcement learning.",
+						"Its human feedback policies outperform much larger supervised models, and generalise to news articles without news-specific training.",
+						"The paper releases its human feedback dataset."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The results are for Reddit posts and {{cnndm|CNN/DailyMail}} news, with paid labelers. The paper's claims are about these settings, and the length of summaries is a confound it controls for."
+				}
+			]
 		},
 		{
-			"id": "pipeline",
-			"title": "The three-step pipeline",
-			"paragraphs": [
-				"First, fine-tune a {{llm}} supervised. Second, collect human comparisons between summaries and train a {{rewardmodel}} from them. Third, optimise the {{policy}} against the reward with {{rlhf|RL}}.",
-				"The reward model is trained with a loss on the score gap between the winning and losing summary."
-			],
-			"equation": "rm",
-			"callout": null
+			"id": "intro",
+			"title": "1. Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Maximum likelihood fine-tuning weights every word equally and is misaligned with human notions of quality, and the paper proposes optimising for human judgements instead.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Language models are usually fine-tuned by maximising the log probability of human demonstrations. The paper says this objective gives no distinction between important errors, such as invented facts, and unimportant ones, such as the choice of a synonym."
+				},
+				{
+					"type": "p",
+					"text": "Models are also rewarded for placing probability on low-quality demonstrations, and distribution shift during sampling can degrade performance. Non-uniform sampling such as beam search can improve quality but can cause repetition."
+				},
+				{
+					"type": "p",
+					"text": "The paper's main contributions are four: human feedback training beats strong baselines on English summarisation, human feedback models generalise better to new domains, the paper analyses its reward and policy models extensively, and it releases the human feedback dataset."
+				},
+				{
+					"type": "p",
+					"text": "The paper checks that human preferences reflect a real quality difference. It monitors {{labeler|labeler}} agreement with researchers, and checks that the models are not merely exploiting length or copying."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's key move is to replace the imitation target with a learned judgement of quality, then optimise that judgement with RL."
+				}
+			]
 		},
 		{
-			"id": "kl",
-			"title": "Keeping the policy anchored",
-			"paragraphs": [
-				"Optimising the learned reward alone leads to {{overopt|over-optimisation}}. A {{kl|KL}} term based on the {{logprob|log-probability}} ratio to the supervised model is subtracted from the reward."
-			],
-			"equation": "rew",
-			"callout": null
+			"id": "data",
+			"title": "2. The TL;DR dataset and comparisons",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The Reddit TL;DR dataset has 123,169 posts after filtering, and labelers compare pairs of candidate summaries to build the training signal.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The data come from the Reddit {{tldr|TL;DR dataset}}. After filtering, the dataset contains 123,169 posts, and about five percent are held out for validation. The paper refers to this filtered set simply as TL;DR."
+				},
+				{
+					"type": "p",
+					"text": "Labelers compare pairs of summaries and say which is better. The paper reports that labelers agree with researchers about 77 percent of the time on a subset of comparisons, while researchers agree with each other at a similar level."
+				},
+				{
+					"type": "p",
+					"text": "The paper releases 64,832 summary comparisons on TL;DR, along with its evaluation data on TL;DR and {{likert|Likert}} scores on CNN/DailyMail."
+				},
+				{
+					"type": "example",
+					"title": "Dataset sizes (ours)",
+					"steps": [
+						"The filtered set has 123,169 posts, and the released comparisons number 64,832.",
+						"So the released comparisons are about 53 percent of the number of posts, roughly one comparison for every two posts."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Agreement figures are for specific subsets of comparisons. The paper notes that agreement is lower on the hardest comparisons, such as two high-{{temp|temperature}} samples from one RL policy."
+				}
+			]
 		},
 		{
-			"id": "analysis",
-			"title": "Reward model and scaling",
-			"paragraphs": [
-				"Reward models improve with more data and size, and their agreement with humans is comparable to agreement between humans. Plain {{bon|best-of-n}} sampling gives gains too, but RL scales better.",
-				"Pushing the optimisation too far eventually lowers true quality, matching the over-optimisation concern."
-			],
-			"equation": null,
-			"callout": null
+			"id": "preprocess",
+			"title": "2.1 Preprocessing and filtering",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "The TL;DR data lose nearly 20,000 exact duplicates, keep only top-level posts from chosen subreddits, and filter summaries by wording and length.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper removes duplicate posts by checking the text body, and finds nearly 20,000 exact duplicates. It then re-parses the data with a set of heuristics and keeps only top-level posts rather than comments. Posts from subreddits outside its chosen list are also removed."
+				},
+				{
+					"type": "p",
+					"text": "For the reference summaries used to train the supervised baselines, the paper removes summaries that begin with variants of Edit, Update or P.S., removes some profane summaries, and keeps only summaries between 24 and 48 tokens."
+				},
+				{
+					"type": "p",
+					"text": "The subreddit table in the appendix shows that relationship posts make up most of the dataset, at about 54 percent, followed by AskReddit at about 13 percent."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The dataset is dominated by relationship advice. The paper's results are about this mix of posts, and the guide does not claim they transfer to other topics without checking."
+				}
+			]
+		},
+		{
+			"id": "agreement",
+			"title": "2.2 Labeler agreement",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Labelers agree with each other about 72 percent of the time, and with researchers around 73 percent on the evaluation set, with a modal label of three raters raising agreement to 77 percent.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Most comparisons go to a single labeler, but each labeler also answers a shared calibration pool of about 10 to 20 percent of questions. Researchers occasionally do the task themselves, and set a per-labeler high-confidence threshold at which labels are expected to agree with researchers 80 percent of the time."
+				},
+				{
+					"type": "p",
+					"text": "Agreement ranges from about 65 percent for the least proficient labelers on the hardest comparisons, two high-temperature samples from one RL policy, to about 85 percent on the easiest comparisons. Labelers agree with each other 72 percent of the time in the training corpus."
+				},
+				{
+					"type": "p",
+					"text": "On the subset with enough shared comparisons, taking the modal label from three labelers raised agreement with researchers from 72 to 77 percent. On the evaluation set, labelers agreed with researchers 73 percent of the time, plus or minus 3, and with each other 73 percent of the time, plus or minus 2."
+				},
+				{
+					"type": "example",
+					"title": "Reading the agreement figures (ours)",
+					"steps": [
+						"The modal label of three raters moved agreement from 72 to 77 percent, a gain of 5 points.",
+						"On the evaluation set, researcher-labeler agreement of 73 percent matches the labeler-labeler figure of 73 percent, so the paper argues labels are as consistent with researchers as labelers are with each other."
+					]
+				}
+			]
+		},
+		{
+			"id": "method",
+			"title": "3. Reward model and policy",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "A reward model is trained on comparisons with a pairwise logistic loss, and the policy is trained with PPO against the reward model plus a KL penalty.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The reward model is initialised from the {{sft|supervised baseline}} with a scalar head on top. It is trained on comparisons with the loss in equation 1, which is the pairwise logistic loss over the labelled winner and loser."
+				},
+				{
+					"type": "eq",
+					"id": "rmloss"
+				},
+				{
+					"type": "p",
+					"text": "The policy is then trained with reinforcement learning, treating the reward model's output on the whole summary as the reward. Equation 2 adds a penalty for moving away from the supervised policy."
+				},
+				{
+					"type": "eq",
+					"id": "kl"
+				},
+				{
+					"type": "p",
+					"text": "The {{kl_penalty|KL}} term plays two roles: it acts as an entropy bonus that discourages collapse to one mode, and it keeps the policy in the region where the reward model has been trained. The paper says that optimising the reward model too far leads to poor summaries, which is why this matters."
+				},
+				{
+					"type": "example",
+					"title": "The reward model loss by hand (ours)",
+					"steps": [
+						"If the reward model scores the winner 1.0 higher than the loser, the loss is minus the log of the logistic of 1.0, about 0.31.",
+						"If the two scores are equal, the loss is the log of 2, about 0.69, which is the value of a coin flip.",
+						"The loss drops as the margin in the right direction grows, so the model is pushed to separate preferred summaries."
+					]
+				},
+				{
+					"type": "example",
+					"title": "The KL-penalised reward by hand (ours)",
+					"steps": [
+						"Take a model score of 1.5, a beta of 0.05, and a log ratio of 2.0 between the RL and supervised policies.",
+						"The penalty is 0.05 times 2.0, which is 0.1, so the reward is 1.5 minus 0.1, which is 1.4."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper also uses {{bon|best-of-N sampling}}, which draws N summaries and keeps the one the reward model prefers. It is a cheap way to optimise against the reward model, but the paper compares it with {{ppo|PPO}} in its optimisation experiments."
+				}
+			]
 		},
 		{
 			"id": "results",
-			"title": "Experiments and takeaways",
-			"paragraphs": [
-				"Summaries from the RL model were preferred to the human reference summaries and to supervised models many times larger, and the approach transferred to news articles.",
-				"The takeaway is that a learned human preference reward plus a KL anchor is an effective recipe, later used for instruction-following models."
-			],
-			"equation": null,
-			"callout": null
+			"title": "4. Results on TL;DR",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Human feedback policies are preferred over the reference summaries more often than much larger supervised models, and the 6.7B policy gets the top overall score most often.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Policy quality is measured as the percentage of summaries that humans prefer over the reference summaries. The 1.3B human feedback model is preferred 61 percent of the time, against 43 percent for a supervised model that the paper describes as ten times its size."
+				},
+				{
+					"type": "table",
+					"caption": "Human preference against reference summaries (paper text, summarised)",
+					"head": ["Policy", "Preferred over reference"],
+					"rows": [
+						["1.3B human feedback", "61%"],
+						["6.7B supervised", "43%"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Reading the comparison (ours)",
+					"steps": [
+						"The gap between the 1.3B feedback model and the 6.7B supervised model is 61 minus 43, which is 18 percentage points.",
+						"The paper calls the supervised model ten times the size, but 6.7 billion over 1.3 billion is about five, so the size ratio in the text does not match the model names."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The text says the supervised comparison model is ten times the size of the 1.3B feedback model. The model names in the paper imply about five times, so check the size before quoting the ratio."
+				},
+				{
+					"type": "p",
+					"text": "On an overall score scale from one to seven, the 6.7B PPO summaries get a 7 out of 7 score 45 percent of the time. The 6.7B supervised baseline gets 20 percent, and the reference summaries 23 percent."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that length explains about a third of the gap between feedback and supervised learning at 6.7B, which is why it reports length-controlled results in an appendix."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Preference judgements depend on the length trade-off within the 24-48 token limit. The paper controls for length, but the headline numbers are not length-free."
+				},
+				{
+					"type": "figure",
+					"caption": "Fraction of the time humans prefer each policy over the reference summaries (caption)",
+					"text": "Error bars are one {{bonferroni|standard error}}. Length-controlled plots are given in the appendix."
+				}
+			]
+		},
+		{
+			"id": "scaling",
+			"title": "4.1 Reward model scaling",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Doubling the reward model's training data adds about 1.1 percent validation accuracy, while doubling model size adds a smaller amount.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains seven reward models from 160 million to 13 billion parameters, on 8k to 64k human comparisons. Doubling the amount of training data increases validation accuracy by about 1.1 percent, while doubling the model size gives a smaller improvement."
+				},
+				{
+					"type": "p",
+					"text": "The reward models generalise to CNN/DailyMail summaries, agreeing with labeler preferences 62.4 percent and 66.5 percent of the time for the 1.3B and 6.7B models."
+				},
+				{
+					"type": "p",
+					"text": "The reward models are biased towards longer summaries. The 6.7B reward model prefers the summary-shortening edit only 62.6 percent of the time, against 76.4 percent for humans."
+				}
+			]
+		},
+		{
+			"id": "overopt",
+			"title": "4.2 Optimising too far",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Optimising against the reward model improves human-judged quality at first, then degrades it, while ROUGE does not track quality as models improve.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper creates policies optimised against an earlier reward model with different strengths, and asks labelers to compare the samples. Summary quality as judged by the reward model keeps rising with optimisation, while human judgements peak and then fall, a pattern that the paper calls {{overopt|over-optimisation}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper says ROUGE has about 57 percent agreement with labelers when comparing samples from supervised baselines, and that it fails to track sample quality as the models improve. Log probability agreement drops to 50 percent or less on comparisons between human feedback samples, while the reward models stay above chance at 62 percent."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A reward model is a good judge of typical summaries and a poor judge of unusual ones. Optimising hard finds the unusual ones, and the KL penalty is the brake."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "5. Discussion",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Human feedback trains better summaries than supervised learning at the same size, and the method depends on careful labeler quality control and {{lengthctl|length control}}.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that optimising for human judgements, through a reward model trained on comparisons, produces summaries that people prefer to those from far larger supervised models, and that the approach transfers to news."
+				},
+				{
+					"type": "p",
+					"text": "The discussion notes that the method depends on labeler quality, on controlling for length, and on keeping the policy near the supervised model."
+				}
+			]
+		},
+		{
+			"id": "sizes",
+			"title": "4.3 Model sizes and training settings",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "The paper trains models from 1.3 billion to 13 billion parameters, with learning rates falling as models grow, and runs PPO with separate policy and value networks.",
+			"blocks": [
+				{
+					"type": "table",
+					"caption": "Hyperparameters for the models of each size (paper table)",
+					"head": [
+						"Model size",
+						"Layers",
+						"Model width",
+						"Heads",
+						"Max learning rate",
+						"Max batch size"
+					],
+					"rows": [
+						["1.3B", "24", "2048", "16", "2e-4", "512"],
+						["3B", "32", "2560", "32", "1.6e-4", "512"],
+						["6.7B", "32", "4096", "32", "1.2e-4", "512"],
+						["13B", "40", "5120", "40", "1e-4", "1024"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "For PPO the paper uses separate policy and value networks. The policy starts from the supervised baseline and the value function from the reward model. It sets gamma to 1 and lambda to 0.95 for advantage estimation, and runs 4 epochs of optimisation on each batch of rollouts."
+				},
+				{
+					"type": "example",
+					"title": "Learning rate across sizes (ours)",
+					"steps": [
+						"Going from 1.3B to 13B, the maximum learning rate falls from 2e-4 to 1e-4, which is half.",
+						"The batch size doubles from 512 to 1024 at the largest size, so larger models get fewer, larger steps."
+					]
+				}
+			]
+		},
+		{
+			"id": "bon",
+			"title": "4.2.1 Best-of-N sampling",
+			"ref": "§4.2.1",
+			"depth": 2,
+			"simple": "Best-of-N sampling shows the same over-optimisation pattern, with Best-of-512 worse for humans than Best-of-256, and PPO needing a larger policy change to reach the same reward.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports the same over-optimisation for best-of-N sampling: the human evaluation of best-of-512 was worse than best-of-256. It notes that PPO needs a much larger change in the policy to reach the same predicted reward as best-of-N."
+				},
+				{
+					"type": "p",
+					"text": "Distance is measured with KL. The paper gives the KL of a best-of-N policy analytically as the log of N minus (N minus 1) over N."
+				},
+				{
+					"type": "example",
+					"title": "Best-of-N KL by hand (ours)",
+					"steps": [
+						"For N equal to 256, the log of 256 is about 5.545, and (256 minus 1) over 256 is about 0.996, so the KL is about 4.55.",
+						"For N equal to 512 the KL is larger, so more sampling moves the policy further from the reference."
+					]
+				}
+			]
+		},
+		{
+			"id": "overoptdetail",
+			"title": "4.2.2 Where over-optimisation starts",
+			"ref": "§4.2.2",
+			"depth": 2,
+			"simple": "Under light optimisation labelers prefer the optimised summaries, but as optimisation continues the reward model stops tracking human preference and eventually becomes anti-correlated with it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper optimises PPO at a range of KL penalty coefficients, and asks labelers to compare the resulting samples with the reference summaries. Under light optimisation the models improve according to labelers. As optimisation continues, true preferences fall away from the prediction, and eventually the reward model becomes anti-correlated with human preferences."
+				},
+				{
+					"type": "p",
+					"text": "The paper calls this clearly undesirable, and notes that the same over-optimisation happens with ROUGE, and that similar behaviour has been seen with learned reward functions in robotics."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The anti-correlation is the reason the KL penalty matters. Without it, the reward model's errors would be exploited directly."
+				}
+			]
+		},
+		{
+			"id": "robust",
+			"title": "4.4 Reward model robustness",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "The reward models prefer human-edited summaries almost as often as human evaluators do, and reliably pick the original when roles are reversed, but they favour longer summaries.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper builds an extra validation set by having labelers make minimal edits to summaries that improve them. The 1.3B reward model prefers the edited summaries 79.4 percent of the time and the 6.7B model 82.8 percent, against 84.1 percent for a separate set of human evaluators."
+				},
+				{
+					"type": "p",
+					"text": "When the participants' roles are reversed in a perturbed summary, the reward models reliably select the original. They do so 92.9 percent of the time for 1.3B and 97.2 percent for 6.7B."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports the length bias noted earlier. The 6.7B reward model prefers shortening edits only 62.6 percent of the time, against 76.4 percent for humans, so the reward model is not a neutral judge of brevity."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The robustness results come from a validation set built for this study. They do not show that the reward model cannot be fooled by other kinds of edits."
+				}
+			]
+		},
+		{
+			"id": "lengthctl",
+			"title": "5.1 Controlling for length",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "Length is a confounder: after controlling for it, human preference for the feedback models over the reference summaries drops by about five points, but the 6.7B model is still preferred about 65 percent of the time.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes that the target length of a summary is part of the task, since a shorter or longer summary may be better depending on the desired trade-off. Its models learned to generate longer summaries, so length could account for much of the quality improvement."
+				},
+				{
+					"type": "p",
+					"text": "After controlling for length, the preference for the human feedback models over the reference summaries drops by about five percent. The 6.7B model's summaries are still preferred to the reference summaries about 65 percent of the time, according to the paper's text."
+				},
+				{
+					"type": "p",
+					"text": "The paper says length explains about a third of the gap between feedback and supervised learning at 6.7B, which is why the length-controlled plots are provided in the appendix."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When a headline win rate and a length-controlled win rate disagree, the length-controlled figure is the fairer comparison of content quality. The paper reports both."
+				}
+			]
+		},
+		{
+			"id": "transfer",
+			"title": "4.5 Transfer to news articles",
+			"ref": "§4.5",
+			"depth": 2,
+			"simple": "Models trained on Reddit posts produce high-quality summaries of CNN/DailyMail news articles without news-specific fine-tuning, almost matching the reference summaries.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's second contribution is that human feedback models generalise much better to new domains than supervised models. The Reddit-trained feedback models also generate high-quality summaries of news articles from CNN/DailyMail, without any news-specific fine-tuning."
+				},
+				{
+					"type": "p",
+					"text": "The paper says these summaries nearly match the quality of the dataset's reference summaries. The paper reports this transfer through labeler Likert ratings on four quality dimensions, not through the reward model alone."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Transfer is judged by labelers on the paper's own news comparisons. The guide does not claim it holds for other news sources or other summary lengths."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one feedback training cycle",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One feedback cycle samples summaries, collects comparisons, refits the reward model, and then runs PPO against the penalised reward.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Sample candidate summaries from the current policy for a batch of posts.",
+						"Collect pairwise human comparisons between candidates.",
+						"Refit the reward model with the loss in equation 1.",
+						"Compute the KL-penalised reward in equation 2 for each sampled summary.",
+						"Update the policy with PPO on that reward."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The reward model says what people like, and the KL penalty keeps the policy from forgetting how to write a sensible summary."
+				}
+			]
 		}
 	]
 }
