@@ -341,7 +341,7 @@
 		{
 			"id": "limits",
 			"title": "Limits of language models",
-			"ref": "§1.1",
+			"ref": "§1",
 			"depth": 2,
 			"simple": "The paper names three root causes of wrong answers and one deployment problem called model explosion.",
 			"blocks": [
@@ -371,7 +371,7 @@
 		{
 			"id": "architecture",
 			"title": "The MRKL architecture",
-			"ref": "§2",
+			"ref": "§1 (MRKL benefits)",
 			"depth": 1,
 			"simple": "A MRKL system is a set of experts and a router that sends each request to the best module, with the language model as fallback.",
 			"blocks": [
@@ -405,7 +405,7 @@
 		{
 			"id": "experts",
 			"title": "Neural and symbolic experts",
-			"ref": "§2.1",
+			"ref": "§1 (Experts)",
 			"depth": 2,
 			"simple": "Experts can be neural models or symbolic tools, and the router is itself a neural network.",
 			"blocks": [
@@ -426,7 +426,7 @@
 		{
 			"id": "jurassic",
 			"title": "Jurassic-X",
-			"ref": "§3",
+			"ref": "§2",
 			"depth": 1,
 			"simple": "Jurassic-X is AI21 Labs' implementation of MRKL, and the paper uses its calculator as the test case.",
 			"blocks": [
@@ -443,7 +443,7 @@
 		{
 			"id": "arithmetic",
 			"title": "Arithmetic as a test case",
-			"ref": "§4",
+			"ref": "§3.1",
 			"depth": 1,
 			"simple": "Training a 7 billion parameter model to pull out arithmetic arguments works with near-perfect accuracy, and generalizes to longer numbers.",
 			"blocks": [
@@ -468,7 +468,7 @@
 		{
 			"id": "data",
 			"title": "Data augmentation",
-			"ref": "§4.1",
+			"ref": "§3.2.1",
 			"depth": 2,
 			"simple": "Problems are built from templates over five dimensions, including digits or words, number of digits, operation type, number of operations and brackets.",
 			"blocks": [
@@ -498,7 +498,7 @@
 		{
 			"id": "setup",
 			"title": "Experimental setup",
-			"ref": "§4.2",
+			"ref": "§3.2.2",
 			"depth": 2,
 			"simple": "The experiments use prompt tuning on a 7 billion parameter model, with ten prompt tokens, a fixed learning rate and several runs per experiment.",
 			"blocks": [
@@ -524,7 +524,7 @@
 		{
 			"id": "digits",
 			"title": "Generalizing to more digits",
-			"ref": "§4.3",
+			"ref": "§3.2.3 (Experiment 1)",
 			"depth": 2,
 			"simple": "Trained on single-digit numbers, the model handles up to nine digits for addition and nearly all cases for multiplication, while GPT-3 degrades quickly.",
 			"blocks": [
@@ -583,7 +583,7 @@
 		{
 			"id": "words",
 			"title": "Digits and words",
-			"ref": "§4.4",
+			"ref": "§3.2.3 (Experiment 2)",
 			"depth": 2,
 			"simple": "Training on number words generalizes well to digits, but training on digits does not generalize to words.",
 			"blocks": [
@@ -619,7 +619,7 @@
 		{
 			"id": "formats",
 			"title": "Question formats",
-			"ref": "§4.5",
+			"ref": "§3.2.3 (Experiment 3)",
 			"depth": 2,
 			"simple": "Training on one question format transfers to most others, but the format that is not a question is the hardest.",
 			"blocks": [
@@ -657,7 +657,7 @@
 		{
 			"id": "operations",
 			"title": "Generalization between operations",
-			"ref": "§4.6",
+			"ref": "§3.2.3 (Experiment 4)",
 			"depth": 2,
 			"simple": "A model trained on one operation often works on others, but division is an exception.",
 			"blocks": [
@@ -695,7 +695,7 @@
 		{
 			"id": "two-ops",
 			"title": "Two-operation problems",
-			"ref": "§4.7",
+			"ref": "§3.2.3 (Experiment 4, two operations)",
 			"depth": 2,
 			"simple": "The paper randomly splits 29 two-operation formulas, and in 22 of them the test accuracy is above 90 percent.",
 			"blocks": [
@@ -726,7 +726,7 @@
 		{
 			"id": "one-to-two",
 			"title": "From one operation to two",
-			"ref": "§4.8",
+			"ref": "§3.2.3 (Experiment 5)",
 			"depth": 2,
 			"simple": "A model trained only on single operations handles most two-operation problems, but some pairs fail.",
 			"blocks": [
@@ -800,7 +800,7 @@
 		{
 			"id": "discussion",
 			"title": "Discussion",
-			"ref": "§5",
+			"ref": "§4",
 			"depth": 1,
 			"simple": "The discussion argues that a modular design keeps the strengths of language models while covering their limits in knowledge and symbolic reasoning.",
 			"blocks": [
@@ -869,8 +869,8 @@
 		},
 		{
 			"id": "appendix-data",
-			"title": "Appendix B: question formats and data sizes",
-			"ref": "Appendix B",
+			"title": "Appendix: question formats and data sizes",
+			"ref": "Appendix B and C",
 			"depth": 1,
 			"simple": "The appendix lists the phrasings and the number of training, dev and test samples in each experiment.",
 			"blocks": [

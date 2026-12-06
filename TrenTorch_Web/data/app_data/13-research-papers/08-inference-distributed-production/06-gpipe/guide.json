@@ -275,7 +275,7 @@
 		{
 			"id": "background",
 			"title": "Background: model parallelism and its problems",
-			"ref": "2",
+			"ref": "1",
 			"depth": 1,
 			"simple": "Model parallelism can scale capacity, but naive placement leaves most devices idle, and SPMD and PipeDream trade communication or staleness for speed.",
 			"blocks": [
@@ -301,7 +301,7 @@
 		{
 			"id": "algorithm",
 			"title": "The GPipe algorithm",
-			"ref": "3",
+			"ref": "2.2",
 			"depth": 1,
 			"simple": "The user describes the layers, GPipe partitions them into balanced cells, and micro-batches flow forward through the cells before gradients flow back.",
 			"blocks": [
@@ -334,7 +334,7 @@
 		{
 			"id": "bnorm",
 			"title": "Batch normalization with micro-batches",
-			"ref": "3.1",
+			"ref": "2.2",
 			"depth": 2,
 			"simple": "Batch normalization statistics are computed per micro-batch during training, while running averages over the whole mini-batch are used at evaluation.",
 			"blocks": [
@@ -351,7 +351,7 @@
 		{
 			"id": "bubble-section",
 			"title": "Bubble overhead",
-			"ref": "4.1",
+			"ref": "2.3",
 			"depth": 2,
 			"simple": "Pipelining leaves idle time at the start and end of each mini-batch, and the paper's formula says that time falls as the number of micro-batches grows.",
 			"blocks": [
@@ -386,7 +386,7 @@
 		{
 			"id": "remat-section",
 			"title": "Re-materialization for activation memory",
-			"ref": "4.2",
+			"ref": "2.3",
 			"depth": 2,
 			"simple": "Each device stores only its stage's boundary activations and recomputes the rest during the backward pass, which reduces the memory from N times L to about N plus (L over K) times (N over M).",
 			"blocks": [
@@ -421,7 +421,7 @@
 		{
 			"id": "comm",
 			"title": "Communication and interconnects",
-			"ref": "4.3",
+			"ref": "3",
 			"depth": 2,
 			"simple": "Only activations at partition boundaries cross devices, so GPipe scales on hardware without fast interconnects where model-parallel schemes that exchange every layer do not.",
 			"blocks": [
@@ -438,7 +438,7 @@
 		{
 			"id": "memory-table",
 			"title": "Maximum model sizes",
-			"ref": "5.1",
+			"ref": "3",
 			"depth": 2,
 			"simple": "On 8 GPUs of 8 GB each, pipeline partitions push AmoebaNet from 82 million parameters to 1.8 billion, and on TPUs the Transformer grows from 3 layers to 1663.",
 			"blocks": [
@@ -470,7 +470,7 @@
 				},
 				{
 					"type": "p",
-					"text": "The per-layer parameter count of the Transformer is about 50.5 million, close to 12 times the square of the model width 2048 (equation 4). The paper's 83.9 billion parameters on 128 partitions is therefore 1663 layers of that size, and the 298 times ratio is 83.9 billion over the 282.2 million single-accelerator model."
+					"text": "The per-layer parameter count of the Transformer is about 50.5 million, close to 12 times the square of the model width 2048 (equation 4). The paper's 83.9 billion parameters on 128 partitions is therefore 1663 layers of that size, and the paper's 298 times figure compares this with the 282.2 million single-accelerator model (83.9 billion over 282.2 million is about 297 when computed from the rounded table values)."
 				},
 				{
 					"type": "eq",
@@ -481,7 +481,7 @@
 		{
 			"id": "throughput",
 			"title": "Throughput on TPUs",
-			"ref": "5.2",
+			"ref": "3",
 			"depth": 2,
 			"simple": "Speed-ups grow with micro-batches, and the Transformer scales almost linearly when micro-batches are many, reaching 6.3 times at 8 partitions.",
 			"blocks": [
@@ -517,7 +517,7 @@
 		{
 			"id": "image",
 			"title": "Image classification with AmoebaNet",
-			"ref": "6",
+			"ref": "4",
 			"depth": 1,
 			"simple": "A 557 million parameter AmoebaNet trained on 480 by 480 ImageNet images shows that GPipe can scale convolution networks, and transfer learning benefits on other datasets.",
 			"blocks": [
@@ -534,7 +534,7 @@
 		{
 			"id": "nmt",
 			"title": "Massively multilingual translation",
-			"ref": "7",
+			"ref": "5",
 			"depth": 1,
 			"simple": "A single Transformer trained on many language pairs gains quality as its depth and width grow, and GPipe makes the larger models trainable.",
 			"blocks": [
@@ -551,7 +551,7 @@
 		{
 			"id": "tradeoffs",
 			"title": "Design features and trade-offs",
-			"ref": "8",
+			"ref": "6",
 			"depth": 1,
 			"simple": "GPipe trades some bubble time and recomputation for synchronous updates, no weight staleness and low communication, and it assumes that one layer fits on one accelerator.",
 			"blocks": [
@@ -568,7 +568,7 @@
 		{
 			"id": "schedule",
 			"title": "Worked example: a forward schedule",
-			"ref": "4.4",
+			"ref": "2.2",
 			"depth": 2,
 			"simple": "With three stages and four micro-batches, the forward pass takes six steps, and one third of the stage-steps are idle, which matches the bubble formula.",
 			"blocks": [
@@ -600,7 +600,7 @@
 		{
 			"id": "choosing",
 			"title": "Choosing the number of partitions and micro-batches",
-			"ref": "4.5",
+			"ref": "2.3",
 			"depth": 2,
 			"simple": "The paper's rules of thumb, plus the formulas in this guide, suggest using many micro-batches per partition, and checking that each partition's memory and cost are balanced.",
 			"blocks": [
@@ -628,7 +628,7 @@
 		{
 			"id": "open-questions",
 			"title": "What the paper's evidence does not settle",
-			"ref": "7.1",
+			"ref": "3",
 			"depth": 2,
 			"simple": "The experiments use TPUs and a few GPU runs, they measure a balanced Transformer and AmoebaNet, and they do not measure PipeDream directly.",
 			"blocks": [
@@ -653,7 +653,7 @@
 		{
 			"id": "conclusion",
 			"title": "Conclusion",
-			"ref": "9",
+			"ref": "7",
 			"depth": 1,
 			"simple": "GPipe is a scalable model-parallel library that uses synchronous batch-splitting pipelines, low communication, and re-materialization to train very large models.",
 			"blocks": [

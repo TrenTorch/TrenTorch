@@ -471,8 +471,8 @@
 					"title": "Checking the parameter counts (ours, rough)",
 					"steps": [
 						"Per layer, the attention and feed-forward weights, with biases and layer norms, come to about 12 times H squared plus 13 times H numbers.",
-						"For H equal to 768 and 12 layers, summing the layers, the embeddings and the pooler gives about 109.08 million.",
-						"For H equal to 1024 and 24 layers, the same count gives about 334.61 million, a little under the paper's rounded 340 million.",
+						"For H equal to 768 and 12 layers, summing the layers, the embeddings and the pooler gives about 109.5 million.",
+						"For H equal to 1024 and 24 layers, the same count gives about 335.1 million, a little under the paper's rounded 340 million.",
 						"The gap is rounding and the choice of vocabulary size. It is our estimate, not a figure from the paper."
 					]
 				}

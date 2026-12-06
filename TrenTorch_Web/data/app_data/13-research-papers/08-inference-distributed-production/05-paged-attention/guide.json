@@ -491,7 +491,7 @@
 		{
 			"id": "decoding",
 			"title": "Decoding with blocks, sharing and scheduling",
-			"ref": "4.2",
+			"ref": "4.3 to 4.5",
 			"depth": 2,
 			"simple": "Blocks let samples and beams share their prompt cache, and let the scheduler preempt requests by swapping or recomputing.",
 			"blocks": [
@@ -619,7 +619,7 @@
 		{
 			"id": "waste",
 			"title": "Memory waste in existing systems",
-			"ref": "3.2",
+			"ref": "3.1",
 			"depth": 2,
 			"simple": "Existing systems reserve contiguous space per request, and the paper reports that only 20.4 to 38.2 percent of the KV cache memory holds actual token states.",
 			"blocks": [
@@ -637,7 +637,7 @@
 					"steps": [
 						"One token's KV cache for OPT-13B is 2 times 5120 times 40 times 2 bytes, which is 819,200 bytes.",
 						"A 16-token block holds 13,107,200 bytes, about 12.5 MiB, for all layers together.",
-						"A sequence of 33 tokens uses 3 blocks, which hold 48 slots. Only 15 slots are unused, about 31 percent of the last block's capacity, and no whole block is wasted."
+						"A sequence of 33 tokens uses 3 blocks, which hold 48 slots. Only 15 slots are unused, about 31 percent of the 48 allocated slots, all in the last block, and no whole block is wasted."
 					]
 				}
 			]
@@ -698,7 +698,7 @@
 		{
 			"id": "basic-results",
 			"title": "Basic sampling results",
-			"ref": "6.4",
+			"ref": "6.2",
 			"depth": 2,
 			"simple": "On ShareGPT, the paper's system sustains 1.7 to 2.7 times the request rate of Orca (Oracle), and up to 22 times that of FasterTransformer.",
 			"blocks": [
@@ -724,7 +724,7 @@
 		{
 			"id": "prefix-chat",
 			"title": "Shared prefixes and chatbot workloads",
-			"ref": "6.5",
+			"ref": "6.4 and 6.5",
 			"depth": 2,
 			"simple": "Sharing a few-shot prompt prefix raises throughput by 1.67 times with one example and 3.58 times with five examples, and chatbot prompts are cut to the last 1024 tokens.",
 			"blocks": [

@@ -553,7 +553,7 @@
 				},
 				{
 					"type": "p",
-					"text": "For a fair comparison, the authors trained a non-regularised network and tuned it on the validation set. Their best non-regularised LSTM has two layers of 200 units, initial weights in the range minus 0.1 to 0.1, and is unrolled for 20 steps. It is trained for 13 epochs in total, with the rate halved after each epoch from the fifth on."
+					"text": "For a fair comparison, the authors trained a non-regularised network and tuned it on the validation set. Their best non-regularised LSTM has two layers of 200 units, initial weights in the range minus 0.1 to 0.1, and is unrolled for 20 steps. It is trained for 13 epochs in total, with learning rate 1 for the first 4 epochs and the rate halved after each epoch thereafter."
 				},
 				{
 					"type": "example",
@@ -607,7 +607,7 @@
 					"type": "example",
 					"title": "What does a perplexity of 82.2 mean?",
 					"steps": [
-						"Perplexity is the exponential of the average loss per word, measured in {{nats|nats}}. A perplexity of 82.2 means an average loss of ln(82.2) = 4.36 nats per word. Our arithmetic.",
+						"Perplexity is the exponential of the average loss per word, measured in {{nats|nats}}. A perplexity of 82.2 means an average loss of ln(82.2) = 4.41 nats per word. Our arithmetic.",
 						"For the non-regularised test perplexity of 114.5, the average loss is ln(114.5) = 4.74 nats per word.",
 						"Toy check (ours): four words with losses [2.0, 1.5, 3.0, 2.5] nats have an average of 2.25 nats, so the perplexity is e^2.25 = 9.49, about as uncertain as choosing among 9.5 words."
 					]

@@ -454,7 +454,7 @@
 		{
 			"id": "mlp-design",
 			"title": "Model parallelism in the MLP block",
-			"ref": "2.3",
+			"ref": "3",
 			"depth": 2,
 			"simple": "Split the first GEMM by columns and the second by rows. That makes the MLP need only one sum.",
 			"blocks": [
@@ -498,7 +498,7 @@
 		{
 			"id": "attn-design",
 			"title": "Model parallelism in self-attention",
-			"ref": "2.3 (self-attention)",
+			"ref": "3",
 			"depth": 2,
 			"simple": "Split the query, key and value projections by head, so each GPU runs whole heads on its own.",
 			"blocks": [
@@ -519,7 +519,7 @@
 		{
 			"id": "comm",
 			"title": "The f and g operators",
-			"ref": "2.3 (communication)",
+			"ref": "3",
 			"depth": 2,
 			"simple": "Two conjugate operators place the all-reduce in the forward pass for one and the backward pass for the other.",
 			"blocks": [
@@ -541,7 +541,7 @@
 		{
 			"id": "setup",
 			"title": "Setup: data, optimisation and hyperparameters",
-			"ref": "3",
+			"ref": "4",
 			"depth": 1,
 			"simple": "The training corpus, the optimiser settings, and the GPU hardware used for the experiments.",
 			"blocks": [
@@ -554,7 +554,7 @@
 		{
 			"id": "dataset",
 			"title": "Training dataset",
-			"ref": "3.1",
+			"ref": "4.1",
 			"depth": 2,
 			"simple": "A corpus of 174 GB built from four large text collections, with test-set leakage removed.",
 			"blocks": [
@@ -576,7 +576,7 @@
 		{
 			"id": "hyper",
 			"title": "Hyperparameters and training setup",
-			"ref": "3.2",
+			"ref": "4.2",
 			"depth": 2,
 			"simple": "The paper's settings: GPT-2 uses 1024-token sequences, batch size 512 and 300k iterations; BERT uses batch size 1024.",
 			"blocks": [
@@ -597,7 +597,7 @@
 		{
 			"id": "experiments",
 			"title": "Experiments: scaling, GPT-2 and BERT",
-			"ref": "4",
+			"ref": "5",
 			"depth": 1,
 			"simple": "The scaling runs, the language-model results, and the BERT changes.",
 			"blocks": [
@@ -610,7 +610,7 @@
 		{
 			"id": "scaling",
 			"title": "Scaling analysis",
-			"ref": "4.1",
+			"ref": "5.1",
 			"depth": 2,
 			"simple": "Efficiency stays high as the model grows with the number of GPUs, and it drops a little with data parallelism added.",
 			"blocks": [
@@ -645,7 +645,7 @@
 		{
 			"id": "gpt2",
 			"title": "Language modelling with GPT-2",
-			"ref": "4.2",
+			"ref": "5.2",
 			"depth": 2,
 			"simple": "Larger GPT-2 models reach lower validation perplexity, and the 8.3 billion model sets zero-shot records.",
 			"blocks": [
@@ -677,7 +677,7 @@
 				},
 				{
 					"type": "p",
-					"text": "The contributions list gives the headline results as 10.8 perplexity on WikiText-103 and 66.5 percent accuracy on LAMBADA. The paper does not name the model size in that list, so read them as its best numbers."
+					"text": "The contributions list gives the headline results as 10.8 perplexity on WikiText-103 and 66.5 percent accuracy on LAMBADA. These are the 8.3 billion model, whose zero-shot row in the paper reads 10.81 and 66.51 percent."
 				},
 				{
 					"type": "p",
@@ -686,14 +686,14 @@
 				{
 					"type": "callout",
 					"kind": "warning",
-					"text": "The 8.3 billion {{zeroshot|zero-shot}} numbers are quoted in the contributions list, but the zero-shot table shows only the two smaller models. Use the table for the trend and the list for the headline."
+					"text": "The paper's zero-shot table also has an 8.3 billion row (10.81 perplexity, 66.51 percent accuracy) that is not repeated in the table above; the contributions list rounds it to 10.8 and 66.5."
 				}
 			]
 		},
 		{
 			"id": "bert",
 			"title": "Bidirectional BERT models and the layer-norm change",
-			"ref": "4.3",
+			"ref": "5.3",
 			"depth": 2,
 			"simple": "Moving the layer norm inside the residual path lets BERT-style models keep improving as they grow.",
 			"blocks": [
@@ -718,7 +718,7 @@
 				},
 				{
 					"type": "p",
-					"text": "In the rows shown, the 1.3 billion model beats the 336 million model in every column. The contributions list also gives 90.9 percent accuracy on RACE as a state-of-the-art result, but the table above does not show which model reaches it."
+					"text": "In the rows shown, the 1.3 billion model beats the 336 million model in every column. The contributions list also gives 90.9 percent accuracy on RACE as a state-of-the-art result; in the paper that is the Megatron 3.9 billion ensemble, which is not among the rows above."
 				},
 				{
 					"type": "callout",
@@ -730,7 +730,7 @@
 		{
 			"id": "scaling-table",
 			"title": "The four scaling configurations",
-			"ref": "4.1b",
+			"ref": "5.1",
 			"depth": 2,
 			"simple": "The scaling study keeps the size of each attention head at 96 and grows the heads, layers and hidden size from 1.2 billion to 8.3 billion parameters.",
 			"blocks": [
@@ -765,7 +765,7 @@
 		{
 			"id": "strong",
 			"title": "Strong scaling of a fixed 1.2 billion model",
-			"ref": "4.1c",
+			"ref": "Appendix D",
 			"depth": 2,
 			"simple": "Splitting a fixed 1.2 billion parameter model across GPUs speeds it up, but efficiency falls from 82 percent on two GPUs to 37 percent on eight.",
 			"blocks": [
@@ -791,7 +791,7 @@
 		{
 			"id": "heads-table",
 			"title": "Attention heads and scaling efficiency",
-			"ref": "4.1d",
+			"ref": "Appendix D",
 			"depth": 2,
 			"simple": "For the 8.3 billion model on 8-way model parallelism, efficiency falls from 82 percent at 16 heads to 77 percent at 32 heads.",
 			"blocks": [
@@ -814,7 +814,7 @@
 		{
 			"id": "eval-metrics",
 			"title": "How the paper measures perplexity and LAMBADA",
-			"ref": "4.4",
+			"ref": "Appendix E",
 			"depth": 2,
 			"simple": "WikiText103 perplexity is the exponential of the average token cross entropy, and because a Transformer sees a fixed window, the paper scores each token with its preceding window.",
 			"blocks": [
@@ -840,7 +840,7 @@
 		{
 			"id": "gpt2-table",
 			"title": "GPT-2 model sizes and training time",
-			"ref": "4.2b",
+			"ref": "5.2",
 			"depth": 2,
 			"simple": "The paper trains GPT-2 at 355 million, 2.5 billion and 8.3 billion parameters, with time per epoch between 0.86 and 2.27 days.",
 			"blocks": [
@@ -871,7 +871,7 @@
 		{
 			"id": "conclusion",
 			"title": "Conclusion and future work",
-			"ref": "5",
+			"ref": "6",
 			"depth": 1,
 			"simple": "The paper's summary and its plans, which include more than 16 billion parameters and other model families.",
 			"blocks": [

@@ -106,7 +106,7 @@
 			"term": "Entropy bonus",
 			"abbr": null,
 			"definition": "A term that rewards a policy for keeping its action distribution spread out, to encourage exploration.",
-			"why": "Added to the objective in equation 8."
+			"why": "Added to the objective in equation 9."
 		},
 		"adam": {
 			"term": "Adam",
@@ -303,7 +303,7 @@
 			"inPaper": "The constrained problem that PPO is meant to replace with a simpler objective."
 		},
 		"pen": {
-			"number": 4,
+			"number": 5,
 			"caption": "Penalty version of the TRPO problem",
 			"tex": "\\underset{\\htmlClass{s-theta}{\\theta}}{\\text{maximize}}\\; \\hat{\\mathbb{E}}_t\\Big[\\frac{\\pi_{\\htmlClass{s-theta}{\\theta}}(a_t\\mid s_t)}{\\pi_{\\htmlClass{s-thetaold}{\\theta_{\\text{old}}}}(a_t\\mid s_t)}\\, \\htmlClass{s-Ahat}{\\hat{A}_t} - \\htmlClass{s-beta}{\\beta}\\,\\mathrm{KL}\\Big]",
 			"plain": "Maximise the same ratio-weighted advantage, minus a weight times the KL.",
@@ -311,7 +311,7 @@
 			"inPaper": "The paper says the theory supports a penalty, but a single fixed beta works poorly across tasks, which motivates the rest of the paper."
 		},
 		"lcpi": {
-			"number": 5,
+			"number": 6,
 			"caption": "Ratio surrogate",
 			"tex": "\\htmlClass{s-LCPI}{L^{\\mathrm{CPI}}}(\\htmlClass{s-theta}{\\theta}) = \\hat{\\mathbb{E}}_t\\big[\\htmlClass{s-rt}{r_t}(\\htmlClass{s-theta}{\\theta})\\, \\htmlClass{s-Ahat}{\\hat{A}_t}\\big]",
 			"plain": "The average of the probability ratio times the advantage.",
@@ -319,7 +319,7 @@
 			"inPaper": "The objective from conservative policy iteration. Without a constraint it can make the update too large."
 		},
 		"lclip": {
-			"number": 6,
+			"number": 7,
 			"caption": "Clipped surrogate objective",
 			"tex": "\\htmlClass{s-LCLIP}{L^{\\mathrm{CLIP}}}(\\htmlClass{s-theta}{\\theta}) = \\hat{\\mathbb{E}}_t\\Big[\\min\\big(\\htmlClass{s-rt}{r_t}(\\htmlClass{s-theta}{\\theta})\\, \\htmlClass{s-Ahat}{\\hat{A}_t},\\; \\mathrm{clip}\\big(\\htmlClass{s-rt}{r_t}(\\htmlClass{s-theta}{\\theta}), 1-\\htmlClass{s-eps}{\\epsilon}, 1+\\htmlClass{s-eps}{\\epsilon}\\big)\\, \\htmlClass{s-Ahat}{\\hat{A}_t}\\big)\\Big]",
 			"plain": "Take the smaller of the ratio objective and the clipped ratio objective, then average over timesteps.",
@@ -327,15 +327,15 @@
 			"inPaper": "The main objective of the paper. It is a lower bound on the unclipped objective, so the policy gets no reward for pushing the ratio outside the interval."
 		},
 		"lkl": {
-			"number": 7,
+			"number": 8,
 			"caption": "KL penalised surrogate (adaptive variant)",
 			"tex": "\\htmlClass{s-LKL}{L^{\\mathrm{KLPEN}}}(\\htmlClass{s-theta}{\\theta}) = \\hat{\\mathbb{E}}_t\\Big[\\htmlClass{s-rt}{r_t}(\\htmlClass{s-theta}{\\theta})\\, \\htmlClass{s-Ahat}{\\hat{A}_t} - \\htmlClass{s-beta}{\\beta}\\,\\mathrm{KL}\\Big]",
-			"plain": "This is equation 4 in the adaptive form, with beta changed after each update.",
+			"plain": "This is equation 5 in the adaptive form, with beta changed after each update.",
 			"symbols": ["LKL", "rt", "theta", "Ahat", "beta"],
 			"inPaper": "The second approach. The paper reports that it performed worse than the clipped objective, but keeps it as an important baseline."
 		},
 		"lcombo": {
-			"number": 8,
+			"number": 9,
 			"caption": "Combined objective with value loss and entropy",
 			"tex": "\\htmlClass{s-LCLIP}{L^{\\mathrm{CLIP}}}(\\htmlClass{s-theta}{\\theta}) - \\htmlClass{s-c1}{c_1}\\, L^{\\mathrm{VF}} + \\htmlClass{s-c2}{c_2}\\, \\htmlClass{s-S}{S}[\\pi_{\\htmlClass{s-theta}{\\theta}}](s_t)",
 			"plain": "The clipped objective, minus a weighted squared error for the value function, plus a weighted entropy bonus.",
@@ -343,7 +343,7 @@
 			"inPaper": "Used when the policy and value function share parameters. The paper says the value weight c1 is irrelevant in its MuJoCo runs, because the networks are not shared."
 		},
 		"mnih": {
-			"number": 9,
+			"number": 10,
 			"caption": "Fixed-length advantage estimate",
 			"tex": "\\htmlClass{s-Ahat}{\\hat{A}_t} = -V(s_t) + r_t + \\htmlClass{s-gamma}{\\gamma} r_{t+1} + \\cdots + \\htmlClass{s-gamma}{\\gamma}^{T-t} V(s_T)",
 			"plain": "The advantage is the sum of discounted rewards over the segment, minus the value at the start, with the value at the end added as a bootstrap.",
@@ -351,12 +351,12 @@
 			"inPaper": "Used by the A2C style method on fixed-length segments. It does not look beyond timestep T."
 		},
 		"gae": {
-			"number": 10,
+			"number": 11,
 			"caption": "Truncated generalised advantage estimate",
 			"tex": "\\htmlClass{s-Ahat}{\\hat{A}_t} = \\delta_t + (\\htmlClass{s-gamma}{\\gamma}\\htmlClass{s-lambda}{\\lambda})\\delta_{t+1} + \\cdots + (\\htmlClass{s-gamma}{\\gamma}\\htmlClass{s-lambda}{\\lambda})^{T-t+1}\\delta_{T-1}, \\qquad \\delta_t = r_t + \\htmlClass{s-gamma}{\\gamma} V(s_{t+1}) - V(s_t)",
 			"plain": "Each advantage is a weighted sum of temporal-difference errors, with weights that shrink by gamma times lambda at each step.",
 			"symbols": ["Ahat", "gamma", "lambda"],
-			"inPaper": "The paper says this reduces to equation 9 when lambda equals one. It is the estimator the algorithm uses."
+			"inPaper": "The paper says this reduces to equation 10 when lambda equals one. It is the estimator the algorithm uses."
 		}
 	},
 	"sections": [
@@ -447,7 +447,7 @@
 				},
 				{
 					"type": "p",
-					"text": "The theory behind TRPO suggests a penalty instead of a constraint, equation 4. The paper says a single fixed coefficient beta does not work well across problems, or even within one problem as the characteristics change during learning. So it is not enough to pick a fixed beta and run stochastic gradient ascent on the penalised objective."
+					"text": "The theory behind TRPO suggests a penalty instead of a constraint, equation 5. The paper says a single fixed coefficient beta does not work well across problems, or even within one problem as the characteristics change during learning. So it is not enough to pick a fixed beta and run stochastic gradient ascent on the penalised objective."
 				},
 				{
 					"type": "eq",
@@ -469,7 +469,7 @@
 			"blocks": [
 				{
 					"type": "p",
-					"text": "Let $r_t(\\theta)$ be the ratio of the new policy's probability of the action to the old policy's probability, so that $r_t(\\theta_{\\text{old}}) = 1$. The ratio objective, equation 5, is what conservative policy iteration maximises. Without a constraint, maximising it leads to an excessively large update."
+					"text": "Let $r_t(\\theta)$ be the ratio of the new policy's probability of the action to the old policy's probability, so that $r_t(\\theta_{\\text{old}}) = 1$. The ratio objective, equation 6, is what conservative policy iteration maximises. Without a constraint, maximising it leads to an excessively large update."
 				},
 				{
 					"type": "eq",
@@ -477,7 +477,7 @@
 				},
 				{
 					"type": "p",
-					"text": "The main objective, equation 6, takes the minimum of the unclipped term and a term where the ratio is clipped to the interval from one minus epsilon to one plus epsilon. The paper uses epsilon equal to 0.2 as its example value."
+					"text": "The main objective, equation 7, takes the minimum of the unclipped term and a term where the ratio is clipped to the interval from one minus epsilon to one plus epsilon. The paper uses epsilon equal to 0.2 as its example value."
 				},
 				{
 					"type": "eq",
@@ -515,7 +515,7 @@
 			"blocks": [
 				{
 					"type": "p",
-					"text": "The paper's second approach, equation 7, uses the KL penalty and adapts beta so the average KL after each update stays near a target value d_targ. The paper says this was worse than the clipped surrogate in its experiments, but it is included as an important baseline."
+					"text": "The paper's second approach, equation 8, uses the KL penalty and adapts beta so the average KL after each update stays near a target value d_targ. The paper says this was worse than the clipped surrogate in its experiments, but it is included as an important baseline."
 				},
 				{
 					"type": "eq",
@@ -553,7 +553,7 @@
 				},
 				{
 					"type": "p",
-					"text": "Most advantage estimators use a learned value function. If the policy and value function share parameters, the loss must include a squared-error value term and an entropy bonus, combined as in equation 8."
+					"text": "Most advantage estimators use a learned value function. If the policy and value function share parameters, the loss must include a squared-error value term and an entropy bonus, combined as in equation 9."
 				},
 				{
 					"type": "eq",
@@ -561,7 +561,7 @@
 				},
 				{
 					"type": "p",
-					"text": "The paper considers two advantage estimators. The fixed-length one, equation 9, is the estimator used by A2C-style methods, and it does not look beyond timestep T. The truncated generalised advantage estimator, equation 10, generalises it: it reduces to equation 9 when lambda equals one."
+					"text": "The paper considers two advantage estimators. The fixed-length one, equation 10, is the estimator used by A2C-style methods, and it does not look beyond timestep T. The truncated generalised advantage estimator, equation 11, generalises it: it reduces to equation 10 when lambda equals one."
 				},
 				{
 					"type": "eq",
@@ -577,7 +577,7 @@
 					"steps": [
 						"Take gamma 0.99, lambda 0.95, rewards 1, 0, 2 and values 0.5, 0.4, 0.3 with bootstrap value 0.2.",
 						"The temporal-difference errors are about 0.896, minus 0.103, and 1.898 for the three steps, taking the next value from the bootstrap at the end.",
-						"Working backwards with the recursion gives the advantage at step 0, and it matches the explicit weighted sum of equation 10 exactly."
+						"Working backwards with the recursion gives the advantage at step 0, and it matches the explicit weighted sum of equation 11 exactly."
 					]
 				},
 				{

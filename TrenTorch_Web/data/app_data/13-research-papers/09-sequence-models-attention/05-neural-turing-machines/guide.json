@@ -795,7 +795,7 @@
 			"blocks": [
 				{
 					"type": "p",
-					"text": "In priority sort (our description of the task), the input is a list of items with priorities, and the target is the list sorted by priority. The NTM has eight heads with a 512-unit controller in the feedforward setting."
+					"text": "In priority sort, the input is 20 random binary vectors, each with a scalar priority drawn uniformly from minus 1 to 1, and the target is the 16 highest-priority vectors in priority order. The NTM has eight heads with a 512-unit controller in the feedforward setting."
 				},
 				{
 					"type": "p",

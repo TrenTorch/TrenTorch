@@ -334,7 +334,7 @@
 		{
 			"id": "sandbox",
 			"title": "The Smallville sandbox",
-			"ref": "§2",
+			"ref": "§3",
 			"depth": 1,
 			"simple": "Agents act in a small town with places, objects and other agents, and the environment is turned into natural language for the model.",
 			"blocks": [
@@ -351,7 +351,7 @@
 		{
 			"id": "architecture",
 			"title": "Architecture overview",
-			"ref": "§3",
+			"ref": "§4",
 			"depth": 1,
 			"simple": "The architecture has four parts: a memory stream, retrieval, reflection and planning, all driven by a language model.",
 			"blocks": [
@@ -368,7 +368,7 @@
 		{
 			"id": "memory-stream",
 			"title": "Memory stream and observations",
-			"ref": "§3.1",
+			"ref": "§4.1",
 			"depth": 2,
 			"simple": "Every memory has a description, a creation time and a last-access time, and the simplest memory is an observation.",
 			"blocks": [
@@ -390,7 +390,7 @@
 		{
 			"id": "retrieval",
 			"title": "Retrieval: three scores",
-			"ref": "§3.2",
+			"ref": "§4.1 (Retrieval)",
 			"depth": 2,
 			"simple": "Retrieval scores each memory on recency, importance and relevance, then ranks them together.",
 			"blocks": [
@@ -462,7 +462,7 @@
 					"title": "Working through the scores (our arithmetic)",
 					"steps": [
 						"{{recency|Recency}} is 0.995 raised to the number of hours, so 0.995 to the 2nd power is 0.990 and to the 30th power is 0.860.",
-						"Scaled {{recency|recency}} for the study memory is (0.975 minus 0.860) divided by (0.990 minus 0.860), which is 0.886.",
+						"Scaled {{recency|recency}} for the study memory is (0.975 minus 0.860) divided by (0.990 minus 0.860), which is about 0.886 when unrounded values are used.",
 						"Scaled {{importance|importance}} for office hours is (6 minus 1) divided by (7 minus 1), which is 0.833.",
 						"Scaled {{relevance|relevance}} for office hours is (0.70 minus 0.10) divided by (0.85 minus 0.10), which is 0.80.",
 						"The study memory scores 0.886 plus 1 plus 1, which is 2.89. It is the highest, so {{retrieval|retrieval}} returns it first."
@@ -478,7 +478,7 @@
 		{
 			"id": "reflection",
 			"title": "Reflection",
-			"ref": "§3.3",
+			"ref": "§4.2",
 			"depth": 2,
 			"simple": "Reflections are higher-level thoughts made from recent memories, and they can cite earlier reflections too.",
 			"blocks": [
@@ -512,7 +512,7 @@
 		{
 			"id": "planning",
 			"title": "Planning top-down",
-			"ref": "§3.4",
+			"ref": "§4.3",
 			"depth": 2,
 			"simple": "Plans are made from broad chunks down to hours, and they are stored in memory so the agent can revise them.",
 			"blocks": [
@@ -533,7 +533,7 @@
 		{
 			"id": "reacting",
 			"title": "Reacting and dialogue",
-			"ref": "§3.5",
+			"ref": "§4.3 (Reacting)",
 			"depth": 2,
 			"simple": "At each step the agent decides whether an observation should change its plan, and dialogue is built from memories about the other agent.",
 			"blocks": [
@@ -559,7 +559,7 @@
 		{
 			"id": "evaluation-design",
 			"title": "Evaluation design",
-			"ref": "§4.1",
+			"ref": "§6.1",
 			"depth": 2,
 			"simple": "Agents are interviewed on five areas with five questions each, and 100 people rank the answers from four architectures and a human baseline.",
 			"blocks": [
@@ -585,7 +585,7 @@
 		{
 			"id": "conditions",
 			"title": "Conditions and human evaluators",
-			"ref": "§4.2",
+			"ref": "§6.2",
 			"depth": 2,
 			"simple": "The full architecture is compared with three ablations and a human crowdworker condition, and the 100 evaluators came from a paid online panel.",
 			"blocks": [
@@ -614,7 +614,7 @@
 		{
 			"id": "analysis",
 			"title": "Analysis methods",
-			"ref": "§4.3",
+			"ref": "§6.4",
 			"depth": 2,
 			"simple": "Ranks are turned into TrueSkill scores, then tested with a non-parametric test and corrected for multiple comparisons.",
 			"blocks": [
@@ -640,7 +640,7 @@
 		{
 			"id": "results",
 			"title": "Believability results",
-			"ref": "§5.1",
+			"ref": "§6.5",
 			"depth": 2,
 			"simple": "The full architecture is rated most believable, and each removed component lowers the rating.",
 			"blocks": [
@@ -679,7 +679,7 @@
 		{
 			"id": "statistics",
 			"title": "Statistical tests",
-			"ref": "§5.2",
+			"ref": "§6.5 (Statistics)",
 			"depth": 2,
 			"simple": "A Kruskal-Wallis test is highly significant, and almost every pair of conditions differs significantly.",
 			"blocks": [
@@ -701,7 +701,7 @@
 		{
 			"id": "embellishment",
 			"title": "Memory and embellishment",
-			"ref": "§5.3",
+			"ref": "§6.5 (Embellishment)",
 			"depth": 2,
 			"simple": "With full memory, agents recall experiences well, but they sometimes embellish or miss details.",
 			"blocks": [
@@ -727,7 +727,7 @@
 		{
 			"id": "reflection-value",
 			"title": "Reflection and synthesis",
-			"ref": "§5.4",
+			"ref": "§6.5 (Reflection)",
 			"depth": 2,
 			"simple": "Reflection helps agents answer questions that need a deeper judgment, such as what gift to choose for a friend.",
 			"blocks": [
@@ -744,7 +744,7 @@
 		{
 			"id": "boundaries",
 			"title": "Boundaries and errors",
-			"ref": "§5.5",
+			"ref": "§7.2",
 			"depth": 2,
 			"simple": "Three kinds of erratic behaviour appear as memory grows, as norms are misread, and as instruction tuning makes agents too polite.",
 			"blocks": [
@@ -766,7 +766,7 @@
 		{
 			"id": "discussion",
 			"title": "Applications and limits",
-			"ref": "§6",
+			"ref": "§8",
 			"depth": 1,
 			"simple": "The paper proposes applications in social prototyping and design, and names limits in timescale, baselines and bias.",
 			"blocks": [
@@ -787,7 +787,7 @@
 		{
 			"id": "ethics",
 			"title": "Ethics and societal risks",
-			"ref": "§6.1",
+			"ref": "§8.3",
 			"depth": 2,
 			"simple": "The paper names four risks: parasocial relationships, errors with real consequences, misuse of generative AI, and over-reliance.",
 			"blocks": [

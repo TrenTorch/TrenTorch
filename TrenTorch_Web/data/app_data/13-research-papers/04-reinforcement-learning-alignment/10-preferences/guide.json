@@ -4,7 +4,7 @@
 	"summary": "The paper learns a reward function from human comparisons of short video clips, then trains an RL agent on that learned reward, so that goals can be taught by people who cannot write a reward.",
 	"problem": "Hand-written reward functions often produce behaviour that scores well without doing what the person wanted, and demonstrations do not work for tasks that people cannot demonstrate.",
 	"idea": "Show a human two short clips of the agent, record which one they prefer, fit a reward model with a Bradley-Terry style loss, and train the policy on the learned reward, while asking for new comparisons where the reward model is uncertain.",
-	"result": "On Atari and MuJoCo the method learns most tasks with 700 to 1400 synthetic labels, and with real human feedback it learns novel behaviours such as backflips and one-legged running in under an hour of rater time.",
+	"result": "On the MuJoCo robot tasks the method nearly matches RL with 700 to 1400 synthetic labels, on Atari it learns substantially on most games with a few thousand labels, and with real human feedback it learns novel behaviours such as backflips and one-legged running in under an hour of rater time.",
 	"prerequisites": [
 		{
 			"id": "rl",
@@ -238,8 +238,8 @@
 		},
 		{
 			"id": "related",
-			"title": "2. Related work",
-			"ref": "§2",
+			"title": "1.1 Related work",
+			"ref": "§1.1",
 			"depth": 1,
 			"simple": "The paper places itself in a long line of work on learning from ratings and preferences, and says it scales that work to deep RL with far more complex tasks.",
 			"blocks": [
@@ -259,8 +259,8 @@
 		},
 		{
 			"id": "method",
-			"title": "3. Method",
-			"ref": "§3",
+			"title": "2. Method",
+			"ref": "§2",
 			"depth": 1,
 			"simple": "The method maintains a policy and a reward model that are trained asynchronously, with clips sent to the human, labels stored, and the reward model fitted by supervised learning.",
 			"blocks": [
@@ -322,8 +322,8 @@
 		},
 		{
 			"id": "policy",
-			"title": "3.1 Optimising the policy",
-			"ref": "§3.1",
+			"title": "2.2.1 Optimising the policy",
+			"ref": "§2.2.1",
 			"depth": 2,
 			"simple": "The policy is trained with an RL algorithm on the normalised learned reward, using A2C for Atari and TRPO for the robot tasks.",
 			"blocks": [
@@ -343,8 +343,8 @@
 		},
 		{
 			"id": "elicit",
-			"title": "3.2 Eliciting preferences",
-			"ref": "§3.2",
+			"title": "2.2.2 Eliciting preferences",
+			"ref": "§2.2.2",
 			"depth": 2,
 			"simple": "A human sees two short clips and says which is better, that they are equal, or that they cannot be compared.",
 			"blocks": [
@@ -365,8 +365,8 @@
 		},
 		{
 			"id": "queries",
-			"title": "3.3 Choosing which pairs to ask about",
-			"ref": "§3.3",
+			"title": "2.2.4 Choosing which pairs to ask about",
+			"ref": "§2.2.4",
 			"depth": 2,
 			"simple": "Queries are chosen where the ensemble of reward predictors disagrees most, which is a crude approximation of uncertainty.",
 			"blocks": [
@@ -395,8 +395,8 @@
 		},
 		{
 			"id": "experiments",
-			"title": "4. Experiments",
-			"ref": "§4",
+			"title": "3. Experiments",
+			"ref": "§3",
 			"depth": 1,
 			"simple": "The experiments compare the learned-reward agent with RL on the true reward, using synthetic labels from an oracle and real labels from contractors.",
 			"blocks": [
@@ -421,8 +421,8 @@
 		},
 		{
 			"id": "mujoco",
-			"title": "4.1 Robot tasks",
-			"ref": "§4.1",
+			"title": "3.1.1 Robot tasks",
+			"ref": "§3.1.1",
 			"depth": 2,
 			"simple": "With 700 queries the method nearly matches RL on the robot tasks, and with 1400 synthetic queries it slightly beats RL on the true reward.",
 			"blocks": [
@@ -443,8 +443,8 @@
 		},
 		{
 			"id": "atari",
-			"title": "4.2 Atari games",
-			"ref": "§4.2",
+			"title": "3.1.2 Atari games",
+			"ref": "§3.1.2",
 			"depth": 2,
 			"simple": "On Atari the method matches RL on some games, such as BeamRider and Pong, and learns substantially on most others, with real labels close to synthetic ones.",
 			"blocks": [
@@ -465,8 +465,8 @@
 		},
 		{
 			"id": "novel",
-			"title": "4.3 Novel behaviours",
-			"ref": "§4.3",
+			"title": "3.2 Novel behaviours",
+			"ref": "§3.2",
 			"depth": 2,
 			"simple": "With about an hour of rater time, the method teaches a Hopper to backflip, a Half-Cheetah to run on one leg, and an Enduro car to keep pace with traffic.",
 			"blocks": [
@@ -491,8 +491,8 @@
 		},
 		{
 			"id": "ablation",
-			"title": "4.4 Ablation studies",
-			"ref": "§4.4",
+			"title": "3.3 Ablation studies",
+			"ref": "§3.3",
 			"depth": 2,
 			"simple": "Removing one component at a time shows that online queries, ensembles and comparisons each matter, and that offline reward learning can produce bizarre behaviour.",
 			"blocks": [
@@ -529,8 +529,8 @@
 		},
 		{
 			"id": "setup",
-			"title": "4.5 Experimental setup",
-			"ref": "§4.5",
+			"title": "Experimental setup",
+			"ref": "Appendix A",
 			"depth": 2,
 			"simple": "The experiments remove variable-length episodes, anneal the rate of human labels, and use an ensemble of three reward predictors.",
 			"blocks": [
@@ -559,8 +559,8 @@
 		},
 		{
 			"id": "discussion",
-			"title": "5. Discussion",
-			"ref": "§5",
+			"title": "4. Discussion",
+			"ref": "§4",
 			"depth": 1,
 			"simple": "Learning reward models from preferences scales to deep RL, and it reduces the cost of human oversight to a practical level.",
 			"blocks": [

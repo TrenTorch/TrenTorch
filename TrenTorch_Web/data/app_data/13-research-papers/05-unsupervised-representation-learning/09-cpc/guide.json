@@ -298,7 +298,7 @@
 		{
 			"id": "slow",
 			"title": "Slow features and why far predictions help",
-			"ref": "1.1",
+			"ref": "2.1",
 			"depth": 2,
 			"simple": "Near predictions share a lot with the present, so the model must predict further ahead to learn global structure.",
 			"blocks": [
@@ -324,7 +324,7 @@
 		{
 			"id": "pixels",
 			"title": "Why not predict the raw data",
-			"ref": "1.2",
+			"ref": "2.1",
 			"depth": 2,
 			"simple": "Predicting pixels or samples directly spends model capacity on details that do not matter for the high level task.",
 			"blocks": [
@@ -346,7 +346,7 @@
 		{
 			"id": "architecture",
 			"title": "The CPC architecture",
-			"ref": "2.1",
+			"ref": "2.2",
 			"depth": 2,
 			"simple": "An encoder maps each observation to a latent code, an autoregressive model summarises the past codes into a context, and the context predicts future codes.",
 			"blocks": [
@@ -388,7 +388,7 @@
 		{
 			"id": "infonce-section",
 			"title": "The InfoNCE loss",
-			"ref": "2.2",
+			"ref": "2.3",
 			"depth": 2,
 			"simple": "The InfoNCE loss is a categorical cross entropy for picking the true future out of N candidates, and its optimum is the density ratio.",
 			"blocks": [
@@ -449,7 +449,7 @@
 		{
 			"id": "appendix",
 			"title": "Appendix: why the density ratio is optimal",
-			"ref": "2.4",
+			"ref": "Appendix A",
 			"depth": 2,
 			"simple": "The appendix shows that the best classifier for picking the positive uses the density ratio, so the score learns that ratio.",
 			"blocks": [
@@ -522,7 +522,7 @@
 		{
 			"id": "audio-ablation",
 			"title": "Speech ablations",
-			"ref": "3.2",
+			"ref": "3.1",
 			"depth": 2,
 			"simple": "Predicting several steps ahead matters, and the best negatives are drawn from the same sequence or the same speaker.",
 			"blocks": [
@@ -559,7 +559,7 @@
 		{
 			"id": "speaker-id",
 			"title": "Speaker identity from CPC features",
-			"ref": "3.3",
+			"ref": "3.1",
 			"depth": 2,
 			"simple": "A linear classifier on CPC features identifies one of 251 speakers with 97.4 percent accuracy, close to the supervised 98.5.",
 			"blocks": [
@@ -580,7 +580,7 @@
 		{
 			"id": "vision",
 			"title": "Image experiments",
-			"ref": "3.4",
+			"ref": "3.2",
 			"depth": 2,
 			"simple": "On ImageNet, a linear probe on CPC features reaches 48.7 percent top-1, above earlier unsupervised methods on a ResNet-V2 backbone.",
 			"blocks": [
@@ -632,7 +632,7 @@
 		{
 			"id": "text-rl",
 			"title": "Text and reinforcement learning",
-			"ref": "3.5",
+			"ref": "3.3",
 			"depth": 2,
 			"simple": "The paper also applies CPC to text and to a 3D reinforcement learning task, with results reported in its tables and figures.",
 			"blocks": [
@@ -654,7 +654,7 @@
 		{
 			"id": "nce-proposal",
 			"title": "Negative samples from the marginal distribution",
-			"ref": "3.6",
+			"ref": "2.3",
 			"depth": 2,
 			"simple": "The negatives are drawn from the marginal distribution of the future, which lets the model avoid modelling the full density.",
 			"blocks": [
@@ -676,7 +676,7 @@
 		{
 			"id": "speech-arch",
 			"title": "Speech model details",
-			"ref": "3.7",
+			"ref": "3.1",
 			"depth": 2,
 			"simple": "The speech encoder is five strided convolutions, and the autoregressive GRU has 256 outputs.",
 			"blocks": [
@@ -701,7 +701,7 @@
 		{
 			"id": "density-example",
 			"title": "Worked density ratio (ours)",
-			"ref": "2.5",
+			"ref": "2.3",
 			"depth": 2,
 			"simple": "A toy example shows how a density ratio above one means the context raises the chance of the future.",
 			"blocks": [
@@ -729,7 +729,7 @@
 		{
 			"id": "text-setup",
 			"title": "Natural language setup",
-			"ref": "3.8",
+			"ref": "3.3",
 			"depth": 2,
 			"simple": "For text, CPC is evaluated with the skip-thought transfer setup, trained on BookCorpus.",
 			"blocks": [
@@ -746,7 +746,7 @@
 		{
 			"id": "rl",
 			"title": "Reinforcement learning results",
-			"ref": "3.9",
+			"ref": "3.4",
 			"depth": 2,
 			"simple": "In 3D environments, the auxiliary CPC loss is used alongside the agent's objective to speed up learning.",
 			"blocks": [

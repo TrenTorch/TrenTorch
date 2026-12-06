@@ -281,7 +281,7 @@
 		{
 			"id": "hypothesis",
 			"title": "The generalized double descent hypothesis",
-			"ref": "§2.1",
+			"ref": "§2",
 			"depth": 2,
 			"simple": "When effective complexity is close to the number of samples, test behaviour gets atypical, and this is the peak.",
 			"blocks": [
@@ -303,7 +303,7 @@
 		{
 			"id": "model-wise",
 			"title": "Model-wise double descent",
-			"ref": "§3",
+			"ref": "§5",
 			"depth": 1,
 			"simple": "With ResNets of increasing width, test error peaks near the interpolation threshold, and the peak grows with label noise.",
 			"blocks": [
@@ -334,7 +334,7 @@
 		{
 			"id": "epoch-wise",
 			"title": "Epoch-wise double descent",
-			"ref": "§4",
+			"ref": "§6",
 			"depth": 1,
 			"simple": "For a fixed large model, test error can fall, rise and fall again as training time grows, because training time raises effective complexity.",
 			"blocks": [
@@ -356,7 +356,7 @@
 		{
 			"id": "sample-wise",
 			"title": "Sample-wise non-monotonicity",
-			"ref": "§5",
+			"ref": "§7",
 			"depth": 1,
 			"simple": "Adding more samples shrinks the area under the test error curve, but also shifts the peak to larger models.",
 			"blocks": [
@@ -374,7 +374,7 @@
 				},
 				{
 					"type": "p",
-					"text": "This explains why, in some regimes, adding data makes test performance worse. The authors say that in these regimes increasing the number of samples can hurt test performance, even by a factor of four."
+					"text": "This explains why, in some regimes, adding data makes test performance worse. The authors say that in these regimes increasing the number of samples can hurt test performance, even by a factor of 4.5."
 				},
 				{
 					"type": "callout",
@@ -386,7 +386,7 @@
 		{
 			"id": "discussion",
 			"title": "Discussion and conclusion",
-			"ref": "§6",
+			"ref": "§8",
 			"depth": 1,
 			"simple": "The generalized hypothesis fits all three types of double descent, and the paper invites more theory on effective complexity.",
 			"blocks": [

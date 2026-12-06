@@ -4,7 +4,7 @@
 	"summary": "CLIP learns images and text in one shared space by predicting which caption goes with which picture, which lets a classifier be built from class names without any labelled training for the target task.",
 	"problem": "Image classifiers learn a fixed list of labels, so adding a new concept needs new labelled data. Crowd-labelled sets are small, and new labels are costly.",
 	"idea": "Train an image encoder and a text encoder on 400 million web image-text pairs with a contrastive loss, so each correct pair scores higher than the wrong pairs in its batch. At test time, write one text per class name and pick the closest.",
-	"result": "The zero-shot ResNet-50 reaches 76.2 percent on ImageNet, matching the 76.1 percent of the original supervised ResNet-50, and zero-shot CLIP matches a 4-shot linear classifier on the same features.",
+	"result": "The best zero-shot CLIP model reaches 76.2 percent on ImageNet, matching the original supervised ResNet-50, and zero-shot CLIP matches a 4-shot linear classifier on the same features.",
 	"prerequisites": [
 		{
 			"id": "contrastive",
@@ -446,7 +446,7 @@
 				},
 				{
 					"type": "p",
-					"text": "On {{imagenet|ImageNet}} the zero-shot ResNet-50 reaches 76.2 percent. The paper states that this matches the performance of the original ResNet-50, which reaches 76.1 percent when trained with supervision on ImageNet."
+					"text": "On {{imagenet|ImageNet}} the best zero-shot CLIP model reaches 76.2 percent, up from the 11.5 percent of Visual N-Grams. The paper states that this matches the performance of the original ResNet-50, which was trained with supervision on the 1.28 million labelled ImageNet images."
 				},
 				{
 					"type": "p",
@@ -454,7 +454,7 @@
 				},
 				{
 					"type": "p",
-					"text": "Across a suite of 27 datasets, the paper reports that CLIP outperforms the best existing model on the average, with an average gain of 2.6 points over the best ImageNet model in its comparison."
+					"text": "Across a suite of 27 datasets, the paper reports that zero-shot CLIP beats a fully supervised linear classifier on ResNet-50 features on 16 of the 27 datasets, so it is competitive with that baseline on average."
 				},
 				{
 					"type": "callout",
@@ -808,7 +808,7 @@
 			"blocks": [
 				{
 					"type": "p",
-					"text": "The paper's headline result is zero-shot accuracy on ImageNet, which it reports as 76.2 percent for its best model. The paper also reports that the same zero-shot model matches an original supervised ResNet-50 at about 76.1 percent, which is a useful reference point for readers."
+					"text": "The paper's headline result is zero-shot accuracy on ImageNet, which it reports as 76.2 percent for its best model. The paper also reports that this zero-shot model matches the original supervised ResNet-50, which is a useful reference point for readers."
 				},
 				{
 					"type": "p",
@@ -822,9 +822,9 @@
 					"type": "example",
 					"title": "Comparing the two ImageNet numbers (ours)",
 					"steps": [
-						"The zero-shot model scores 76.2 percent, and the supervised ResNet-50 reference scores 76.1 percent.",
-						"The difference is 76.2 minus 76.1, which is 0.1 points.",
-						"A gap of 0.1 points is too small to call a clear win, so the paper's point is that the two are about equal."
+						"The best zero-shot CLIP model scores 76.2 percent on ImageNet, and the paper says this matches the original supervised ResNet-50.",
+						"The paper does not print an exact gap between the two, so we do not quote one.",
+						"The paper's point is that the two are about equal, not that one clearly wins."
 					]
 				},
 				{

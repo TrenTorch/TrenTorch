@@ -203,7 +203,7 @@
 	},
 	"equations": {
 		"erm": {
-			"number": 1,
+			"number": 2,
 			"caption": "Empirical risk minimization for linear models",
 			"tex": "\\min_{\\htmlClass{s-wv}{w} \\in \\mathbb{R}^{\\htmlClass{s-dd}{d}}} \\frac{1}{\\htmlClass{s-nn}{n}} \\sum_{i=1}^{\\htmlClass{s-nn}{n}} \\htmlClass{s-ll}{\\mathrm{loss}}\\left(\\htmlClass{s-wv}{w}^{\\top} \\htmlClass{s-xv}{x_i}, \\htmlClass{s-yv}{y_i}\\right)",
 			"plain": "Find the weights that make the average loss on the training points as small as possible.",
@@ -360,7 +360,7 @@
 		{
 			"id": "imagenet",
 			"title": "ImageNet results",
-			"ref": "§3.1",
+			"ref": "Appendix B",
 			"depth": 2,
 			"simple": "On ImageNet with true labels, removing all regularization drops test accuracy but keeps the training accuracy near 100 percent.",
 			"blocks": [
@@ -464,7 +464,7 @@
 				},
 				{
 					"type": "p",
-					"text": "Take n distinct data points with d dimensional feature vectors. With a nonnegative loss that is zero for a correct prediction, the empirical risk minimization problem is equation 1, which the paper calls equation 2."
+					"text": "Take n distinct data points with d dimensional feature vectors. With a nonnegative loss that is zero for a correct prediction, the empirical risk minimization problem is equation 2 in the paper."
 				},
 				{
 					"type": "eq",
@@ -552,7 +552,7 @@
 		{
 			"id": "corrupt",
 			"title": "Partially corrupted labels and random pixels",
-			"ref": "§2",
+			"ref": "§2.1",
 			"depth": 2,
 			"simple": "The paper tests {{corrupt|label corruption}} from 0 to 1 and replaces images with {{pixelsrand|random pixels}}, and networks fit both perfectly.",
 			"blocks": [
@@ -594,7 +594,7 @@
 		{
 			"id": "theory-rule-out",
 			"title": "Why the classic measures cannot explain it",
-			"ref": "§4",
+			"ref": "§2.2",
 			"depth": 2,
 			"simple": "The paper argues that {{vc|VC dimension}}, {{rad|Rademacher complexity}} and {{stability|uniform stability}} cannot explain the results, since they do not change with random labels.",
 			"blocks": [
@@ -616,7 +616,7 @@
 		{
 			"id": "imagenet-random",
 			"title": "Random labels on ImageNet",
-			"ref": "§3.1",
+			"ref": "§2.1",
 			"depth": 2,
 			"simple": "On {{imagenet|ImageNet}} with random labels, Inception reaches 95.20 percent top-1 training accuracy, and the paper says it did not tune hyperparameters for this.",
 			"blocks": [

@@ -357,7 +357,7 @@
 		{
 			"id": "datasets",
 			"title": "The prompt datasets",
-			"ref": "§3.1",
+			"ref": "§3.2",
 			"depth": 2,
 			"simple": "Where the prompts came from, and how the three training datasets were built from them.",
 			"blocks": [
@@ -402,7 +402,7 @@
 		{
 			"id": "tasks",
 			"title": "The task mix on the API",
-			"ref": "§3.2",
+			"ref": "§3.3",
 			"depth": 2,
 			"simple": "What the customer prompts asked for, by use case.",
 			"blocks": [
@@ -424,7 +424,7 @@
 		{
 			"id": "labelers",
 			"title": "Labelers and agreement",
-			"ref": "§3.3",
+			"ref": "§3.4",
 			"depth": 2,
 			"simple": "How the contractors were chosen, how well they agreed, and how the {{held_out|held-out}} group was tested.",
 			"blocks": [
@@ -450,7 +450,7 @@
 		{
 			"id": "sft",
 			"title": "Step one: supervised fine-tuning",
-			"ref": "§3.4",
+			"ref": "§3.5",
 			"depth": 2,
 			"simple": "The first stage, with the training settings and the choice of epochs.",
 			"blocks": [
@@ -509,7 +509,7 @@
 		{
 			"id": "rl",
 			"title": "Step three: reinforcement learning with PPO",
-			"ref": "§3.6",
+			"ref": "§3.5",
 			"depth": 2,
 			"simple": "The {{bandit|bandit}} set-up, the KL penalty, and the pretraining term that the paper adds to fix regressions.",
 			"blocks": [
@@ -543,7 +543,7 @@
 		{
 			"id": "baselines",
 			"title": "Baselines and the few-shot prefix",
-			"ref": "§3.7",
+			"ref": "§3.5",
 			"depth": 2,
 			"simple": "What InstructGPT is compared against, including GPT-3 with a prompt prefix and models trained on FLAN and T0.",
 			"blocks": [
@@ -560,7 +560,7 @@
 		{
 			"id": "evaluation",
 			"title": "How the models are evaluated",
-			"ref": "§4",
+			"ref": "§3.6",
 			"depth": 1,
 			"simple": "Human preference on held-out prompts is the main metric, backed by automatic and public benchmark checks.",
 			"blocks": [
@@ -625,7 +625,7 @@
 		{
 			"id": "results-toxicity",
 			"title": "Results: toxicity and bias",
-			"ref": "§4.3",
+			"ref": "§4.2",
 			"depth": 2,
 			"simple": "A small gain on toxicity when the model is asked to be respectful, and no gain on bias.",
 			"blocks": [
@@ -646,7 +646,7 @@
 		{
 			"id": "results-nlp",
 			"title": "Results: public NLP datasets and the alignment tax",
-			"ref": "§4.4",
+			"ref": "§4.2",
 			"depth": 2,
 			"simple": "The regressions on SQuAD, DROP, HellaSwag and translation, and how the pretraining mix reduces them.",
 			"blocks": [
@@ -672,7 +672,7 @@
 		{
 			"id": "generalisation",
 			"title": "Generalisation to held-out labelers",
-			"ref": "§4.5",
+			"ref": "§4.1",
 			"depth": 2,
 			"simple": "A preliminary test on labelers who did not produce any training data.",
 			"blocks": [
@@ -698,7 +698,7 @@
 		{
 			"id": "results-flan",
 			"title": "Comparison with FLAN and T0",
-			"ref": "§4.6",
+			"ref": "§4.1",
 			"depth": 2,
 			"simple": "Why InstructGPT beats models fine-tuned on public NLP task collections.",
 			"blocks": [
@@ -715,7 +715,7 @@
 		{
 			"id": "init",
 			"title": "Starting point for the RLHF models",
-			"ref": "§3.8",
+			"ref": "Appendix C.3",
 			"depth": 2,
 			"simple": "Before reinforcement learning, the paper starts from GPT-3 and runs supervised fine-tuning with a small share of pretraining data.",
 			"blocks": [
@@ -741,7 +741,7 @@
 		{
 			"id": "rl-details",
 			"title": "Settings for the PPO runs",
-			"ref": "§3.9",
+			"ref": "Appendix C.4",
 			"depth": 2,
 			"simple": "The learning rates, batch structure and value function choices for the PPO models in the paper.",
 			"blocks": [
@@ -788,7 +788,7 @@
 		{
 			"id": "limitations",
 			"title": "Limitations the paper admits",
-			"ref": "§5.1",
+			"ref": "§5.3",
 			"depth": 2,
 			"simple": "The paper's own list of what the models still get wrong.",
 			"blocks": [

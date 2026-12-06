@@ -281,8 +281,8 @@
 		},
 		{
 			"id": "background",
-			"title": "2. Reinforcement learning background",
-			"ref": "§2",
+			"title": "3. Reinforcement learning background",
+			"ref": "§3",
 			"depth": 1,
 			"simple": "The background defines the return, the action and state values, and one-step and n-step Q-learning and policy gradient with a baseline.",
 			"blocks": [
@@ -323,8 +323,8 @@
 		},
 		{
 			"id": "framework",
-			"title": "3. Asynchronous framework",
-			"ref": "§3",
+			"title": "4. Asynchronous framework",
+			"ref": "§4",
 			"depth": 1,
 			"simple": "The framework runs many actor-learners on CPU threads, each computing gradients on its own environment copy and applying them to shared parameters.",
 			"blocks": [
@@ -368,8 +368,8 @@
 		},
 		{
 			"id": "optimisation",
-			"title": "3.1 Optimisation",
-			"ref": "§3.1",
+			"title": "Optimisation",
+			"ref": "§4 and supplement",
 			"depth": 2,
 			"simple": "The paper compares momentum SGD and two RMSProp variants, and finds that RMSProp with statistics shared across threads is the most robust.",
 			"blocks": [
@@ -398,8 +398,8 @@
 		},
 		{
 			"id": "variants",
-			"title": "3.2 Optimiser variants",
-			"ref": "§3.2",
+			"title": "Optimiser variants",
+			"ref": "§4 and supplement",
 			"depth": 2,
 			"simple": "Three asynchronous optimisers were compared without locks, and shared RMSProp statistics were the most robust to learning rate and random seed.",
 			"blocks": [
@@ -428,8 +428,8 @@
 		},
 		{
 			"id": "nstep",
-			"title": "3.3 Asynchronous n-step Q-learning",
-			"ref": "§3.3",
+			"title": "Asynchronous n-step Q-learning",
+			"ref": "Supplement",
 			"depth": 2,
 			"simple": "The paper also applies the asynchronous framework to n-step Q-learning, with an epsilon-greedy policy and a target network copied every fixed number of steps.",
 			"blocks": [
@@ -454,8 +454,8 @@
 		},
 		{
 			"id": "atari",
-			"title": "4. Atari experiments",
-			"ref": "§4",
+			"title": "5.1 Atari experiments",
+			"ref": "§5.1",
 			"depth": 1,
 			"simple": "On 57 Atari games A3C reaches a mean {{hns|human-normalised score}} of 623 percent with an LSTM after four days on 16 CPU cores, beating the GPU-trained baselines in the table.",
 			"blocks": [
@@ -505,8 +505,8 @@
 		},
 		{
 			"id": "scaling",
-			"title": "4.1 Scalability and robustness",
-			"ref": "§4.1",
+			"title": "5.5 and 5.6 Scalability and robustness",
+			"ref": "§5.5 and §5.6",
 			"depth": 2,
 			"simple": "Speedup with threads is near-linear for A3C, and one-step methods show superlinear speedups, while all methods tolerate a wide range of learning rates.",
 			"blocks": [
@@ -546,8 +546,8 @@
 		},
 		{
 			"id": "mujoco",
-			"title": "4.2 Continuous control with MuJoCo",
-			"ref": "§4.2",
+			"title": "5.3 Continuous control with MuJoCo",
+			"ref": "§5.3",
 			"depth": 2,
 			"simple": "A3C learns continuous control tasks from physical state with a Gaussian policy whose mean and variance come from the network.",
 			"blocks": [
@@ -567,8 +567,8 @@
 		},
 		{
 			"id": "labyrinth",
-			"title": "4.3 Labyrinth and TORCS",
-			"ref": "§4.3",
+			"title": "5.2 and 5.4 TORCS and Labyrinth",
+			"ref": "§5.2 and §5.4",
 			"depth": 2,
 			"simple": "A3C learns to find rewards in random 3D mazes from visual input and reaches 75 to 90 percent of human scores on a car racing game.",
 			"blocks": [
@@ -589,8 +589,8 @@
 		},
 		{
 			"id": "hyper",
-			"title": "4.4 Hyperparameters and the 57-game protocol",
-			"ref": "§4.4",
+			"title": "Hyperparameters and the 57-game protocol",
+			"ref": "§5.1 and supplement",
 			"depth": 2,
 			"simple": "Learning rate and gradient clipping were tuned on six Atari games and then fixed for all 57, with a feedforward and a recurrent agent.",
 			"blocks": [
@@ -615,8 +615,8 @@
 		},
 		{
 			"id": "discussion",
-			"title": "5. Conclusion",
-			"ref": "§5",
+			"title": "6. Conclusion",
+			"ref": "§6",
 			"depth": 1,
 			"simple": "The paper concludes that asynchronous actor-learners make several standard methods stable, with A3C the strongest of the four.",
 			"blocks": [

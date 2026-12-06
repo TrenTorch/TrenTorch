@@ -759,12 +759,12 @@
 				},
 				{
 					"type": "p",
-					"text": "The paper reports the breakdown on validation data, to avoid tuning to the test statistics. The headline 6.67 percent number is the test-server result for the final submission."
+					"text": "The paper reports the breakdown on validation data, to avoid tuning to the test statistics. The final submission's 6.67 percent top-5 error is reported on both the validation and the test data."
 				},
 				{
 					"type": "callout",
 					"kind": "tip",
-					"text": "When you compare with the paper, keep validation and test numbers apart. The breakdown table is validation data, and the 6.67 headline is the test result."
+					"text": "When you compare with the paper, keep validation and test numbers apart. The breakdown table is validation data, and the paper states that the final 6.67 percent holds on both validation and test data."
 				}
 			]
 		},

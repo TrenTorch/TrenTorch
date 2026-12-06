@@ -305,7 +305,7 @@
 		{
 			"id": "halting",
 			"title": "Halting unit and the halting distribution",
-			"ref": "§3.1",
+			"ref": "§2",
 			"depth": 2,
 			"simple": "A sigmoid halting unit gives a probability of stopping, and the probabilities form a distribution over the updates at each input step.",
 			"blocks": [
@@ -344,7 +344,7 @@
 		{
 			"id": "mean-field",
 			"title": "Mean-field state and output",
-			"ref": "§3.2",
+			"ref": "§2",
 			"depth": 2,
 			"simple": "The paper forms the state and the output as probability-weighted averages, which avoids the noise of sampling.",
 			"blocks": [
@@ -370,7 +370,7 @@
 		{
 			"id": "ponder-cost",
 			"title": "Limiting computation: the ponder cost",
-			"ref": "§3.3",
+			"ref": "§2.1",
 			"depth": 2,
 			"simple": "A ponder cost adds up the updates, and a time penalty trades it against the task loss.",
 			"blocks": [
@@ -399,7 +399,7 @@
 		{
 			"id": "gradients",
 			"title": "Error gradients",
-			"ref": "§3.4",
+			"ref": "§2.2",
 			"depth": 2,
 			"simple": "The ponder cost has jumps where the update count changes, so the paper treats the count as constant when taking gradients.",
 			"blocks": [
@@ -421,7 +421,7 @@
 		{
 			"id": "experiments",
 			"title": "Experiments: setup",
-			"ref": "§4",
+			"ref": "§3",
 			"depth": 1,
 			"simple": "Four synthetic tasks and one character prediction task, with an LSTM in almost all cases and a grid search over the time penalty.",
 			"blocks": [
@@ -447,7 +447,7 @@
 		{
 			"id": "parity-logic",
 			"title": "Parity and logic",
-			"ref": "§4.1",
+			"ref": "§3.1",
 			"depth": 2,
 			"simple": "On parity, ACT reduces error from about 40 percent to below 5 percent for suitable time penalties, and on logic it reaches near-zero error for tau at most 0.01.",
 			"blocks": [
@@ -469,7 +469,7 @@
 		{
 			"id": "addition-sort",
 			"title": "Addition and sorting",
-			"ref": "§4.2",
+			"ref": "§3.3 to §3.4",
 			"depth": 2,
 			"simple": "On addition, ACT solves the task at every penalty tried, and ponder grows roughly linearly with the number of digits. On sort, ACT helps less and costs much more computation.",
 			"blocks": [
@@ -491,7 +491,7 @@
 		{
 			"id": "wikipedia",
 			"title": "Wikipedia character prediction",
-			"ref": "§4.3",
+			"ref": "§3.5",
 			"depth": 2,
 			"simple": "On Wikipedia, ACT gives similar error with and without the penalty, but its learned pauses fall at word and clause boundaries.",
 			"blocks": [
@@ -517,7 +517,7 @@
 		{
 			"id": "limits",
 			"title": "Limits the paper names",
-			"ref": "§5",
+			"ref": "§4",
 			"depth": 1,
 			"simple": "The main limit is the sensitivity to the time penalty, and the paper names automatic adaptation of that trade-off as future work.",
 			"blocks": [
@@ -534,7 +534,7 @@
 		{
 			"id": "linearity",
 			"title": "Why the mean-field average is reasonable",
-			"ref": "§3.3",
+			"ref": "§2",
 			"depth": 2,
 			"simple": "The paper gives three reasons to believe the approximately linear assumption behind the mean-field state is not too damaging.",
 			"blocks": [
@@ -560,7 +560,7 @@
 		{
 			"id": "stochastic-alt",
 			"title": "Alternative: a stochastic halting distribution",
-			"ref": "§3.4",
+			"ref": "§2.1",
 			"depth": 2,
 			"simple": "The paper's footnote describes a different halting distribution for a stochastic version, in which each halting activation is the probability of stopping at that step.",
 			"blocks": [
@@ -582,7 +582,7 @@
 		{
 			"id": "logic-tables",
 			"title": "The logic task's gate tables",
-			"ref": "§4.1",
+			"ref": "§3.2",
 			"depth": 2,
 			"simple": "The logic task uses ten two-input truth tables, and four of them, AND, NAND, OR and XOR, are checked here against their definitions.",
 			"blocks": [
@@ -615,7 +615,7 @@
 		{
 			"id": "ponder-arith",
 			"title": "Ponder cost and the time penalty in numbers (ours)",
-			"ref": "§3.2",
+			"ref": "§2.1",
 			"depth": 2,
 			"simple": "A worked total loss shows how the time penalty trades the ponder cost against the task loss.",
 			"blocks": [
@@ -642,7 +642,7 @@
 		{
 			"id": "iterations",
 			"title": "What an iteration means in the paper's budgets",
-			"ref": "§4.4",
+			"ref": "§3",
 			"depth": 2,
 			"simple": "The paper counts iterations per thread, so the total number of weight updates is about 16 times the iteration count it reports.",
 			"blocks": [

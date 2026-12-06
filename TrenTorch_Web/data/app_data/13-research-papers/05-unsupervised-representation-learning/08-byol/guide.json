@@ -333,7 +333,7 @@
 		{
 			"id": "motivation",
 			"title": "Motivation: cross-view prediction and collapse",
-			"ref": "2",
+			"ref": "3",
 			"depth": 1,
 			"simple": "Predicting one view from another is a natural idea, but it can collapse, so BYOL uses a target network to avoid it.",
 			"blocks": [
@@ -416,7 +416,7 @@
 		{
 			"id": "symmetric",
 			"title": "Symmetrising the loss",
-			"ref": "3.2",
+			"ref": "3.1",
 			"depth": 2,
 			"simple": "Each view is fed to the online network once and to the target network once, and the two losses are added.",
 			"blocks": [
@@ -442,7 +442,7 @@
 		{
 			"id": "target-update",
 			"title": "The target update and the decay schedule",
-			"ref": "3.3",
+			"ref": "3.1",
 			"depth": 2,
 			"simple": "The target is a moving average of the online weights, and its decay rate rises towards one during training.",
 			"blocks": [
@@ -482,7 +482,7 @@
 		{
 			"id": "predictor",
 			"title": "Why the predictor and the moving target help",
-			"ref": "3.4",
+			"ref": "3.2",
 			"depth": 2,
 			"simple": "The paper argues that a predictor and a slowly moving target keep the predictor close to optimal, which pushes away collapsed solutions.",
 			"blocks": [
@@ -512,7 +512,7 @@
 		{
 			"id": "stopgrad",
 			"title": "Stop gradient on the target branch",
-			"ref": "3.5",
+			"ref": "3.2",
 			"depth": 2,
 			"simple": "The target branch is read without gradients, so the loss cannot pull the target towards the online network directly.",
 			"blocks": [
@@ -575,7 +575,7 @@
 		{
 			"id": "impl",
 			"title": "Implementation details",
-			"ref": "4",
+			"ref": "3.3",
 			"depth": 1,
 			"simple": "BYOL uses a ResNet-50 with an MLP projector, LARS, and a cosine schedule over 1000 epochs at batch size 4096.",
 			"blocks": [
@@ -610,7 +610,7 @@
 		{
 			"id": "linear",
 			"title": "Linear evaluation on ImageNet",
-			"ref": "5",
+			"ref": "4",
 			"depth": 1,
 			"simple": "A linear classifier on frozen BYOL features reaches 74.3 percent top-1 with ResNet-50 and 79.6 percent with ResNet-200 (2x).",
 			"blocks": [
@@ -649,7 +649,7 @@
 					"type": "example",
 					"title": "Gains (ours)",
 					"steps": [
-						"The ResNet-50 gain over the previous best listed, MoCo v2 at 71.1, is 3.2 points.",
+						"The ResNet-50 gain over the previous best listed, InfoMin Aug. at 73.0, is 1.3 points.",
 						"BYOL with ResNet-200 (2x) at 79.6 is 5.3 points above BYOL with ResNet-50 at 74.3."
 					]
 				},
@@ -663,7 +663,7 @@
 		{
 			"id": "semisup",
 			"title": "Semi-supervised learning with few labels",
-			"ref": "6",
+			"ref": "4",
 			"depth": 1,
 			"simple": "Fine-tuning on 1 percent of ImageNet labels, BYOL reaches 78.4 percent top-5, above SimCLR at the same label fraction.",
 			"blocks": [
@@ -700,7 +700,7 @@
 		{
 			"id": "transfer",
 			"title": "Transfer learning and other tasks",
-			"ref": "7",
+			"ref": "4",
 			"depth": 1,
 			"simple": "BYOL is tested on 12 classification datasets and on segmentation, detection and depth tasks, with the paper's tables giving the numbers.",
 			"blocks": [
@@ -722,7 +722,7 @@
 		{
 			"id": "batch-robust",
 			"title": "Robustness to batch size and augmentations",
-			"ref": "8",
+			"ref": "5",
 			"depth": 1,
 			"simple": "BYOL stays stable across batch sizes from 256 to 4096, while SimCLR drops as the batch shrinks.",
 			"blocks": [
@@ -748,7 +748,7 @@
 		{
 			"id": "ablation-target",
 			"title": "Ablation: target network and decay",
-			"ref": "9",
+			"ref": "5",
 			"depth": 1,
 			"simple": "A moving-average target with decay 0.99 gives the best ablation accuracy, and a fixed random target does poorly.",
 			"blocks": [
@@ -786,7 +786,7 @@
 		{
 			"id": "ablation-predictor",
 			"title": "Ablation: predictor and target together",
-			"ref": "10",
+			"ref": "5",
 			"depth": 1,
 			"simple": "Removing the predictor or the target lowers accuracy, and removing both collapses training.",
 			"blocks": [
@@ -823,7 +823,7 @@
 		{
 			"id": "conclusion",
 			"title": "Conclusion",
-			"ref": "11",
+			"ref": "6",
 			"depth": 1,
 			"simple": "BYOL shows that negative pairs are not needed for strong self-supervised image representations.",
 			"blocks": [

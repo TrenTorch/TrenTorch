@@ -715,7 +715,7 @@
 				},
 				{
 					"type": "p",
-					"text": "The paper's best single-network validation result is 24.8 top-1 and 7.5 top-5 error. On the test set, the paper reports 7.3 percent top-5 error for configuration E."
+					"text": "The best single-network validation result with multi-scale dense testing is 24.8 top-1 and 7.5 top-5 error, reached by both D and E."
 				},
 				{
 					"type": "callout",
@@ -804,7 +804,7 @@
 				},
 				{
 					"type": "p",
-					"text": "The paper says its very deep networks clearly beat the previous generation of winners. It reports that its result is competitive with GoogLeNet, which reached 6.7 percent with 7 models, and that it beats the 2013 winner Clarifai, which reached 11.2 percent with multiple models."
+					"text": "The paper says its very deep networks clearly beat the previous generation of winners. It reports that its result is competitive with GoogLeNet, which reached 6.7 percent with 7 models, and that it beats the 2013 winner Clarifai, which reached 11.2 percent with outside training data and 11.7 percent without it."
 				},
 				{
 					"type": "p",

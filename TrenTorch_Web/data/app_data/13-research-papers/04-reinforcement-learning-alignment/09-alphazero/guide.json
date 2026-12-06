@@ -250,8 +250,8 @@
 		},
 		{
 			"id": "intro",
-			"title": "1. Introduction",
-			"ref": "§1",
+			"title": "Introduction",
+			"ref": "Main text",
 			"depth": 1,
 			"simple": "The paper asks whether a general self-play method, with no handcrafted chess knowledge, can match decades of engine development in chess and shogi.",
 			"blocks": [
@@ -280,8 +280,8 @@
 		},
 		{
 			"id": "background",
-			"title": "2. Background to the search",
-			"ref": "§2",
+			"title": "Background to the search",
+			"ref": "Main text",
 			"depth": 1,
 			"simple": "The background contrasts alpha-beta search with the general Monte Carlo search, and explains the role of the network in guiding each simulation.",
 			"blocks": [
@@ -302,8 +302,8 @@
 		},
 		{
 			"id": "classic",
-			"title": "2.1 What a classic engine does",
-			"ref": "§2.1",
+			"title": "What a classic engine does",
+			"ref": "Methods: Anatomy of a Computer Chess Program",
 			"depth": 2,
 			"simple": "A classic engine such as Stockfish scores positions with handcrafted features, then searches with alpha-beta pruning, quiescence and many heuristics.",
 			"blocks": [
@@ -328,8 +328,8 @@
 		},
 		{
 			"id": "method",
-			"title": "3. Self-play training",
-			"ref": "§3",
+			"title": "Self-play training",
+			"ref": "Main text",
 			"depth": 1,
 			"simple": "A single network is trained on positions from its own games, with the search's move distribution as the policy target and the final result as the value target.",
 			"blocks": [
@@ -370,8 +370,8 @@
 		},
 		{
 			"id": "search",
-			"title": "3.1 Search and noise",
-			"ref": "§3.1",
+			"title": "Search and noise",
+			"ref": "Main text and Methods: Configuration",
 			"depth": 2,
 			"simple": "Each move uses 800 simulations, moves are picked in proportion to visit counts, and Dirichlet noise at the root is scaled to the number of legal moves.",
 			"blocks": [
@@ -412,8 +412,8 @@
 		},
 		{
 			"id": "rep",
-			"title": "3.2 Board and move representation",
-			"ref": "§3.2",
+			"title": "Board and move representation",
+			"ref": "Methods: Representation",
 			"depth": 2,
 			"simple": "The network reads the board as stacks of binary {{planes|feature planes}}, and its output is a fixed grid of move types with illegal moves masked out.",
 			"blocks": [
@@ -449,8 +449,8 @@
 		},
 		{
 			"id": "settings",
-			"title": "3.3 Training settings",
-			"ref": "§3.3",
+			"title": "Training settings",
+			"ref": "Methods: Configuration",
 			"depth": 2,
 			"simple": "Each search used 800 simulations, the learning rate was dropped three times, and the training budget differed by game.",
 			"blocks": [
@@ -491,8 +491,8 @@
 		},
 		{
 			"id": "domain",
-			"title": "3.4 Domain knowledge",
-			"ref": "§3.4",
+			"title": "Domain knowledge",
+			"ref": "Methods: Domain Knowledge",
 			"depth": 2,
 			"simple": "AlphaZero is given only the rules and a few structural choices, not handcrafted evaluation or opening knowledge.",
 			"blocks": [
@@ -519,8 +519,8 @@
 		},
 		{
 			"id": "training",
-			"title": "4. Training curves",
-			"ref": "§4",
+			"title": "Training curves",
+			"ref": "Main text",
 			"depth": 1,
 			"simple": "Elo curves show AlphaZero passing Stockfish in chess after about four hours, Elmo in shogi after under two hours, and AlphaGo Lee in Go after eight hours.",
 			"blocks": [
@@ -541,8 +541,8 @@
 		},
 		{
 			"id": "results",
-			"title": "5. Tournament results",
-			"ref": "§5",
+			"title": "Tournament results",
+			"ref": "Main text",
 			"depth": 1,
 			"simple": "In 100-game matches at one minute per move, AlphaZero beats Stockfish, Elmo and the three-day AlphaGo Zero.",
 			"blocks": [
@@ -586,8 +586,8 @@
 		},
 		{
 			"id": "scaling",
-			"title": "5.1 Search speed and scaling",
-			"ref": "§5.1",
+			"title": "Search speed and scaling",
+			"ref": "Main text",
 			"depth": 2,
 			"simple": "AlphaZero searches far fewer positions per second than the alpha-beta engines, and the paper plots how its Elo scales with thinking time.",
 			"blocks": [
@@ -608,8 +608,8 @@
 		},
 		{
 			"id": "evalsetup",
-			"title": "5.2 Evaluation setup",
-			"ref": "§5.2",
+			"title": "Evaluation setup",
+			"ref": "Methods: Evaluation",
 			"depth": 2,
 			"simple": "Chess and shogi were compared against fixed-strength engines under tournament conditions, and Elo ratings were estimated with BayesElo.",
 			"blocks": [
@@ -634,8 +634,8 @@
 		},
 		{
 			"id": "speed",
-			"title": "5.3 Evaluation speed",
-			"ref": "§5.3",
+			"title": "Evaluation speed",
+			"ref": "Main text and Methods: Evaluation",
 			"depth": 2,
 			"simple": "AlphaZero evaluates far fewer positions per second than Stockfish or Elmo, so its strength comes from better choices rather than raw speed.",
 			"blocks": [
@@ -660,8 +660,8 @@
 		},
 		{
 			"id": "openings",
-			"title": "6. Chess knowledge",
-			"ref": "§6",
+			"title": "Chess knowledge",
+			"ref": "Main text",
 			"depth": 1,
 			"simple": "The paper analyses the most common human openings and shows AlphaZero's moves in chess, and notes that it rediscovered and changed many lines.",
 			"blocks": [
@@ -682,8 +682,8 @@
 		},
 		{
 			"id": "discussion",
-			"title": "7. Discussion",
-			"ref": "§7",
+			"title": "Discussion",
+			"ref": "Main text",
 			"depth": 1,
 			"simple": "AlphaZero shows that a general self-play method with no handcrafted knowledge can reach or pass the strongest programs in chess, shogi and Go.",
 			"blocks": [

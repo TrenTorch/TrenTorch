@@ -4,7 +4,7 @@
 	"summary": "Pointer Networks use attention to point at positions in the input, so the output vocabulary can change size with every input, and they learn approximate solutions to geometry and routing problems from examples alone.",
 	"problem": "Standard sequence-to-sequence models need a fixed output vocabulary, which fails when the answer is a list of positions whose count depends on the input length.",
 	"idea": "Reuse the attention weights of the decoder as a pointer: the softmax over the input positions is the output distribution, so each output token is an index into the input.",
-	"result": "On planar convex hulls with 5 to 50 points, one Ptr-Net trained on lengths 5 to 50 reaches 72.6 percent accuracy at n = 50, where the LSTM with attention reaches 38.9 percent.",
+	"result": "On planar convex hulls at n = 50, a Ptr-Net trained on 50-point inputs reaches 72.6 percent accuracy (69.6 percent for one model trained on lengths 5 to 50), where the LSTM with attention reaches 38.9 percent.",
 	"prerequisites": [
 		{
 			"id": "softmax",

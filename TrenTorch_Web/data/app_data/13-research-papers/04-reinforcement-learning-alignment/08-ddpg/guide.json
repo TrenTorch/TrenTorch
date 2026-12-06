@@ -242,7 +242,7 @@
 		},
 		"target": {
 			"number": 4,
-			"caption": "Critic target with target networks",
+			"caption": "Critic target",
 			"tex": "\\htmlClass{s-y}{y_t} = r(s_t, a_t) + \\htmlClass{s-gamma}{\\gamma}\\, Q\\big(s_{t+1}, \\htmlClass{s-mu}{\\mu}(s_{t+1}) \\mid \\htmlClass{s-thetaQ}{\\theta^{Q}}\\big)",
 			"plain": "The target uses the next state's action from the policy and the critic's value at that action.",
 			"symbols": ["y", "gamma", "mu", "thetaQ"],
@@ -430,8 +430,8 @@
 		},
 		{
 			"id": "replay",
-			"title": "3.1 Replay buffer and minibatches",
-			"ref": "§3.1",
+			"title": "Replay buffer and minibatches",
+			"ref": "§3",
 			"depth": 2,
 			"simple": "The replay buffer stores transitions from exploration, and each update samples a minibatch uniformly from it.",
 			"blocks": [
@@ -460,8 +460,8 @@
 		},
 		{
 			"id": "bn",
-			"title": "3.2 Batch normalisation",
-			"ref": "§3.2",
+			"title": "Batch normalisation",
+			"ref": "§3",
 			"depth": 2,
 			"simple": "Batch normalisation lets one set of settings work across tasks whose inputs have very different units and ranges.",
 			"blocks": [
@@ -499,8 +499,8 @@
 		},
 		{
 			"id": "env",
-			"title": "4.1 Environments and inputs",
-			"ref": "§4.1",
+			"title": "Environments and inputs",
+			"ref": "§4",
 			"depth": 2,
 			"simple": "The tasks run in a {{mujoco|MuJoCo}} simulator, with reward functions that give feedback at every step, and pixel inputs use action repeats.",
 			"blocks": [
@@ -528,8 +528,8 @@
 		},
 		{
 			"id": "table",
-			"title": "4.2 Results table",
-			"ref": "§4.2",
+			"title": "Results table",
+			"ref": "§4",
 			"depth": 2,
 			"simple": "The results table gives the average and best of 5 runs for three input settings, with scores normalised except for Torcs.",
 			"blocks": [
@@ -578,8 +578,8 @@
 		},
 		{
 			"id": "values",
-			"title": "4.3 Learned value estimates",
-			"ref": "§4.3",
+			"title": "Learned value estimates",
+			"ref": "§4",
 			"depth": 2,
 			"simple": "In simple tasks the critic's estimates match observed returns, while in harder tasks they are less accurate but the policies still work.",
 			"blocks": [
@@ -589,7 +589,7 @@
 				},
 				{
 					"type": "p",
-					"text": "In simple tasks the estimated returns are accurate and show no systematic bias. For harder tasks the estimates are worse, but DDPG can still learn good policies. The paper says the estimates are noisy but do not appear to be systematically biased."
+					"text": "In simple tasks the estimated returns are accurate and show no systematic bias. For harder tasks the estimates are worse, but DDPG can still learn good policies."
 				},
 				{
 					"type": "callout",
@@ -600,8 +600,8 @@
 		},
 		{
 			"id": "hyper",
-			"title": "4.4 Hyperparameters and networks",
-			"ref": "§4.4",
+			"title": "Hyperparameters and networks",
+			"ref": "Appendix: Experiment details",
 			"depth": 2,
 			"simple": "The supplementary settings use Adam, a discount of 0.99, a soft-update rate of 0.001, and two network sizes for low-dimensional and pixel inputs.",
 			"blocks": [
@@ -634,8 +634,8 @@
 		},
 		{
 			"id": "planner",
-			"title": "4.5 The iLQG planner",
-			"ref": "§4.5",
+			"title": "The iLQG planner",
+			"ref": "Appendix: Planning algorithm",
 			"depth": 2,
 			"simple": "The planner is a model-predictive controller that re-optimises trajectories at each step, and it has access to the true dynamics.",
 			"blocks": [
@@ -656,8 +656,8 @@
 		},
 		{
 			"id": "torcs",
-			"title": "4.6 Torcs",
-			"ref": "§4.6",
+			"title": "Torcs",
+			"ref": "§4 and Appendix: Environment details",
 			"depth": 2,
 			"simple": "Torcs, a racing simulator, uses the same architecture and hyperparameters, with a different noise process, and some replicas learn to complete a lap.",
 			"blocks": [
@@ -677,8 +677,8 @@
 		},
 		{
 			"id": "discussion",
-			"title": "5. Discussion",
-			"ref": "§5",
+			"title": "6. Conclusion",
+			"ref": "§6",
 			"depth": 1,
 			"simple": "DDPG is simple: an actor, a critic and the stabilisers from DQN, with few moving parts to scale to larger networks.",
 			"blocks": [
@@ -698,8 +698,8 @@
 		},
 		{
 			"id": "limits",
-			"title": "5.1 Limits",
-			"ref": "§5.1",
+			"title": "Limits",
+			"ref": "§6",
 			"depth": 2,
 			"simple": "Non-linear function approximation removes convergence guarantees, so the paper's results are empirical, and the planner comparison has unequal information.",
 			"blocks": [

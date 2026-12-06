@@ -451,7 +451,7 @@
 		{
 			"id": "error-analysis",
 			"title": "Error analysis on wrong answers",
-			"ref": "§3.3",
+			"ref": "§3.2",
 			"depth": 2,
 			"simple": "The authors sampled 50 wrong GSM8K answers and sorted them by the one change that would have made each chain correct.",
 			"blocks": [
@@ -483,7 +483,7 @@
 		{
 			"id": "error-examples",
 			"title": "Worked error examples",
-			"ref": "§3.3 (Examples)",
+			"ref": "Appendix (Examples)",
 			"depth": 2,
 			"simple": "The paper's three example failures show how each error class looks in a real chain.",
 			"blocks": [
@@ -588,21 +588,21 @@
 		},
 		{
 			"id": "discussion",
-			"title": "Discussion and ablations",
-			"ref": "§6",
+			"title": "Ablations",
+			"ref": "§3.3",
 			"depth": 1,
 			"simple": "The paper tests whether the gains come from the equation alone, from extra compute, or from the reasoning text itself.",
 			"blocks": [
 				{
 					"type": "p",
-					"text": "The discussion asks whether another kind of prompt could give the same gains. The authors test three variations on {{lamda|LaMDA}} 137B, which the appendix table shows."
+					"text": "The ablation study asks whether another kind of prompt could give the same gains. The authors test three variations on {{lamda|LaMDA}} 137B, which the appendix table shows."
 				}
 			]
 		},
 		{
 			"id": "ablation",
 			"title": "Ablation study",
-			"ref": "§6.1",
+			"ref": "§3.3 (Results)",
 			"depth": 2,
 			"simple": "Output only an equation, or add extra dots as compute, and the gains mostly disappear on GSM8K.",
 			"blocks": [
@@ -636,7 +636,7 @@
 		{
 			"id": "robustness",
 			"title": "Robustness and limits",
-			"ref": "§6.2",
+			"ref": "§3.4",
 			"depth": 2,
 			"simple": "Different annotators and exemplars still show the gains, but the paper admits its chains may be wrong.",
 			"blocks": [
@@ -662,13 +662,13 @@
 		{
 			"id": "limitations-cot",
 			"title": "Limitations the paper admits",
-			"ref": "§8 (Limitations)",
+			"ref": "§6 (Limitations)",
 			"depth": 2,
 			"simple": "The authors name three limits: chains may not reflect real reasoning, annotation costs, and chains may be wrong while the answer is right.",
 			"blocks": [
 				{
 					"type": "p",
-					"text": "The discussion lists the main limitations. First, the authors say that a {{cot|chain of thought}} copies the form of human reasoning, but this does not prove the network is reasoning, and they leave that question open."
+					"text": "The discussion section (§6) lists the main limitations. First, the authors say that a {{cot|chain of thought}} copies the form of human reasoning, but this does not prove the network is reasoning, and they leave that question open."
 				},
 				{
 					"type": "p",

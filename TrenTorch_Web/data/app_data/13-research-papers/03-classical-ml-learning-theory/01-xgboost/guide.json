@@ -933,7 +933,7 @@
 		{
 			"id": "setup",
 			"title": "Datasets and setup",
-			"ref": "§6.1",
+			"ref": "§6.2",
 			"depth": 2,
 			"simple": "The paper uses four datasets, from insurance claims to 1.7 billion click records.",
 			"blocks": [
@@ -974,7 +974,7 @@
 		{
 			"id": "single-machine",
 			"title": "Classification on one machine",
-			"ref": "§6.2",
+			"ref": "§6.3",
 			"depth": 2,
 			"simple": "On a 1-million-row Higgs subset, XGBoost matches scikit-learn's accuracy and trains about 40 times faster per tree.",
 			"blocks": [
@@ -1011,7 +1011,7 @@
 		{
 			"id": "ltr",
 			"title": "Learning to rank",
-			"ref": "§6.3",
+			"ref": "§6.4",
 			"depth": 2,
 			"simple": "On the Yahoo ranking task, XGBoost is faster per tree than pGBRT, and column subsampling gives slightly better ranking quality.",
 			"blocks": [
@@ -1043,7 +1043,7 @@
 		{
 			"id": "out-of-core-exp",
 			"title": "Out-of-core experiment",
-			"ref": "§6.4",
+			"ref": "§6.5",
 			"depth": 2,
 			"simple": "On one cloud machine with SSDs, compression and sharding let XGBoost train on all 1.7 billion Criteo rows.",
 			"blocks": [
@@ -1064,7 +1064,7 @@
 		{
 			"id": "distributed-exp",
 			"title": "Distributed experiment",
-			"ref": "§6.5",
+			"ref": "§6.6",
 			"depth": 2,
 			"simple": "On a cluster, XGBoost is faster than Spark MLlib and H2O, and scales linearly with the number of machines.",
 			"blocks": [

@@ -945,7 +945,7 @@
 				},
 				{
 					"type": "p",
-					"text": "At batch size 16K (16,384), even comprehensive tuning only pushed Adagrad, Adam, and AdamW to 55.38%, 66.04%, and 67.27%. Adding Goyal et al.'s (2017) learning-rate recipe—5-epoch warm-up plus 0.1 decays at epochs 30, 60, and 80 (denoted with '+')—raised them to 72.01%, 73.48%, and 73.07%, still well short of 76.3%."
+					"text": "At batch size 16K (16,384), even comprehensive tuning only pushed Adagrad, Adam, and AdamW to 55.38%, 66.04%, and 67.27%. Adding Goyal et al.'s (2017) learning-rate recipe—5-epoch warm-up plus 0.1 decays at epochs 30, 60, and 80 (denoted with '+')—raised them to 72.0%, 73.48%, and 73.07%, still well short of 76.3%."
 				},
 				{
 					"type": "table",

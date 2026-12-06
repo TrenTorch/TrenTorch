@@ -278,7 +278,7 @@
 		{
 			"id": "related",
 			"title": "2. Related work: oversampling and undersampling",
-			"ref": "2. Related Work",
+			"ref": "3. Previous Work",
 			"depth": 1,
 			"simple": "Earlier fixes copy rare examples or remove common ones, and each has a drawback.",
 			"blocks": [
@@ -441,7 +441,7 @@
 		{
 			"id": "conclusion",
 			"title": "8. Conclusion",
-			"ref": "6. Conclusion",
+			"ref": "7. Summary",
 			"depth": 1,
 			"simple": "The paper concludes that synthetic oversampling is a useful tool for imbalanced learning.",
 			"blocks": [

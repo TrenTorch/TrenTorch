@@ -853,7 +853,7 @@
 					"ordered": false,
 					"items": [
 						"Dataset size: the paper uses MNIST, the Toronto Face Database and CIFAR-10, which are small by modern standards.",
-						"Likelihood measure: the log likelihood is a {{parzen|Parzen window}} estimate of 10,000 samples, which the paper itself says is a weak measure in high dimensions.",
+						"Likelihood measure: the log likelihood is a {{parzen|Parzen window}} estimate fitted to generated samples, which the paper itself says has somewhat high variance and does not perform well in high dimensional spaces.",
 						"Architecture: the paper uses fully connected networks, with {{maxout|maxout}} activations in the {{discriminator|discriminator}}, so later convolutional models are not directly comparable.",
 						"Sample quality: the paper shows samples and nearest training images, and the visual check is the paper's main qualitative evidence."
 					]

@@ -400,7 +400,7 @@
 		{
 			"id": "gated-residual",
 			"title": "Gated units, residual and skip connections",
-			"ref": "§2.3",
+			"ref": "§2.3, §2.4",
 			"depth": 2,
 			"simple": "Each block uses a gated activation, a residual connection and a skip connection, which together let the network go deep.",
 			"blocks": [
@@ -426,7 +426,7 @@
 		{
 			"id": "conditioning",
 			"title": "Conditional WaveNets: global and local",
-			"ref": "§2.4",
+			"ref": "§2.5",
 			"depth": 2,
 			"simple": "A WaveNet can be conditioned on a fixed vector such as a speaker, or on a second time series such as linguistic features.",
 			"blocks": [
@@ -562,14 +562,14 @@
 				{
 					"type": "callout",
 					"kind": "warning",
-					"text": "This section is a short sketch in the paper. Check the TIMIT numbers in the paper's table before quoting them, because this guide does not reproduce them."
+					"text": "This section is a short sketch in the paper. The paper reports a single phone error rate, covered in the TIMIT section below."
 				}
 			]
 		},
 		{
 			"id": "limits",
 			"title": "Limits the paper names",
-			"ref": "§4",
+			"ref": "§2.1, §3",
 			"depth": 1,
 			"simple": "The paper points to the receptive field, the slow sequential generation and the lack of long-range structure as the main limits.",
 			"blocks": [
@@ -587,7 +587,7 @@
 		{
 			"id": "earlier-assumptions",
 			"title": "What WaveNet drops from earlier audio models",
-			"ref": "§2.5",
+			"ref": "Appendix A",
 			"depth": 2,
 			"simple": "Classical raw-audio models assume fixed windows, linear filters and Gaussian noise. WaveNet keeps none of these, and that is the paper's central design argument.",
 			"blocks": [
@@ -613,7 +613,7 @@
 		{
 			"id": "dilation-depth",
 			"title": "Dilation or depth: the same layers, very different reach (ours)",
-			"ref": "§2.6",
+			"ref": "§2.1",
 			"depth": 2,
 			"simple": "With the same number of layers, doubling the dilation reaches about a hundred times further back than keeping every dilation at one.",
 			"blocks": [
@@ -640,7 +640,7 @@
 		{
 			"id": "context-stacks",
 			"title": "Context stacks: a second, cheaper network for long range",
-			"ref": "§2.7",
+			"ref": "§2.6",
 			"depth": 2,
 			"simple": "A context stack runs over a long, coarse part of the audio and conditions a smaller WaveNet that sees only the recent samples.",
 			"blocks": [
@@ -662,7 +662,7 @@
 		{
 			"id": "softmax-choice",
 			"title": "Why a softmax rather than a mixture",
-			"ref": "§2.8",
+			"ref": "§2.2",
 			"depth": 2,
 			"simple": "The paper prefers a categorical softmax over mixture density networks, because a categorical distribution makes no assumption about the shape of the distribution.",
 			"blocks": [
@@ -684,7 +684,7 @@
 		{
 			"id": "timit",
 			"title": "Speech recognition: the TIMIT result",
-			"ref": "§3.4a",
+			"ref": "§3.4",
 			"depth": 2,
 			"simple": "On TIMIT, the paper reports a phone error rate of 18.8 percent from a WaveNet trained directly on raw audio, which the authors describe as the best such result they know of.",
 			"blocks": [

@@ -318,7 +318,7 @@
 		{
 			"id": "background",
 			"title": "Background: greedy chain of thought",
-			"ref": "§2",
+			"ref": "§1",
 			"depth": 1,
 			"simple": "Chain-of-thought prompting, with greedy decoding, gives one reasoning path and one answer, and that path can be locally wrong.",
 			"blocks": [
@@ -335,7 +335,7 @@
 		{
 			"id": "method-overview",
 			"title": "Method overview",
-			"ref": "§3",
+			"ref": "§2",
 			"depth": 1,
 			"simple": "The method prompts with chain of thought, samples many outputs, and aggregates the final answers.",
 			"blocks": [
@@ -357,7 +357,7 @@
 		{
 			"id": "paths",
 			"title": "Sampling diverse reasoning paths",
-			"ref": "§3.1",
+			"ref": "§2",
 			"depth": 2,
 			"simple": "Each sample has a reasoning part and an answer part, and the answer is parsed from the end of the sample.",
 			"blocks": [
@@ -378,7 +378,7 @@
 		{
 			"id": "vote",
 			"title": "Aggregation by majority vote",
-			"ref": "§3.2",
+			"ref": "§2",
 			"depth": 2,
 			"simple": "The final answer is the one that appears most often among the sampled answers.",
 			"blocks": [
@@ -440,7 +440,7 @@
 		{
 			"id": "weighted",
 			"title": "Weighted aggregation",
-			"ref": "§3.3",
+			"ref": "§2",
 			"depth": 2,
 			"simple": "A weighted vote gives each sample a score based on its probability, and the paper finds that it does not beat a plain majority vote.",
 			"blocks": [
@@ -470,7 +470,7 @@
 		{
 			"id": "setup-models",
 			"title": "Language models used",
-			"ref": "§4.1",
+			"ref": "§3.1",
 			"depth": 2,
 			"simple": "Four language models of different sizes are tested, all few-shot and without training.",
 			"blocks": [
@@ -487,7 +487,7 @@
 		{
 			"id": "setup-tasks",
 			"title": "Tasks and prompts",
-			"ref": "§4.2",
+			"ref": "§3.1",
 			"depth": 2,
 			"simple": "Tasks cover arithmetic, commonsense and symbolic reasoning, with the same prompts as earlier work.",
 			"blocks": [
@@ -504,7 +504,7 @@
 		{
 			"id": "setup-sampling",
 			"title": "Sampling settings and protocol",
-			"ref": "§4.3",
+			"ref": "§3.1",
 			"depth": 2,
 			"simple": "Sampling uses temperature and top-k settings chosen per model, and each result averages ten runs of forty outputs.",
 			"blocks": [
@@ -526,7 +526,7 @@
 		{
 			"id": "arith-results",
 			"title": "Arithmetic results",
-			"ref": "§5.1",
+			"ref": "§3.2",
 			"depth": 2,
 			"simple": "Self-consistency improves every model on arithmetic, with the largest gains on the strongest models.",
 			"blocks": [
@@ -569,7 +569,7 @@
 		{
 			"id": "scale",
 			"title": "Gains and model scale",
-			"ref": "§5.2",
+			"ref": "§3.2",
 			"depth": 2,
 			"simple": "The gains are larger for LaMDA-137B than for UL2-20B, which the paper links to emerging arithmetic ability at larger scale.",
 			"blocks": [
@@ -591,7 +591,7 @@
 		{
 			"id": "commonsense",
 			"title": "Commonsense and symbolic results",
-			"ref": "§5.3",
+			"ref": "§3.2",
 			"depth": 2,
 			"simple": "Self-consistency also helps on commonsense tasks such as ARC-challenge and StrategyQA, though the gains are smaller.",
 			"blocks": [
@@ -613,7 +613,7 @@
 		{
 			"id": "symbolic",
 			"title": "Symbolic tasks",
-			"ref": "§5.3a",
+			"ref": "§3.2",
 			"depth": 2,
 			"simple": "On the symbolic tasks the gains are close to zero for UL2-20B, which the table shows directly.",
 			"blocks": [
@@ -663,7 +663,7 @@
 		{
 			"id": "nlp-hurt",
 			"title": "When chain of thought hurts",
-			"ref": "§5.4",
+			"ref": "§3.3",
 			"depth": 2,
 			"simple": "On some language tasks, chain of thought lowers accuracy below standard prompting, and self-consistency recovers and passes it.",
 			"blocks": [
@@ -696,7 +696,7 @@
 		{
 			"id": "sample-rank",
 			"title": "Comparison with other decoding methods",
-			"ref": "§5.5",
+			"ref": "§3.4",
 			"depth": 2,
 			"simple": "Self-consistency beats sample-and-rank, which samples the same number of outputs but ranks them by log probability.",
 			"blocks": [
@@ -718,7 +718,7 @@
 		{
 			"id": "robust",
 			"title": "Robustness to settings and prompts",
-			"ref": "§5.6",
+			"ref": "§3.5",
 			"depth": 2,
 			"simple": "The gains hold across sampling temperatures, top-k values and model scales, and they are not tied to one prompt set.",
 			"blocks": [
@@ -739,7 +739,7 @@
 		{
 			"id": "limits",
 			"title": "Limits and cost",
-			"ref": "§6",
+			"ref": "§5",
 			"depth": 1,
 			"simple": "The main cost is more computation, and the paper suggests that a few paths, such as five or ten, capture most of the gain.",
 			"blocks": [
@@ -765,7 +765,7 @@
 		{
 			"id": "answer-parsing",
 			"title": "Answer parsing",
-			"ref": "§3.4",
+			"ref": "§2 (footnote)",
 			"depth": 2,
 			"simple": "The answer is pulled from each output by a parser that depends on the task, so the parser is part of the method.",
 			"blocks": [

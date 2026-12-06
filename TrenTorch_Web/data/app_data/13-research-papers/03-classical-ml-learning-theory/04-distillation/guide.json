@@ -1036,7 +1036,7 @@
 					"steps": [
 						"Logits z equal to 2, 1 and 0 give soft targets of about 0.350, 0.333, 0.317 at T equal to 20.",
 						"The same logits at T equal to 1 give about 0.665, 0.245, 0.090.",
-						"With zero-mean logits and N equal to 3 at T equal to 20, the approximate gradient for the first class is 0.000417."
+						"With zero-mean logits and N equal to 3 at T equal to 20, the approximate gradient for a class is the logit difference times 1 over (3 times 400), about 0.000833."
 					]
 				},
 				{

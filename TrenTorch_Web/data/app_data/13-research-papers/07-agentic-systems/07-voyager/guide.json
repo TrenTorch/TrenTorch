@@ -320,7 +320,7 @@
 		{
 			"id": "related",
 			"title": "Related work",
-			"ref": "§2",
+			"ref": "§5",
 			"depth": 1,
 			"simple": "Related work covers embodied agents, language model agents, and continual learning with code.",
 			"blocks": [
@@ -337,7 +337,7 @@
 		{
 			"id": "curriculum",
 			"title": "Automatic curriculum",
-			"ref": "§3.1",
+			"ref": "§2.1",
 			"depth": 2,
 			"simple": "GPT-4 proposes the next task from a directive to discover many things, the agent's state, and its past successes and failures.",
 			"blocks": [
@@ -363,7 +363,7 @@
 		{
 			"id": "skill-library",
 			"title": "Skill library",
-			"ref": "§3.2",
+			"ref": "§2.2",
 			"depth": 2,
 			"simple": "Working programs are saved with an embedding of their description, and later tasks retrieve similar skills to compose new ones.",
 			"blocks": [
@@ -389,7 +389,7 @@
 		{
 			"id": "iterative",
 			"title": "Iterative prompting mechanism",
-			"ref": "§3.3",
+			"ref": "§2.3",
 			"depth": 2,
 			"simple": "Code is run, and three kinds of feedback are fed back for another round: environment feedback, execution errors and self-verification.",
 			"blocks": [
@@ -419,7 +419,7 @@
 		{
 			"id": "self-verify",
 			"title": "Self-verification in detail",
-			"ref": "§3.3a",
+			"ref": "§2.3 (Self-verification)",
 			"depth": 2,
 			"simple": "A second GPT-4 call acts as a critic, judging each attempt from the agent's state and the task, and it suggests a fix when the attempt fails.",
 			"blocks": [
@@ -445,7 +445,7 @@
 		{
 			"id": "baselines",
 			"title": "Baselines in detail",
-			"ref": "§4.1a",
+			"ref": "§3.2",
 			"depth": 2,
 			"simple": "Each baseline is an adaptation of a method built for text, given the same environment feedback and state as Voyager.",
 			"blocks": [
@@ -503,7 +503,7 @@
 		{
 			"id": "system",
 			"title": "System-level comparison",
-			"ref": "§3.4",
+			"ref": "§3.2 (System-level comparison)",
 			"depth": 2,
 			"simple": "Voyager is compared with ReAct, Reflexion and AutoGPT on what each includes: a curriculum, a skill library, feedback and self-checks.",
 			"blocks": [
@@ -524,7 +524,7 @@
 		{
 			"id": "setup",
 			"title": "Experimental setup",
-			"ref": "§4.1",
+			"ref": "§3.1",
 			"depth": 2,
 			"simple": "GPT-4 and GPT-3.5 are used through their APIs, with temperature zero except for the curriculum, which uses 0.1.",
 			"blocks": [
@@ -546,7 +546,7 @@
 		{
 			"id": "exploration",
 			"title": "Exploration results",
-			"ref": "§4.2",
+			"ref": "§3.3",
 			"depth": 2,
 			"simple": "Voyager finds 63 unique items in 160 prompting iterations, which the paper says is 3.3 times the best competitor.",
 			"blocks": [
@@ -571,7 +571,7 @@
 		{
 			"id": "tech-tree",
 			"title": "Tech tree mastery",
-			"ref": "§4.3",
+			"ref": "§3.3 (Tech tree)",
 			"depth": 2,
 			"simple": "Voyager unlocks the wooden, stone and iron levels 15.3, 8.5 and 6.4 times faster than AutoGPT, and it is the only method to reach diamond tools.",
 			"blocks": [
@@ -614,7 +614,7 @@
 		{
 			"id": "map",
 			"title": "Map coverage",
-			"ref": "§4.4",
+			"ref": "§3.3 (Map)",
 			"depth": 2,
 			"simple": "Voyager travels 2.3 times the distance of the baselines and crosses more terrain types.",
 			"blocks": [
@@ -627,7 +627,7 @@
 		{
 			"id": "zero-shot",
 			"title": "Zero-shot generalization",
-			"ref": "§4.5",
+			"ref": "§3.3 (Zero-shot)",
 			"depth": 2,
 			"simple": "In a new world with an empty inventory, Voyager solves four unseen tasks, while the baselines solve few of them within 50 iterations.",
 			"blocks": [
@@ -668,7 +668,7 @@
 		{
 			"id": "ablation",
 			"title": "Ablation studies",
-			"ref": "§5",
+			"ref": "§3.4",
 			"depth": 2,
 			"simple": "Six design choices are removed in turn, and self-verification and the curriculum matter most.",
 			"blocks": [
@@ -703,7 +703,7 @@
 		{
 			"id": "human-feedback",
 			"title": "Human feedback",
-			"ref": "§5.1",
+			"ref": "§3.5",
 			"depth": 2,
 			"simple": "Humans can act as critic or as curriculum, which helps Voyager build 3D structures it cannot see.",
 			"blocks": [
@@ -720,7 +720,7 @@
 		{
 			"id": "limitations",
 			"title": "Limitations",
-			"ref": "§6",
+			"ref": "§4",
 			"depth": 1,
 			"simple": "The limits are cost, inaccuracies, and hallucinated items and functions.",
 			"blocks": [
@@ -746,7 +746,7 @@
 		{
 			"id": "conclusion",
 			"title": "Conclusion and broader impact",
-			"ref": "§7",
+			"ref": "§6",
 			"depth": 1,
 			"simple": "Voyager shows that GPT-4 can drive lifelong learning in Minecraft through code, curriculum and feedback.",
 			"blocks": [

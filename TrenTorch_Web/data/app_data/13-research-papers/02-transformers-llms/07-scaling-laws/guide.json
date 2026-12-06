@@ -797,7 +797,7 @@
 		{
 			"id": "contradiction",
 			"title": "A contradiction between compute and data trends",
-			"ref": "§6.2",
+			"ref": "§6.3",
 			"depth": 2,
 			"simple": "The compute-efficient trend asks for more data than the model can use without overfitting, so the two trends meet at a point of about 10 to the 4 petaflop-days.",
 			"blocks": [
@@ -819,7 +819,7 @@
 		{
 			"id": "caveats",
 			"title": "Caveats and limits of the fits",
-			"ref": "§7",
+			"ref": "Appendix C",
 			"depth": 1,
 			"simple": "The laws are fitted to one architecture family, one dataset and a limited compute range, and the paper lists caveats about each.",
 			"blocks": [

@@ -4,7 +4,7 @@
 	"summary": "The variational autoencoder trains a pair of neural networks, an encoder and a decoder, by maximising a lower bound on the data likelihood that stays differentiable, so ordinary stochastic gradient descent can learn a generative model with continuous hidden codes.",
 	"problem": "Models with continuous hidden variables are hard to fit to large datasets, because the true posterior over the hidden variables cannot be computed and sampling-based fitting is slow.",
 	"idea": "Rewrite each random latent sample as a deterministic function of the input and fresh noise, which makes the lower bound differentiable, and learn an encoder network that gives a cheap approximate posterior for every datapoint.",
-	"result": "The paper reports that its method (AEVB) converges faster and reaches a better lower bound than the wake-sleep algorithm on MNIST and Frey Faces, and that it is the only one of the compared methods that can run efficiently on the full MNIST dataset in the marginal likelihood study.",
+	"result": "The paper reports that its method (AEVB) converges faster and reaches a better lower bound than the wake-sleep algorithm on MNIST and Frey Faces, and that, unlike Monte Carlo EM, it can be applied efficiently to the full MNIST dataset in the marginal likelihood study.",
 	"prerequisites": [
 		{
 			"id": "gaussian",

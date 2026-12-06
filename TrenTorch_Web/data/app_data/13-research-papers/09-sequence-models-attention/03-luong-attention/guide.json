@@ -707,7 +707,7 @@
 		{
 			"id": "latest-wmt15",
 			"title": "WMT 2015 results",
-			"ref": "§4.3",
+			"ref": "§4.2",
 			"depth": 2,
 			"simple": "On newstest 2015 the same ensemble reaches 25.9 NIST BLEU, one point above the best system with an NMT model and a 5-gram reranker.",
 			"blocks": [
@@ -734,7 +734,7 @@
 		{
 			"id": "de-en",
 			"title": "German-to-English results",
-			"ref": "§4.4",
+			"ref": "§4.3",
 			"depth": 2,
 			"simple": "The same design choices help in the other direction, where attention adds about 2.2 BLEU and the dot score with dropout adds 2.7 more.",
 			"blocks": [
@@ -787,7 +787,7 @@
 		{
 			"id": "architectures",
 			"title": "Choices of attentional architecture",
-			"ref": "§5.1",
+			"ref": "§5.3",
 			"depth": 2,
 			"simple": "Dot works best for global attention, and general works best for local attention, while the location-based function learns poor alignments.",
 			"blocks": [
@@ -823,7 +823,7 @@
 		{
 			"id": "alignment",
 			"title": "Alignment quality",
-			"ref": "§5.2",
+			"ref": "§5.4",
 			"depth": 2,
 			"simple": "Local models get lower alignment error rates than the global location model, which the authors take as a sign of better alignments.",
 			"blocks": [
@@ -855,7 +855,7 @@
 		{
 			"id": "long-sentences",
 			"title": "Effects of translating long sentences",
-			"ref": "§5.3",
+			"ref": "§5.2",
 			"depth": 2,
 			"simple": "The attention models hold up better on long sentences, which the authors cite as a main advantage of attention.",
 			"blocks": [
@@ -872,7 +872,7 @@
 		{
 			"id": "samples",
 			"title": "Sample translations",
-			"ref": "§5.4",
+			"ref": "§5.5",
 			"depth": 2,
 			"simple": "The sample translations show that attention helps with names and with rare words, though the authors present them as illustrations only.",
 			"blocks": [

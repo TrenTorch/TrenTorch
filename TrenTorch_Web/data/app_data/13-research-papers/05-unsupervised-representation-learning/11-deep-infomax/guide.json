@@ -370,7 +370,7 @@
 		{
 			"id": "infonce-dim",
 			"title": "The infoNCE estimator and negative samples",
-			"ref": "3.2",
+			"ref": "3.1",
 			"depth": 2,
 			"simple": "The infoNCE estimator is a softmax over candidates, and it needs many negatives, whereas the JSD version is less sensitive to their number.",
 			"blocks": [
@@ -406,14 +406,14 @@
 				{
 					"type": "callout",
 					"kind": "warning",
-					"text": "The 7 by 7 grid is the paper's example for {{stl|STL-10}} with 64 by 64 crops, not a general rule. Check the paper's architecture appendix for the grid size used in each experiment."
+					"text": "The 7 by 7 grid is only an illustrative size, though the paper's strided-crop CPC comparison does use 7 by 7 local features. It is not a general rule, so check the paper's architecture appendix for the grid size used in each experiment."
 				}
 			]
 		},
 		{
 			"id": "local",
 			"title": "Local mutual information maximisation",
-			"ref": "3.3",
+			"ref": "3.2",
 			"depth": 2,
 			"simple": "Averaging the MI between a global summary and every local patch favours information that is shared across patches.",
 			"blocks": [
@@ -444,7 +444,7 @@
 		{
 			"id": "prior-match",
 			"title": "Matching the representation to a prior",
-			"ref": "3.4",
+			"ref": "3.3",
 			"depth": 2,
 			"simple": "A discriminator estimates the divergence between a chosen prior and the encoding distribution, and the encoder is trained to shrink it.",
 			"blocks": [
@@ -502,7 +502,7 @@
 		{
 			"id": "heads",
 			"title": "Three heads on the encoder",
-			"ref": "4.4",
+			"ref": "4.2",
 			"depth": 2,
 			"simple": "The paper tests three classifier heads, a convolutional one, a fully connected one with 1024 units, and a Y-shaped head with 64 outputs.",
 			"blocks": [
@@ -524,7 +524,7 @@
 		{
 			"id": "generation",
 			"title": "Generation from the prior alone (appendix)",
-			"ref": "4.5",
+			"ref": "Appendix",
 			"depth": 2,
 			"simple": "The paper's appendix notes that prior matching by itself can train a generator of image data.",
 			"blocks": [
@@ -541,7 +541,7 @@
 		{
 			"id": "evaluation",
 			"title": "How to judge a representation",
-			"ref": "4",
+			"ref": "4.1",
 			"depth": 1,
 			"simple": "The paper uses classification accuracy with a frozen encoder and a small classifier, and it notes that linear separability is only a proxy.",
 			"blocks": [
@@ -563,7 +563,7 @@
 		{
 			"id": "cifar-results",
 			"title": "CIFAR-10 and CIFAR-100 results",
-			"ref": "4.1",
+			"ref": "4.2",
 			"depth": 2,
 			"simple": "On CIFAR-10 the local infoNCE objective reaches 75.21 percent, close to the fully supervised 75.39 percent.",
 			"blocks": [
@@ -644,7 +644,7 @@
 		{
 			"id": "cpc-compare",
 			"title": "Comparison with CPC",
-			"ref": "4.3",
+			"ref": "4.2",
 			"depth": 2,
 			"simple": "A table compares DIM with Contrastive Predictive Coding on CIFAR-10 without augmentation and on STL-10 with random crops.",
 			"blocks": [
@@ -680,7 +680,7 @@
 		{
 			"id": "ablations",
 			"title": "Ablations and the role of structure",
-			"ref": "5",
+			"ref": "Appendix",
 			"depth": 1,
 			"simple": "The paper's appendix ablations test the number of negatives, the locality choice and the prior, and the main text summarises the trends.",
 			"blocks": [
@@ -702,7 +702,7 @@
 		{
 			"id": "conclusion",
 			"title": "Conclusion",
-			"ref": "6",
+			"ref": "5",
 			"depth": 1,
 			"simple": "DIM is a flexible way to choose what an encoder keeps, by choosing which mutual information to maximise and which prior to match.",
 			"blocks": [

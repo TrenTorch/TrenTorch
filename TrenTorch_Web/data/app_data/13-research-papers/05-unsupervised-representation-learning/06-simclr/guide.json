@@ -723,7 +723,7 @@
 		{
 			"id": "loss-temp",
 			"title": "Normalisation and temperature",
-			"ref": "5.2",
+			"ref": "5.1",
 			"depth": 2,
 			"simple": "Without normalisation and a tuned temperature, the representation is clearly worse under linear evaluation.",
 			"blocks": [
@@ -758,7 +758,7 @@
 		{
 			"id": "batch",
 			"title": "Larger batches and longer training",
-			"ref": "5.3",
+			"ref": "5.2",
 			"depth": 2,
 			"simple": "Large batches help most when training is short, and the gap shrinks with more epochs.",
 			"blocks": [
@@ -797,7 +797,7 @@
 		{
 			"id": "sota-linear",
 			"title": "Linear evaluation on ImageNet",
-			"ref": "6.1",
+			"ref": "6",
 			"depth": 2,
 			"simple": "Linear accuracy rises from 69.3 to 76.5 as the encoder widens from 1x to 4x.",
 			"blocks": [
@@ -833,7 +833,7 @@
 		{
 			"id": "sota-semi",
 			"title": "Semi-supervised learning with few labels",
-			"ref": "6.2",
+			"ref": "6",
 			"depth": 2,
 			"simple": "Fine-tuning with one percent of the labels, SimCLR reaches 85.8 percent top-5 with the 4x model.",
 			"blocks": [

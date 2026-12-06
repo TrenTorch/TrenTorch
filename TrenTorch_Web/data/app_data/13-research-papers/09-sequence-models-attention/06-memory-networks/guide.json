@@ -469,7 +469,7 @@
 		{
 			"id": "word-sequences",
 			"title": "Word sequences as input",
-			"ref": "§3.1",
+			"ref": "§3.2",
 			"depth": 2,
 			"simple": "When input arrives as a word stream, a learned segmenter decides where each statement ends and writes it to memory.",
 			"blocks": [
@@ -486,7 +486,7 @@
 		{
 			"id": "hashing",
 			"title": "Efficient memory via hashing",
-			"ref": "§3.2",
+			"ref": "§3.3",
 			"depth": 2,
 			"simple": "Scoring every memory is too slow for millions of facts, so hashing picks a small set of candidates first.",
 			"blocks": [
@@ -503,7 +503,7 @@
 		{
 			"id": "time-and-unseen",
 			"title": "Modelling write time and unseen words",
-			"ref": "§3.3",
+			"ref": "§3.4, §3.5",
 			"depth": 2,
 			"simple": "Write time features help answer questions about the latest state, and special handling lets unseen words still match exact text.",
 			"blocks": [
@@ -525,7 +525,7 @@
 		{
 			"id": "training-setup",
 			"title": "Training setup for the simulation",
-			"ref": "§3.4",
+			"ref": "§5.2",
 			"depth": 2,
 			"simple": "The simulation models use a 100-dimensional embedding, a learning rate of 0.01, a margin of 0.1 and 10 epochs.",
 			"blocks": [
@@ -555,7 +555,7 @@
 		{
 			"id": "exercises-map",
 			"title": "How the exercises map onto this paper",
-			"ref": "§3.5",
+			"ref": "Exercises",
 			"depth": 2,
 			"simple": "Three small exercises build the pieces of the basic model: matching a question to memories, reading a response, and the update between hops.",
 			"blocks": [

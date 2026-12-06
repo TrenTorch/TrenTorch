@@ -292,7 +292,7 @@
 		{
 			"id": "analysis",
 			"title": "Batched analysis: memory versus arithmetic",
-			"ref": "2.1",
+			"ref": "2.3",
 			"depth": 2,
 			"simple": "For batched multi-head attention, memory traffic is dominated by the logits and the projections, and the ratio of memory to arithmetic is about 1 over k.",
 			"blocks": [
@@ -309,7 +309,7 @@
 		{
 			"id": "incremental",
 			"title": "Incremental multi-head attention",
-			"ref": "2.2",
+			"ref": "2.4",
 			"depth": 2,
 			"simple": "In incremental decoding the keys and values of all earlier positions must be reloaded at each step, which makes the ratio of memory to arithmetic about n over d.",
 			"blocks": [
@@ -395,7 +395,7 @@
 		{
 			"id": "setup",
 			"title": "Experimental setup",
-			"ref": "4",
+			"ref": "4.1",
 			"depth": 1,
 			"simple": "Translation experiments use a 6-layer encoder-decoder with 211 million parameters on WMT14, and language modelling uses a 192 million parameter decoder on the Billion-Word benchmark.",
 			"blocks": [
@@ -420,7 +420,7 @@
 		{
 			"id": "quality",
 			"title": "Quality results",
-			"ref": "4.1",
+			"ref": "4.2",
 			"depth": 2,
 			"simple": "Multi-query is slightly worse than the baseline on dev perplexity and BLEU, but much closer than the designs that reduce heads or key size.",
 			"blocks": [
@@ -466,7 +466,7 @@
 		{
 			"id": "speed",
 			"title": "Speed results",
-			"ref": "4.2",
+			"ref": "4.3",
 			"depth": 2,
 			"simple": "On a TPUv2, multi-query decoding takes 3.8 microseconds per output token against 46 for multi-head, about 12 times faster.",
 			"blocks": [
@@ -524,7 +524,7 @@
 		{
 			"id": "example",
 			"title": "Worked example: one layer, one decoding step",
-			"ref": "3.2",
+			"ref": "3",
 			"depth": 2,
 			"simple": "With batch 1, 128 cached positions, 8 heads and key size 128, one layer's multi-head cache holds 262,144 numbers, and multi-query holds 32,768.",
 			"blocks": [
@@ -556,7 +556,7 @@
 		{
 			"id": "design",
 			"title": "Design choices the paper makes",
-			"ref": "3.3",
+			"ref": "3",
 			"depth": 2,
 			"simple": "Multi-query keeps all query heads and shares only keys and values, because the analysis shows the cache, not the queries, is what costs memory per step.",
 			"blocks": [
@@ -577,7 +577,7 @@
 		{
 			"id": "limits",
 			"title": "What the experiments do not show",
-			"ref": "4.4",
+			"ref": "4",
 			"depth": 2,
 			"simple": "The experiments cover two text tasks on TPUv2 with fixed padded shapes, so the speedups are not a general claim about all hardware or all serving systems.",
 			"blocks": [
@@ -605,7 +605,7 @@
 			"blocks": [
 				{
 					"type": "p",
-					"text": "The authors also make the point that the trade-off changes with scale. Bigger models have more heads, so the saving from sharing keys and values grows with model size. The experiments in this paper are on base-size models, so the claim about larger models is an extrapolation from the analysis."
+					"text": "Our reading of the analysis (not a claim the paper makes): the saving factor is the number of heads h, so models with more heads would save more. The paper's experiments use only base-size models with 8 heads, so this is not tested."
 				},
 				{
 					"type": "p",

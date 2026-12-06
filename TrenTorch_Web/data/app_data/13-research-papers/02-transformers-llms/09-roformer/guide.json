@@ -293,7 +293,7 @@
 		"relative": {
 			"number": 4,
 			"caption": "Relative form of the attention score",
-			"tex": "\\htmlClass{s-QQ}{\\boldsymbol{q}}_m^{\\intercal}\\htmlClass{s-KK}{\\boldsymbol{k}}_n = \\htmlClass{s-XX}{\\boldsymbol{x}}^{\\intercal}\\htmlClass{s-WQ}{\\boldsymbol{W}_q}\\, \\htmlClass{s-RR}{\\boldsymbol{R}^{d}_{\\Theta,\\,n-m}}\\, \\htmlClass{s-WK}{\\boldsymbol{W}_k}\\htmlClass{s-XX}{\\boldsymbol{x}}_n",
+			"tex": "\\htmlClass{s-QQ}{\\boldsymbol{q}}_m^{\\intercal}\\htmlClass{s-KK}{\\boldsymbol{k}}_n = \\htmlClass{s-XX}{\\boldsymbol{x}}_m^{\\intercal}\\htmlClass{s-WQ}{\\boldsymbol{W}_q}^{\\intercal}\\, \\htmlClass{s-RR}{\\boldsymbol{R}^{d}_{\\Theta,\\,n-m}}\\, \\htmlClass{s-WK}{\\boldsymbol{W}_k}\\htmlClass{s-XX}{\\boldsymbol{x}}_n",
 			"plain": "The score depends on the offset n minus m, which is the relative distance.",
 			"symbols": ["QQ", "KK", "XX", "WQ", "RR", "WK"],
 			"inPaper": "The paper's key identity. Because the transpose of R at m times R at n equals R at n minus m, the absolute positions cancel."
@@ -416,7 +416,7 @@
 		{
 			"id": "rope-2d",
 			"title": "The two dimensional case",
-			"ref": "§3.2",
+			"ref": "§3.2.1",
 			"depth": 2,
 			"simple": "A worked derivation for vectors of length two, where a rotation in the plane gives the answer.",
 			"blocks": [
@@ -446,7 +446,7 @@
 		{
 			"id": "rope-general",
 			"title": "The general rotary encoding",
-			"ref": "§3.3",
+			"ref": "§3.2.2",
 			"depth": 2,
 			"simple": "Extend the two dimensional case to any even dimension by pairing the coordinates.",
 			"blocks": [
@@ -487,7 +487,7 @@
 		{
 			"id": "properties",
 			"title": "Properties of RoPE",
-			"ref": "§3.4",
+			"ref": "§3.3",
 			"depth": 2,
 			"simple": "Why the chosen frequencies make attention fall as the distance between tokens grows.",
 			"blocks": [
@@ -509,7 +509,7 @@
 		{
 			"id": "linear-attention",
 			"title": "RoPE inside linear attention",
-			"ref": "§3.5",
+			"ref": "§3.3",
 			"depth": 2,
 			"simple": "How the paper places the rotation in the linear attention form.",
 			"blocks": [
@@ -693,7 +693,7 @@
 		{
 			"id": "derivation",
 			"title": "How the 2D solution is derived",
-			"ref": "§3.6",
+			"ref": "§3.4.1",
 			"depth": 2,
 			"simple": "The steps in the appendix that turn the requirement into a rotation, in plain terms.",
 			"blocks": [
@@ -719,7 +719,7 @@
 		{
 			"id": "efficient",
 			"title": "Computing the rotation cheaply",
-			"ref": "§3.7",
+			"ref": "§3.4.2",
 			"depth": 2,
 			"simple": "How the paper avoids a dense matrix product when it applies the rotation.",
 			"blocks": [
@@ -745,7 +745,7 @@
 		{
 			"id": "worked-check",
 			"title": "A worked check that only the offset matters",
-			"ref": "§3.8",
+			"ref": "§3.2.1",
 			"depth": 2,
 			"simple": "A small two dimensional example, computed by hand, that tests the relative property.",
 			"blocks": [
@@ -777,7 +777,7 @@
 		{
 			"id": "sinusoidal",
 			"title": "The sinusoidal baseline and the 10000 base",
-			"ref": "§2.1",
+			"ref": "§2.2",
 			"depth": 2,
 			"simple": "The fixed sinusoidal encoding from the original Transformer, which RoFormer's frequencies follow.",
 			"blocks": [
@@ -820,7 +820,7 @@
 		{
 			"id": "reading-notes",
 			"title": "Reading notes and open issues",
-			"ref": "§5.1",
+			"ref": "§5",
 			"depth": 2,
 			"simple": "What to check in the paper before relying on its numbers, and which choices are the authors' own.",
 			"blocks": [
@@ -841,7 +841,7 @@
 		{
 			"id": "limits",
 			"title": "Limitations the paper admits",
-			"ref": "§4.6",
+			"ref": "§4.5.5",
 			"depth": 2,
 			"simple": "Two open questions the paper names, and the cost of pre-training.",
 			"blocks": [

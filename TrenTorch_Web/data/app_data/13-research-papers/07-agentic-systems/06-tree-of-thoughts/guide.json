@@ -387,7 +387,7 @@
 		{
 			"id": "decomposition",
 			"title": "Thought decomposition",
-			"ref": "§3.1",
+			"ref": "§3 (Decomposition)",
 			"depth": 2,
 			"simple": "A thought should be small enough for the model to produce good, varied samples, but large enough to judge.",
 			"blocks": [
@@ -404,7 +404,7 @@
 		{
 			"id": "generation",
 			"title": "Thought generation",
-			"ref": "§3.2",
+			"ref": "§3 (Generator)",
 			"depth": 2,
 			"simple": "Candidate thoughts are generated either as independent samples or one at a time in a single propose prompt.",
 			"blocks": [
@@ -425,7 +425,7 @@
 		{
 			"id": "evaluation-design",
 			"title": "State evaluation",
-			"ref": "§3.3",
+			"ref": "§3 (Evaluator)",
 			"depth": 2,
 			"simple": "The model itself scores states, either one at a time with a value, or by voting among a set of states.",
 			"blocks": [
@@ -455,7 +455,7 @@
 		{
 			"id": "search",
 			"title": "Search algorithms",
-			"ref": "§3.4",
+			"ref": "§3 (Search)",
 			"depth": 2,
 			"simple": "Breadth-first search keeps the best few states per level, and depth-first search follows one path and backtracks.",
 			"blocks": [
@@ -503,7 +503,7 @@
 		{
 			"id": "dfs-pruning",
 			"title": "Depth-first search and pruning",
-			"ref": "§3.5",
+			"ref": "§3 (DFS)",
 			"depth": 2,
 			"simple": "Depth-first search prunes a state whose value is below a threshold, then backtracks to try the next thought.",
 			"blocks": [
@@ -545,7 +545,7 @@
 		{
 			"id": "game24-results",
 			"title": "Game of 24: results",
-			"ref": "§4.2",
+			"ref": "§4.1 (Results)",
 			"depth": 2,
 			"simple": "Tree of Thoughts reaches 74 percent with breadth 5, against 7.3 percent for input-output prompting and 9.0 percent for self-consistency.",
 			"blocks": [
@@ -583,7 +583,7 @@
 		{
 			"id": "game24-errors",
 			"title": "Game of 24: error analysis",
-			"ref": "§4.3",
+			"ref": "§4.1 (Error analysis)",
 			"depth": 2,
 			"simple": "About 60 percent of chain-of-thought samples fail at the first step, which shows the cost of committing left to right.",
 			"blocks": [
@@ -600,7 +600,7 @@
 		{
 			"id": "writing-task",
 			"title": "Creative writing: task and setup",
-			"ref": "§4.4",
+			"ref": "§4.2",
 			"depth": 2,
 			"simple": "The writing task gives four random sentences, and the output must be four paragraphs that end with those sentences.",
 			"blocks": [
@@ -621,7 +621,7 @@
 		{
 			"id": "writing-results",
 			"title": "Creative writing: results",
-			"ref": "§4.5",
+			"ref": "§4.2 (Results)",
 			"depth": 2,
 			"simple": "GPT-4 scores ToT highest for coherence, and people prefer ToT to chain of thought in 41 of 100 pairs.",
 			"blocks": [
@@ -652,7 +652,7 @@
 		{
 			"id": "crossword-task",
 			"title": "Mini crosswords: task and setup",
-			"ref": "§4.6",
+			"ref": "§4.3",
 			"depth": 2,
 			"simple": "The crossword task is harder, because the search has to try clues, change its mind and backtrack.",
 			"blocks": [
@@ -673,7 +673,7 @@
 		{
 			"id": "crossword-results",
 			"title": "Mini crosswords: results and ablations",
-			"ref": "§4.7",
+			"ref": "§4.3 (Results)",
 			"depth": 2,
 			"simple": "Tree of Thoughts solves 4 of 20 games and reaches 60 percent word success, while removing pruning or backtracking lowers it.",
 			"blocks": [
@@ -716,8 +716,8 @@
 		},
 		{
 			"id": "discussion",
-			"title": "Discussion and related work",
-			"ref": "§5",
+			"title": "Discussion and broader impact",
+			"ref": "§6",
 			"depth": 1,
 			"simple": "The paper links Tree of Thoughts to search and planning work, and names next steps such as better search algorithms and training.",
 			"blocks": [
@@ -738,7 +738,7 @@
 		{
 			"id": "game24-scaling",
 			"title": "Game of 24: scaling analysis",
-			"ref": "§4.2a",
+			"ref": "§4.1 (Scaling)",
 			"depth": 2,
 			"simple": "The paper compares methods by how many nodes they visit, and chain of thought scales better than input-output prompting.",
 			"blocks": [

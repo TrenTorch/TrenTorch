@@ -794,8 +794,8 @@
 		},
 		{
 			"id": "appendix-analyses",
-			"title": "Appendix C: additional analyses",
-			"ref": "Appendix C",
+			"title": "Appendix D: additional analyses",
+			"ref": "Appendix D",
 			"depth": 1,
 			"simple": "Additional analyses compare SGD with Adam for ResNets, the transformer shape, the class token, positional embeddings and computational cost.",
 			"blocks": [

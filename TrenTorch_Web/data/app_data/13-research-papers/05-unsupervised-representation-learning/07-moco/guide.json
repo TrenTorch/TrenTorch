@@ -293,7 +293,7 @@
 		{
 			"id": "method",
 			"title": "Method: contrastive learning as dictionary look-up",
-			"ref": "2",
+			"ref": "3",
 			"depth": 1,
 			"simple": "A query should match its key and not the dictionary, and MoCo makes the dictionary large and consistent.",
 			"blocks": [
@@ -306,7 +306,7 @@
 		{
 			"id": "infonce",
 			"title": "The InfoNCE loss",
-			"ref": "2.1",
+			"ref": "3.1",
 			"depth": 2,
 			"simple": "InfoNCE is a softmax classifier that asks which key is the true match, with dot products as scores.",
 			"blocks": [
@@ -336,7 +336,7 @@
 		{
 			"id": "infonce-example",
 			"title": "Worked example of the InfoNCE loss (ours)",
-			"ref": "2.1 (example)",
+			"ref": "3.1 (example)",
 			"depth": 2,
 			"simple": "A numeric example shows that a query close to its key and far from three negatives gives a loss near two.",
 			"blocks": [
@@ -365,7 +365,7 @@
 		{
 			"id": "momentum-section",
 			"title": "Momentum contrast: queue and momentum encoder",
-			"ref": "2.2",
+			"ref": "3.2",
 			"depth": 2,
 			"simple": "The queue holds many keys, and the key encoder moves slowly so that the stored keys agree with each other.",
 			"blocks": [
@@ -404,7 +404,7 @@
 		{
 			"id": "momentum-table",
 			"title": "Momentum ablation table",
-			"ref": "2.2 (ablation)",
+			"ref": "4.1 (ablation)",
 			"depth": 2,
 			"simple": "A table of accuracy against the momentum value shows that a slow key encoder is needed and that very large m stops helping.",
 			"blocks": [
@@ -432,7 +432,7 @@
 		{
 			"id": "shuffle-bn",
 			"title": "Shuffling BN explained",
-			"ref": "2.4",
+			"ref": "3.3",
 			"depth": 2,
 			"simple": "Batch norm lets a positive pair share a hidden statistic, so the model cheats. Shuffling the key batch across GPUs removes that shared statistic.",
 			"blocks": [
@@ -468,7 +468,7 @@
 		{
 			"id": "mechanisms",
 			"title": "How MoCo relates to earlier mechanisms",
-			"ref": "2.3",
+			"ref": "3.2",
 			"depth": 2,
 			"simple": "End-to-end training is consistent but small, and a memory bank is large but stale; MoCo aims to get both.",
 			"blocks": [
@@ -490,7 +490,7 @@
 		{
 			"id": "pretext",
 			"title": "Pretext task and technical details",
-			"ref": "2.5",
+			"ref": "3.3",
 			"depth": 2,
 			"simple": "The pretext task is instance discrimination with two random views of each image, using a ResNet with a 128-dimensional output.",
 			"blocks": [
@@ -516,7 +516,7 @@
 		{
 			"id": "experiments",
 			"title": "Experimental setup: datasets",
-			"ref": "3",
+			"ref": "4",
 			"depth": 1,
 			"simple": "ImageNet is used for pre-training and linear tests, and a billion-image Instagram set is used for a larger test.",
 			"blocks": [
@@ -529,7 +529,7 @@
 		{
 			"id": "training",
 			"title": "Training settings",
-			"ref": "3",
+			"ref": "4",
 			"depth": 2,
 			"simple": "MoCo uses SGD with momentum 0.9 and weight decay 0.0001, with different batch and schedule settings for the two datasets.",
 			"blocks": [
@@ -559,7 +559,7 @@
 		{
 			"id": "linear",
 			"title": "Linear classification on ImageNet",
-			"ref": "3.1",
+			"ref": "4.1",
 			"depth": 2,
 			"simple": "A linear classifier on frozen MoCo features reaches 60.6 percent top-1 with a standard ResNet-50.",
 			"blocks": [
@@ -585,7 +585,7 @@
 		{
 			"id": "imagenet-compare",
 			"title": "Comparison with previous results",
-			"ref": "3.2",
+			"ref": "4.1",
 			"depth": 2,
 			"simple": "MoCo with a standard ResNet-50 beats earlier methods of similar size, and wider models reach 68.6 percent.",
 			"blocks": [
@@ -629,7 +629,7 @@
 		{
 			"id": "transfer",
 			"title": "Transfer to detection on PASCAL VOC",
-			"ref": "4",
+			"ref": "4.2",
 			"depth": 1,
 			"simple": "MoCo pre-training beats supervised ImageNet pre-training on PASCAL VOC detection, and the Instagram version does best.",
 			"blocks": [
@@ -670,7 +670,7 @@
 		{
 			"id": "instagram",
 			"title": "Billion-scale pre-training on Instagram",
-			"ref": "4.1",
+			"ref": "4.2",
 			"depth": 2,
 			"simple": "MoCo pre-trained on one billion uncurated Instagram images does better than ImageNet pre-training on several detection tasks.",
 			"blocks": [

@@ -240,7 +240,7 @@
 			"blocks": [
 				{
 					"type": "p",
-					"text": "Autoregressive decoders generate one token at a time. For each token they must load the attention keys and values of every earlier token. The paper argues that this memory traffic, not arithmetic, is the main cost. Multi-query attention reduces it by sharing one key and one value head across all query heads, but the paper notes that training with it can lose quality, and that the loss is larger for bigger models."
+					"text": "Autoregressive decoders generate one token at a time. For each token they must load the attention keys and values of every earlier token. The paper argues that this memory traffic, not arithmetic, is the main cost. Multi-query attention reduces it by sharing one key and one value head across all query heads, but the paper notes that it can lead to quality degradation and training instability."
 				},
 				{
 					"type": "p",
@@ -266,7 +266,7 @@
 		{
 			"id": "background",
 			"title": "Background: the memory cost of the KV cache",
-			"ref": "2",
+			"ref": "1",
 			"depth": 1,
 			"simple": "The KV cache grows with layers, KV heads, head size and length, so reducing KV heads directly reduces the memory read per token.",
 			"blocks": [
@@ -276,7 +276,7 @@
 				},
 				{
 					"type": "p",
-					"text": "The paper states the central observation: the cache scales with the number of KV heads, while the model's floating-point work and parameters scale with the square of the model dimension. For large models the cache is therefore a smaller share of the work, but it still dominates memory traffic at decode time."
+					"text": "The paper states the central observation: the cache scales with the model dimension, while the model's floating-point work and parameters scale with the square of the model dimension. For large models the cache is therefore a smaller share of the work, but it still dominates memory traffic at decode time."
 				},
 				{
 					"type": "eq",
@@ -303,7 +303,7 @@
 		{
 			"id": "method",
 			"title": "Method: uptraining and grouped-query attention",
-			"ref": "3",
+			"ref": "2",
 			"depth": 1,
 			"simple": "A multi-head checkpoint is converted by pooling its key and value heads, then uptrained, and the query heads are split into groups.",
 			"blocks": [
@@ -316,7 +316,7 @@
 		{
 			"id": "uptraining",
 			"title": "Uptraining a multi-head checkpoint",
-			"ref": "3.1",
+			"ref": "2.1",
 			"depth": 2,
 			"simple": "Key and value projections from all heads are mean-pooled into one, then the model is pre-trained for a small share of the original steps.",
 			"blocks": [
@@ -342,7 +342,7 @@
 		{
 			"id": "gqa-method",
 			"title": "Grouped-query attention",
-			"ref": "3.2",
+			"ref": "2.2",
 			"depth": 2,
 			"simple": "Query heads are split into G groups, each sharing one key and one value head, so the cache shrinks by H over G.",
 			"blocks": [
@@ -375,7 +375,7 @@
 		{
 			"id": "mechanics",
 			"title": "How the groups compute attention",
-			"ref": "3.3",
+			"ref": "2.2",
 			"depth": 2,
 			"simple": "Each query head in a group scores its query against the group's one shared key, then mixes the group's one shared value, and the H head outputs are joined as before.",
 			"blocks": [
@@ -397,7 +397,7 @@
 		{
 			"id": "setup",
 			"title": "Experimental setup",
-			"ref": "4",
+			"ref": "3.1",
 			"depth": 1,
 			"simple": "All models are T5.1.1 with the Adafactor optimizer, and inference time is measured per sample on TPUv4 chips.",
 			"blocks": [
@@ -422,7 +422,7 @@
 		{
 			"id": "results",
 			"title": "Main results",
-			"ref": "4.1",
+			"ref": "3.2",
 			"depth": 2,
 			"simple": "Uptrained GQA-8 reaches an average of 47.1 at 0.28 time units, against 47.2 at 1.51 for multi-head XXL.",
 			"blocks": [
@@ -463,7 +463,7 @@
 		{
 			"id": "conversion",
 			"title": "Ablation: checkpoint conversion methods",
-			"ref": "4.2",
+			"ref": "3.3",
 			"depth": 2,
 			"simple": "Mean pooling beats picking one head, which beats random initialization, because each keeps more of what the pre-trained model learned.",
 			"blocks": [
@@ -480,7 +480,7 @@
 		{
 			"id": "steps",
 			"title": "Ablation: uptraining steps",
-			"ref": "4.3",
+			"ref": "3.3",
 			"depth": 2,
 			"simple": "GQA is already usable right after conversion, while MQA needs uptraining, and both gain from 5 percent with small returns after 10 percent.",
 			"blocks": [
@@ -507,7 +507,7 @@
 		{
 			"id": "groups",
 			"title": "Ablation: the number of groups",
-			"ref": "4.4",
+			"ref": "3.3",
 			"depth": 2,
 			"simple": "Going from one group to eight adds only modest inference time, with rising cost as the number of groups approaches multi-head.",
 			"blocks": [
@@ -529,7 +529,7 @@
 		{
 			"id": "related",
 			"title": "Related work",
-			"ref": "5",
+			"ref": "4",
 			"depth": 1,
 			"simple": "GQA builds on multi-query attention and grouping ideas, and is compared with flash attention, quantization and distillation as other ways to cut memory traffic.",
 			"blocks": [
@@ -550,7 +550,7 @@
 		{
 			"id": "limits",
 			"title": "Limitations",
-			"ref": "6",
+			"ref": "Limitations",
 			"depth": 1,
 			"simple": "The paper's main quality measure is ROUGE, which is an imperfect proxy, and the XXL GQA model was not compared with one trained from scratch.",
 			"blocks": [
@@ -588,7 +588,7 @@
 		{
 			"id": "conclusion",
 			"title": "Conclusion",
-			"ref": "7",
+			"ref": "5",
 			"depth": 1,
 			"simple": "Multi-query attention reduces decoding cost at the price of capacity, and GQA keeps most of the quality with most of the speed.",
 			"blocks": [
@@ -601,7 +601,7 @@
 		{
 			"id": "bytes",
 			"title": "Worked example: bytes read for one generated token",
-			"ref": "2.1",
+			"ref": "2.2",
 			"depth": 2,
 			"simple": "For one sequence with 2048 cached tokens, one decoding step reads about 1.07 GB with multi-head, 268 MB with GQA-8, and 33.5 MB with multi-query, using the illustrative model.",
 			"blocks": [

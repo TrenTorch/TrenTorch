@@ -983,7 +983,7 @@
 				{
 					"type": "callout",
 					"kind": "tip",
-					"text": "The learning-rate schedules are stated in the appendix as drops after 50 or 250 epochs. If you reproduce the models, follow the schedule for each cost separately, since the paper uses different rates for the reconstruction and adversarial costs."
+					"text": "The learning-rate schedules are stated in the appendix as drops after 50, 250 or 1000 epochs. If you reproduce the models, follow the schedule for each cost separately, since the paper uses different rates for the reconstruction and adversarial costs."
 				}
 			]
 		},

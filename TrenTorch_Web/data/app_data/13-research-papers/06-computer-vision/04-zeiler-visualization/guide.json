@@ -257,7 +257,7 @@
 			"tex": "\\htmlClass{s-Ofm}{o} = \\left\\lfloor \\frac{\\htmlClass{s-nin}{n} + 2\\htmlClass{s-pd}{p} - \\htmlClass{s-kf}{k}}{\\htmlClass{s-st}{s}} \\right\\rfloor + 1",
 			"plain": "The output width depends on the input width, the padding, the filter width and the stride.",
 			"symbols": ["Ofm", "nin", "pd", "kf", "st"],
-			"inPaper": "The paper does not write this formula. We use it to check the first layer size, where the stated 7 by 7 stride 2 filter does not give the caption's 55 by 55 map."
+			"inPaper": "The paper does not write this formula. We use it to check the first layer size, where the 7 by 7 stride 2 filter gives about 110 by 110 maps, which the 3 by 3 stride 2 pooling reduces to the caption's 55 by 55."
 		},
 		"feat": {
 			"number": 4,
@@ -469,7 +469,7 @@
 				{
 					"type": "callout",
 					"kind": "warning",
-					"text": "The paper's model has 7 by 7 first-layer filters with stride 2, but the text says these give maps of 55 by 55. By the standard width formula, 224 with a 7 by 7 filter and stride 2 gives 109. The 55 matches an 11 by 11 filter with stride 4 and padding 2, which is the earlier layer. The caption number is probably carried over, so check it before you rely on the sizes."
+					"text": "The 55 by 55 size in the architecture caption is the size after the first layer's pooling and contrast normalisation, not after the convolution. The 7 by 7 filter with stride 2 gives roughly 110 by 110 maps on a 224 input, and the 3 by 3 pooling with stride 2 halves that to 55. Do not compare 55 with the raw convolution output."
 				}
 			]
 		},
@@ -818,7 +818,7 @@
 						"Convolve with 96 filters of size 7 by 7, using a stride of 2 in both directions.",
 						"Apply the rectifier, relu(x) equals the maximum of x and 0.",
 						"Max pool within 3 by 3 regions with stride 2.",
-						"Contrast normalise across feature maps. The caption gives 96 maps of 55 by 55, which the paper's own filter does not give; see the warning in the training section.",
+						"Contrast normalise across feature maps. The caption gives 96 maps of 55 by 55 after this step.",
 						"The output of this layer feeds the second layer, and the same pattern repeats through layer 5."
 					]
 				},
@@ -826,9 +826,9 @@
 					"type": "example",
 					"title": "Size check (ours)",
 					"steps": [
-						"A 7 by 7 filter with stride 2 on a 224 input gives 109, by the standard formula with no padding.",
-						"An 11 by 11 filter with stride 4 and padding 2 on the same input gives 55.",
-						"A 3 by 3 pool with stride 2 on a 55 map gives 27."
+						"A 7 by 7 filter with stride 2 on a 224 input gives about 110 by 110 maps, depending on padding.",
+						"A 3 by 3 pool with stride 2 on a 110 map gives about 55, the size in the caption.",
+						"A second 3 by 3 pool with stride 2 on a 55 map gives 27."
 					]
 				},
 				{

@@ -266,7 +266,7 @@
 		{
 			"id": "speculative-sampling",
 			"title": "Speculative sampling: the exact test",
-			"ref": "2.1",
+			"ref": "2.3",
 			"depth": 2,
 			"simple": "The acceptance test and the corrected distribution are what keep the output identical in distribution to the target.",
 			"blocks": [
@@ -341,7 +341,7 @@
 		{
 			"id": "walltime",
 			"title": "Walltime improvement",
-			"ref": "3.2",
+			"ref": "3.3",
 			"depth": 2,
 			"simple": "Walltime improves by the tokens-per-call gain divided by the draft overhead.",
 			"blocks": [
@@ -372,7 +372,7 @@
 		{
 			"id": "compute",
 			"title": "Arithmetic operations and choosing gamma",
-			"ref": "3.3",
+			"ref": "3.4 and 3.5",
 			"depth": 2,
 			"simple": "Speculative decoding trades extra arithmetic for lower latency, and the best gamma depends on alpha and c.",
 			"blocks": [
@@ -429,7 +429,7 @@
 		{
 			"id": "drafts",
 			"title": "Choosing the draft model",
-			"ref": "3.4",
+			"ref": "3.6",
 			"depth": 2,
 			"simple": "The draft can be a small Transformer, an n-gram table or even a copy heuristic, and the acceptance rate alpha depends on which one is used.",
 			"blocks": [
@@ -466,7 +466,7 @@
 		{
 			"id": "worked",
 			"title": "Worked example: one configuration end to end",
-			"ref": "3.5",
+			"ref": "3.3",
 			"depth": 2,
 			"simple": "With alpha 0.8, gamma 5 and a draft that costs 5 percent of the target, one round yields about 3.7 tokens for a cost of about 1.25 target calls, a speed-up near 2.95.",
 			"blocks": [
@@ -489,13 +489,13 @@
 		{
 			"id": "limits",
 			"title": "When speculative decoding does not help",
-			"ref": "5.1",
+			"ref": "6",
 			"depth": 2,
 			"simple": "The method needs spare compute for the parallel target evaluations, so it helps when memory bandwidth dominates and does not help when the hardware is already full.",
 			"blocks": [
 				{
 					"type": "p",
-					"text": "The paper's discussion names the main limit. Speculative execution trades latency for arithmetic: the target is scored on gamma plus 1 positions at once, and some of that work is discarded when a draft token is rejected. The table of {{arith|arithmetic operations}} in the paper shows totals of 1.1 to 1.6 times the baseline for the settings tested."
+					"text": "The paper's discussion names the main limit. Speculative execution trades latency for arithmetic: the target is scored on gamma plus 1 positions at once, and some of that work is discarded when a draft token is rejected. The paper's table of {{arith|arithmetic operations}} (with the draft cost set to zero) shows totals of 1.11 to 1.63 times the baseline for its example settings."
 				},
 				{
 					"type": "p",
@@ -511,7 +511,7 @@
 		{
 			"id": "guarantee",
 			"title": "Why the output distribution does not change",
-			"ref": "2.2",
+			"ref": "Appendix A.1",
 			"depth": 2,
 			"simple": "Accepted draft tokens and corrected resamples together reproduce the target's distribution exactly, whatever the draft is.",
 			"blocks": [
@@ -521,14 +521,14 @@
 				},
 				{
 					"type": "p",
-					"text": "The appendix contrasts this with {{rejection|rejection sampling}}, which can give the same guarantee but accepts or rejects whole sequences and so wastes more work. The paper's appendix also covers beam search and a lenience option as extensions."
+					"text": "The appendix contrasts this with {{rejection|rejection sampling}}, which looks similar, but a non-iterative version of it would accept far fewer draft tokens than speculative sampling, so it is much less efficient. The paper's appendix also covers beam search and a lenience option as extensions."
 				}
 			]
 		},
 		{
 			"id": "standard",
 			"title": "Standardized sampling first",
-			"ref": "2.0",
+			"ref": "2.2",
 			"depth": 2,
 			"simple": "Before the acceptance test, both models must use the same probability standardization, so that the draft's and target's distributions are comparable.",
 			"blocks": [
@@ -550,7 +550,7 @@
 		{
 			"id": "operations",
 			"title": "Arithmetic operations in practice",
-			"ref": "3.6",
+			"ref": "3.5",
 			"depth": 2,
 			"simple": "The method's extra work is a percentage increase in arithmetic, and the paper tabulates it against speed for several alpha and gamma values.",
 			"blocks": [
@@ -580,7 +580,7 @@
 		{
 			"id": "theory-vs-measured",
 			"title": "Predicted versus measured walltime",
-			"ref": "4.1",
+			"ref": "Appendix A.3",
 			"depth": 2,
 			"simple": "The formula's predicted speed-ups match the measured T5 runs for most settings, and the gaps come from implementation differences and the i.i.d. assumption.",
 			"blocks": [
@@ -609,7 +609,7 @@
 		{
 			"id": "beam-lenience",
 			"title": "Beam search and lenience (appendix)",
-			"ref": "5.2",
+			"ref": "Appendix A.4 and A.5",
 			"depth": 2,
 			"simple": "Speculative decoding can be extended to beam search at some extra cost, and a lenience parameter trades exactness for more speed.",
 			"blocks": [
@@ -653,7 +653,7 @@
 		{
 			"id": "related",
 			"title": "Related work and discussion",
-			"ref": "5",
+			"ref": "5 and 6",
 			"depth": 1,
 			"simple": "Speculative decoding relates to speculative execution in hardware and to other ways of speeding up decoding.",
 			"blocks": [

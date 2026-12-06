@@ -469,7 +469,7 @@
 		{
 			"id": "prior-role",
 			"title": "Why a learnt prior matters (ours)",
-			"ref": "3.6",
+			"ref": "3.3",
 			"depth": 2,
 			"simple": "The prior turns a compact code into a generator, so the codes must be predictable from one another.",
 			"blocks": [
@@ -525,7 +525,7 @@
 		{
 			"id": "loss-section",
 			"title": "The three loss terms",
-			"ref": "3.3",
+			"ref": "3.2",
 			"depth": 2,
 			"simple": "The objective has a reconstruction term for the decoder, a codebook term that moves codes, and a commitment term that holds the encoder.",
 			"blocks": [
@@ -567,7 +567,7 @@
 		{
 			"id": "ema-section",
 			"title": "Codebook updates with moving averages",
-			"ref": "3.4",
+			"ref": "Appendix A",
 			"depth": 2,
 			"simple": "The codebook can also be updated with exponential moving averages, which is the K-means update made online.",
 			"blocks": [
@@ -597,7 +597,7 @@
 		{
 			"id": "likelihood",
 			"title": "Likelihood and the prior",
-			"ref": "3.5",
+			"ref": "3.3",
 			"depth": 2,
 			"simple": "The model's likelihood is approximated at the chosen code, and a categorical prior is trained after the VQ-VAE.",
 			"blocks": [
@@ -707,7 +707,7 @@
 		{
 			"id": "dmlab",
 			"title": "DeepMind Lab: a two-stage model",
-			"ref": "4.3",
+			"ref": "4.2",
 			"depth": 2,
 			"simple": "A second VQ-VAE with a PixelCNN decoder uses three codes to model a whole frame, and the latents are used, which avoids posterior collapse.",
 			"blocks": [
@@ -737,7 +737,7 @@
 		{
 			"id": "audio",
 			"title": "Speech: VCTK and LibriSpeech",
-			"ref": "4.4",
+			"ref": "4.3",
 			"depth": 2,
 			"simple": "On raw speech, the codes keep the content and drop the speaker, so the same content can be spoken by another voice.",
 			"blocks": [
@@ -775,7 +775,7 @@
 		{
 			"id": "video",
 			"title": "Video: action-conditioned frames",
-			"ref": "4.5",
+			"ref": "4.4",
 			"depth": 2,
 			"simple": "The model generates frames purely in the latent space, conditioned on an action such as moving forward or right.",
 			"blocks": [

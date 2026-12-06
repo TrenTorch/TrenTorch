@@ -391,7 +391,7 @@
 		{
 			"id": "approaches",
 			"title": "Three ways to estimate the best allocation",
-			"ref": "§2",
+			"ref": "§3",
 			"depth": 1,
 			"simple": "The paper's three methods share one goal: find the lowest loss for each compute budget.",
 			"blocks": [
@@ -421,7 +421,7 @@
 		{
 			"id": "approach1",
 			"title": "Approach 1: fixed sizes, varying training length",
-			"ref": "§2.1",
+			"ref": "§3.1",
 			"depth": 2,
 			"simple": "Train models of fixed size on different amounts of data and read off the best point for each budget.",
 			"blocks": [
@@ -446,7 +446,7 @@
 		{
 			"id": "approach2",
 			"title": "Approach 2: isoFLOP profiles",
-			"ref": "§2.2",
+			"ref": "§3.2",
 			"depth": 2,
 			"simple": "Fix a budget and vary the model size to find the best model for that budget directly.",
 			"blocks": [
@@ -479,7 +479,7 @@
 		{
 			"id": "approach3",
 			"title": "Approach 3: a parametric loss",
-			"ref": "§2.3",
+			"ref": "§3.3",
 			"depth": 2,
 			"simple": "Fit one smooth equation to every final loss and use it to read off the frontier.",
 			"blocks": [
@@ -512,7 +512,7 @@
 		{
 			"id": "frontier",
 			"title": "The compute frontier and its exponents",
-			"ref": "§2.4",
+			"ref": "§3.4",
 			"depth": 2,
 			"simple": "Turn the fitted equation into closed-form best sizes and token counts for each budget.",
 			"blocks": [
@@ -562,7 +562,7 @@
 		{
 			"id": "fitting-details",
 			"title": "How the parametric fit is found",
-			"ref": "§2.5",
+			"ref": "Appendix D.2",
 			"depth": 2,
 			"simple": "The optimisation steps behind Approach 3, and why the paper trusts its fitted constants.",
 			"blocks": [
@@ -584,7 +584,7 @@
 		{
 			"id": "dataset-check",
 			"title": "Checking the result on other datasets",
-			"ref": "§3.3",
+			"ref": "Appendix C",
 			"depth": 2,
 			"simple": "The paper repeats the direct analysis on two more datasets to test whether the conclusion depends on MassiveText.",
 			"blocks": [
@@ -605,7 +605,7 @@
 		{
 			"id": "results-scaling",
 			"title": "Comparing the three approaches",
-			"ref": "§3",
+			"ref": "§3.4",
 			"depth": 1,
 			"simple": "The three methods agree on equal growth, and they all disagree with Kaplan and colleagues.",
 			"blocks": [
@@ -631,7 +631,7 @@
 		{
 			"id": "compute-table",
 			"title": "What budget buys which model",
-			"ref": "§3.1",
+			"ref": "§3.4",
 			"depth": 2,
 			"simple": "A table of model sizes, compute and tokens that the paper says are compute-optimal.",
 			"blocks": [
@@ -656,7 +656,7 @@
 		{
 			"id": "text-examples",
 			"title": "The paper's worked examples in the text",
-			"ref": "§3.2",
+			"ref": "§3.4",
 			"depth": 2,
 			"simple": "The paper gives a few specific budgets in prose. Check them against the table and the approximation.",
 			"blocks": [
@@ -677,7 +677,7 @@
 		{
 			"id": "chinchilla-model",
 			"title": "Chinchilla: model and training details",
-			"ref": "§4",
+			"ref": "§4.1",
 			"depth": 1,
 			"simple": "The 70B model trained to test the prediction, and what it changed from Gopher.",
 			"blocks": [
@@ -707,7 +707,7 @@
 		{
 			"id": "results",
 			"title": "Results on language modelling and reasoning",
-			"ref": "§4.1",
+			"ref": "§4.2.1",
 			"depth": 2,
 			"simple": "How Chinchilla compares with Gopher and larger models across several benchmark families.",
 			"blocks": [
@@ -744,7 +744,7 @@
 		{
 			"id": "mmlu",
 			"title": "MMLU: the headline result",
-			"ref": "§4.2",
+			"ref": "§4.2.2",
 			"depth": 2,
 			"simple": "The paper's main claim on the MMLU benchmark, and how it sits between humans and earlier models.",
 			"blocks": [
@@ -765,7 +765,7 @@
 		{
 			"id": "bigbench",
 			"title": "BIG-bench across 62 tasks",
-			"ref": "§4.3",
+			"ref": "§4.2.4",
 			"depth": 2,
 			"simple": "A broad set of tasks where Chinchilla wins on nearly every one.",
 			"blocks": [
@@ -786,7 +786,7 @@
 		{
 			"id": "commonsense",
 			"title": "Common sense and closed-book questions",
-			"ref": "§4.4",
+			"ref": "§4.2.5",
 			"depth": 2,
 			"simple": "Zero-shot common sense results, TruthfulQA and the {{closed_book|closed-book}} question answering scores.",
 			"blocks": [
@@ -832,7 +832,7 @@
 		{
 			"id": "caveats",
 			"title": "Caveats for reading the result",
-			"ref": "§5.1",
+			"ref": "§5",
 			"depth": 2,
 			"simple": "Points to keep in mind before using the allocation rule in your own work.",
 			"blocks": [

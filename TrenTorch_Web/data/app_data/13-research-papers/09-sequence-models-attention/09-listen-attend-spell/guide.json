@@ -321,7 +321,7 @@
 		{
 			"id": "model-overview",
 			"title": "The model: listener and speller",
-			"ref": "§2",
+			"ref": "§3",
 			"depth": 1,
 			"simple": "The listener turns filter banks into a shorter sequence of features, and the speller uses attention over them to write characters.",
 			"blocks": [
@@ -338,7 +338,7 @@
 		{
 			"id": "listen",
 			"title": "Listen: the pyramidal encoder",
-			"ref": "§2.1",
+			"ref": "§3.1",
 			"depth": 2,
 			"simple": "A plain BLSTM over thousands of frames is slow to converge, so the listener halves the time resolution at each layer.",
 			"blocks": [
@@ -376,7 +376,7 @@
 		{
 			"id": "attend",
 			"title": "Attend and Spell: the decoder",
-			"ref": "§2.2",
+			"ref": "§3.2",
 			"depth": 2,
 			"simple": "The speller is a two-layer LSTM that uses content-based attention over the listener features to predict the next character.",
 			"blocks": [
@@ -422,7 +422,7 @@
 		{
 			"id": "training",
 			"title": "Learning and the sampling trick",
-			"ref": "§3",
+			"ref": "§3.3",
 			"depth": 1,
 			"simple": "The model is trained by maximum likelihood with the correct previous characters, then with 10 percent sampled characters to narrow the train-test gap.",
 			"blocks": [
@@ -444,7 +444,7 @@
 		{
 			"id": "decoding",
 			"title": "Decoding and language model rescoring",
-			"ref": "§4",
+			"ref": "§3.4",
 			"depth": 1,
 			"simple": "The paper decodes with beam width 32, then rescores the top beams with an n-gram language model at weight 0.008.",
 			"blocks": [
@@ -461,7 +461,7 @@
 		{
 			"id": "experiments",
 			"title": "Experiments: data and setup",
-			"ref": "§5",
+			"ref": "§4",
 			"depth": 1,
 			"simple": "About 3 million voice search utterances, 2,000 hours, augmented 20 times with noise and reverberation, and tested on 22K utterances.",
 			"blocks": [
@@ -482,7 +482,7 @@
 		{
 			"id": "results",
 			"title": "Results: word error rate",
-			"ref": "§5.1",
+			"ref": "§4",
 			"depth": 2,
 			"simple": "LAS trails the CLDNN-HMM baseline on raw decoding, but with sampling and rescoring it gets within 2.5 points on clean speech.",
 			"blocks": [
@@ -512,7 +512,7 @@
 		{
 			"id": "analysis",
 			"title": "Analyses in the paper",
-			"ref": "§5.2",
+			"ref": "§4.1 to §4.4",
 			"depth": 2,
 			"simple": "The paper also studies attention plots, beam width, utterance length and word frequency, which this guide only lists.",
 			"blocks": [
@@ -525,7 +525,7 @@
 		{
 			"id": "learning",
 			"title": "Learning: teacher forcing and the 10 percent sampling",
-			"ref": "§3.1",
+			"ref": "§3.3",
 			"depth": 2,
 			"simple": "Training maximises the likelihood of each correct character given the correct ones before it, then mixes in model-sampled characters at a constant 10 percent rate.",
 			"blocks": [
@@ -559,7 +559,7 @@
 		{
 			"id": "decoding-search",
 			"title": "Decoding: beam search and pruning",
-			"ref": "§4.1",
+			"ref": "§3.4",
 			"depth": 2,
 			"simple": "The decoder keeps a fixed number of partial hypotheses at each step, extends each with every character, and removes the end token into a set of complete hypotheses.",
 			"blocks": [
@@ -589,7 +589,7 @@
 		{
 			"id": "analysis-detail",
 			"title": "Analysis: attention, beam width, length and rare words",
-			"ref": "§5.2",
+			"ref": "§4.1 to §4.4",
 			"depth": 2,
 			"simple": "The paper's analyses show a clean monotonic attention alignment, a plateau in beam width near 16, errors that shift from deletions on long utterances to insertions and substitutions on short ones, and weak recall for rare words.",
 			"blocks": [
@@ -619,7 +619,7 @@
 		{
 			"id": "background",
 			"title": "Background: DNNs in speech and why end-to-end",
-			"ref": "§1.1",
+			"ref": "§1",
 			"depth": 2,
 			"simple": "The paper contrasts hybrid DNN-HMM systems, where acoustic, pronunciation and language models are trained separately, with end-to-end training from speech to transcripts.",
 			"blocks": [
@@ -636,7 +636,7 @@
 		{
 			"id": "seq2seq-lineage",
 			"title": "Related work: sequence-to-sequence with attention",
-			"ref": "§7",
+			"ref": "§2",
 			"depth": 1,
 			"simple": "Attention gives the decoder access to the encoder at every step, which the paper uses for speech after several earlier applications in translation and captioning.",
 			"blocks": [
@@ -662,7 +662,7 @@
 		{
 			"id": "wer-worked",
 			"title": "Word error rate: a worked count (ours)",
-			"ref": "§5.3",
+			"ref": "Worked example",
 			"depth": 2,
 			"simple": "Word error rate counts substitutions, deletions and insertions against the number of reference words, so one error in a short sentence weighs heavily.",
 			"blocks": [
@@ -689,7 +689,7 @@
 		{
 			"id": "evidence",
 			"title": "What the evidence supports",
-			"ref": "§5.4",
+			"ref": "§4 to §5",
 			"depth": 2,
 			"simple": "The paper's main claim, that LAS is a competitive end-to-end recogniser, rests on one voice search test set with and without rescoring, and on the ablations listed above.",
 			"blocks": [
@@ -711,7 +711,7 @@
 		{
 			"id": "limits",
 			"title": "Limits the paper names",
-			"ref": "§6",
+			"ref": "§4 to §5",
 			"depth": 1,
 			"simple": "The paper's own comparison is with a unidirectional CLDNN, and the best numbers need rescoring with an external language model.",
 			"blocks": [

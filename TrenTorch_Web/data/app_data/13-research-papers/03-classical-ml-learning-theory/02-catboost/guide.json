@@ -598,7 +598,7 @@
 		{
 			"id": "oblivious",
 			"title": "Oblivious trees",
-			"ref": "§5.1",
+			"ref": "§5",
 			"depth": 2,
 			"simple": "CatBoost's trees use the same split question across a whole level, which makes them balanced and fast to evaluate.",
 			"blocks": [
@@ -619,13 +619,13 @@
 		{
 			"id": "complexity",
 			"title": "Complexity",
-			"ref": "§5.2",
+			"ref": "§5",
 			"depth": 2,
 			"simple": "A trick stores only logarithmically many models per example, which makes ordered boosting practical.",
 			"blocks": [
 				{
 					"type": "p",
-					"text": "A naive ordered implementation would store and update O(s n squared) values, one for each example and prefix. The paper reduces this by storing only models at prefixes of sizes that are powers of two. The number of stored values then grows roughly with n log n."
+					"text": "A naive ordered implementation would store and update O(s n squared) values, one for each example and prefix. The paper reduces this by storing only models at prefixes of sizes that are powers of two. The number of stored values then falls to O(s n)."
 				},
 				{
 					"type": "p",
@@ -653,7 +653,7 @@
 		{
 			"id": "features",
 			"title": "Feature combinations and other details",
-			"ref": "§5.3",
+			"ref": "§5",
 			"depth": 2,
 			"simple": "CatBoost combines categorical features into new ones to capture joint effects, and offers subsampling and a rule for the first examples in a permutation.",
 			"blocks": [
@@ -691,7 +691,7 @@
 		{
 			"id": "baselines",
 			"title": "Comparison with baselines",
-			"ref": "§6.1",
+			"ref": "§6",
 			"depth": 2,
 			"simple": "On all nine datasets, CatBoost has the lowest logloss and zero-one loss, even in a raw setting close to classical boosting.",
 			"blocks": [
@@ -733,7 +733,7 @@
 		{
 			"id": "modes",
 			"title": "Ordered and Plain modes",
-			"ref": "§6.2",
+			"ref": "§6",
 			"depth": 2,
 			"simple": "Ordered mode helps most on the small datasets, such as Adult and Internet.",
 			"blocks": [
@@ -759,7 +759,7 @@
 		{
 			"id": "ts-comparison",
 			"title": "Comparing target statistics",
-			"ref": "§6.3",
+			"ref": "§6",
 			"depth": 2,
 			"simple": "Within CatBoost's ordered mode, ordered target statistics beat greedy, holdout and leave-one-out on every dataset.",
 			"blocks": [
@@ -796,7 +796,7 @@
 		{
 			"id": "combos-perms",
 			"title": "Feature combinations and number of permutations",
-			"ref": "§6.4",
+			"ref": "§6",
 			"depth": 2,
 			"simple": "Allowing feature combinations and more permutations each improve logloss a little.",
 			"blocks": [
@@ -989,13 +989,14 @@
 			"blocks": [
 				{
 					"type": "p",
-					"text": "The appendix lists the datasets and their sizes. The table below gives eight of them; the main results have nine, and the Adult dataset appears in the footnotes and results but not in this table."
+					"text": "The appendix lists the datasets and their sizes. The table below lists all nine."
 				},
 				{
 					"type": "table",
 					"caption": "Datasets used in the experiments (paper table, instances and features)",
 					"head": ["Dataset", "Instances", "Features"],
 					"rows": [
+						["Adult", "48842", "15"],
 						["Amazon", "32769", "10"],
 						["Click Prediction", "399482", "12"],
 						["Epsilon", "400000", "2000"],
@@ -1029,7 +1030,7 @@
 				{
 					"type": "callout",
 					"kind": "warning",
-					"text": "The paper's dataset table has no Adult row, although Adult is in its main results and its footnotes. The instance count of Adult is therefore not given in the table. Check the footnotes before you quote a size for it."
+					"text": "The paper lists Adult with 48,842 instances and 15 features, a small benchmark by boosting standards."
 				}
 			]
 		},

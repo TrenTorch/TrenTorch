@@ -673,7 +673,7 @@
 			"title": "Downstream tasks",
 			"ref": "§4.2",
 			"depth": 2,
-			"simple": "Toolformer beats GPT-J on every benchmark and beats GPT-3 on the math tests, but still trails GPT-3 on question answering.",
+			"simple": "Toolformer beats GPT-J on LAMA, the math tests and question answering and beats GPT-3 on the math tests, but still trails GPT-3 on question answering.",
 			"blocks": [
 				{
 					"type": "p",
@@ -813,11 +813,11 @@
 			"blocks": [
 				{
 					"type": "p",
-					"text": "The analysis section studies the calls the model makes, how often each {{tool|tool}} is used, and how the calls change the answers. The main points come back to the earlier tables: the model uses tools for the tasks where they help, and it sticks with plain text where they do not."
+					"text": "The analysis section has two parts. The first studies the decoding strategy: it varies k, the number of top tokens in which the start-of-call marker may appear, on T-REx and WebQS. The second looks at data quality, showing sample calls sorted by their loss gap."
 				},
 				{
 					"type": "p",
-					"text": "The paper reports that for the multilingual test, usage of the translation tool varies with the language, and that the model learned to use the tool to translate the question."
+					"text": "With k equal to 1, the model calls an API for 40.3 percent of T-REx examples and 8.5 percent of WebQS examples. With k equal to 10 this rises to 98.1 and 100 percent. The paper notes the model is somewhat calibrated at k equal to 1, but this is lost at higher k."
 				}
 			]
 		},
@@ -843,7 +843,7 @@
 			"blocks": [
 				{
 					"type": "p",
-					"text": "The paper lists several limits. A call cannot use the result of another call, so chaining tools is not possible. The model is sensitive to how many examples it sees, and it needs a dataset annotated with calls, which costs compute."
+					"text": "The paper lists several limits. A call cannot use the result of another call, so chaining tools is not possible. The model is also sensitive to the exact wording of its input when deciding whether to call an API, and the method is sample inefficient for some tools."
 				},
 				{
 					"type": "callout",

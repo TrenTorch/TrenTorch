@@ -318,7 +318,7 @@
 				},
 				{
 					"type": "p",
-					"text": "The abstract gives the decision-making gains as 34 percent and 10 percent absolute success. The body of the paper shows where these numbers come from, and the tables in Section 4 are the place to check them."
+					"text": "The abstract gives the decision-making gains as 34 percent and 10 percent absolute success. The body of the paper shows where these numbers come from, and the tables in Sections 3 and 4 are the place to check them."
 				}
 			]
 		},
@@ -472,7 +472,7 @@
 				},
 				{
 					"type": "p",
-					"text": "The paper also combines the two methods. The first combination falls back from ReAct to chain-of-thought when ReAct does not answer within a step limit of 7 for HotpotQA and 5 for FEVER. The second falls back from self-consistency to ReAct when no answer is clearly the majority."
+					"text": "The paper also combines the two methods. The first combination falls back from ReAct to chain-of-thought with self-consistency when ReAct does not answer within a step limit of 7 for HotpotQA and 5 for FEVER. The second falls back from self-consistency to ReAct when no answer is clearly the majority."
 				},
 				{
 					"type": "eq",

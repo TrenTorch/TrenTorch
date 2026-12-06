@@ -294,7 +294,7 @@
 		{
 			"id": "related",
 			"title": "Related work on open models",
-			"ref": "§2",
+			"ref": "§7",
 			"depth": 1,
 			"simple": "The other open language models the paper compares with, and why the paper says they fall short.",
 			"blocks": [
@@ -311,7 +311,7 @@
 		{
 			"id": "approach",
 			"title": "Approach: data, architecture and training",
-			"ref": "§3",
+			"ref": "§2",
 			"depth": 1,
 			"simple": "The overall training recipe: a mixture of public sources, a standard {{transformer|transformer}}, and a {{cosine|cosine}} schedule.",
 			"blocks": [
@@ -332,7 +332,7 @@
 		{
 			"id": "data",
 			"title": "Pre-training data mixture",
-			"ref": "§3.1",
+			"ref": "§2.1",
 			"depth": 2,
 			"simple": "The seven sources and their sampling shares, with what each source went through.",
 			"blocks": [
@@ -366,7 +366,7 @@
 		{
 			"id": "epochs",
 			"title": "How many epochs each source gets",
-			"ref": "§3.1.1",
+			"ref": "§2.1",
 			"depth": 2,
 			"simple": "The paper's table of epochs, which shows that most data is seen once but some is repeated.",
 			"blocks": [
@@ -388,7 +388,7 @@
 		{
 			"id": "tokenizer",
 			"title": "Tokenizer choices",
-			"ref": "§3.2",
+			"ref": "§2.1",
 			"depth": 2,
 			"simple": "The {{bpe|byte pair encoding}} setup, with numbers split into digits and fallback to bytes.",
 			"blocks": [
@@ -405,7 +405,7 @@
 		{
 			"id": "architecture",
 			"title": "Architecture changes",
-			"ref": "§3.3",
+			"ref": "§2.2",
 			"depth": 2,
 			"simple": "Pre-normalisation with {{rmsnorm|RMSNorm}}, {{swiglu|SwiGLU}} in place of ReLU, and {{rope|rotary}} embeddings at every layer.",
 			"blocks": [
@@ -440,7 +440,7 @@
 		{
 			"id": "optimiser",
 			"title": "Optimiser and learning rate schedule",
-			"ref": "§3.4",
+			"ref": "§2.3",
 			"depth": 2,
 			"simple": "{{adamw|AdamW}} with beta values, {{warmup|warmup}}, cosine decay to a tenth, and {{clipping|gradient clipping}}.",
 			"blocks": [
@@ -462,7 +462,7 @@
 		{
 			"id": "training-curves",
 			"title": "Training loss over the run",
-			"ref": "§3.6",
+			"ref": "§3.7",
 			"depth": 2,
 			"simple": "The loss curves for the four models, and the token counts behind them.",
 			"blocks": [
@@ -484,7 +484,7 @@
 		{
 			"id": "efficiency",
 			"title": "Efficient implementation",
-			"ref": "§3.5",
+			"ref": "§2.4",
 			"depth": 2,
 			"simple": "Memory and speed improvements that come from not storing or computing masked attention scores.",
 			"blocks": [
@@ -505,7 +505,7 @@
 		{
 			"id": "results",
 			"title": "Main results: the setup",
-			"ref": "§4",
+			"ref": "§3",
 			"depth": 1,
 			"simple": "The evaluation plan: {{zero_shot|zero-shot}} and few-shot tasks across twenty benchmarks, with comparisons to closed and open models.",
 			"blocks": [
@@ -531,7 +531,7 @@
 		{
 			"id": "commonsense",
 			"title": "Common sense reasoning",
-			"ref": "§4.1",
+			"ref": "§3.1",
 			"depth": 2,
 			"simple": "Zero-shot results on eight common sense benchmarks, against Chinchilla, PaLM and GPT-3.",
 			"blocks": [
@@ -552,7 +552,7 @@
 		{
 			"id": "qa",
 			"title": "Closed-book question answering",
-			"ref": "§4.2",
+			"ref": "§3.2",
 			"depth": 2,
 			"simple": "Natural Questions and TriviaQA, with {{exact_match|exact match}} scores and the 13 billion model's efficiency.",
 			"blocks": [
@@ -582,7 +582,7 @@
 		{
 			"id": "reading",
 			"title": "Reading comprehension on RACE",
-			"ref": "§4.3",
+			"ref": "§3.3",
 			"depth": 2,
 			"simple": "RACE middle and high school results, where the 65 billion model is close to PaLM 540B.",
 			"blocks": [
@@ -603,7 +603,7 @@
 		{
 			"id": "maths",
 			"title": "Mathematical reasoning",
-			"ref": "§4.4",
+			"ref": "§3.4",
 			"depth": 2,
 			"simple": "MATH and GSM8k, with and without {{majority_vote|majority voting}}, and a comparison with Minerva.",
 			"blocks": [
@@ -617,7 +617,7 @@
 				},
 				{
 					"type": "p",
-					"text": "On MATH the 65 billion model reaches 10.6, and 20.5 with majority voting. PaLM 540B reaches 33.6 on MATH, so the maths result is not uniformly ahead of PaLM. The paper reports these gaps without hiding them."
+					"text": "On MATH the 65 billion model reaches 10.6, and 20.5 with majority voting. Minerva 540B reaches 33.6 on MATH, and PaLM 540B reaches 56.5 on GSM8k, so the maths result is not uniformly ahead of the larger models. The paper reports these gaps without hiding them."
 				},
 				{
 					"type": "p",
@@ -633,7 +633,7 @@
 		{
 			"id": "code",
 			"title": "Code generation",
-			"ref": "§4.5",
+			"ref": "§3.5",
 			"depth": 2,
 			"simple": "HumanEval and MBPP, with {{pass_at_k|pass at one}} and pass at many, and the limits of a model not tuned on code.",
 			"blocks": [
@@ -658,7 +658,7 @@
 		{
 			"id": "mmlu",
 			"title": "MMLU: where the model trails",
-			"ref": "§4.6",
+			"ref": "§3.6",
 			"depth": 2,
 			"simple": "The five-shot {{mmlu|MMLU}} results by domain, and the paper's explanation for why it trails Chinchilla and PaLM.",
 			"blocks": [
@@ -680,7 +680,7 @@
 		{
 			"id": "instruct",
 			"title": "A brief instruction fine-tune",
-			"ref": "§5",
+			"ref": "§4",
 			"depth": 1,
 			"simple": "A small instruction fine-tuning run that improves MMLU and instruction following.",
 			"blocks": [
@@ -701,7 +701,7 @@
 		{
 			"id": "bias",
 			"title": "Bias, toxicity and misinformation",
-			"ref": "§6",
+			"ref": "§5",
 			"depth": 1,
 			"simple": "What the paper measures on toxicity and stereotypes, and where the 65 billion model gets worse.",
 			"blocks": [
@@ -727,7 +727,7 @@
 		{
 			"id": "carbon",
 			"title": "Carbon footprint",
-			"ref": "§7",
+			"ref": "§6",
 			"depth": 1,
 			"simple": "The energy and carbon estimate for training, using the paper's formulas and assumptions.",
 			"blocks": [

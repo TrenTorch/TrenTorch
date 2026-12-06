@@ -709,7 +709,7 @@
 		{
 			"id": "bench-table",
 			"title": "Attention speed-ups in one table",
-			"ref": "4.1b",
+			"ref": "4.1",
 			"depth": 2,
 			"simple": "The paper's attention benchmarks show FlashAttention-2 at 1.7 to 3.0 times the first version, 1.3 to 2.5 times the Triton version, and 3 to 10 times standard PyTorch attention.",
 			"blocks": [
@@ -749,7 +749,7 @@
 		{
 			"id": "flop-count",
 			"title": "How the paper counts FLOPs",
-			"ref": "4.3",
+			"ref": "4.1",
 			"depth": 2,
 			"simple": "The paper counts forward attention FLOPs as 4 times sequence length squared times head dimension times heads, halves that under a causal mask, and multiplies by 2.5 for the backward pass.",
 			"blocks": [
@@ -776,7 +776,7 @@
 		{
 			"id": "utilization",
 			"title": "Utilization and the 72 percent figure",
-			"ref": "4.4",
+			"ref": "4.2",
 			"depth": 2,
 			"simple": "Per-GPU training throughput of 225 TFLOPs/s is 72 percent of the A100's BF16 peak of 312, which the paper reports as model FLOPs utilization.",
 			"blocks": [
@@ -803,7 +803,7 @@
 		{
 			"id": "e2e-table",
 			"title": "End-to-end throughput table",
-			"ref": "4.2b",
+			"ref": "4.2",
 			"depth": 2,
 			"simple": "On 8 A100 GPUs, FlashAttention-2 reaches 170 to 225 TFLOPs/s per GPU across GPT-style 1.3B and 2.7B runs, against 72 to 149 for the baseline without FlashAttention.",
 			"blocks": [
@@ -833,7 +833,7 @@
 			"blocks": [
 				{
 					"type": "p",
-					"text": "The paper says the optimisations are for one kernel, and that more speed will come from new hardware features on H100 such as the TMA unit and fourth-generation {{tensor_core|Tensor Cores}}. It also points to making attention faster for other shapes and for training across several GPUs."
+					"text": "The paper says the optimisations are for one kernel, and that more speed will come from new hardware features on H100 such as the TMA unit and fourth-generation {{tensor_core|Tensor Cores}}. It also points to other devices such as AMD GPUs, new data types such as FP8, and combining these kernels with high-level methods such as local, dilated or block-sparse attention."
 				},
 				{
 					"type": "callout",

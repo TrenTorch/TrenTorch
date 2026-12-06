@@ -320,7 +320,7 @@
 		{
 			"id": "dilated",
 			"title": "Dilated convolutions and the effective history",
-			"ref": "§3.1",
+			"ref": "§3.3",
 			"depth": 2,
 			"simple": "A dilated convolution skips inputs with a fixed step, so a few levels with doubling dilation cover a long history.",
 			"blocks": [
@@ -350,7 +350,7 @@
 		{
 			"id": "residual-block",
 			"title": "The generic residual block",
-			"ref": "§3.2",
+			"ref": "§3.4",
 			"depth": 2,
 			"simple": "Each residual block has two dilated causal convolutions, weight normalisation, spatial dropout and a 1 by 1 convolution when the widths differ.",
 			"blocks": [
@@ -419,7 +419,7 @@
 		{
 			"id": "causal-padding",
 			"title": "Causal padding",
-			"ref": "§3.4",
+			"ref": "§3.2",
 			"depth": 2,
 			"simple": "To keep the output the same length as the input and causal, the convolution pads only on the left by the span it reaches back.",
 			"blocks": [
@@ -441,7 +441,7 @@
 		{
 			"id": "training",
 			"title": "Training settings",
-			"ref": "§4",
+			"ref": "§5",
 			"depth": 1,
 			"simple": "The TCN uses the same architecture across tasks, with Adam, a learning rate of 0.002 and clipping, while recurrent models are grid-searched.",
 			"blocks": [
@@ -467,7 +467,7 @@
 		{
 			"id": "stress",
 			"title": "Synthetic stress tests",
-			"ref": "§5.1",
+			"ref": "§5.2",
 			"depth": 2,
 			"simple": "On the adding problem, the copy memory task and sequential MNIST, the TCN matches or beats the recurrent models.",
 			"blocks": [
@@ -500,7 +500,7 @@
 		{
 			"id": "music-language",
 			"title": "Music and language modelling",
-			"ref": "§5.2",
+			"ref": "§5.3",
 			"depth": 2,
 			"simple": "On polyphonic music and word or character language modelling, the TCN gives lower losses or perplexities than the LSTM and GRU on the music sets.",
 			"blocks": [
@@ -514,19 +514,19 @@
 				},
 				{
 					"type": "p",
-					"text": "On word-level PTB, the table bolds the LSTM's {{perplexity|perplexity}} of 78.93 as the best entry. So the paper's TCN does not win on that row, and you should check the TCN value in the paper's full table before quoting it."
+					"text": "On word-level PTB, the table bolds the LSTM's {{perplexity|perplexity}} of 78.93 as the best entry, against 88.68 for the TCN, so the TCN does not win on that row. It still beats the GRU (92.48) and the RNN (114.50). The paper says an optimised LSTM with recurrent and embedding dropout wins on the small PTB corpus."
 				},
 				{
 					"type": "callout",
 					"kind": "warning",
-					"text": "Several TCN cells in the paper's table are filled by macros that this guide does not reproduce. Use the paper's table for the exact TCN perplexities and {{bpc|bits per character}}."
+					"text": "On the larger sets the TCN wins without hyperparameter search: perplexity 45.19 against 48.4 for the LSTM on Wikitext-103, and 1279 against 4186 for the LSTM on LAMBADA. At character level the TCN scores 1.31 against 1.36 for the LSTM on PTB and 1.45 against 1.50 on text8, in {{bpc|bits per character}}."
 				}
 			]
 		},
 		{
 			"id": "memory",
 			"title": "Memory size: how long the models remember",
-			"ref": "§5.3",
+			"ref": "§5.4",
 			"depth": 2,
 			"simple": "On the copy memory task, the TCN stays at 100 percent accuracy at every length, while the LSTM and GRU fall to chance.",
 			"blocks": [
@@ -552,7 +552,7 @@
 		{
 			"id": "exercises-map",
 			"title": "How the exercises map onto this paper",
-			"ref": "§6",
+			"ref": "Exercises",
 			"depth": 1,
 			"simple": "Three exercises build the TCN's core pieces: the receptive field, causal padding and the causal convolution.",
 			"blocks": [
@@ -574,13 +574,13 @@
 		{
 			"id": "conclusion",
 			"title": "Conclusion",
-			"ref": "§7",
+			"ref": "§6",
 			"depth": 1,
 			"simple": "A simple convolutional architecture is a natural starting point for sequence modelling, and recurrent networks need not be the default.",
 			"blocks": [
 				{
 					"type": "p",
-					"text": "The authors conclude that the common association between sequence modelling and recurrent networks should be reconsidered. They argue that the TCN is more accurate, simpler and clearer than canonical recurrent networks, and that it may be a more appropriate starting point for applications on sequences."
+					"text": "The authors conclude that the common association between sequence modelling and recurrent networks should be reconsidered. They argue that the TCN is more effective than canonical recurrent networks across diverse tasks, and that, given its comparable clarity and simplicity, convolutional networks should be regarded as a natural starting point for sequence modelling."
 				},
 				{
 					"type": "p",
@@ -591,7 +591,7 @@
 		{
 			"id": "adding",
 			"title": "The adding problem and its baseline",
-			"ref": "§5.1a",
+			"ref": "§4",
 			"depth": 2,
 			"simple": "The adding problem sums two marked random values in a long sequence, and the paper's stated guessing baseline does not match a direct calculation.",
 			"blocks": [
@@ -651,7 +651,7 @@
 		{
 			"id": "limits-tcn",
 			"title": "The disadvantages the paper names",
-			"ref": "§3.6",
+			"ref": "§3.5",
 			"depth": 2,
 			"simple": "The paper names data storage during evaluation as the main disadvantage, since a TCN must keep the recent inputs that its receptive field covers.",
 			"blocks": [
@@ -673,7 +673,7 @@
 		{
 			"id": "filter-ablation",
 			"title": "Ablation: filter size and residual blocks",
-			"ref": "§5.4",
+			"ref": "Appendix C",
 			"depth": 2,
 			"simple": "The controlled study finds that dilation is required for long-term dependencies, larger filters help copy memory and permuted MNIST, and a small filter of size three is best for word-level language modelling.",
 			"blocks": [

@@ -604,11 +604,11 @@
 			"title": "Implementation and evaluation",
 			"ref": "10",
 			"depth": 1,
-			"simple": "On 400 V100 GPUs the paper reports over 38 TeraFLOPs per GPU and 15 PetaFLOPs in total for 100B models.",
+			"simple": "On 400 V100 GPUs the paper reports about 15 PetaFLOPs in total for models up to 100B.",
 			"blocks": [
 				{
 					"type": "p",
-					"text": "The paper implements ZeRO-DP for models up to about 100 billion parameters, and compares them with Megatron-LM, which runs out of memory beyond about 20 billion parameters in its test. ZeRO trains 100 billion parameter models at over 38 TeraFLOPs per {{gpu|GPU}} on 400 GPUs, which the paper says is over 15 PetaFLOPs in total."
+					"text": "The paper implements stage two of ZeRO-DP (P_os+g) plus ZeRO-R, which it calls ZeRO-100B, aimed at models of about 100 billion parameters, and compares it with Megatron-LM, whose largest model with acceptable throughput on one DGX-2 is 16 to 20 billion parameters. ZeRO trains models of over 100 billion parameters on 400 {{gpu|GPU}}s with a total throughput of 15 PetaFLOPs."
 				},
 				{
 					"type": "p",
@@ -628,7 +628,7 @@
 		{
 			"id": "turing",
 			"title": "Turing-NLG: the 17 billion parameter model",
-			"ref": "10.1",
+			"ref": "10.6",
 			"depth": 2,
 			"simple": "The paper says Turing-NLG was trained end to end with ZeRO and set a state of the art for perplexity.",
 			"blocks": [
@@ -639,14 +639,14 @@
 				{
 					"type": "callout",
 					"kind": "intuition",
-					"text": "This is a single result from the same authors. The paper does not give a training curve, so treat the number as a headline, not as a controlled comparison."
+					"text": "This is a single result from the same authors. The paper shows the validation perplexity over 300K iterations against the Megatron-LM 8.3B model and reports 41.4 TFLOPs per GPU, but it is still a headline result, not a controlled comparison."
 				}
 			]
 		},
 		{
 			"id": "mp-limit",
 			"title": "The limit of model parallelism alone",
-			"ref": "9.1",
+			"ref": "9",
 			"depth": 2,
 			"simple": "The paper says Megatron-LM alone trains a model of only 16 to 20 billion parameters on one DGX-2 at acceptable throughput, because scaling model parallelism across nodes is limited by inter-node bandwidth.",
 			"blocks": [
@@ -663,7 +663,7 @@
 		{
 			"id": "configs",
 			"title": "Which optimizations each configuration uses",
-			"ref": "10.2",
+			"ref": "10.5",
 			"depth": 2,
 			"simple": "The paper labels five configurations from ZeRO-DP stage choices and ZeRO-R options, and the memory and throughput results compare them.",
 			"blocks": [
@@ -692,13 +692,13 @@
 		{
 			"id": "max-size",
 			"title": "Largest trainable model under each configuration",
-			"ref": "10.3",
+			"ref": "10.5",
 			"depth": 2,
 			"simple": "Partitioned activations lift the maximum from 40 billion to 60 billion parameters at model parallel degree 16, and the paper reports reaching 140 billion with C4.",
 			"blocks": [
 				{
 					"type": "p",
-					"text": "The jump from C1 to C2 comes from partitioning activation checkpoints across the 16 model parallel ranks, which is a 16 times reduction in activation memory. The model grows from 40 billion to 60 billion parameters. The paper attributes the jump to 140 billion with C4 to enabling optimizer and gradient partitioning together with the activation partitioning."
+					"text": "The jump from C1 to C2 comes from partitioning activation checkpoints across the 16 model parallel ranks, which is a 16 times reduction in activation memory. The model grows from 40 billion to 60 billion parameters. The paper attributes the jump to 140 billion with C4 to enabling gradient partitioning (P_os+g), which halves the model-state memory compared with P_os in C2."
 				},
 				{
 					"type": "callout",
@@ -710,7 +710,7 @@
 		{
 			"id": "comm-r",
 			"title": "Communication cost of partitioned activations",
-			"ref": "6.1",
+			"ref": "8",
 			"depth": 2,
 			"simple": "Partitioned activation checkpointing adds one all-gather per transformer block, which is about one twelfth of Megatron's own model parallel traffic, so the paper calls it under 10 percent extra.",
 			"blocks": [
@@ -740,7 +740,7 @@
 		{
 			"id": "trillion-check",
 			"title": "Checking the trillion-parameter claim",
-			"ref": "9.2",
+			"ref": "9",
 			"depth": 2,
 			"simple": "The paper says ZeRO-DP with all three stages could fit more than one trillion parameters on 1024 GPUs with data parallelism alone, and the model-state arithmetic supports that bound.",
 			"blocks": [
@@ -766,7 +766,7 @@
 		{
 			"id": "speed-scale",
 			"title": "Throughput and scale on 400 GPUs",
-			"ref": "10.4",
+			"ref": "10.2",
 			"depth": 2,
 			"simple": "On 400 GPUs ZeRO runs models up to 170 billion parameters, more than eight times larger than Megatron alone, at about 15 PetaFlops sustained.",
 			"blocks": [
@@ -788,7 +788,7 @@
 		{
 			"id": "superlinear",
 			"title": "Super-linear scaling and its cause",
-			"ref": "10.5",
+			"ref": "10.3",
 			"depth": 2,
 			"simple": "Partitioning the states lets each GPU's memory shrink with more data parallel ranks, so the same run fits larger batches and gains more than linear throughput.",
 			"blocks": [

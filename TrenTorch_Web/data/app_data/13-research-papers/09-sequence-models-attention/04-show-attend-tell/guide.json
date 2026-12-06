@@ -413,7 +413,7 @@
 		{
 			"id": "encoder",
 			"title": "Encoder: convolutional features",
-			"ref": "§3.1",
+			"ref": "§3.1.1",
 			"depth": 2,
 			"simple": "The image goes through a convolutional network, and the output is 196 vectors of size 512, one per location.",
 			"blocks": [
@@ -442,7 +442,7 @@
 		{
 			"id": "decoder",
 			"title": "Decoder: long short-term memory network",
-			"ref": "§3.2",
+			"ref": "§3.1.2",
 			"depth": 2,
 			"simple": "The LSTM writes one word at a time, using the previous word, its own state and the current image context.",
 			"blocks": [
@@ -685,7 +685,7 @@
 		{
 			"id": "training",
 			"title": "Training procedure",
-			"ref": "§5",
+			"ref": "§4.3",
 			"depth": 1,
 			"simple": "Two adaptive optimisers were used, a convolutional encoder from VGG was kept frozen, and models were selected by validation BLEU.",
 			"blocks": [
@@ -730,7 +730,7 @@
 		{
 			"id": "experiments",
 			"title": "Experiments: datasets and evaluation",
-			"ref": "§6",
+			"ref": "§5",
 			"depth": 1,
 			"simple": "The experiments use three public caption datasets with a 10 thousand word vocabulary and report BLEU-1 to BLEU-4 and METEOR.",
 			"blocks": [
@@ -760,7 +760,7 @@
 		{
 			"id": "results",
 			"title": "Quantitative results",
-			"ref": "§6.1",
+			"ref": "§5.3",
 			"depth": 2,
 			"simple": "The hard model is best on all three datasets, and the soft model is close behind, with BLEU-4 of 25.0 and 24.3 on COCO.",
 			"blocks": [
@@ -807,7 +807,7 @@
 		{
 			"id": "qualitative",
 			"title": "Qualitative analysis: learning to attend",
-			"ref": "§6.2",
+			"ref": "§5.4",
 			"depth": 2,
 			"simple": "The visualised attention maps match human intuition, and they help explain mistakes.",
 			"blocks": [
@@ -851,7 +851,7 @@
 		{
 			"id": "worked-soft",
 			"title": "Worked example: one soft attention step (ours)",
-			"ref": "§4.3",
+			"ref": "Worked example",
 			"depth": 2,
 			"simple": "A tiny numerical example of the soft context vector, with the numbers checked in code, to make the weighted sum concrete.",
 			"blocks": [
@@ -879,7 +879,7 @@
 		{
 			"id": "conclusion",
 			"title": "Conclusion",
-			"ref": "§7",
+			"ref": "§6",
 			"depth": 1,
 			"simple": "Attention gives state of the art captioning and interpretable alignments, and the authors hope the results encourage more work.",
 			"blocks": [

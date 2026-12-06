@@ -798,7 +798,7 @@
 		{
 			"id": "related",
 			"title": "Related work",
-			"ref": "6",
+			"ref": "Appendix A",
 			"depth": 1,
 			"simple": "Earlier work on approximate attention, fused kernels and tiling. The paper places itself as an exact method that is still IO-aware.",
 			"blocks": [

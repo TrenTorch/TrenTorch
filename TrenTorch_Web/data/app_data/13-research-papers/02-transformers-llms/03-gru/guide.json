@@ -4,7 +4,7 @@
 	"summary": "The GRU is a simpler gated recurrent unit proposed with the RNN Encoder-Decoder, which encodes a phrase into a fixed vector and decodes it back, and whose scores improve a phrase-based translation system.",
 	"problem": "A plain recurrent unit forgets quickly, and a phrase-based translation system scores phrase pairs with only corpus counts, which cannot capture word order or general patterns.",
 	"idea": "Train an encoder RNN and a decoder RNN jointly to maximise the conditional probability of a target phrase given a source phrase, using a two-gate hidden unit that can reset and update its memory.",
-	"result": "Adding the RNN Encoder-Decoder's phrase scores to a Moses baseline raises test BLEU from 33.30 to 34.54 on WMT 2014 English-to-French, and to 34.64 when a neural language model is added too.",
+	"result": "Adding the RNN Encoder-Decoder's phrase scores to a Moses baseline raises test BLEU from 33.30 to 33.87 on WMT 2014 English-to-French, and to 34.64 when a neural language model is added too.",
 	"prerequisites": [
 		{
 			"id": "rnn",
@@ -449,7 +449,7 @@
 				{
 					"type": "callout",
 					"kind": "warning",
-					"text": "The paper's headline numbers are {{bleu|BLEU}} scores on tokenised text with its own tools, on one language pair. The test gains are about 1.2 to 1.3 BLEU points. Read them as evidence that the idea helps, not as a general ranking of methods."
+					"text": "The paper's headline numbers are {{bleu|BLEU}} scores on tokenised text with its own tools, on one language pair. The test gains are about 0.6 BLEU points for the RNN score alone and about 1.3 with the neural language model added. Read them as evidence that the idea helps, not as a general ranking of methods."
 				}
 			]
 		},

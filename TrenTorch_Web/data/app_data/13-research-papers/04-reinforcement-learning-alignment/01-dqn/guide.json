@@ -691,7 +691,7 @@
 		{
 			"id": "preprocessing",
 			"title": "Preprocessing",
-			"ref": "§4.1",
+			"ref": "§4.1 and §5",
 			"depth": 2,
 			"simple": "Frames are turned to grey, shrunk, cropped and stacked four deep, and the agent acts only every fourth frame.",
 			"blocks": [
