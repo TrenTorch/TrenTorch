@@ -1,201 +1,696 @@
 {
 	"readMinutes": 20,
 	"level": "Advanced",
-	"summary": "A cheap model guesses several tokens ahead and the big model checks them all at once, giving the same output distribution in less time.",
-	"problem": "Generating text token by token with a huge model is slow.",
-	"idea": "Let a small model draft tokens and verify them in one parallel pass with a rejection rule.",
-	"result": "Two to three times faster decoding with identical outputs.",
+	"summary": "Speculative decoding speeds up a large language model by letting a small model draft several tokens that the large model checks in one parallel pass, and it returns exactly the same distribution as the large model alone.",
+	"problem": "A large autoregressive model makes one serial call per token, so decoding K tokens needs K calls, and each call is slow.",
+	"idea": "A cheap approximation model guesses gamma tokens; the target model scores all the guesses in one parallel run; each guess is accepted with a probability that keeps the output distribution exact, and a corrected token is drawn when a guess is rejected.",
+	"result": "On T5-XXL (11 billion parameters) the paper reports 2 to 3 times faster decoding, with the empirical table showing up to 3.4 times on English-German translation with a T5-small draft, and outputs identical in distribution to the target.",
 	"prerequisites": [
 		{
 			"id": "autoreg",
-			"title": "Autoregressive sampling",
-			"revision": "Each token is drawn from a probability distribution conditioned on all earlier tokens, so tokens are produced one after another."
+			"title": "Autoregressive decoding",
+			"revision": "A language model writes one token at a time, feeding each token back in before writing the next. Each step needs one full pass of the model.",
+			"context": null,
+			"sectionId": "introduction"
 		},
 		{
-			"id": "dist",
-			"title": "Probability distributions",
-			"revision": "A distribution assigns each possible token a probability, and the probabilities sum to 1."
+			"id": "sampling",
+			"title": "Sampling from a distribution",
+			"revision": "A model gives a probability to each possible next token, and decoding draws one token from that distribution. Changing the draw changes the output.",
+			"context": null,
+			"sectionId": "speculative-sampling"
 		},
 		{
-			"id": "reject",
-			"title": "Rejection sampling",
-			"revision": "Propose from one distribution and accept with a probability that corrects the mismatch, so accepted samples follow the target."
+			"id": "ratio",
+			"title": "Probability ratios and acceptance",
+			"revision": "A ratio of two probabilities tells how much more one model likes a token than another. Capping it at one turns it into a probability.",
+			"context": null,
+			"sectionId": "speculative-sampling"
 		},
 		{
-			"id": "membound",
-			"title": "Memory-bound inference",
-			"revision": "Single-token decoding is limited by loading weights, so checking several tokens at once costs little extra time."
+			"id": "parallel",
+			"title": "Parallel scoring in one pass",
+			"revision": "A Transformer can score many positions in one forward pass, because each position's inputs are known in advance. Drafted tokens can be checked together.",
+			"context": null,
+			"sectionId": "analysis"
 		}
 	],
 	"glossary": {
-		"membound": {
-			"term": "Memory-bound",
-			"abbr": null,
-			"definition": "Limited by how fast data can be moved, not by how fast the chip can calculate.",
-			"why": null
-		},
 		"autoreg": {
-			"term": "Autoregressive decoding",
+			"term": "Autoregressive model",
 			"abbr": null,
-			"definition": "Generating text one token at a time, each new token depending on all the previous ones.",
-			"why": null
+			"definition": "A model that generates one token at a time, each conditioned on the tokens before it.",
+			"why": "Why decoding K tokens takes K serial calls."
 		},
-		"latency": {
-			"term": "Latency",
+		"transformer": {
+			"term": "Transformer",
 			"abbr": null,
-			"definition": "How long one request takes from start to finish.",
-			"why": null
-		},
-		"draft": {
-			"term": "Draft model",
-			"abbr": null,
-			"definition": "A small, fast model that guesses several upcoming tokens for the big model to check.",
-			"why": "Supplies the guesses."
+			"definition": "A neural network built from attention and feed-forward layers.",
+			"why": "The kind of model the paper speeds up."
 		},
 		"target": {
 			"term": "Target model",
 			"abbr": null,
-			"definition": "The large model whose output distribution we want to sample from exactly.",
-			"why": "Checks guesses without changing its own distribution."
+			"definition": "The large model whose output distribution must be reproduced exactly.",
+			"why": "M_p in the paper's notation."
 		},
-		"reject": {
+		"draft": {
+			"term": "Draft model",
+			"abbr": null,
+			"definition": "The small, cheap model that proposes tokens for the target to check.",
+			"why": "The draft's quality sets alpha."
+		},
+		"t5": {
+			"term": "T5",
+			"abbr": "Text-to-Text Transfer Transformer",
+			"definition": "A family of text-to-text Transformer models from Google, here used in sizes from 77M to 11B parameters.",
+			"why": "The paper's test family."
+		},
+		"speculative": {
+			"term": "Speculative execution",
+			"abbr": null,
+			"definition": "Doing work that may be wasted, in the hope it is needed, to save time.",
+			"why": "The general idea that the paper applies to sampling."
+		},
+		"accept": {
+			"term": "Acceptance probability",
+			"abbr": null,
+			"definition": "The chance that a draft token is kept. It is the smaller of 1 and the ratio of target to draft probability.",
+			"why": "The core test of the sampling method."
+		},
+		"residual": {
+			"term": "Residual distribution",
+			"abbr": null,
+			"definition": "The normalised positive part of the target minus the draft distribution, used to draw a corrected token after a rejection.",
+			"why": "It keeps the output exact."
+		},
+		"rejection": {
 			"term": "Rejection sampling",
 			"abbr": null,
-			"definition": "Propose a sample from an easy distribution, accept it with some probability, and otherwise redraw so the result follows the target distribution.",
-			"why": null
+			"definition": "A general method that draws from a hard distribution by proposing from an easier one and accepting some proposals.",
+			"why": "The paper compares its scheme with this method."
 		},
-		"throughput": {
-			"term": "Throughput",
+		"alpha": {
+			"term": "Acceptance rate alpha",
 			"abbr": null,
-			"definition": "How much work, such as requests or tokens, the system completes per second.",
-			"why": null
+			"definition": "The expected chance that one draft token is accepted, treated as the same at every step in the analysis.",
+			"why": "The paper's measure of how good the draft is."
+		},
+		"gamma": {
+			"term": "Lookahead gamma",
+			"abbr": null,
+			"definition": "The number of tokens the draft proposes in one round.",
+			"why": "Chosen per task; the paper analyses how to pick it."
+		},
+		"cost_c": {
+			"term": "Cost coefficient c",
+			"abbr": null,
+			"definition": "The ratio of the time for one draft run to one target run.",
+			"why": "Depends on hardware and software, not only on the models."
+		},
+		"cnndm": {
+			"term": "CNN/DailyMail",
+			"abbr": null,
+			"definition": "A news summarisation dataset, named CNNDM in the table.",
+			"why": "The second task in the experiments."
+		},
+		"arith": {
+			"term": "Arithmetic operations",
+			"abbr": null,
+			"definition": "The number of multiply and add operations, a measure of total compute.",
+			"why": "Speculative decoding increases this even when it reduces latency."
+		},
+		"standardized": {
+			"term": "Standardized sampling",
+			"abbr": null,
+			"definition": "Scoring both models with the same rule (temperature, top-k) before comparing probabilities.",
+			"why": "Required for the acceptance ratio to mean anything."
 		}
 	},
 	"symbols": {
-		"p": {
-			"name": "Target probability",
+		"pt": {
+			"name": "p(x): target probability",
 			"tex": "p(x)",
-			"meaning": "Probability the large model gives to token x.",
-			"shape": "scalar, 0 to 1",
-			"analogy": "The judge's true opinion."
+			"meaning": "Probability the target model gives to token x.",
+			"shape": "scalar per token",
+			"analogy": "The big model's opinion of the word."
 		},
-		"q": {
-			"name": "Draft probability",
+		"qt": {
+			"name": "q(x): draft probability",
 			"tex": "q(x)",
-			"meaning": "Probability the small model gives to token x.",
-			"shape": "scalar, 0 to 1",
-			"analogy": "The apprentice's guess."
+			"meaning": "Probability the approximation model gives to token x.",
+			"shape": "scalar per token",
+			"analogy": "The small model's guess."
 		},
-		"x": {
-			"name": "Token",
-			"tex": "x",
-			"meaning": "A candidate token sampled by the draft model.",
-			"shape": "discrete",
-			"analogy": "The proposed word."
-		},
-		"a": {
-			"name": "Acceptance rate",
+		"al": {
+			"name": "alpha: acceptance rate",
 			"tex": "\\alpha",
-			"meaning": "Average chance that a drafted token is accepted.",
+			"meaning": "Expected acceptance probability of one draft token.",
 			"shape": "scalar, 0 to 1",
-			"analogy": "How often the guess passes."
+			"analogy": "How often the big model agrees."
 		},
-		"g": {
-			"name": "Draft length",
+		"ga": {
+			"name": "gamma: lookahead",
 			"tex": "\\gamma",
-			"meaning": "Tokens guessed per round.",
-			"shape": "scalar",
-			"analogy": "Words guessed at a time."
+			"meaning": "Number of draft tokens per round.",
+			"shape": "integer",
+			"analogy": "How many guesses are offered at once."
 		},
-		"E": {
-			"name": "Expected tokens",
-			"tex": "E",
-			"meaning": "Average tokens produced per large-model call.",
+		"cc": {
+			"name": "c: cost coefficient",
+			"tex": "c",
+			"meaning": "Time of one draft run divided by time of one target run.",
 			"shape": "scalar",
-			"analogy": "Words gained per check."
-		},
-		"pr": {
-			"name": "Residual distribution",
-			"tex": "p^{\\prime}(x)",
-			"meaning": "Distribution to sample from after a rejection.",
-			"shape": "vector over tokens",
-			"analogy": "The repair draw."
+			"analogy": "How cheap the guesser is."
 		}
 	},
 	"equations": {
-		"acc": {
+		"accept": {
 			"number": 1,
-			"caption": "Acceptance rule",
-			"tex": "\\Pr[\\text{accept }\\htmlClass{s-x}{x}]=\\min\\!\\left(1,\\frac{\\htmlClass{s-p}{p(x)}}{\\htmlClass{s-q}{q(x)}}\\right)",
-			"plain": "A guessed token is always kept when the big model likes it at least as much, and otherwise kept with a probability equal to the ratio.",
-			"symbols": ["x", "p", "q"],
-			"inPaper": "If the draft over-proposes a token the target does not favour, some of those proposals are rejected. This correction is what makes the accepted tokens match the target model exactly."
+			"caption": "Acceptance test for one draft token",
+			"tex": "\\text{accept } x \\iff r \\le \\min\\!\\left(1, \\frac{\\htmlClass{s-pt}{p}(\\htmlClass{s-qt}{x})}{\\htmlClass{s-qt}{q}(\\htmlClass{s-qt}{x})}\\right), \\quad r \\sim U(0,1)",
+			"plain": "A draft token is kept with probability equal to the target's probability divided by the draft's, capped at one.",
+			"symbols": ["pt", "qt"],
+			"inPaper": "The acceptance rule of speculative sampling. It is what makes the final distribution match the target's exactly."
 		},
-		"res": {
+		"resid": {
 			"number": 2,
-			"caption": "Residual resampling",
-			"tex": "\\htmlClass{s-pr}{p^{\\prime}(x)}=\\frac{\\max\\!\\big(0,\\,\\htmlClass{s-p}{p(x)}-\\htmlClass{s-q}{q(x)}\\big)}{\\sum_{y}\\max\\!\\big(0,\\,p(y)-q(y)\\big)}",
-			"plain": "After a rejection, draw from what is left of the big model's distribution once the draft's share is taken out.",
-			"symbols": ["pr", "p", "q"],
-			"inPaper": "The tokens the draft under-proposes still need to appear at the right rate. Sampling from this leftover distribution after a rejection supplies exactly the missing probability, so the overall output distribution is unchanged."
+			"caption": "Corrected distribution after a rejection",
+			"tex": "\\htmlClass{s-pt}{p}'(x) = \\mathrm{norm}\\big(\\max(0,\\; \\htmlClass{s-pt}{p}(x) - \\htmlClass{s-qt}{q}(x))\\big)",
+			"plain": "After a rejection, draw the replacement token from the positive part of target minus draft, rescaled to sum to one.",
+			"symbols": ["pt", "qt"],
+			"inPaper": "The residual distribution. Drawing from it keeps the overall output distributed exactly as the target."
 		},
-		"exp": {
+		"tokens": {
 			"number": 3,
-			"caption": "Expected tokens per call",
-			"tex": "\\htmlClass{s-E}{E}=\\frac{1-\\htmlClass{s-a}{\\alpha}^{\\htmlClass{s-g}{\\gamma}+1}}{1-\\htmlClass{s-a}{\\alpha}}",
-			"plain": "The more often guesses are accepted, and the longer the guess run, the more tokens each big-model call yields.",
-			"symbols": ["E", "a", "g"],
-			"inPaper": "The authors use it to choose the draft length and to predict speed-up from the acceptance rate and the draft model's relative cost. It always yields at least one token, so decoding never goes backwards."
+			"caption": "Expected tokens per target call",
+			"tex": "E(\\text{tokens}) = \\frac{1 - \\htmlClass{s-al}{\\alpha}^{\\htmlClass{s-ga}{\\gamma} + 1}}{1 - \\htmlClass{s-al}{\\alpha}}",
+			"plain": "With a fixed chance of accepting each token, this gives the average number of tokens produced per target call.",
+			"symbols": ["al", "ga"],
+			"inPaper": "The paper's count under an i.i.d. assumption on acceptance. It rises with alpha and with gamma, but flattens as gamma grows."
+		},
+		"walltime": {
+			"number": 4,
+			"caption": "Expected walltime improvement",
+			"tex": "\\text{speed-up} = \\frac{1 - \\htmlClass{s-al}{\\alpha}^{\\htmlClass{s-ga}{\\gamma} + 1}}{(1 - \\htmlClass{s-al}{\\alpha})(\\htmlClass{s-ga}{\\gamma}\\htmlClass{s-cc}{c} + 1)}",
+			"plain": "The tokens-per-call gain divided by the extra cost of the draft runs.",
+			"symbols": ["al", "ga", "cc"],
+			"inPaper": "The paper's walltime formula under its stated assumption that the gamma plus one target runs happen in parallel."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"Each token from a large model needs a full pass over its weights, and that pass is {{membound|limited by memory}} rather than arithmetic. {{autoreg|Autoregressive}} generation therefore has high {{latency}}.",
-				"Checking several positions in one pass takes barely longer than checking one."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: exact decoding, faster",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Decoding with a large model is slow, but a small model can guess several tokens for it to check at once, with no change to the output.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Inference from large autoregressive models is slow, because decoding K tokens takes K serial runs of the model. The paper introduces speculative decoding, which samples from the model faster without changing its outputs."
+				},
+				{
+					"type": "p",
+					"text": "The method uses two observations. Hard language tasks contain easier parts that a smaller model can approximate well, and a new sampling method lets the large model check many guesses in parallel while keeping the distribution exact."
+				},
+				{
+					"type": "p",
+					"text": "It needs no retraining or architecture change. The paper reports 2 to 3 times faster decoding for {{t5|T5}}-XXL, with identical distributions."
+				}
+			]
 		},
 		{
-			"id": "idea",
-			"title": "Draft, then verify",
-			"paragraphs": [
-				"A fast {{draft|draft model}} proposes a few tokens. The {{target|target model}} scores all of them in a single parallel pass and keeps those that pass a test.",
-				"Even if all guesses are rejected, the target's pass still produces one correct token, so no progress is lost."
-			],
-			"equation": null,
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: serial decoding is the cost",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Each token needs a full model pass, so the work cannot be spread across tokens in the usual way. The paper finds a way around it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Large {{transformer|Transformer}} models produce text {{autoreg|autoregressively}}, so decoding K tokens takes K serial calls to the model. The calls cannot be run in parallel for the same sequence, which makes them slow."
+				},
+				{
+					"type": "p",
+					"text": "The paper's observation is that many tokens are easy. A simple example (ours): the end of a word that has already started. A small model can often predict them, and a large model can check a batch of such guesses in one parallel pass."
+				},
+				{
+					"type": "p",
+					"text": "The key question is how to make the result exact. The paper's sampling scheme accepts or replaces each guess so that the final output has the large model's distribution."
+				}
+			]
 		},
 		{
-			"id": "accept",
-			"title": "The acceptance rule",
-			"paragraphs": [
-				"Each guessed token is accepted with a probability given by the ratio of the two models' probabilities, capped at one. This is a form of {{reject|rejection sampling}}."
-			],
-			"equation": "acc",
-			"callout": null
+			"id": "method",
+			"title": "Speculative decoding",
+			"ref": "2",
+			"depth": 1,
+			"simple": "A draft model proposes gamma tokens, the target model scores them in parallel, and the sampling test keeps as many as is valid.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Two models are used. The {{target|target model}} M_p is the large model whose distribution must be matched. The {{draft|approximation model}} M_q is a cheap model that proposes tokens. Each round, the draft proposes {{gamma|gamma}} tokens."
+				},
+				{
+					"type": "p",
+					"text": "The paper's algorithm has four steps per round. The draft samples gamma guesses one after another. The target is run once on all the prefixes in parallel. The number of accepted guesses is decided by the test in equation 1. One more token is drawn from the target, adjusted if a guess was rejected."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A mental model (ours): a fast typist drafts several words, and a senior editor checks them all in one read. The editor keeps the good words, and rewrites the first bad one before moving on."
+				}
+			]
 		},
 		{
-			"id": "resid",
-			"title": "Staying exact",
-			"paragraphs": [
-				"On the first rejection, the token is redrawn from an adjusted distribution and the remaining guesses are discarded. The output has exactly the distribution the target model alone would produce."
-			],
-			"equation": "res",
-			"callout": "No retraining and no change to the model: only the sampling procedure changes."
+			"id": "speculative-sampling",
+			"title": "Speculative sampling: the exact test",
+			"ref": "2.1",
+			"depth": 2,
+			"simple": "The acceptance test and the corrected distribution are what keep the output identical in distribution to the target.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A draft token x is kept with probability given by the ratio of target to draft probability, capped at one. If it is rejected, the next token is drawn from the corrected distribution."
+				},
+				{
+					"type": "eq",
+					"id": "accept"
+				},
+				{
+					"type": "eq",
+					"id": "resid"
+				},
+				{
+					"type": "example",
+					"title": "Acceptance and the corrected distribution (ours, checked by script)",
+					"steps": [
+						"Suppose the draft proposes a token with target probability 0.4 and draft probability 0.5.",
+						"The {{accept|acceptance probability}} is min(1, 0.4 over 0.5) = 0.8.",
+						"Take target p = [0.5, 0.3, 0.2] and draft q = [0.2, 0.5, 0.3] over three tokens.",
+						"The positive part of p minus q is [0.3, 0, 0]. Normalising gives [1, 0, 0], so the replacement is the first token."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The corrected distribution uses the target's own probabilities, so the output equals the target's distribution. The paper's appendix gives the correctness proof; this guide does not reproduce it."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Expected speed-up",
-			"paragraphs": [
-				"The expected number of tokens per call depends on the acceptance rate and draft length. On T5 models the authors observe two to three times faster decoding, with outputs identical in distribution.",
-				"Better draft models raise the acceptance rate, but a draft that is too slow cancels the gain."
-			],
-			"equation": "exp",
-			"callout": null
+			"id": "analysis",
+			"title": "Analysis: tokens per call and walltime",
+			"ref": "3",
+			"depth": 1,
+			"simple": "A simple model of acceptance gives how many tokens each target call produces, and how much time is saved after counting the draft cost.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper treats each draft token's acceptance as independent and gives both quantities with a single average {{alpha|acceptance rate alpha}}. That assumption is a simplification, and the paper checks it against experiments."
+				}
+			]
+		},
+		{
+			"id": "tokens-per-call",
+			"title": "Number of generated tokens",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "A capped geometric count gives the expected tokens per target call.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Under the independence assumption, the number of tokens produced in one run is a capped geometric variable. Its expected value is given by equation 3."
+				},
+				{
+					"type": "eq",
+					"id": "tokens"
+				},
+				{
+					"type": "example",
+					"title": "Tokens per call with alpha 0.8 and gamma 5 (ours, checked by script)",
+					"steps": [
+						"Alpha to the power 6 is 0.8 to the sixth, which is 0.262.",
+						"One minus that is 0.738, divided by one minus alpha (0.2), gives 3.69.",
+						"So about 3.7 tokens are produced per target call, against 1 without speculation."
+					]
+				}
+			]
+		},
+		{
+			"id": "walltime",
+			"title": "Walltime improvement",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "Walltime improves by the tokens-per-call gain divided by the draft overhead.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper assumes gamma plus one target runs can be done concurrently. It then defines c as the ratio of one draft run to one target run, which depends on hardware and software as well as the models."
+				},
+				{
+					"type": "eq",
+					"id": "walltime"
+				},
+				{
+					"type": "example",
+					"title": "Walltime gain with c = 0.05 (ours; the value of c is illustrative)",
+					"steps": [
+						"With alpha 0.8, gamma 5, the tokens-per-call gain is 3.69, as above.",
+						"The draft overhead factor is gamma times c plus one: 5 times 0.05 plus 1, which is 1.25.",
+						"So the walltime gain is 3.69 over 1.25, about 2.95 times faster (ours, checked by script)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The walltime gain depends on c. A draft that is a couple of orders of magnitude smaller than the target gives a small c, which is the regime the paper uses."
+				}
+			]
+		},
+		{
+			"id": "compute",
+			"title": "Arithmetic operations and choosing gamma",
+			"ref": "3.3",
+			"depth": 2,
+			"simple": "Speculative decoding trades extra arithmetic for lower latency, and the best gamma depends on alpha and c.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{speculative|Speculative execution}} reduces latency by adding concurrency, which costs extra arithmetic. The paper says the extra operations are a real cost, and that it assumes enough compute is available for the concurrency."
+				},
+				{
+					"type": "p",
+					"text": "The paper studies how to choose gamma, and plots the speed-up and the extra arithmetic against alpha for several gamma values. Reading the formula (ours): a larger gamma helps when alpha is high and c is low, and hurts when c is high."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Lower latency can come with more total compute. The paper names this as a limitation of speculative execution in general."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments on T5",
+			"ref": "4",
+			"depth": 1,
+			"simple": "Speed-ups for a T5-XXL target with T5-small, T5-base and T5-large drafts on translation and summarisation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The target is T5-XXL with 11 billion parameters. The paper tests drafts of 77M (T5-small), T5-base and T5-large on English-German translation and {{cnndm|CNN/DailyMail}} summarisation, at two temperatures."
+				},
+				{
+					"type": "table",
+					"caption": "Empirical speed-up for a T5-XXL target (selection of rows from the paper)",
+					"head": ["Task", "Draft", "Temperature", "gamma", "alpha", "Speed-up"],
+					"rows": [
+						["EnDe", "T5-small", "0", "7", "0.75", "3.4 times"],
+						["EnDe", "T5-base", "0", "7", "0.8", "2.8 times"],
+						["EnDe", "T5-large", "0", "7", "0.82", "1.7 times"],
+						["EnDe", "T5-small", "1", "7", "0.62", "2.6 times"],
+						["CNNDM", "T5-small", "0", "5", "0.65", "3.1 times"],
+						["CNNDM", "T5-small", "1", "5", "0.53", "2.3 times"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "T5-small gives the highest speed-up among the drafts tested, because it balances a low cost coefficient with a reasonable alpha. The bigger drafts have higher alpha but a higher c, so they gain less."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "This table is a selection of the paper's rows. The paper's abstract quotes 2 to 3 times, and the table reaches 3.4 times for one setting, so quote the table row when you need a specific number."
+				}
+			]
+		},
+		{
+			"id": "drafts",
+			"title": "Choosing the draft model",
+			"ref": "3.4",
+			"depth": 2,
+			"simple": "The draft can be a small Transformer, an n-gram table or even a copy heuristic, and the acceptance rate alpha depends on which one is used.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's draft has two properties that matter: it must be cheap, so its {{cost_c|cost coefficient c}} is small, and it must agree with the target often, so alpha is large. The paper writes that a draft about two orders of magnitude smaller than the target usually works best, because that balances alpha and c."
+				},
+				{
+					"type": "table",
+					"caption": "Acceptance rate alpha for several targets and drafts (selection from the paper, temperature 0)",
+					"head": ["Target", "Draft", "alpha"],
+					"rows": [
+						["GPT-like 97M", "Unigram", "0.03"],
+						["GPT-like 97M", "Bigram", "0.05"],
+						["GPT-like 97M", "GPT-like 6M", "0.88"],
+						["T5-XXL (EnDe)", "Unigram", "0.08"],
+						["T5-XXL (EnDe)", "Bigram", "0.20"],
+						["T5-XXL (EnDe)", "T5-small", "0.75"],
+						["T5-XXL (EnDe)", "T5-large", "0.82"],
+						["LaMDA 137B", "LaMDA 100M", "0.61"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Even trivial n-gram drafts give a non-zero alpha. A negligible-cost draft has c close to 0, and then the expected walltime improvement is (1 minus alpha to the gamma plus 1) over (1 minus alpha), which is bounded by 1 over (1 minus alpha). For alpha of 0.8 that bound is 5, so a free draft can at best make the target about five times faster in this model."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Parameter-free drafts, such as copying from the prompt for summarization, are the simplest to deploy. Their alpha depends on how much the output repeats the input."
+				}
+			]
+		},
+		{
+			"id": "worked",
+			"title": "Worked example: one configuration end to end",
+			"ref": "3.5",
+			"depth": 2,
+			"simple": "With alpha 0.8, gamma 5 and a draft that costs 5 percent of the target, one round yields about 3.7 tokens for a cost of about 1.25 target calls, a speed-up near 2.95.",
+			"blocks": [
+				{
+					"type": "example",
+					"title": "One configuration (ours, using the paper's formulas)",
+					"steps": [
+						"Tokens per round: (1 minus 0.8 to the 6th) over 0.2, which is (1 minus 0.262) over 0.2, about 3.69 tokens.",
+						"Cost per round: the target runs once, and the draft runs 5 times at 0.05 each, so the round costs 1.25 target calls.",
+						"Cost per token: 1.25 over 3.69, about 0.34 target calls.",
+						"Speed-up over standard decoding: 1 over 0.34, about 2.95 times. This matches the formula in the theorem: (1 minus alpha to the gamma plus 1) over ((1 minus alpha) times (gamma c plus 1))."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The same arithmetic shows why more draft tokens do not always help. Going from gamma 5 to gamma 10 at the same alpha raises the expected tokens, but the draft cost grows with gamma. The optimum is found by evaluating the formula over integer gamma, as the paper suggests."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "When speculative decoding does not help",
+			"ref": "5.1",
+			"depth": 2,
+			"simple": "The method needs spare compute for the parallel target evaluations, so it helps when memory bandwidth dominates and does not help when the hardware is already full.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's discussion names the main limit. Speculative execution trades latency for arithmetic: the target is scored on gamma plus 1 positions at once, and some of that work is discarded when a draft token is rejected. The table of {{arith|arithmetic operations}} in the paper shows totals of 1.1 to 1.6 times the baseline for the settings tested."
+				},
+				{
+					"type": "p",
+					"text": "So the method is not useful where extra computation is not available. The paper argues that in common serving setups, decoding is limited by memory traffic, so the spare arithmetic is free."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A high alpha at a large gamma can still lose if the batch is large and the hardware is already busy. Measure the walltime on your own setup before adopting the method."
+				}
+			]
+		},
+		{
+			"id": "guarantee",
+			"title": "Why the output distribution does not change",
+			"ref": "2.2",
+			"depth": 2,
+			"simple": "Accepted draft tokens and corrected resamples together reproduce the target's distribution exactly, whatever the draft is.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proves that the sampling scheme gives exactly the {{target|target model}}'s output distribution for any choice of approximation model. A rejected token is replaced by a sample from the normalized positive part of the target minus the draft distribution (equation 2). The draft therefore only changes speed, never the output."
+				},
+				{
+					"type": "p",
+					"text": "The appendix contrasts this with {{rejection|rejection sampling}}, which can give the same guarantee but accepts or rejects whole sequences and so wastes more work. The paper's appendix also covers beam search and a lenience option as extensions."
+				}
+			]
+		},
+		{
+			"id": "standard",
+			"title": "Standardized sampling first",
+			"ref": "2.0",
+			"depth": 2,
+			"simple": "Before the acceptance test, both models must use the same probability standardization, so that the draft's and target's distributions are comparable.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper first describes {{standardized|standardized sampling}}. Both the target and the draft turn their raw scores into probabilities with the same rule, for example the same temperature and top-k setting. If the two models used different rules, the acceptance ratio would compare numbers that mean different things."
+				},
+				{
+					"type": "p",
+					"text": "The paper's experiments use argmax decoding (temperature 0) and standard sampling (temperature 1). Argmax gives higher alpha in its T5 experiments, and so larger speed-ups, which the paper notes. That makes argmax a good place to start when measuring a new pair of models."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Check that both models use the same tokenizer and the same sampling settings before you measure alpha. A mismatch shows up as a low alpha that looks like a bad draft."
+				}
+			]
+		},
+		{
+			"id": "operations",
+			"title": "Arithmetic operations in practice",
+			"ref": "3.6",
+			"depth": 2,
+			"simple": "The method's extra work is a percentage increase in arithmetic, and the paper tabulates it against speed for several alpha and gamma values.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper counts the total arithmetic of speculative decoding against standard decoding, assuming the draft costs nothing. Its table gives the operation ratio and the speed-up for six settings. The speed-up rises faster than the operation ratio, which is the trade the paper describes."
+				},
+				{
+					"type": "table",
+					"caption": "Operations and speed-up against standard decoding, with c equal to 0 (paper's table)",
+					"head": ["alpha", "gamma", "Operations", "Speed-up"],
+					"rows": [
+						["0.6", "2", "1.53X", "1.96X"],
+						["0.7", "3", "1.58X", "2.53X"],
+						["0.8", "2", "1.23X", "2.44X"],
+						["0.8", "5", "1.63X", "3.69X"],
+						["0.9", "2", "1.11X", "2.71X"],
+						["0.9", "10", "1.60X", "6.86X"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Each speed-up in this table matches the formula (1 minus alpha to the gamma plus 1) over (1 minus alpha). For example, alpha 0.9 and gamma 10 gives (1 minus 0.9 to the 11th) over 0.1, which is 6.86."
+				}
+			]
+		},
+		{
+			"id": "theory-vs-measured",
+			"title": "Predicted versus measured walltime",
+			"ref": "4.1",
+			"depth": 2,
+			"simple": "The formula's predicted speed-ups match the measured T5 runs for most settings, and the gaps come from implementation differences and the i.i.d. assumption.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper estimates the cost coefficient c from profiler traces for each draft. It then compares the formula's expected speed-up with the measured one. For most rows the two agree. The larger differences have two sources, according to the paper: the optimization differences between its implementation and the baseline, and the assumption that the accepted-token indicators are independent, which is only an approximation."
+				},
+				{
+					"type": "table",
+					"caption": "Expected versus measured speed-up for T5-XXL (paper's table; c is estimated from traces)",
+					"head": ["Task", "Draft", "Temp", "gamma", "alpha", "c", "Expected", "Measured"],
+					"rows": [
+						["EnDe", "T5-small", "0", "7", "0.75", "0.02", "3.2", "3.4"],
+						["EnDe", "T5-base", "0", "7", "0.8", "0.04", "3.3", "2.8"],
+						["EnDe", "T5-large", "0", "7", "0.82", "0.11", "2.5", "1.7"],
+						["CNNDM", "T5-small", "0", "5", "0.65", "0.02", "2.4", "3.1"],
+						["CNNDM", "T5-base", "1", "3", "0.55", "0.04", "1.8", "2.2"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Computed from the first row: alpha 0.75, gamma 7 and c 0.02 give (1 minus 0.75 to the 8th) over (0.25 times 1.14), about 3.16, which the table rounds to 3.2. The large model has the largest c, 0.11, so its formula prediction is lower than the draft with c 0.02 at the same alpha."
+				}
+			]
+		},
+		{
+			"id": "beam-lenience",
+			"title": "Beam search and lenience (appendix)",
+			"ref": "5.2",
+			"depth": 2,
+			"simple": "Speculative decoding can be extended to beam search at some extra cost, and a lenience parameter trades exactness for more speed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For beam search, the paper sketches a version where the draft runs beam width u for gamma steps, and the target checks all candidates in parallel. The compute cost is w plus u times gamma target runs, where w is the original beam width. The paper says this has some performance penalty and leaves a fuller study to future work."
+				},
+				{
+					"type": "p",
+					"text": "Lenience is a parameter l between 0 and 1 that scales the draft probability before the acceptance test. Because the test then accepts more tokens, the output distribution is no longer exactly the target's. The paper notes that the guarantee becomes: no token is sampled with probability above p(x) divided by l. For l equal to 1 over 10, no token can be sampled with more than ten times its target probability."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Lenience gives up the exactness guarantee. Use it only when a small change in the output distribution is acceptable."
+				}
+			]
+		},
+		{
+			"id": "by-hand",
+			"title": "The acceptance test by hand",
+			"ref": "2.3",
+			"depth": 2,
+			"simple": "The draft token is kept with probability min(1, p over q), so a token the draft under-rates is kept for sure, and an over-rated one is kept only part of the time.",
+			"blocks": [
+				{
+					"type": "example",
+					"title": "Two draft tokens, worked through (ours)",
+					"steps": [
+						"Case 1: the target gives the draft's token p = 0.5, the draft gave it q = 0.25. The ratio is 2, so the token is accepted with probability 1.",
+						"Case 2: the target gives p = 0.2, the draft gave q = 0.5. The ratio is 0.4, so the token is accepted with probability 0.4.",
+						"In case 2, if the token is rejected, the replacement comes from the normalized positive part of target minus draft, so the target's mass is still respected."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Over many rounds, the sum of the accepted mass and the corrected mass for each token equals the target probability. That is the reason the output is exact, as shown in the guarantee above. Cases like case 1 are where the draft saves work, and case 2 is where the draft's extra tokens are discarded."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work and discussion",
+			"ref": "5",
+			"depth": 1,
+			"simple": "Speculative decoding relates to speculative execution in hardware and to other ways of speeding up decoding.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper ties its method to speculative execution, which processors use to run guessed work ahead of time. Its abstract stresses that the outputs do not change, and an appendix compares its sampling scheme with rejection sampling."
+				},
+				{
+					"type": "p",
+					"text": "The discussion notes that latency gains come with more arithmetic, and that custom approximation models might give bigger gains than off-the-shelf ones."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one speculative round",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The steps of one round, from the draft's guesses to the final token.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"The {{draft|draft model}} samples gamma tokens, one after another, and records its probabilities.",
+						"The target model scores the prefix and every prefix extended by the guesses, in one parallel run.",
+						"For each guess in order, draw r from U(0, 1), and accept the guess if r is at most the ratio in equation 1. Stop at the first rejection.",
+						"If a guess was rejected, draw one token from the corrected distribution in equation 2. If all were accepted, draw one token from the target.",
+						"Return the accepted guesses and the drawn token. Equation 3 gives the average count of tokens per round."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Exercises 01-acceptance, 02-expected-tokens and 03-residual in the same folder implement the acceptance test, the expected-token count and the {{residual|residual distribution}}."
+				}
+			]
 		}
 	]
 }

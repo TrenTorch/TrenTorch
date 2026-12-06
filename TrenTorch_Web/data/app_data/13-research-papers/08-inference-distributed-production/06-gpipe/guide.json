@@ -1,173 +1,692 @@
 {
-	"readMinutes": 18,
+	"readMinutes": 20,
 	"level": "Intermediate",
-	"summary": "Cutting a model into stages and feeding small micro-batches through them keeps many devices busy and trains networks too large for one.",
-	"problem": "A model too big for one device leaves the others idle when split naively.",
-	"idea": "Split each batch into micro-batches and pipeline them through the stages.",
-	"result": "Near-linear speed-up and a 557-million-parameter image model that set new records.",
+	"summary": "GPipe splits a network into stages on different accelerators and feeds each mini-batch through them as smaller micro-batches, with one synchronous update at the end.",
+	"problem": "A model too large for one accelerator must be split across several. Naively, each device waits for the others, so most of the hardware sits idle.",
+	"idea": "Split the mini-batch into micro-batches so the stages work on different micro-batches at once. Recompute activations during the backward pass, so each device stores only the activations at its stage boundaries.",
+	"result": "The paper scales a Transformer to 83.9 billion parameters on 128 partitions, about 298 times the single-accelerator size, and reports almost linear speed-up for the Transformer when micro-batches are many.",
 	"prerequisites": [
 		{
-			"id": "layers",
-			"title": "Layer-wise model splitting",
-			"revision": "A deep network is a chain of layers, so consecutive layers can be assigned to different devices as stages."
+			"id": "mp",
+			"title": "Model parallelism",
+			"revision": "Model parallelism places different parts of one model on different devices. It is needed when a model is too large for one accelerator.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "dp",
+			"title": "Data parallelism",
+			"revision": "Data parallelism copies the model and splits the data. Each copy computes gradients on its own slice, and the gradients are averaged.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
 			"id": "backprop",
-			"title": "Backpropagation",
-			"revision": "Gradients are computed layer by layer from the output back to the input, so the backward pass runs in reverse stage order."
+			"title": "Backpropagation and activations",
+			"revision": "Backpropagation stores the output of each layer during the forward pass, because the backward pass needs it. Those stored values are the activations.",
+			"context": null,
+			"sectionId": "algorithm"
 		},
 		{
-			"id": "accum",
-			"title": "Gradient accumulation",
-			"revision": "Summing gradients from several small batches before one update gives the same result as one big batch."
-		},
-		{
-			"id": "remat",
-			"title": "Activation recomputation",
-			"revision": "Instead of storing every intermediate activation, recompute them during the backward pass to save memory."
+			"id": "bubble",
+			"title": "Pipeline bubbles",
+			"revision": "A bubble is idle time on a device. Filling a pipeline takes time, and draining it leaves devices waiting.",
+			"context": null,
+			"sectionId": "bubble-section"
 		}
 	],
 	"glossary": {
+		"gpipe": {
+			"term": "GPipe",
+			"abbr": null,
+			"definition": "A pipeline parallelism library that splits a network into stages and pipelines micro-batches through them.",
+			"why": "The method this paper describes."
+		},
 		"pipeline": {
 			"term": "Pipeline parallelism",
 			"abbr": null,
-			"definition": "Cutting the model into consecutive stages on different devices and passing activations from one stage to the next.",
-			"why": null
+			"definition": "Splitting a network into sequential stages on different devices, and streaming work through them so the stages overlap.",
+			"why": "The family GPipe belongs to."
 		},
-		"microbatch": {
+		"micro": {
 			"term": "Micro-batch",
 			"abbr": null,
-			"definition": "A small slice of the training batch pushed through the pipeline separately so several stages can work at once.",
-			"why": null
+			"definition": "A smaller slice of a mini-batch, processed through the pipeline one after another.",
+			"why": "GPipe's unit of pipelining."
 		},
-		"gradaccum": {
-			"term": "Gradient accumulation",
+		"mini": {
+			"term": "Mini-batch",
 			"abbr": null,
-			"definition": "Adding up gradients from several small batches before making a single weight update.",
-			"why": null
+			"definition": "The set of examples used for one gradient update.",
+			"why": "GPipe applies one update per mini-batch."
 		},
 		"bubble": {
-			"term": "Pipeline bubble",
+			"term": "Bubble",
 			"abbr": null,
-			"definition": "Idle time when a stage waits because no work has reached it yet or all of it has passed through.",
-			"why": "The overhead the micro-batch trick shrinks."
+			"definition": "Idle time on a device while it waits for work from its neighbours at the start or end of a pipeline.",
+			"why": "The overhead the paper analyses."
+		},
+		"remat": {
+			"term": "Re-materialization",
+			"abbr": "Recomputation",
+			"definition": "Recomputing activations during the backward pass, rather than storing them all.",
+			"why": "Cuts activation memory from N times L to N plus (L over K) times (N over M)."
+		},
+		"spmd": {
+			"term": "SPMD",
+			"abbr": "Single Program Multiple Data",
+			"definition": "Single Program, Multiple Data: every device runs the same program on a different slice of the tensors.",
+			"why": "The approach Mesh-TensorFlow uses, compared in the paper."
+		},
+		"pipedream": {
+			"term": "PipeDream",
+			"abbr": null,
+			"definition": "A pipeline method that updates weights asynchronously, so different micro-batches can see different weight versions.",
+			"why": "The paper's main pipeline comparison."
+		},
+		"amoeba": {
+			"term": "AmoebaNet",
+			"abbr": null,
+			"definition": "An image classification architecture found by evolutionary architecture search.",
+			"why": "The paper's main image model."
+		},
+		"rmsprop": {
+			"term": "RMSProp",
+			"abbr": "Root Mean Square Propagation",
+			"definition": "An optimizer that scales each gradient by a running average of its square.",
+			"why": "The paper's memory table counts 12 bytes per parameter with it."
+		},
+		"batchnorm": {
+			"term": "Batch normalization",
+			"abbr": null,
+			"definition": "A layer that normalizes activations using statistics computed over a batch.",
+			"why": "Needs special handling with micro-batches, as the paper discusses."
+		},
+		"nvlink": {
+			"term": "NVLink",
+			"abbr": null,
+			"definition": "NVIDIA's high-speed link between GPUs.",
+			"why": "The paper tests GPUs without it to measure communication costs."
+		},
+		"partition": {
+			"term": "Partition",
+			"abbr": null,
+			"definition": "One contiguous group of layers placed on one accelerator.",
+			"why": "GPipe balances partitions by cost."
+		},
+		"accelerator": {
+			"term": "Accelerator",
+			"abbr": null,
+			"definition": "A chip such as a GPU or TPU that runs the model.",
+			"why": "Each partition goes on one accelerator."
 		},
 		"activation": {
-			"term": "Activations",
+			"term": "Activation",
 			"abbr": null,
-			"definition": "The intermediate outputs of the layers during the forward pass.",
-			"why": null
+			"definition": "The stored output of a layer, needed for the backward pass.",
+			"why": "Activation memory is what GPipe reduces."
 		},
-		"batchsize": {
-			"term": "Batch size",
+		"gradient": {
+			"term": "Gradient",
 			"abbr": null,
-			"definition": "How many examples are processed together in one step.",
-			"why": null
+			"definition": "The direction and size of change for each weight, used to update it.",
+			"why": "Gradients from micro-batches are summed."
 		},
-		"gpu": {
-			"term": "GPU",
-			"abbr": "Graphics Processing Unit",
-			"definition": "A chip with thousands of small cores, built to do many multiplications at once.",
-			"why": null
+		"interconnect": {
+			"term": "Interconnect",
+			"abbr": null,
+			"definition": "The link that moves data between devices.",
+			"why": "GPipe needs little interconnect bandwidth."
 		}
 	},
 	"symbols": {
 		"K": {
-			"name": "Stages",
+			"name": "K: partitions",
 			"tex": "K",
-			"meaning": "Number of pipeline stages, one per device.",
-			"shape": "scalar",
-			"analogy": "Stations on the line."
+			"meaning": "Number of pipeline stages, one per accelerator.",
+			"shape": "integer",
+			"analogy": "How many workstations are in the line."
 		},
 		"M": {
-			"name": "Micro-batches",
+			"name": "M: micro-batches",
 			"tex": "M",
-			"meaning": "Number of micro-batches per batch.",
-			"shape": "scalar",
-			"analogy": "Parcels sent down the line."
+			"meaning": "Number of micro-batches each mini-batch is split into.",
+			"shape": "integer",
+			"analogy": "How many slices the batch is cut into."
 		},
-		"f": {
-			"name": "Bubble fraction",
-			"tex": "f_{\\text{bubble}}",
-			"meaning": "Share of time a device sits idle.",
-			"shape": "scalar, 0 to 1",
-			"analogy": "Idle time at the station."
+		"N": {
+			"name": "N: mini-batch size",
+			"tex": "N",
+			"meaning": "Number of examples in one mini-batch.",
+			"shape": "integer",
+			"analogy": "How many examples per update."
 		},
-		"T": {
-			"name": "Time steps",
-			"tex": "T",
-			"meaning": "Steps needed for the forward pass of one batch.",
+		"L": {
+			"name": "L: layers",
+			"tex": "L",
+			"meaning": "Number of layers in the network.",
+			"shape": "integer",
+			"analogy": "How deep the network is."
+		},
+		"B": {
+			"name": "B: bubble fraction",
+			"tex": "B",
+			"meaning": "The fraction of time lost to pipeline bubbles.",
 			"shape": "scalar",
-			"analogy": "Clock ticks to finish."
+			"analogy": "The share of the day spent waiting."
+		},
+		"Act": {
+			"name": "Act: activation memory",
+			"tex": "A",
+			"meaning": "Peak memory used to store activations during training.",
+			"shape": "scalar",
+			"analogy": "The scratch paper needed."
 		}
 	},
 	"equations": {
-		"sched": {
+		"bubble": {
 			"number": 1,
-			"caption": "Forward schedule length",
-			"tex": "\\htmlClass{s-T}{T}=\\htmlClass{s-M}{M}+\\htmlClass{s-K}{K}-1",
-			"plain": "The forward pass takes one step per micro-batch plus extra steps to fill the pipeline.",
-			"symbols": ["T", "M", "K"],
-			"inPaper": "The first micro-batch takes several steps to reach the last stage, and every later one follows right behind it. This is the timeline from which the idle fraction is derived."
+			"caption": "Bubble fraction of the pipeline",
+			"tex": "\\htmlClass{s-B}{B} = \\frac{\\htmlClass{s-K}{K} - 1}{\\htmlClass{s-M}{M} + \\htmlClass{s-K}{K} - 1}",
+			"plain": "The fraction of time lost in the pipeline falls as the number of micro-batches grows relative to the stages.",
+			"symbols": ["B", "K", "M"],
+			"inPaper": "The paper's O((K-1)/(M+K-1)) expression, written with the constants filled in. It is the ideal idle fraction for evenly balanced stages."
 		},
-		"bub": {
+		"remat": {
 			"number": 2,
-			"caption": "Bubble fraction",
-			"tex": "\\htmlClass{s-f}{f_{\\text{bubble}}}=\\frac{\\htmlClass{s-K}{K}-1}{\\htmlClass{s-M}{M}+\\htmlClass{s-K}{K}-1}",
-			"plain": "The share of idle time falls as more micro-batches are used for the same number of stages.",
-			"symbols": ["f", "K", "M"],
-			"inPaper": "The paper finds the bubble becomes negligible once the number of micro-batches is at least about four times the number of stages. Recomputation during the backward pass keeps memory low enough to allow that."
+			"caption": "Peak activation memory with re-materialization",
+			"tex": "\\htmlClass{s-Act}{A} = O\\Big(\\htmlClass{s-N}{N} + \\frac{\\htmlClass{s-L}{L}}{\\htmlClass{s-K}{K}} \\cdot \\frac{\\htmlClass{s-N}{N}}{\\htmlClass{s-M}{M}}\\Big)",
+			"plain": "Memory is the mini-batch plus one stage's layers times one micro-batch, instead of the full mini-batch times all layers.",
+			"symbols": ["Act", "N", "L", "K", "M"],
+			"inPaper": "The paper's bound. Without re-materialization and partitioning, the paper states the requirement is O(N times L)."
+		},
+		"compare": {
+			"number": 3,
+			"caption": "Memory saving from the bound",
+			"tex": "\\frac{\\htmlClass{s-N}{N}\\,\\htmlClass{s-L}{L}}{\\htmlClass{s-N}{N} + \\frac{\\htmlClass{s-L}{L}}{\\htmlClass{s-K}{K}}\\cdot\\frac{\\htmlClass{s-N}{N}}{\\htmlClass{s-M}{M}}}",
+			"plain": "Dividing the naive memory by the bound shows how many times less memory the pipeline needs.",
+			"symbols": ["N", "L", "K", "M"],
+			"inPaper": "Our arithmetic from equation 2. With N = 128, L = 48, K = 8 and M = 32 the ratio is about 40."
+		},
+		"eff": {
+			"number": 5,
+			"caption": "Parallel efficiency",
+			"tex": "\\text{efficiency} = \\frac{\\text{speed-up}}{\\htmlClass{s-K}{K}}",
+			"plain": "Efficiency is the measured speed-up divided by the number of accelerators. A value of 1 would be perfect linear scaling.",
+			"symbols": ["K"],
+			"inPaper": "Our definition, applied to the paper's TPU table. For Transformer at K = 8 and M = 32 the speed-up of 6.3 gives about 79 percent."
+		},
+		"params": {
+			"number": 4,
+			"caption": "Transformer parameters per layer",
+			"tex": "\\text{params per layer} \\approx 12\\,d^2",
+			"plain": "Each Transformer layer with model width d has roughly 12 times d squared weights, from its attention and feed-forward blocks.",
+			"symbols": [],
+			"inPaper": "Our approximation. With d = 2048 it gives about 50.3 million per layer, matching the paper's 83.9 billion over 1663 layers."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"Larger networks are more accurate, but one accelerator's memory is limited. Putting layers on different devices works, yet at any moment only one device is computing because each needs its predecessor's output."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: pipeline the micro-batches",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "GPipe splits a model into stages on several accelerators, pipelines micro-batches through them, and applies a single synchronous update, so giant models fit and scale.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents {{gpipe|GPipe}}, a library for training giant neural networks with model parallelism. It partitions the layers into stages, one per {{accelerator|accelerator}}, and splits each {{mini|mini-batch}} into micro-batches that flow through the stages. Gradients from all micro-batches are accumulated and applied at the end of the mini-batch. The authors report scaling a Transformer to 83.9 billion parameters with 128 partitions."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of a car wash with several stations. Rather than washing one car at a time while the others wait, several cars move through the stations together, and the crew checks all of them before the next batch leaves."
+				}
+			]
 		},
 		{
-			"id": "idea",
-			"title": "Micro-batches and stages",
-			"paragraphs": [
-				"GPipe divides the network into {{pipeline|pipeline stages}} and splits each batch into {{microbatch|micro-batches}}. Once stage one finishes the first micro-batch, it starts the second while stage two works on the first.",
-				"All gradients are accumulated, so the update is the same as with a single large batch and training stays synchronous. See {{gradaccum}}."
-			],
-			"equation": "sched",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: the memory limit of one accelerator",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Accuracy often grows with model size, but a model beyond one accelerator's memory needs partitioning, and most partitioning schemes leave hardware idle.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper starts from an observation made in several domains: scaling up network capacity improves quality. Once a model no longer fits in one accelerator's memory, it has to be split across devices. The paper argues that existing partitioning approaches either leave devices idle or need heavy communication, and it wants a method that works on hardware without very fast interconnects."
+				},
+				{
+					"type": "p",
+					"text": "GPipe's answer is batch-splitting {{pipeline|pipeline parallelism}}. It pipelines the micro-batches of one mini-batch before a single synchronous {{gradient|gradient}} update. Combined with {{remat|re-materialization}}, this lets the number of micro-batches grow, which keeps the idle time small. The paper does not use asynchronous updates, so the training math is the same as ordinary training on the whole mini-batch."
+				},
+				{
+					"type": "table",
+					"caption": "Summary of the paper's headline numbers",
+					"head": ["Claim", "Number from the paper"],
+					"rows": [
+						["Largest Transformer trained", "83.9 billion parameters on 128 partitions"],
+						["Single-accelerator Transformer", "282.2 million parameters (naive, 3 layers)"],
+						["Scaling factor for the Transformer", "About 298 times the single-accelerator size"],
+						["Largest AmoebaNet", "557 million parameters, trained at 480 by 480 input"]
+					]
+				}
+			]
 		},
 		{
-			"id": "bubble",
-			"title": "The bubble",
-			"paragraphs": [
-				"At the start and end of each batch some stages have nothing to do. This idle time is the {{bubble}}.",
-				"More micro-batches amortise it, which is why the schedule matters."
-			],
-			"equation": "bub",
-			"callout": null
+			"id": "background",
+			"title": "Background: model parallelism and its problems",
+			"ref": "2",
+			"depth": 1,
+			"simple": "Model parallelism can scale capacity, but naive placement leaves most devices idle, and SPMD and PipeDream trade communication or staleness for speed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The core idea of model parallelism is to {{partition|partition}} a network into units and place them on different devices. This supports very large models, but on its own it suffers from low utilization, since a layer on one device waits for the previous layer on another. The paper's Figure 1 shows this under-utilization for a naive sequential placement."
+				},
+				{
+					"type": "p",
+					"text": "Mesh-TensorFlow follows the single-program multiple-data style. It splits every matrix multiplication across devices, which scales the size of individual layers almost linearly. The cost is many all-reduce operations to combine the outputs, which needs a fast {{interconnect|interconnect}}. The paper says this limits where it can be used."
+				},
+				{
+					"type": "p",
+					"text": "{{pipedream|PipeDream}} pipelines forward and backward passes asynchronously. Its weight updates are asynchronous, so the weights used in the forward pass can be stale by the time the backward pass runs. To avoid optimization problems, PipeDream stores several weight versions, which costs memory. GPipe avoids the issue by using one synchronous update per mini-batch."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper does not measure PipeDream directly in the text read for this guide. Its comparison is a description of design trade-offs, not a benchmark."
+				}
+			]
 		},
 		{
-			"id": "memory",
-			"title": "Saving memory",
-			"paragraphs": [
-				"Storing every {{activation|activation}} for all micro-batches would be expensive. GPipe keeps only those at stage boundaries and recomputes the rest during the backward pass.",
-				"This makes the peak memory almost independent of the number of layers on a device."
-			],
-			"equation": null,
-			"callout": null
+			"id": "algorithm",
+			"title": "The GPipe algorithm",
+			"ref": "3",
+			"depth": 1,
+			"simple": "The user describes the layers, GPipe partitions them into balanced cells, and micro-batches flow forward through the cells before gradients flow back.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The user defines the network as a sequence of layers with their parameters, forward functions and cost estimates. GPipe partitions it into K cells, places the k-th cell on the k-th accelerator, and inserts communication at the boundaries. The partition tries to minimize the variance in estimated cost across cells, so that the stages take similar time."
+				},
+				{
+					"type": "p",
+					"text": "In the forward pass, each mini-batch of N examples is split into M equal micro-batches. They are pipelined through the K accelerators. In the backward pass, the gradients of each {{micro|micro-batch}} are computed using the same parameters used in its forward pass. At the end of the mini-batch, the gradients from all M micro-batches are summed and applied once across all accelerators."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Partition the layers into K balanced cells, one per accelerator.",
+						"Split the mini-batch into M micro-batches.",
+						"Run the micro-batches forward through the cells, so different cells work on different micro-batches at once.",
+						"Run the backward pass per micro-batch, reusing the forward parameters.",
+						"Accumulate the gradients and apply one synchronous update."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Because the update uses the same parameters for every micro-batch, the result equals training on the whole mini-batch, up to the {{batchnorm|batch normalization}} detail below."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"The authors train a 557-million-parameter AmoebaNet and a 6-billion-parameter multilingual translation model. Speed-up is close to linear when the stages are balanced.",
-				"It needs no special interconnect between devices, so it works well on ordinary hardware."
-			],
-			"equation": null,
-			"callout": null
+			"id": "bnorm",
+			"title": "Batch normalization with micro-batches",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "Batch normalization statistics are computed per micro-batch during training, while running averages over the whole mini-batch are used at evaluation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "If the network uses batch normalization, its sufficient statistics during training are computed over each micro-batch, and over replicas if needed. GPipe also tracks a moving average of the statistics over the whole mini-batch, which is used at evaluation time."
+				},
+				{
+					"type": "p",
+					"text": "This is a real difference from training with the full mini-batch, since statistics over a small micro-batch are noisier. The paper lists this as one of the complications that micro-batch splitting introduces, along with any layer that needs computation across the batch."
+				}
+			]
+		},
+		{
+			"id": "bubble-section",
+			"title": "Bubble overhead",
+			"ref": "4.1",
+			"depth": 2,
+			"simple": "Pipelining leaves idle time at the start and end of each mini-batch, and the paper's formula says that time falls as the number of micro-batches grows.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Partitioning introduces idle time on each accelerator, which the paper calls the {{bubble|bubble}}. Its formula is O((K minus 1) over (M plus K minus 1)), amortized over the M micro-steps (equation 1). The bubble is largest when there are few micro-batches relative to stages."
+				},
+				{
+					"type": "eq",
+					"id": "bubble"
+				},
+				{
+					"type": "example",
+					"title": "The bubble fraction for three settings (ours)",
+					"steps": [
+						"With K = 4 and M = 4, the formula gives 3 over 7, about 0.43. Almost half the time is idle.",
+						"With K = 4 and M = 16, it gives 3 over 19, about 0.16.",
+						"With K = 8 and M = 32, it gives 7 over 39, about 0.18. This is still a visible fraction."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that in its experiments the bubble overhead was negligible when M is at least 4 times K. The third example shows that the formula alone does not make the bubble vanish at that ratio. The paper's observation is an empirical result, partly because re-computation in the backward pass can be scheduled earlier, without waiting for gradients from earlier layers."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The formula assumes evenly balanced stages. The paper notes that real layers are often imbalanced, and that a better partitioning algorithm could improve on its heuristic."
+				}
+			]
+		},
+		{
+			"id": "remat-section",
+			"title": "Re-materialization for activation memory",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "Each device stores only its stage's boundary activations and recomputes the rest during the backward pass, which reduces the memory from N times L to about N plus (L over K) times (N over M).",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "GPipe supports re-materialization. During the forward pass each accelerator keeps only the output activations at its partition boundaries. During the backward pass, the k-th accelerator recomputes its stage's forward function. The paper gives the resulting peak {{activation|activation}} memory as a bound (equation 2)."
+				},
+				{
+					"type": "eq",
+					"id": "remat"
+				},
+				{
+					"type": "p",
+					"text": "Without re-materialization or partitioning, the gradients of each layer need the activations of the layer above, so the paper's requirement is O(N times L). The pipeline replaces that with the mini-batch term plus one stage's share of the micro-batch."
+				},
+				{
+					"type": "eq",
+					"id": "compare"
+				},
+				{
+					"type": "example",
+					"title": "Activation memory with example sizes (ours)",
+					"steps": [
+						"Take N = 128 examples, L = 48 layers, K = 8 partitions and M = 32 micro-batches.",
+						"Without re-materialization: N times L is 6,144 units.",
+						"With the bound: N plus (L over K) times (N over M) is 128 plus 6 times 4, which is 152 units.",
+						"The ratio is about 40 times less activation memory in this setting. The units are abstract, not bytes."
+					]
+				}
+			]
+		},
+		{
+			"id": "comm",
+			"title": "Communication and interconnects",
+			"ref": "4.3",
+			"depth": 2,
+			"simple": "Only activations at partition boundaries cross devices, so GPipe scales on hardware without fast interconnects where model-parallel schemes that exchange every layer do not.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Each boundary transfers only the activation tensors between neighbouring partitions, for each micro-batch. This is much less data than the all-reduce operations of {{spmd|SPMD}} approaches, which combine outputs of every split matrix multiplication."
+				},
+				{
+					"type": "p",
+					"text": "The paper tests this on a single host with several P100 GPUs, without {{nvlink|NVLink}}, so that transfers go through the slower device-to-host and host-to-device path. With 32 micro-batches, the paper reports speed-ups of 2.7 times for {{amoeba|AmoebaNet}} and 3.3 times for Transformer when the number of partitions grows to 8."
+				}
+			]
+		},
+		{
+			"id": "memory-table",
+			"title": "Maximum model sizes",
+			"ref": "5.1",
+			"depth": 2,
+			"simple": "On 8 GPUs of 8 GB each, pipeline partitions push AmoebaNet from 82 million parameters to 1.8 billion, and on TPUs the Transformer grows from 3 layers to 1663.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports the largest model each configuration can hold. Each parameter is assumed to need 12 bytes with {{rmsprop|RMSProp}}. The table lists parameter memory and peak activation memory separately."
+				},
+				{
+					"type": "table",
+					"caption": "Maximum AmoebaNet-D on 8 GB GPUs (paper's table)",
+					"head": ["Setting", "Naive-1", "Pipeline-1", "Pipeline-2", "Pipeline-4", "Pipeline-8"],
+					"rows": [
+						["Model (L, D)", "(18, 208)", "(18, 416)", "(18, 544)", "(36, 544)", "(72, 512)"],
+						["Parameters", "82M", "318M", "542M", "1.05B", "1.8B"],
+						["Parameter memory", "1.05 GB", "3.8 GB", "6.45 GB", "12.53 GB", "24.62 GB"],
+						["Peak activation memory", "6.26 GB", "3.46 GB", "8.11 GB", "15.21 GB", "26.24 GB"]
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Maximum Transformer on 16 GB TPUv3 cores (paper's table)",
+					"head": ["Setting", "Naive-1", "Pipeline-1", "Pipeline-8", "Pipeline-32", "Pipeline-128"],
+					"rows": [
+						["Layers", "3", "13", "103", "415", "1663"],
+						["Parameters", "282.2M", "785.8M", "5.3B", "21.0B", "83.9B"],
+						["Parameter memory", "11.7 GB", "8.8 GB", "59.5 GB", "235.1 GB", "937.9 GB"],
+						["Peak activation memory", "3.15 GB", "6.4 GB", "50.9 GB", "199.9 GB", "796.1 GB"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The per-layer parameter count of the Transformer is about 50.5 million, close to 12 times the square of the model width 2048 (equation 4). The paper's 83.9 billion parameters on 128 partitions is therefore 1663 layers of that size, and the 298 times ratio is 83.9 billion over the 282.2 million single-accelerator model."
+				},
+				{
+					"type": "eq",
+					"id": "params"
+				}
+			]
+		},
+		{
+			"id": "throughput",
+			"title": "Throughput on TPUs",
+			"ref": "5.2",
+			"depth": 2,
+			"simple": "Speed-ups grow with micro-batches, and the Transformer scales almost linearly when micro-batches are many, reaching 6.3 times at 8 partitions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper measures normalized training throughput for AmoebaNet-D and Transformer-48 with several partition counts K and micro-batch counts M. Performance rises with more micro-batches, and the Transformer scales almost linearly with the number of accelerators when M is much larger than K."
+				},
+				{
+					"type": "table",
+					"caption": "Normalized throughput on TPUs (from the paper)",
+					"head": ["M", "AmoebaNet K=2", "K=4", "K=8", "Transformer K=2", "K=4", "K=8"],
+					"rows": [
+						["1", "1", "1.13", "1.38", "1", "1.07", "1.3"],
+						["4", "1.07", "1.26", "1.72", "1.7", "3.2", "4.8"],
+						["32", "1.21", "1.84", "3.48", "1.8", "3.4", "6.3"]
+					]
+				},
+				{
+					"type": "eq",
+					"id": "eff"
+				},
+				{
+					"type": "p",
+					"text": "Computed from the table with equation 5: at K = 8 and M = 32, the Transformer reaches a speed-up of 6.3, which is about 79 percent efficiency. AmoebaNet reaches 3.48, about 44 percent. The text read for this guide does not explain the gap."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The AmoebaNet gap is a measured result. Do not assume a cause for it unless the paper gives one."
+				}
+			]
+		},
+		{
+			"id": "image",
+			"title": "Image classification with AmoebaNet",
+			"ref": "6",
+			"depth": 1,
+			"simple": "A 557 million parameter AmoebaNet trained on 480 by 480 ImageNet images shows that GPipe can scale convolution networks, and transfer learning benefits on other datasets.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper first scales AmoebaNet by increasing its channel count, and trains AmoebaNet-B with 557 million parameters at 480 by 480 input on ImageNet 2012. Scaling capacity this way improved top-1 accuracy, which the paper plots against model size across recent architectures."
+				},
+				{
+					"type": "p",
+					"text": "The authors also fine-tune the pre-trained ImageNet model on several other datasets. The fine-tuned results are reported next to previous best accuracies. The supplementary material gives the training details."
+				}
+			]
+		},
+		{
+			"id": "nmt",
+			"title": "Massively multilingual translation",
+			"ref": "7",
+			"depth": 1,
+			"simple": "A single Transformer trained on many language pairs gains quality as its depth and width grow, and GPipe makes the larger models trainable.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For translation, the paper trains one Transformer on all language pairs of a large multilingual corpus. It scales the architecture in two ways: depth, by adding layers, and width, by increasing the feed-forward hidden size and the number of attention heads. Quality is measured as BLEU improvement over bilingual baselines, which increases with model size."
+				},
+				{
+					"type": "p",
+					"text": "The paper also raises the effective batch size from 260 thousand tokens to 4 million, and reports validation loss and BLEU for German to English as the training scales."
+				}
+			]
+		},
+		{
+			"id": "tradeoffs",
+			"title": "Design features and trade-offs",
+			"ref": "8",
+			"depth": 1,
+			"simple": "GPipe trades some bubble time and recomputation for synchronous updates, no weight staleness and low communication, and it assumes that one layer fits on one accelerator.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares its design with SPMD and pipeline approaches. SPMD scales individual layers but adds communication. PipeDream avoids idle time through asynchronous updates, but pays with weight staleness and extra weight versions. GPipe uses one synchronous update, and recomputation gives low memory with more micro-batches."
+				},
+				{
+					"type": "p",
+					"text": "The main limit is that GPipe currently assumes a single layer fits in one accelerator's memory. The paper suggests one possible workaround: splitting a single large matrix multiplication into smaller ones spread across devices. Micro-batch splitting also needs special strategies for layers that compute across the batch, such as batch normalization."
+				}
+			]
+		},
+		{
+			"id": "schedule",
+			"title": "Worked example: a forward schedule",
+			"ref": "4.4",
+			"depth": 2,
+			"simple": "With three stages and four micro-batches, the forward pass takes six steps, and one third of the stage-steps are idle, which matches the bubble formula.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The table shows which micro-batch each stage processes at each step during the forward pass. The schedule is ours, derived from the paper's pipeline description: stage s works on micro-batch m at step s plus m minus 1."
+				},
+				{
+					"type": "table",
+					"caption": "Forward schedule, 3 stages and 4 micro-batches (ours)",
+					"head": ["Stage", "Step 1", "Step 2", "Step 3", "Step 4", "Step 5", "Step 6"],
+					"rows": [
+						["1", "m1", "m2", "m3", "m4", "idle", "idle"],
+						["2", "idle", "m1", "m2", "m3", "m4", "idle"],
+						["3", "idle", "idle", "m1", "m2", "m3", "m4"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The pipeline runs for K plus M minus 1 steps, which is six here. Each stage is busy for four of the six steps, so 6 of the 18 stage-steps are idle. That is one third, the same value as the bubble formula in equation 1 gives for K equal to 3 and M equal to 4."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Filling and draining the line costs the same number of steps no matter how many items go through it. More items spread that fixed cost over more work, which is why more micro-batches help."
+				}
+			]
+		},
+		{
+			"id": "choosing",
+			"title": "Choosing the number of partitions and micro-batches",
+			"ref": "4.5",
+			"depth": 2,
+			"simple": "The paper's rules of thumb, plus the formulas in this guide, suggest using many micro-batches per partition, and checking that each partition's memory and cost are balanced.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports that the bubble was negligible in its experiments once the micro-batch count was at least 4 times the number of partitions. The formula also shows the fixed filling cost shrinks as M grows relative to K."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Pick K so that the largest single layer fits on one accelerator. The paper assumes this, and it is the hard limit.",
+						"Pick M so that the micro-batch size still uses the accelerator well. Very small micro-batches waste compute.",
+						"Check the bubble fraction with equation 1 for the chosen K and M, and aim for M of at least 4 times K as the paper suggests.",
+						"Check the largest partition's cost. An unbalanced partition sets the pace for the whole pipeline."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Batch normalization needs extra care with micro-batches, because its statistics come from a smaller batch than the mini-batch."
+				}
+			]
+		},
+		{
+			"id": "open-questions",
+			"title": "What the paper's evidence does not settle",
+			"ref": "7.1",
+			"depth": 2,
+			"simple": "The experiments use TPUs and a few GPU runs, they measure a balanced Transformer and AmoebaNet, and they do not measure PipeDream directly.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The throughput results come from TPUv3 and from P100 GPUs without NVLink. The authors do not report the same runs on the fastest GPUs, so the speed-ups on newer hardware are not measured here."
+				},
+				{
+					"type": "p",
+					"text": "Two models are used for throughput: a Transformer, which has uniform layers, and AmoebaNet, which does not. The paper's gap between them is measured, but its cause is not tested directly. Real networks with uneven layers will sit between these cases, and the partitioning heuristic will matter more there."
+				},
+				{
+					"type": "p",
+					"text": "The PipeDream comparison is a discussion of design trade-offs, not a benchmark. Readers who need a head-to-head number should run both systems on their own model."
+				},
+				{
+					"type": "p",
+					"text": "The bubble formula is an idealization. It assumes evenly balanced stages and treats the schedule as if each step costs the same time, and the schedule table above is only the forward pass. Real runs add the backward pass and recomputation, and the authors measure their overhead instead of deriving it."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "9",
+			"depth": 1,
+			"simple": "GPipe is a scalable model-parallel library that uses synchronous batch-splitting pipelines, low communication, and re-materialization to train very large models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors conclude that GPipe lets model size scale linearly with the number of accelerators, with little additional communication. Its synchronous pipeline keeps the training math simple."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one mini-batch through the pipeline",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "A mini-batch is cut into micro-batches, each flows through the stages, activations are recomputed on the way back, and one update is applied at the end.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Cut the mini-batch of N examples into M micro-batches.",
+						"Send the micro-batches through the K stages, keeping only stage-boundary activations (equation 2).",
+						"Run the backward pass for each micro-batch, recomputing each stage's forward function.",
+						"Sum the gradients from all micro-batches.",
+						"Apply one synchronous update across all accelerators."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "More micro-batches shrink the idle time (equation 1) and the memory per stage (equation 2), which is why the paper pushes M up."
+				}
+			]
 		}
 	]
 }

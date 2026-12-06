@@ -1,179 +1,659 @@
 {
-	"readMinutes": 16,
+	"readMinutes": 19,
 	"level": "Intermediate",
-	"summary": "Sharing each key-value head among a group of query heads gets close to multi-head quality at close to multi-query speed, and existing checkpoints can be converted cheaply.",
-	"problem": "Multi-query attention is fast but loses quality and is unstable to train.",
-	"idea": "Use an intermediate number of key-value heads, and convert checkpoints by pooling then briefly retraining.",
-	"result": "Near multi-head quality with speed close to multi-query attention.",
+	"summary": "Grouped-query attention lets groups of query heads share one key and value head, so a model gets most of the speed of multi-query attention with quality close to full multi-head attention.",
+	"problem": "During decoding, a model reads its whole key and value cache for every new token. Multi-query attention shrinks that cache, but it can lose quality. Training a new model for faster inference is costly.",
+	"idea": "Convert an existing multi-head checkpoint into a multi-query one by mean-pooling its key and value heads, then train for a small share of the original steps. Then let the query heads form G groups, each sharing one key head and one value head.",
+	"result": "Uptrained T5-XXL with 8 groups runs in 0.28 units of the paper's inference time against 1.51 for multi-head XXL, and scores an average of 47.1 against 47.2 for multi-head. Multi-query reaches 46.6 at 0.24.",
 	"prerequisites": [
 		{
 			"id": "mha",
 			"title": "Multi-head attention",
-			"revision": "Each head has its own queries, keys and values. This is accurate but the cache grows with the number of heads."
+			"revision": "Multi-head attention runs several attention heads in parallel, each with its own query, key and value projections. Its keys and values are what the cache stores.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "kv",
+			"title": "Decoding and the KV cache",
+			"revision": "When generating, each new token attends to all earlier tokens. Storing their keys and values avoids recomputing them, but the cache grows with length.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
 			"id": "mqa",
 			"title": "Multi-query attention",
-			"revision": "All heads share one key and value head. The cache is tiny but quality can drop."
+			"revision": "Multi-query attention uses one key and one value head for all query heads. It is the fast extreme that GQA interpolates toward.",
+			"context": null,
+			"sectionId": "method"
 		},
 		{
-			"id": "kv",
-			"title": "KV cache",
-			"revision": "Stored keys and values of earlier tokens, reloaded at every decoding step."
-		},
-		{
-			"id": "uptrain",
-			"title": "Continued pre-training",
-			"revision": "A trained checkpoint can be trained further for a small fraction of its original cost to adapt it to a change."
+			"id": "bandwidth",
+			"title": "Memory-bound work",
+			"revision": "Some operations are limited by how fast memory can be read, not by arithmetic. Reading a large cache for one token is such a case.",
+			"context": null,
+			"sectionId": "background"
 		}
 	],
 	"glossary": {
 		"mha": {
 			"term": "Multi-head attention",
-			"abbr": null,
-			"definition": "Running several attention operations in parallel, each with its own queries, keys and values.",
-			"why": null
+			"abbr": "MHA",
+			"definition": "Attention with H query heads, each with its own key and value head.",
+			"why": "The baseline design, used by the original Transformer."
 		},
-		"kvcache": {
+		"mqa": {
+			"term": "Multi-query attention",
+			"abbr": "MQA",
+			"definition": "Attention with H query heads that all share one key head and one value head.",
+			"why": "The fastest design in the paper's table, with the lowest quality."
+		},
+		"gqa": {
+			"term": "Grouped-query attention",
+			"abbr": "GQA",
+			"definition": "Attention where the query heads are split into G groups, and each group shares one key head and one value head.",
+			"why": "The paper's method. It sits between multi-head and multi-query."
+		},
+		"kv": {
 			"term": "KV cache",
-			"abbr": null,
-			"definition": "The stored keys and values of earlier tokens, kept so a language model does not recompute them for each new token.",
-			"why": "Its size now scales with the number of groups."
+			"abbr": "Key-value cache",
+			"definition": "The stored keys and values of earlier tokens, kept so each new token does not recompute them.",
+			"why": "It grows with sequence length, batch size and the number of KV heads."
 		},
-		"latency": {
-			"term": "Latency",
+		"bandwidth": {
+			"term": "Memory bandwidth",
 			"abbr": null,
-			"definition": "How long one request takes from start to finish.",
-			"why": null
+			"definition": "How many bytes per second a processor can read from memory.",
+			"why": "During decoding, reading the KV cache uses most of it, which is why fewer KV heads help."
 		},
-		"autoreg": {
-			"term": "Autoregressive decoding",
+		"uptrain": {
+			"term": "Uptraining",
 			"abbr": null,
-			"definition": "Generating text one token at a time, each new token depending on all the previous ones.",
-			"why": null
+			"definition": "Continuing to train an existing model for a small extra number of steps after changing its structure.",
+			"why": "The paper's way to adapt a multi-head checkpoint cheaply."
 		},
-		"membound": {
-			"term": "Memory-bound",
+		"meanpool": {
+			"term": "Mean pooling",
 			"abbr": null,
-			"definition": "Limited by how fast data can be moved, not by how fast the chip can calculate.",
-			"why": null
+			"definition": "Averaging several vectors into one.",
+			"why": "Used to merge the key and value heads of a checkpoint into one head."
 		},
-		"head": {
-			"term": "Attention head",
-			"abbr": null,
-			"definition": "One of the parallel attention operations inside a layer.",
-			"why": null
+		"t5": {
+			"term": "T5",
+			"abbr": "Text-to-Text Transfer Transformer",
+			"definition": "A text-to-text encoder-decoder Transformer from Google.",
+			"why": "The model family the paper uses for all experiments."
 		},
-		"finetune": {
-			"term": "Fine-tuning",
+		"rouge": {
+			"term": "ROUGE",
+			"abbr": "Recall-Oriented Understudy for Gisting Evaluation",
+			"definition": "A score that measures word overlap between a generated summary and a reference.",
+			"why": "The summarization metric in the paper."
+		},
+		"tpu": {
+			"term": "TPU",
+			"abbr": "Tensor Processing Unit",
+			"definition": "Google's custom accelerator chip for machine learning.",
+			"why": "The paper reports time per sample per TPUv4 chip."
+		},
+		"decoder": {
+			"term": "Decoder",
 			"abbr": null,
-			"definition": "Continuing to train a pretrained model on a smaller task-specific dataset.",
-			"why": null
+			"definition": "The part of the model that generates output token by token.",
+			"why": "Where the KV cache grows."
+		},
+		"query": {
+			"term": "Query",
+			"abbr": null,
+			"definition": "The vector a head uses to look up keys.",
+			"why": "GQA keeps one query per head."
+		},
+		"projection": {
+			"term": "Projection",
+			"abbr": null,
+			"definition": "A learned linear map applied to a vector.",
+			"why": "Key and value projections are pooled."
+		},
+		"keyhead": {
+			"term": "Key head",
+			"abbr": null,
+			"definition": "The key vector shared by a group of query heads.",
+			"why": "GQA pools these across heads."
+		},
+		"valuehead": {
+			"term": "Value head",
+			"abbr": null,
+			"definition": "The value vector shared by a group of query heads.",
+			"why": "Shared alongside the key head."
 		}
 	},
 	"symbols": {
 		"H": {
-			"name": "Query heads",
+			"name": "H: query heads",
 			"tex": "H",
-			"meaning": "Number of query heads.",
-			"shape": "scalar",
-			"analogy": "Number of readers."
+			"meaning": "Number of query heads in the attention layer.",
+			"shape": "integer",
+			"analogy": "How many questions a layer asks."
 		},
 		"G": {
-			"name": "KV groups",
+			"name": "G: groups",
 			"tex": "G",
-			"meaning": "Number of key-value heads, each shared by a group of query heads.",
-			"shape": "scalar, divides H",
-			"analogy": "Number of shared shelves."
+			"meaning": "Number of groups of query heads, each sharing one key and value head.",
+			"shape": "integer",
+			"analogy": "How many teams share the answers."
 		},
-		"i": {
-			"name": "Head index",
-			"tex": "i",
-			"meaning": "Index of a query head, counting from 0.",
-			"shape": "integer, 0 to H-1",
-			"analogy": "Reader's number."
+		"dh": {
+			"name": "d_h: head size",
+			"tex": "d_h",
+			"meaning": "Dimension of each head.",
+			"shape": "integer",
+			"analogy": "The width of one head."
 		},
-		"g": {
-			"name": "Group index",
-			"tex": "g(i)",
-			"meaning": "Which key-value head query head i uses.",
-			"shape": "integer, 0 to G-1",
-			"analogy": "Reader's shelf."
+		"Lay": {
+			"name": "L: layers",
+			"tex": "L",
+			"meaning": "Number of Transformer layers.",
+			"shape": "integer",
+			"analogy": "How many floors the model has."
 		},
-		"dk": {
-			"name": "Head width",
-			"tex": "d_k",
-			"meaning": "Width of each key or value vector.",
-			"shape": "scalar",
-			"analogy": "Card length."
+		"Kc": {
+			"name": "K_g: group key",
+			"tex": "K_g",
+			"meaning": "The key head shared by one group after mean pooling.",
+			"shape": "matrix",
+			"analogy": "The one key sheet a group uses."
+		},
+		"Ki": {
+			"name": "K_i: original key head",
+			"tex": "K_i",
+			"meaning": "The key projection of original head i.",
+			"shape": "matrix",
+			"analogy": "One of the original key sheets."
+		},
+		"n": {
+			"name": "n: heads pooled",
+			"tex": "n",
+			"meaning": "Number of original key heads merged into one.",
+			"shape": "integer",
+			"analogy": "How many sheets are averaged."
 		}
 	},
 	"equations": {
-		"grp": {
+		"kv": {
 			"number": 1,
-			"caption": "Group assignment",
-			"tex": "\\htmlClass{s-g}{g(i)}=\\left\\lfloor \\frac{\\htmlClass{s-i}{i}\\,\\htmlClass{s-G}{G}}{\\htmlClass{s-H}{H}}\\right\\rfloor",
-			"plain": "Neighbouring query heads are mapped to the same key-value head, in equal-sized groups.",
-			"symbols": ["g", "i", "G", "H"],
-			"inPaper": "Each of the query heads looks up the keys and values of its group. With one group this is multi-query attention, and with as many groups as query heads it is ordinary multi-head attention."
+			"caption": "KV cache size per token",
+			"tex": "\\mathrm{KV} = 2\\,\\htmlClass{s-Lay}{L}\\,\\htmlClass{s-G}{G}\\,\\htmlClass{s-dh}{d_h}\\cdot b",
+			"plain": "The cache per token is keys plus values, for each layer, for each KV head, times the number of bytes per number.",
+			"symbols": ["Lay", "G", "dh"],
+			"inPaper": "Our formula, following the paper's motivation. With multi-head attention G equals H; with multi-query G equals 1."
 		},
-		"cache": {
+		"mean": {
 			"number": 2,
-			"caption": "Cache per token",
-			"tex": "2\\,\\htmlClass{s-G}{G}\\,\\htmlClass{s-dk}{d_k}\\ \\text{per layer, against}\\ 2\\,\\htmlClass{s-H}{H}\\,\\htmlClass{s-dk}{d_k}\\ \\text{for multi-head}",
-			"plain": "The cache shrinks by the ratio of query heads to groups.",
-			"symbols": ["G", "dk", "H"],
-			"inPaper": "A handful of groups keeps most of the memory and bandwidth saving. The paper shows that eight groups lie on a good point between speed and quality."
+			"caption": "Mean-pooled key head for a group",
+			"tex": "\\htmlClass{s-Kc}{K_g} = \\frac{1}{\\htmlClass{s-n}{n}}\\sum_{i \\in g} \\htmlClass{s-Ki}{K_i}",
+			"plain": "The shared key head is the average of the original key heads in the group. The value heads are merged the same way.",
+			"symbols": ["Kc", "n", "Ki"],
+			"inPaper": "The paper's conversion method. It found mean pooling works better than keeping one head or starting from random values."
+		},
+		"groupmap": {
+			"number": 3,
+			"caption": "Query head to group map",
+			"tex": "g(\\htmlClass{s-H}{h}) = \\left\\lfloor \\frac{h \\cdot \\htmlClass{s-G}{G}}{\\htmlClass{s-H}{H}} \\right\\rfloor",
+			"plain": "Query head h, counting from zero, uses the key and value head of group g. Each group holds H over G consecutive query heads.",
+			"symbols": ["H", "G"],
+			"inPaper": "Our notation for the grouping in the paper. With H equal to 8 and G equal to 2, heads 0 to 3 share group 0 and heads 4 to 7 share group 1."
+		},
+		"reduce": {
+			"number": 4,
+			"caption": "Reduction in KV cache from grouping",
+			"tex": "\\frac{\\mathrm{KV}_{\\text{MHA}}}{\\mathrm{KV}_{\\text{GQA}}} = \\frac{\\htmlClass{s-H}{H}}{\\htmlClass{s-G}{G}}",
+			"plain": "Going from H key-value heads to G heads shrinks the cache by the factor H over G.",
+			"symbols": ["H", "G"],
+			"inPaper": "The paper's point that multi-query is the extreme case, with a factor of H. GQA keeps the same proportional cut as models grow."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"{{mha|Multi-head attention}} gives good quality but a heavy {{kvcache}}. Multi-query attention shrinks it to one head but can lose quality and sometimes trains unstably.",
-				"Few teams wanted to retrain a whole large model just to switch."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: between two attention designs",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Grouped-query attention sits between multi-head and multi-query attention, keeping most of the quality of the first and most of the speed of the second.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes {{gqa|grouped-{{query|query}} attention}} (GQA). It divides the query heads into groups, and each group shares one {{keyhead|key head}} and one {{valuehead|value head}}. The authors also show how to convert an existing multi-head checkpoint into a multi-query or grouped-query model, using a small amount of extra training. On {{t5|T5}} summarization, translation and question-answering tasks, uptrained GQA with 8 groups gets quality close to {{mha|multi-head attention}} at a speed close to {{mqa|multi-query attention}}."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of a classroom. Multi-head is one teacher per student, multi-query is one teacher for the whole class. Grouped-query is one teacher per small table, so the teacher's notes are shared within each table."
+				}
+			]
 		},
 		{
-			"id": "groups",
-			"title": "Grouped heads",
-			"paragraphs": [
-				"The query heads are split into equal groups, and every group shares one key and value head. The number of groups is a dial between the two extremes."
-			],
-			"equation": "grp",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: the speed and quality trade-off",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Decoder inference is slow because of memory traffic for keys and values, and multi-query attention cuts that traffic but can cost quality.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Autoregressive decoders generate one token at a time. For each token they must load the attention keys and values of every earlier token. The paper argues that this memory traffic, not arithmetic, is the main cost. Multi-query attention reduces it by sharing one key and one value head across all query heads, but the paper notes that training with it can lose quality, and that the loss is larger for bigger models."
+				},
+				{
+					"type": "p",
+					"text": "The paper makes two contributions. First, it shows that an existing multi-head checkpoint can be converted into a multi-query model with only a small fraction of the original pre-training compute. Second, it introduces grouped-query attention, which uses G groups instead of one or H heads. Its quality is close to multi-head attention, and its speed is close to multi-query attention."
+				},
+				{
+					"type": "table",
+					"caption": "The three attention designs in the paper's main comparison",
+					"head": ["Design", "Key and value heads", "Quality", "Speed"],
+					"rows": [
+						["Multi-head (MHA)", "H, one per query head", "Highest", "Slowest"],
+						[
+							"Grouped-query (GQA-G)",
+							"G, shared within each group",
+							"Close to MHA",
+							"Close to MQA"
+						],
+						["Multi-query (MQA)", "1, shared by all queries", "Lowest of the three", "Fastest"]
+					]
+				}
+			]
 		},
 		{
-			"id": "convert",
-			"title": "Converting checkpoints",
-			"paragraphs": [
-				"To turn an existing model into this form, the key and value heads within each group are averaged (mean-pooled) into one. The model is then trained a little more, using about five percent of the original compute.",
-				"Mean pooling worked better than picking a single head or starting from scratch."
-			],
-			"equation": null,
-			"callout": null
+			"id": "background",
+			"title": "Background: the memory cost of the KV cache",
+			"ref": "2",
+			"depth": 1,
+			"simple": "The KV cache grows with layers, KV heads, head size and length, so reducing KV heads directly reduces the memory read per token.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "During decoding, the model stores the keys and values of every past token in every layer. These are kept in a {{kv|KV cache}}, so each new token only computes its own keys and values. The cache is read in full at every step, so its size sets how much memory must be moved for each generated token."
+				},
+				{
+					"type": "p",
+					"text": "The paper states the central observation: the cache scales with the number of KV heads, while the model's floating-point work and parameters scale with the square of the model dimension. For large models the cache is therefore a smaller share of the work, but it still dominates memory traffic at decode time."
+				},
+				{
+					"type": "eq",
+					"id": "kv"
+				},
+				{
+					"type": "example",
+					"title": "KV cache for an illustrative model (ours)",
+					"steps": [
+						"Take 32 layers, head size 128, and 2 bytes per number. Each KV head then costs 2 times 32 times 128 times 2 = 16,384 bytes per token.",
+						"With 32 KV heads (multi-head), one token costs 524,288 bytes, about 0.5 MB.",
+						"With 8 KV heads (GQA with 8 groups), one token costs 131,072 bytes.",
+						"With 1 KV head (multi-query), one token costs 16,384 bytes.",
+						"For a batch of 32 sequences of 2048 tokens, the multi-head cache is about 34.4 GB, the GQA-8 cache about 8.6 GB, and the multi-query cache about 1.07 GB."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The sizes above are for an illustrative model, not for T5. The point is the ratio: the cache falls in direct proportion to the number of KV heads."
+				}
+			]
 		},
 		{
-			"id": "cost",
-			"title": "Speed and memory",
-			"paragraphs": [
-				"Cache size and the data loaded per step scale with the number of groups, so {{latency}} for {{autoreg|decoding}} falls sharply even with a moderate group count."
-			],
-			"equation": "cache",
-			"callout": null
+			"id": "method",
+			"title": "Method: uptraining and grouped-query attention",
+			"ref": "3",
+			"depth": 1,
+			"simple": "A multi-head checkpoint is converted by pooling its key and value heads, then uptrained, and the query heads are split into groups.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The method has two parts. {{uptrain|Uptraining}} converts a checkpoint and then trains it for a small extra share of its original steps. Grouped-query attention is the attention layout the converted model uses."
+				}
+			]
+		},
+		{
+			"id": "uptraining",
+			"title": "Uptraining a multi-head checkpoint",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "Key and value projections from all heads are mean-pooled into one, then the model is pre-trained for a small share of the original steps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The conversion takes the key {{projection|projection}} matrices of all heads and averages them into one matrix. The value projections are merged the same way. The paper found that {{meanpool|mean pooling}} works better than selecting one head or starting the shared head from scratch (equation 2)."
+				},
+				{
+					"type": "eq",
+					"id": "mean"
+				},
+				{
+					"type": "p",
+					"text": "The converted checkpoint is then pre-trained for a proportion alpha of its original training steps, using the same recipe and dataset. The paper's main runs use alpha equal to 0.05. For alpha of 0.05 the paper reports that training took about 600 TPUv3 chip-days."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Averaging keeps the information the pre-trained heads share. Uptraining then teaches the model to use the merged head, which is much cheaper than training a new model."
+				}
+			]
+		},
+		{
+			"id": "gqa-method",
+			"title": "Grouped-query attention",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "Query heads are split into G groups, each sharing one key and one value head, so the cache shrinks by H over G.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "GQA divides the H query heads into G groups. Each group shares one key head and one value head. With G equal to 1 the design is multi-query attention. With G equal to H it is multi-head attention. The paper's notation writes GQA-G for G groups, and GQA-8 is the main setting."
+				},
+				{
+					"type": "eq",
+					"id": "groupmap"
+				},
+				{
+					"type": "p",
+					"text": "Going from multi-head to multi-query cuts the number of key and value heads by a factor of H, so the cache and the data loaded per token shrink by H. Grouping gives a middle path. The cache shrinks by H over G, which is 8 times smaller than multi-head when G equals 8 and H equals 64 (equation 4)."
+				},
+				{
+					"type": "eq",
+					"id": "reduce"
+				},
+				{
+					"type": "p",
+					"text": "The paper gives a reason grouping works well for big models. Larger models usually have more heads, so multi-query is a more aggressive cut in both {{bandwidth|memory bandwidth}} and capacity. GQA keeps the same proportional decrease as the model grows. The paper also notes that standard sharding replicates the single key and value head across model partitions, and that GQA removes this waste."
+				},
+				{
+					"type": "p",
+					"text": "GQA is not applied to encoder self-attention. Encoder representations are computed in parallel, so memory bandwidth is not the main bottleneck there."
+				}
+			]
+		},
+		{
+			"id": "mechanics",
+			"title": "How the groups compute attention",
+			"ref": "3.3",
+			"depth": 2,
+			"simple": "Each query head in a group scores its query against the group's one shared key, then mixes the group's one shared value, and the H head outputs are joined as before.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Inside a layer, every query head still has its own query projection, so the model keeps H different questions. Only the keys and values are shared. For a query head h in group g, the attention weights come from its query and the group's shared key, and the output is those weights applied to the group's shared value. The H head outputs are then concatenated and passed through the output projection, exactly as in multi-head attention."
+				},
+				{
+					"type": "p",
+					"text": "So GQA changes the memory layout, not the shape of the output. A {{decoder|decoder}} built this way can be swapped in place of a multi-head one, which is why uptraining can start from an existing checkpoint."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When reading the paper's diagram, the number of query arrows stays at H. The number of key and value arrows is what drops from H to G."
+				}
+			]
+		},
+		{
+			"id": "setup",
+			"title": "Experimental setup",
+			"ref": "4",
+			"depth": 1,
+			"simple": "All models are T5.1.1 with the Adafactor optimizer, and inference time is measured per sample on TPUv4 chips.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "All models use the T5.1.1 architecture, implemented in JAX, Flax and Flaxformer. The main experiments compare T5-Large and T5-XXL with multi-head attention against uptrained T5-XXL with multi-query and grouped-query attention. The optimizer is Adafactor, with the same hyperparameters and learning rate schedule as T5."
+				},
+				{
+					"type": "p",
+					"text": "Uptrained models start from public T5.1.1 checkpoints, with the key and value heads mean-pooled. Fine-tuning uses a constant learning rate of 0.001, batch size 128 and dropout 0.1. Inputs are 512 tokens for CNN/Daily Mail and WMT, and 2048 for the other summarization sets and TriviaQA. Decoding is greedy."
+				},
+				{
+					"type": "p",
+					"text": "Datasets are CNN/Daily Mail, arXiv, PubMed, MediaSum and Multi-News for summarization, WMT 2014 English to German for translation, and TriviaQA for question answering. The authors do not evaluate on GLUE, because autoregressive inference is less applicable to classification."
+				},
+				{
+					"type": "p",
+					"text": "Timing is reported as time per sample per TPUv4 chip, measured with xprof, on 8 TPUs with the largest batch that fits, up to 32 per {{tpu|TPU}}. Parallelism is tuned separately for each model."
+				}
+			]
 		},
 		{
 			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"On T5 models, with eight groups the converted model nearly matches multi-head quality on summarisation, translation and question answering, with speed near multi-query attention.",
-				"The takeaway is that a small number of shared heads is enough to remove the {{membound|memory bottleneck}} while preserving quality."
-			],
-			"equation": null,
-			"callout": null
+			"title": "Main results",
+			"ref": "4.1",
+			"depth": 2,
+			"simple": "Uptrained GQA-8 reaches an average of 47.1 at 0.28 time units, against 47.2 at 1.51 for multi-head XXL.",
+			"blocks": [
+				{
+					"type": "table",
+					"caption": "T5 results from the paper's headline table (average dev score across tasks, with time)",
+					"head": [
+						"Model",
+						"T_infer (paper units)",
+						"Average",
+						"CNN R1",
+						"arXiv R1",
+						"WMT BLEU",
+						"TriviaQA F1"
+					],
+					"rows": [
+						["MHA-Large", "0.37", "46.0", "42.9", "44.6", "27.7", "78.2"],
+						["MHA-XXL", "1.51", "47.2", "43.8", "45.6", "28.4", "81.9"],
+						["MQA-XXL (5% uptrained)", "0.24", "46.6", "43.0", "45.0", "28.5", "81.3"],
+						["GQA-8-XXL (5% uptrained)", "0.28", "47.1", "43.5", "45.4", "28.4", "81.6"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Computed from the table: GQA-8 is about 5.4 times faster than MHA-XXL, and MQA about 6.3 times faster. GQA-8 gives up 0.1 average points against MHA-XXL, and MQA gives up 0.6 points. Uptrained MQA is also faster than MHA-Large while scoring higher on average (46.6 against 46.0)."
+				},
+				{
+					"type": "p",
+					"text": "The paper summarizes that uptrained multi-query gives a favorable trade-off compared with multi-head models, and that grouped-query gives further quality gains at similar speed to multi-query, with quality comparable to MHA-XXL."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table's time column is printed in seconds, while the figure uses milliseconds for the same points. The ratios in this guide use the table's numbers only."
+				}
+			]
+		},
+		{
+			"id": "conversion",
+			"title": "Ablation: checkpoint conversion methods",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "Mean pooling beats picking one head, which beats random initialization, because each keeps more of what the pre-trained model learned.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares three ways to convert a T5-Large checkpoint to multi-query, uptrained with alpha of 0.05. Mean pooling works best, followed by keeping just the first head, and then random initialization. The authors explain that results are ordered by how much information from the pre-trained model is preserved."
+				},
+				{
+					"type": "p",
+					"text": "The evaluation subsample for the ablations is CNN/Daily Mail for short summaries, MultiNews for long summaries, and TriviaQA for question answering."
+				}
+			]
+		},
+		{
+			"id": "steps",
+			"title": "Ablation: uptraining steps",
+			"ref": "4.3",
+			"depth": 2,
+			"simple": "GQA is already usable right after conversion, while MQA needs uptraining, and both gain from 5 percent with small returns after 10 percent.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tracks T5-XXL with multi-query and GQA-8 at uptraining proportions of 0, 0.05 and 0.1. Values read from the paper's plot are as follows. The multi-head baseline is about 57.5 at proportions 0 and 0.1 (the plot has no 0.05 point for it)."
+				},
+				{
+					"type": "table",
+					"caption": "Average score by uptraining proportion (values read from the paper's plot)",
+					"head": ["Model", "Proportion 0", "Proportion 0.05", "Proportion 0.1"],
+					"rows": [
+						["Multi-head", "57.54", "not plotted", "57.54"],
+						["GQA-8", "56.71", "57.40", "57.56"],
+						["Multi-query", "53.93", "56.92", "57.15"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "GQA-8 already reaches 56.7 before any uptraining, while multi-query at 53.9 needs training to be useful. Both gain from 5 percent uptraining, with diminishing returns from 10 percent. Because the plot values are read by eye from the source, treat them as approximate."
+				}
+			]
+		},
+		{
+			"id": "groups",
+			"title": "Ablation: the number of groups",
+			"ref": "4.4",
+			"depth": 2,
+			"simple": "Going from one group to eight adds only modest inference time, with rising cost as the number of groups approaches multi-head.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper measures time per sample for GQA-XXL as the number of groups grows from 1 (multi-query) to 64. Because larger models are less limited by the cache, going from 1 to 8 groups adds only a modest slowdown. Cost rises more steeply as groups approach H, where the cache is large again."
+				},
+				{
+					"type": "p",
+					"text": "The authors selected 8 groups as a favorable middle ground, and it is the setting used in the main results."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Each extra group is one more key and value sheet to read per token. Eight sheets are still far fewer than sixty-four, so the speed stays close to multi-query."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "5",
+			"depth": 1,
+			"simple": "GQA builds on multi-query attention and grouping ideas, and is compared with flash attention, quantization and distillation as other ways to cut memory traffic.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors say their work targets the memory bandwidth cost of loading keys and values. Multi-query attention was first proposed for this purpose, and follow-up work showed it helps especially for long inputs. GQA was developed independently by another group, and the paper cites it. Other work groups attention heads for computational efficiency without targeting the cache."
+				},
+				{
+					"type": "p",
+					"text": "Other methods reduce the same overhead in different ways. FlashAttention restructures attention to avoid materializing the quadratic score matrix. Quantization lowers the precision of weights and activations, including keys and values. Distillation trains a smaller model from a larger one. These can be combined with GQA."
+				},
+				{
+					"type": "p",
+					"text": "The uptraining procedure is inspired by work that converts standard T5 checkpoints into sparsely activated Mixture-of-Experts models."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limitations",
+			"ref": "6",
+			"depth": 1,
+			"simple": "The paper's main quality measure is ROUGE, which is an imperfect proxy, and the XXL GQA model was not compared with one trained from scratch.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper focuses on the memory bandwidth cost of keys and values, which matters most when generating long sequences. Long-sequence quality is hard to evaluate. For summarization the authors use {{rouge|ROUGE}}, which they say is a flawed measure that does not tell the whole story, so the trade-offs are hard to be certain about."
+				},
+				{
+					"type": "p",
+					"text": "Because of limited compute, the authors did not compare the uptrained XXL GQA model with a comparable model trained from scratch. So the relative performance of uptraining against training from scratch is not known from the paper."
+				},
+				{
+					"type": "p",
+					"text": "All experiments use T5 models on text generation tasks. The paper does not test GQA on decoder-only language models, on other model families, or at other context lengths beyond the 2048-token inputs it reports, so readers should treat the results as evidence for this setting. The timing numbers also depend on the TPU setup and on the parallelism settings the authors chose for each model."
+				}
+			]
+		},
+		{
+			"id": "stability",
+			"title": "Appendix: training stability of multi-query models",
+			"ref": "A",
+			"depth": 1,
+			"simple": "Multi-query models trained from scratch showed loss spikes and diverged on long-input fine-tuning, while uptrained versions were more stable.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix reports that multi-query attention can make training unstable, especially for tasks with long inputs. The authors trained several T5-Large models with multi-query attention from scratch. Each one had frequent loss spikes in pre-training, and the final models diverged at once when fine-tuned on long-input tasks."
+				},
+				{
+					"type": "p",
+					"text": "Uptrained multi-query models were more stable, but still showed high variance. For unstable tasks the authors report averages over multiple runs. This is a reason to prefer uptraining over training from scratch in practice."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "7",
+			"depth": 1,
+			"simple": "Multi-query attention reduces decoding cost at the price of capacity, and GQA keeps most of the quality with most of the speed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors conclude that multi-query attention reduces the memory bandwidth overhead of decoding at a cost in capacity and quality. They show that multi-head checkpoints can be converted to multi-query models with a small fraction of the original pre-training compute. Grouped-query attention then interpolates between the two, with quality close to multi-head and speed close to multi-query."
+				}
+			]
+		},
+		{
+			"id": "bytes",
+			"title": "Worked example: bytes read for one generated token",
+			"ref": "2.1",
+			"depth": 2,
+			"simple": "For one sequence with 2048 cached tokens, one decoding step reads about 1.07 GB with multi-head, 268 MB with GQA-8, and 33.5 MB with multi-query, using the illustrative model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Each generated token must read the whole cache for the sequence, because attention needs every past key and value. So the bytes read per step equal the cache size for that sequence. This is the number that sets the memory-bound speed."
+				},
+				{
+					"type": "example",
+					"title": "Bytes read for one step on one sequence of 2048 tokens (ours, illustrative model)",
+					"steps": [
+						"Multi-head: 2048 tokens times 524,288 bytes per token is about 1.07 GB read per step.",
+						"GQA with 8 groups: 2048 times 131,072 bytes is about 268 MB per step, a quarter of multi-head.",
+						"Multi-query: 2048 times 16,384 bytes is about 33.5 MB per step, one thirty-second of multi-head.",
+						"At a memory bandwidth of 1 TB per second, multi-head needs about 1 millisecond per step just to read the cache, and GQA-8 about a quarter of that, before counting the weights."
+					]
+				},
+				{
+					"type": "p",
+					"text": "This arithmetic shows why the ratio matters more than the exact sizes. The same factor of H over G applies to every model, whatever its width."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The bandwidth figure in the last step is a round number chosen for the example, not a claim from the paper. The paper's timings include the weights and everything else in the model."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one decoding step with groups",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One decoding step with G groups reads G key heads and G value heads from the cache, and each query head uses its group's pair.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Convert a multi-head checkpoint by mean-pooling its key and value heads into G groups (equation 2).",
+						"Uptrain the converted model for a small share of the original steps.",
+						"For each new token, compute one query per query head, and one key and value per group.",
+						"Assign query head h to group floor(h times G over H) (equation 3).",
+						"Store and read only G key and value heads per layer, so the cache is H over G times smaller (equation 4)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The main idea: the questions stay many, but the answer sheets in memory are shared by groups."
+				}
+			]
 		}
 	]
 }

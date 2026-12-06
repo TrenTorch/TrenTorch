@@ -1,207 +1,797 @@
 {
-	"readMinutes": 20,
-	"level": "Intermediate",
-	"summary": "Storing the KV cache in small non-contiguous blocks, like pages in an operating system, wastes almost no memory and lets servers batch many more requests.",
-	"problem": "Reserving one long contiguous KV cache per request wastes most of the memory.",
-	"idea": "Split the cache into fixed-size blocks and map them through a table.",
-	"result": "Two to four times the throughput of earlier serving systems.",
+	"readMinutes": 19,
+	"level": "Advanced",
+	"summary": "PagedAttention stores the attention cache of a language model in small fixed-size blocks that need not sit next to each other, which lets vLLM serve many more requests at once with 2 to 4 times more throughput.",
+	"problem": "A serving system must keep a key-value cache for every request, and existing systems reserve large contiguous chunks for it, so only 20 to 40 percent of the cache space holds real tokens.",
+	"idea": "Split each request's key and value cache into blocks, map logical blocks to physical blocks through a block table as in virtual memory, and allocate blocks only when tokens need them.",
+	"result": "The paper reports 2 to 4 times higher serving throughput than FasterTransformer and Orca at the same latency, and for OPT-13B on ShareGPT vLLM runs 2.2 times as many requests at once as Orca (Oracle).",
 	"prerequisites": [
 		{
+			"id": "attn",
+			"title": "Attention and query-key scores",
+			"revision": "Attention scores each earlier token against the current query and blends their values. The scores are turned into weights with a softmax.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
 			"id": "kv",
-			"title": "KV caching",
-			"revision": "During generation, keys and values of past tokens are stored so each new token only computes its own. This cache grows with the sequence."
+			"title": "The KV cache",
+			"revision": "During generation, earlier keys and values are stored so that each new token needs only one new key and value. The cache grows with every token.",
+			"context": null,
+			"sectionId": "memory-challenges"
+		},
+		{
+			"id": "vm",
+			"title": "Virtual memory and paging",
+			"revision": "An operating system maps program addresses to physical pages, so a program sees contiguous memory even when the pages are scattered. This is the idea behind PagedAttention.",
+			"context": null,
+			"sectionId": "method"
 		},
 		{
 			"id": "batch",
 			"title": "Batching requests",
-			"revision": "Serving several requests together keeps the GPU busy. Memory, not arithmetic, usually limits the batch size."
-		},
-		{
-			"id": "vm",
-			"title": "Paging in operating systems",
-			"revision": "Memory is cut into fixed pages, and a table maps logical addresses to physical pages that may be scattered."
-		},
-		{
-			"id": "decode",
-			"title": "Autoregressive decoding",
-			"revision": "Output is produced one token at a time, so the final length of a request is unknown at the start."
+			"revision": "Serving several requests in one batch lets the GPU work on many at once. A bigger batch needs more memory for caches.",
+			"context": null,
+			"sectionId": "memory-challenges"
 		}
 	],
 	"glossary": {
-		"kvcache": {
-			"term": "KV cache",
-			"abbr": null,
-			"definition": "The stored keys and values of earlier tokens, kept so a language model does not recompute them for each new token.",
-			"why": null
+		"llm": {
+			"term": "Large language model",
+			"abbr": "Large Language Model",
+			"definition": "A Transformer trained to predict the next token, which is served to many users at once.",
+			"why": "The paper is about serving these models efficiently."
 		},
-		"gpu": {
-			"term": "GPU",
-			"abbr": "Graphics Processing Unit",
-			"definition": "A chip with thousands of small cores, built to do many multiplications at once.",
-			"why": null
+		"transformer": {
+			"term": "Transformer",
+			"abbr": null,
+			"definition": "A neural network built from attention and feed-forward layers, used for language and images.",
+			"why": "The model family the paper serves."
+		},
+		"attention": {
+			"term": "Attention",
+			"abbr": null,
+			"definition": "A mechanism where each token takes a weighted average of the values of earlier tokens, with weights from query-key scores.",
+			"why": "The operation PagedAttention reorganises."
+		},
+		"kv_cache": {
+			"term": "KV cache",
+			"abbr": "Key-value cache",
+			"definition": "The stored key and value vectors of earlier tokens, kept so they need not be recomputed for each new token.",
+			"why": "The memory the paper manages."
 		},
 		"autoreg": {
-			"term": "Autoregressive decoding",
+			"term": "Autoregressive generation",
 			"abbr": null,
-			"definition": "Generating text one token at a time, each new token depending on all the previous ones.",
-			"why": null
+			"definition": "Producing one token at a time, each conditioned on all the tokens before it.",
+			"why": "Why the cache grows as the answer is written."
 		},
-		"fragment": {
-			"term": "Fragmentation",
+		"batching": {
+			"term": "Batching",
 			"abbr": null,
-			"definition": "Memory that is reserved but unusable because it is split into awkward gaps or over-allocated.",
-			"why": "The main source of waste in earlier servers."
+			"definition": "Serving several requests together so the GPU does more work per step.",
+			"why": "Throughput depends on how many requests fit in one batch."
+		},
+		"fine_batching": {
+			"term": "Fine-grained batching",
+			"abbr": null,
+			"definition": "Scheduling at the level of single generation steps, so requests can join and leave a batch.",
+			"why": "Used by Orca and by vLLM."
+		},
+		"paging": {
+			"term": "Paging",
+			"abbr": null,
+			"definition": "Dividing memory into fixed-size pages, and mapping them to physical memory as needed.",
+			"why": "The idea the paper borrows from operating systems."
+		},
+		"virtual_mem": {
+			"term": "Virtual memory",
+			"abbr": null,
+			"definition": "An operating system's mapping from program addresses to physical memory pages.",
+			"why": "The model for the block table."
+		},
+		"block_table": {
+			"term": "Block table",
+			"abbr": null,
+			"definition": "A per-request table that maps logical KV blocks to physical KV blocks.",
+			"why": "Plays the role of a page table."
+		},
+		"reserved": {
+			"term": "Reserved slots",
+			"abbr": null,
+			"definition": "Memory set aside for future tokens that the request has not generated yet.",
+			"why": "One of three kinds of waste in existing systems."
+		},
+		"int_frag": {
+			"term": "Internal fragmentation",
+			"abbr": null,
+			"definition": "Memory inside an allocated chunk that is unused, because the chunk was sized for a maximum length.",
+			"why": "One of three kinds of waste."
+		},
+		"ext_frag": {
+			"term": "External fragmentation",
+			"abbr": null,
+			"definition": "Free memory split into gaps too small to hold a new chunk.",
+			"why": "One of three kinds of waste."
+		},
+		"fastertransformer": {
+			"term": "FasterTransformer",
+			"abbr": null,
+			"definition": "An Nvidia library for fast Transformer inference, used as a baseline.",
+			"why": "The paper compares throughput with it."
+		},
+		"orca": {
+			"term": "Orca",
+			"abbr": null,
+			"definition": "A serving system with fine-grained batching that reserves contiguous memory per request.",
+			"why": "The main baseline, in three variants."
+		},
+		"beam": {
+			"term": "Beam search",
+			"abbr": null,
+			"definition": "Keeping several partial sequences alive and extending the most probable ones at each step.",
+			"why": "Lets beams share part of their cache."
+		},
+		"parallel": {
+			"term": "Parallel sampling",
+			"abbr": null,
+			"definition": "Generating several random outputs for one prompt.",
+			"why": "The prompt's cache can be shared across the samples."
+		},
+		"preempt": {
+			"term": "Preemption",
+			"abbr": null,
+			"definition": "Pausing a running request to free memory for others, then resuming it later.",
+			"why": "vLLM does this by swapping or recomputing."
+		},
+		"swap": {
+			"term": "Swapping",
+			"abbr": null,
+			"definition": "Copying a request's cache blocks from GPU memory to CPU memory and back.",
+			"why": "One of the two recovery methods the paper compares."
+		},
+		"recompute": {
+			"term": "Recomputation",
+			"abbr": null,
+			"definition": "Rebuilding a request's cache from its tokens instead of copying it back.",
+			"why": "The other recovery method."
+		},
+		"a100": {
+			"term": "A100",
+			"abbr": null,
+			"definition": "An Nvidia data-centre GPU, here with 40 GB of memory in the paper's main setup.",
+			"why": "The paper's test GPU."
+		},
+		"opt13b": {
+			"term": "OPT-13B",
+			"abbr": null,
+			"definition": "A 13 billion parameter open language model from Meta.",
+			"why": "The paper's main test model."
+		},
+		"sharegpt": {
+			"term": "ShareGPT",
+			"abbr": null,
+			"definition": "A dataset of real chat conversations used as a workload.",
+			"why": "Its prompts are much longer than Alpaca's."
+		},
+		"alpaca": {
+			"term": "Alpaca",
+			"abbr": null,
+			"definition": "A dataset of short instruction prompts used as a workload.",
+			"why": "Its prompts are shorter than ShareGPT's."
+		},
+		"block_size": {
+			"term": "Block size",
+			"abbr": null,
+			"definition": "The number of tokens stored in one KV block.",
+			"why": "The paper finds 16 to 128 works best on ShareGPT."
 		},
 		"throughput": {
 			"term": "Throughput",
 			"abbr": null,
-			"definition": "How much work, such as requests or tokens, the system completes per second.",
-			"why": null
-		},
-		"vmem": {
-			"term": "Virtual memory",
-			"abbr": null,
-			"definition": "An operating system trick that maps fixed-size pages of memory to scattered physical locations.",
-			"why": "The model for the paper's block table."
+			"definition": "How many requests or tokens a system finishes per second.",
+			"why": "The paper's main metric."
 		},
 		"latency": {
 			"term": "Latency",
 			"abbr": null,
-			"definition": "How long one request takes from start to finish.",
-			"why": null
-		},
-		"head": {
-			"term": "Attention head",
-			"abbr": null,
-			"definition": "One of the parallel attention operations inside a layer.",
-			"why": null
+			"definition": "The time one request takes from start to finish.",
+			"why": "The paper compares systems at the same latency."
 		}
 	},
 	"symbols": {
-		"c": {
-			"name": "Cache per token",
-			"tex": "c",
-			"meaning": "Bytes of KV cache needed for one token.",
-			"shape": "scalar, bytes",
-			"analogy": "Space one token takes up."
-		},
-		"nl": {
-			"name": "Layers",
-			"tex": "n_{\\ell}",
-			"meaning": "Number of transformer layers.",
+		"h": {
+			"name": "h: hidden size",
+			"tex": "h",
+			"meaning": "Width of the hidden state, 5120 for OPT-13B.",
 			"shape": "scalar",
-			"analogy": "Floors in the building."
+			"analogy": "How wide each token's description is."
 		},
-		"nh": {
-			"name": "KV heads",
-			"tex": "n_h",
-			"meaning": "Number of key-value heads per layer.",
+		"Lay": {
+			"name": "L: number of layers",
+			"tex": "L",
+			"meaning": "Number of Transformer layers, 40 for OPT-13B.",
 			"shape": "scalar",
-			"analogy": "Rooms per floor."
+			"analogy": "How many stacked blocks each token passes through."
 		},
-		"dh": {
-			"name": "Head size",
-			"tex": "d_h",
-			"meaning": "Width of each key or value vector.",
-			"shape": "scalar",
-			"analogy": "Size of each shelf."
-		},
-		"b": {
-			"name": "Bytes per number",
+		"bytes": {
+			"name": "b: bytes per value",
 			"tex": "b",
-			"meaning": "Storage per value, for example 2 for 16-bit.",
+			"meaning": "Bytes used to store one number, 2 for fp16.",
 			"shape": "scalar",
-			"analogy": "Weight of each item."
+			"analogy": "The size of one note."
 		},
-		"n": {
-			"name": "Tokens",
-			"tex": "n",
-			"meaning": "Number of tokens in a request so far.",
-			"shape": "scalar",
-			"analogy": "Pages written."
-		},
-		"B": {
-			"name": "Block size",
+		"Bk": {
+			"name": "B: block size",
 			"tex": "B",
-			"meaning": "Tokens held in one cache block.",
+			"meaning": "Number of tokens per KV block.",
 			"shape": "scalar",
-			"analogy": "Pages per notebook."
+			"analogy": "How many notes go on one card."
 		},
-		"nb": {
-			"name": "Blocks needed",
-			"tex": "n_b",
-			"meaning": "Cache blocks a request occupies.",
+		"qi": {
+			"name": "q_i: query of token i",
+			"tex": "q_i",
+			"meaning": "Query vector of the token being generated.",
+			"shape": "vector",
+			"analogy": "The question the new token asks."
+		},
+		"Kj": {
+			"name": "K_j: keys of block j",
+			"tex": "K_j",
+			"meaning": "The key vectors stored in KV block j.",
+			"shape": "matrix, B by d",
+			"analogy": "The labels on one card."
+		},
+		"Vj": {
+			"name": "V_j: values of block j",
+			"tex": "V_j",
+			"meaning": "The value vectors stored in KV block j.",
+			"shape": "matrix, B by d",
+			"analogy": "The content on the same card."
+		},
+		"Aij": {
+			"name": "A_ij: scores on block j",
+			"tex": "A_{ij}",
+			"meaning": "Attention scores of token i on the keys of block j.",
+			"shape": "row vector, B",
+			"analogy": "How much token i looks at one card."
+		},
+		"oi": {
+			"name": "o_i: output of token i",
+			"tex": "o_i",
+			"meaning": "The attention output for token i.",
+			"shape": "vector",
+			"analogy": "The blended answer for the new token."
+		},
+		"ncur": {
+			"name": "i: token index",
+			"tex": "i",
+			"meaning": "Position of a token in the sequence.",
 			"shape": "scalar",
-			"analogy": "Notebooks used."
+			"analogy": "The count of tokens so far."
 		}
 	},
 	"equations": {
-		"bytes": {
+		"kvsize": {
 			"number": 1,
-			"caption": "Cache bytes per token",
-			"tex": "\\htmlClass{s-c}{c}=2\\,\\htmlClass{s-nl}{n_{\\ell}}\\,\\htmlClass{s-nh}{n_h}\\,\\htmlClass{s-dh}{d_h}\\,\\htmlClass{s-b}{b}",
-			"plain": "A token needs one key and one value in every head of every layer.",
-			"symbols": ["c", "nl", "nh", "dh", "b"],
-			"inPaper": "The paper uses this to show how heavy the cache is: for a 13-billion-parameter model it is about 800 KB per token, so one long request takes gigabytes. That makes careful memory management essential."
+			"caption": "KV cache size per token",
+			"tex": "\\mathrm{bytes\\ per\\ token} = 2 \\cdot \\htmlClass{s-h}{h} \\cdot \\htmlClass{s-Lay}{L} \\cdot \\htmlClass{s-bytes}{b}",
+			"plain": "Each token stores a key and a value vector in every layer, so the size is two times the hidden size, the layers, and the bytes per number.",
+			"symbols": ["h", "Lay", "bytes"],
+			"inPaper": "The paper's calculation for OPT-13B: 2 times 5120 times 40 times 2 bytes is about 800 KB for one token."
 		},
-		"blocks": {
+		"blockattn": {
 			"number": 2,
-			"caption": "Blocks per request",
-			"tex": "\\htmlClass{s-nb}{n_b}=\\left\\lceil \\frac{\\htmlClass{s-n}{n}}{\\htmlClass{s-B}{B}}\\right\\rceil",
-			"plain": "Round the token count up to a whole number of fixed-size blocks.",
-			"symbols": ["nb", "n", "B"],
-			"inPaper": "Blocks are handed out only when a request actually needs them. The only waste left is the unused tail of the final block, which is smaller than one block."
+			"caption": "Attention computed block by block",
+			"tex": "\\htmlClass{s-Aij}{A_{ij}} = \\frac{\\exp\\big(\\htmlClass{s-qi}{q_i}^{\\top}\\htmlClass{s-Kj}{K_j}/\\sqrt{d}\\big)}{\\sum_{t}\\exp\\big(\\htmlClass{s-qi}{q_i}^{\\top}\\htmlClass{s-Kj}{K_t}/\\sqrt{d}\\big)}, \\qquad \\htmlClass{s-oi}{o_i} = \\sum_{j} \\htmlClass{s-Vj}{V_j}\\,\\htmlClass{s-Aij}{A_{ij}}^{\\top}",
+			"plain": "Compute the scores block by block, then add up the value blocks weighted by those scores.",
+			"symbols": ["Aij", "qi", "Kj", "Vj", "oi"],
+			"inPaper": "The paper's attention, written so the keys and values of each block can sit at any memory location. The kernel loads one block at a time."
+		},
+		"nblocks": {
+			"number": 3,
+			"caption": "Blocks needed for a sequence",
+			"tex": "\\text{blocks}(\\htmlClass{s-ncur}{i}) = \\left\\lceil \\frac{\\htmlClass{s-ncur}{i}}{\\htmlClass{s-Bk}{B}} \\right\\rceil",
+			"plain": "A sequence of i tokens needs the ceiling of i over the block size, in blocks.",
+			"symbols": ["ncur", "Bk"],
+			"inPaper": "The paper writes the block sum over the ceiling of i over B. Blocks are allocated only as the sequence grows."
+		},
+		"waste": {
+			"number": 4,
+			"caption": "Unused slots in the last block",
+			"tex": "\\text{waste}(\\htmlClass{s-ncur}{i}) = \\htmlClass{s-Bk}{B} \\cdot \\left\\lceil \\frac{\\htmlClass{s-ncur}{i}}{\\htmlClass{s-Bk}{B}} \\right\\rceil - \\htmlClass{s-ncur}{i}",
+			"plain": "The empty slots in the last block are the only waste in the paged scheme, and they are never more than one block minus one slot.",
+			"symbols": ["ncur", "Bk"],
+			"inPaper": "Our derivation from equation 3, not a formula printed in the paper. It explains why the paper reports near-zero waste: the waste is bounded by one block per request."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem: wasted cache",
-			"paragraphs": [
-				"A server holds the {{kvcache}} of every active request in {{gpu}} memory. Because {{autoreg|generation}} length is unknown, earlier systems reserved room for the maximum length, leaving most of it empty.",
-				"This {{fragment|fragmentation}} limits the batch size, which directly limits {{throughput}}."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: near-zero waste in the cache",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "A serving system stores attention caches in pages, which wastes little memory and lets many more requests share a GPU.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Serving a {{llm|large language model}} well means {{batching|batching}} many requests together, and the batch size is limited by the memory for each request's {{kv_cache|KV cache}}. That cache is large, grows and shrinks, and can waste memory through fragmentation and duplication."
+				},
+				{
+					"type": "p",
+					"text": "The paper proposes {{paging|PagedAttention}}, an {{attention|attention}} algorithm inspired by {{virtual_mem|virtual memory}} and {{paging|paging}}, and builds the vLLM serving system on it. The claims are near-zero waste in the cache, flexible sharing within and across requests, and 2 to 4 times more {{throughput|throughput}} at the same {{latency|latency}} than {{fastertransformer|FasterTransformer}} and {{orca|Orca}}."
+				}
+			]
 		},
 		{
-			"id": "size",
-			"title": "How big the cache is",
-			"paragraphs": [
-				"The cache grows linearly with sequence length and is large for big models. It is also dynamic, because each request grows at its own pace."
-			],
-			"equation": "bytes",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: throughput is memory-bound",
+			"ref": "1",
+			"depth": 1,
+			"simple": "A serving system's throughput depends on how many requests fit in memory, and the cache is what fills it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Large language models are now used in programming assistants and chat. Serving them to many users means batching requests, and the batch is limited by GPU memory, mostly by the cache that holds keys and values."
+				},
+				{
+					"type": "p",
+					"text": "The paper shows that existing systems waste most of that memory. Only 20.4 to 38.2 percent of the {{kv_cache|KV cache}} held real token states in the systems the authors profiled."
+				},
+				{
+					"type": "p",
+					"text": "PagedAttention splits each request's cache into blocks and lets the blocks live anywhere in memory. vLLM manages the blocks, allocates them as needed, and shares blocks where requests have the same prefix."
+				},
+				{
+					"type": "table",
+					"caption": "Gains reported in the paper, against the main baselines",
+					"head": ["Comparison", "Setting", "Reported result"],
+					"rows": [
+						["vLLM against FasterTransformer and Orca", "Throughput, same latency", "2 to 4 times"],
+						[
+							"vLLM against Orca (Oracle)",
+							"OPT-13B, ShareGPT, request count",
+							"2.2 times more requests"
+						],
+						[
+							"vLLM against Orca (Max)",
+							"OPT-13B, ShareGPT, request count",
+							"4.3 times more requests"
+						],
+						["vLLM against FasterTransformer", "Request rate", "Up to 22 times higher"]
+					]
+				}
+			]
 		},
 		{
-			"id": "paged",
-			"title": "PagedAttention",
-			"paragraphs": [
-				"The cache is divided into blocks that each hold a fixed number of tokens, and a block table maps a request's logical blocks to physical ones, as in {{vmem|virtual memory}}. A new block is allocated only when the previous one fills.",
-				"The attention kernel is modified to fetch keys and values through the table, so blocks need not be adjacent."
-			],
-			"equation": "blocks",
-			"callout": null
+			"id": "background",
+			"title": "Background: Transformers and serving",
+			"ref": "2",
+			"depth": 1,
+			"simple": "How a language model generates one token at a time, and how requests are batched.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A {{transformer|Transformer}} language model generates text {{autoreg|autoregressively}}, one token at a time. Each new token attends to all earlier tokens, so the earlier keys and values are kept in the cache."
+				},
+				{
+					"type": "p",
+					"text": "Serving systems batch requests. Early systems batched whole requests. Later systems use {{fine_batching|fine-grained batching}}, which schedules each generation step, so requests can join and leave a batch."
+				}
+			]
 		},
 		{
-			"id": "sharing",
-			"title": "Sharing and scheduling",
-			"paragraphs": [
-				"Blocks can be shared between requests, for example when sampling several outputs from one prompt. A block is copied only when one request needs to change it.",
-				"When memory runs out, vLLM can evict or swap the blocks of some requests and resume them later."
-			],
-			"equation": null,
-			"callout": null
+			"id": "memory-challenges",
+			"title": "Memory challenges in LLM serving",
+			"ref": "3",
+			"depth": 1,
+			"simple": "The cache is large, unpredictable in length, and shared differently by each decoding algorithm.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The serving throughput is memory-bound, because the number of requests in a batch is limited by space for the KV cache. The paper names three challenges."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"The cache is large. For {{opt13b|OPT-13B}}, one token's cache is about 800 KB, and a sequence of 2048 tokens can need about 1.6 GB.",
+						"Decoding algorithms differ. Parallel samples from one prompt can share the prompt cache, and {{beam|beam search}} shares more over time.",
+						"Lengths are unknown. Input and output lengths vary, and the cache of a request grows as it generates."
+					]
+				},
+				{
+					"type": "eq",
+					"id": "kvsize"
+				},
+				{
+					"type": "example",
+					"title": "Cache for one OPT-13B request (paper's numbers, checked by script)",
+					"steps": [
+						"Per token: 2 times 5120 times 40 times 2 bytes, which is 819,200 bytes, about 800 KB.",
+						"For 2048 tokens: 819,200 times 2048, which is about 1.68 billion bytes.",
+						"The paper rounds this to 1.6 GB, and says a GPU with tens of GB can hold only a few tens of such requests."
+					]
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"The vLLM system built on this idea reaches two to four times the throughput of earlier systems at similar {{latency}}. The gain is larger for long sequences and complex sampling.",
-				"The lesson is that classic operating-system ideas apply directly to model serving."
-			],
-			"equation": null,
-			"callout": null
+			"id": "existing-systems",
+			"title": "Memory management in existing systems",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "Existing systems reserve one contiguous chunk per request, and that wastes three kinds of space.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Deep learning frameworks want tensors in contiguous memory, so existing systems store each request's cache as one contiguous tensor. They reserve a chunk sized for the maximum possible length, because the output length is unknown."
+				},
+				{
+					"type": "p",
+					"text": "This wastes memory in three ways: {{reserved|reserved slots}} for future tokens, {{int_frag|internal fragmentation}} from over-sizing for the maximum length, and {{ext_frag|external fragmentation}} from gaps between chunks."
+				},
+				{
+					"type": "p",
+					"text": "The paper's profiling shows that only 20.4 to 38.2 percent of the KV cache memory stored real token states in these systems. Compaction could fix fragmentation, but the paper says it is too slow at this scale."
+				},
+				{
+					"type": "example",
+					"title": "A reservation example (ours, from the paper's Orca rule)",
+					"steps": [
+						"The paper's Orca (Pow2) variant reserves up to twice the output length by rounding up to a power of two.",
+						"A true output of 25 tokens reserves 32 slots, so 7 slots are wasted.",
+						"Those 7 slots, and every token not yet generated, are unavailable to other requests (ours, checked by script)."
+					]
+				}
+			]
+		},
+		{
+			"id": "method",
+			"title": "PagedAttention and the KV cache manager",
+			"ref": "4",
+			"depth": 1,
+			"simple": "The cache is split into blocks that a block table maps to physical memory, following the operating-system paging idea.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "PagedAttention partitions each sequence's KV cache into blocks. Each block holds the keys and values for a fixed number of tokens, and the blocks need not be contiguous. The attention kernel fetches one block at a time."
+				},
+				{
+					"type": "eq",
+					"id": "blockattn"
+				},
+				{
+					"type": "p",
+					"text": "The KV cache manager keeps a block engine for GPU and CPU memory, and a {{block_table|block table}} for each request. A request's cache is a series of logical blocks, filled left to right as tokens arrive, and the table maps each logical block to a physical one."
+				},
+				{
+					"type": "eq",
+					"id": "nblocks"
+				},
+				{
+					"type": "example",
+					"title": "Blocks for a 33-token request with block size 16 (ours)",
+					"steps": [
+						"33 tokens need ceiling of 33 over 16, which is 3 blocks.",
+						"Three blocks hold 48 slots, so 48 minus 33 is 15 slots empty.",
+						"The 15 empty slots are in the last block, and only that block is partly unused."
+					]
+				},
+				{
+					"type": "eq",
+					"id": "waste"
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Mental model (ours): a notebook with fixed pages. A new page is added only when the old one is full, and the pages do not need to be in order on the shelf."
+				}
+			]
+		},
+		{
+			"id": "decoding",
+			"title": "Decoding with blocks, sharing and scheduling",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "Blocks let samples and beams share their prompt cache, and let the scheduler preempt requests by swapping or recomputing.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In {{parallel|parallel sampling}} and {{beam|beam search}}, several sequences start from one prompt. Their block tables can point to the same physical blocks for the prompt, so the prompt cache is stored once."
+				},
+				{
+					"type": "p",
+					"text": "When memory runs out, the scheduler {{preempt|preempts}} requests. The paper supports two recovery methods: {{swap|swapping}} blocks to CPU memory and {{recompute|recomputing}} them later."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares the two. {{swap|Swapping}} has high overhead when blocks are small, because many small transfers limit the bus. {{recompute|Recomputation}} cost stays the same across block sizes, and never exceeds 20 percent of swapping's latency."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper reports that the best {{block_size|block size}} for {{sharegpt|ShareGPT}} is between 16 and 128 tokens. Small blocks leave the GPU under-used, and large blocks waste more memory in the last block."
+				}
+			]
+		},
+		{
+			"id": "implementation",
+			"title": "Implementation",
+			"ref": "5",
+			"depth": 1,
+			"simple": "vLLM is built on a custom attention kernel that reads the blocks of each request.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors implement the paged attention kernel in CUDA. The kernel reads the blocks of each request with the block table, and it is tuned for the block size and for the GPU's parallelism."
+				},
+				{
+					"type": "p",
+					"text": "The system supports several decoding algorithms, including basic sampling, {{parallel|parallel sampling}} and beam search, on top of the same cache manager."
+				}
+			]
+		},
+		{
+			"id": "evaluation",
+			"title": "Evaluation on OPT-13B and other models",
+			"ref": "6",
+			"depth": 1,
+			"simple": "The workloads are ShareGPT chats and Alpaca instructions, served on A100 GPUs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's main setup uses {{a100|A100}} GPUs on Google Cloud, and it compares vLLM with Orca in three variants and with FasterTransformer. The ShareGPT prompts are much longer than the {{alpaca|Alpaca}} ones: 8.4 times longer on average for input and 5.8 times for output."
+				},
+				{
+					"type": "table",
+					"caption": "Gains in the paper's evaluation",
+					"head": ["Experiment", "Comparison", "Reported result"],
+					"rows": [
+						[
+							"Basic sampling, OPT-13B, Alpaca",
+							"vLLM over Orca (Oracle)",
+							"1.3 times improvement in basic sampling"
+						],
+						[
+							"Beam search, width 6, OPT-13B, Alpaca",
+							"vLLM over Orca (Oracle)",
+							"2.3 times improvement"
+						],
+						["Shared one-shot prefix", "vLLM over Orca (Oracle)", "1.67 times higher throughput"],
+						[
+							"Shared prefix with more examples",
+							"vLLM over Orca (Oracle)",
+							"3.58 times higher throughput"
+						],
+						["Chatbot workload", "vLLM over three Orca baselines", "2 times higher request rates"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "These are the paper's measured ratios on its chosen workloads. Gains depend on prompt length and sharing, so the paper's own note that gains grow with longer sequences and larger models is the safer summary."
+				}
+			]
+		},
+		{
+			"id": "ablation",
+			"title": "Ablations: kernel, block size and recovery",
+			"ref": "7",
+			"depth": 1,
+			"simple": "Three checks: how the kernel compares, how block size matters, and when recomputation beats swapping.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's block size study finds that very small blocks under-use the GPU, and very large blocks increase {{int_frag|internal fragmentation}} and reduce the chance of sharing. In the ShareGPT trace, block sizes 16 to 128 gave the best performance."
+				},
+				{
+					"type": "p",
+					"text": "The recomputation versus swapping study is the one described in the decoding section. The overhead of recomputation stays constant across block sizes, while swapping grows as blocks get small."
+				}
+			]
+		},
+		{
+			"id": "setup-detail",
+			"title": "Evaluation setup in detail",
+			"ref": "6.1",
+			"depth": 2,
+			"simple": "The paper serves OPT at 13B, 66B and 175B and LLaMA at 13B on A100 GPUs, with workloads built from ShareGPT chats and Alpaca instructions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The models are OPT at 13B, 66B and 175B parameters, and LLaMA at 13B. The 13B and 66B sizes are common in community leaderboards, and 175B matches GPT-3. The experiments run on A2 instances with A100 GPUs on Google Cloud Platform, and the paper's table gives each model's server configuration."
+				},
+				{
+					"type": "p",
+					"text": "The workloads are synthesized from ShareGPT, a collection of user-shared conversations with ChatGPT, and Alpaca, an instruction dataset generated with self-instruct. The paper reports that ShareGPT prompts are 8.4 times longer on average than Alpaca prompts, and its outputs are 5.8 times longer, with higher variance. Arrival times are drawn from a Poisson process at several request rates, since the datasets have no timestamps."
+				},
+				{
+					"type": "p",
+					"text": "Three baselines are compared. FasterTransformer is a latency-optimized engine, and the authors add a dynamic batching scheduler on top of it. Orca is a throughput-oriented serving system that is not publicly available, so the authors implement it with a buddy allocator. They build three Orca versions by how much output space they reserve: Oracle knows the true output lengths, Pow2 reserves up to twice the needed space, and Max reserves the maximum length."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Orca (Oracle) is an upper bound that is not reachable in practice, so ratios against it are the most conservative comparisons in the paper."
+				}
+			]
+		},
+		{
+			"id": "waste",
+			"title": "Memory waste in existing systems",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "Existing systems reserve contiguous space per request, and the paper reports that only 20.4 to 38.2 percent of the KV cache memory holds actual token states.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Existing systems allocate a contiguous region for each request's KV cache, sized for its maximum length. This causes internal fragmentation, because the actual output is often much shorter than the reserved length. It also causes {{ext_frag|external fragmentation}}, because each request reserves a different amount, which leaves gaps that cannot be used."
+				},
+				{
+					"type": "p",
+					"text": "The paper's measurements say that only 20.4 to 38.2 percent of the KV cache memory stores actual token states in these systems. The rest is waste. A paged layout with blocks of 16 tokens reduces the internal waste to the unused slots in the last block of each sequence."
+				},
+				{
+					"type": "example",
+					"title": "Waste in one paged block for OPT-13B (ours)",
+					"steps": [
+						"One token's KV cache for OPT-13B is 2 times 5120 times 40 times 2 bytes, which is 819,200 bytes.",
+						"A 16-token block holds 13,107,200 bytes, about 12.5 MiB, for all layers together.",
+						"A sequence of 33 tokens uses 3 blocks, which hold 48 slots. Only 15 slots are unused, about 31 percent of the last block's capacity, and no whole block is wasted."
+					]
+				}
+			]
+		},
+		{
+			"id": "blocksize",
+			"title": "Block size and its trade-off",
+			"ref": "7.2",
+			"depth": 2,
+			"simple": "Block sizes of 16 to 128 work best on ShareGPT, while on Alpaca larger blocks hurt because sequences are shorter than a block, and the default of 16 is the paper's choice.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Block size trades GPU parallelism against fragmentation. A block that is too small does not use the GPU fully when reading the cache. A block that is too large adds internal fragmentation and reduces the chance of sharing. The paper measures both traces at fixed request rates with basic sampling."
+				},
+				{
+					"type": "p",
+					"text": "On ShareGPT, block sizes from 16 to 128 perform best. On Alpaca, block sizes 16 and 32 work well, and larger ones degrade, because many sequences are shorter than the block. The paper concludes that 16 is large enough to use the GPU efficiently and small enough to avoid significant fragmentation in most workloads, so it is the default."
+				}
+			]
+		},
+		{
+			"id": "sharing-results",
+			"title": "Memory saved by sharing",
+			"ref": "6.3",
+			"depth": 2,
+			"simple": "Sharing prompt blocks saves 6 to 10 percent of memory on parallel sampling and 38 to 55 percent on beam search for Alpaca, with larger savings on ShareGPT.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper computes memory saving as the number of blocks saved by sharing over the number of blocks without sharing. Parallel sampling shares the prompt, and beam search shares more because beams often stem from common prefixes."
+				},
+				{
+					"type": "table",
+					"caption": "Memory saved by sharing KV blocks, OPT-13B (paper's reported ranges)",
+					"head": ["Decoding", "Alpaca", "ShareGPT"],
+					"rows": [
+						["Parallel sampling", "6.1 to 9.8 percent", "16.2 to 30.5 percent"],
+						["Beam search", "37.6 to 55.2 percent", "44.3 to 66.3 percent"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Why the saving depends on the prompt length (ours)",
+					"steps": [
+						"Take a shared prompt of 12 blocks and n equal to 4 samples, each generating 4 blocks.",
+						"Without sharing, the four samples hold 4 times 16 blocks, which is 64.",
+						"With sharing, the prompt is stored once and each sample keeps its own 4 blocks: 12 plus 16, which is 28.",
+						"The saving is 36 of 64 blocks, about 56 percent. With long outputs and short prompts the saving falls toward zero."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The gain in throughput grows with the same sharing. The paper reports a 1.3 times improvement over Orca (Oracle) in basic sampling on OPT-13B with Alpaca, and 2.3 times with beam search of width 6."
+				}
+			]
+		},
+		{
+			"id": "basic-results",
+			"title": "Basic sampling results",
+			"ref": "6.4",
+			"depth": 2,
+			"simple": "On ShareGPT, the paper's system sustains 1.7 to 2.7 times the request rate of Orca (Oracle), and up to 22 times that of FasterTransformer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "With one sample per request, latency stays flat and then explodes once the request rate exceeds the system's capacity, because the queue grows without bound. The paper compares the highest request rate each system sustains at similar latency."
+				},
+				{
+					"type": "p",
+					"text": "On ShareGPT the paper reports 1.7 to 2.7 times higher request rates than Orca (Oracle), and 2.7 to 8 times higher than Orca (Max). For OPT-13B, it processes 2.2 times as many requests at the same time as Orca (Oracle) and 4.3 times as many as Orca (Max). FasterTransformer is up to 22 times slower in sustained rate, because it does not schedule at fine granularity."
+				},
+				{
+					"type": "p",
+					"text": "On Alpaca, with short sequences and the largest memory budget of OPT-175B, the paper says the gap is smaller, because the baselines can also batch many requests. The workload becomes compute-bound rather than memory-bound."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A system that wastes memory can only fit a few requests in a batch. The gap in batch size is the main reason for the gap in request rate."
+				}
+			]
+		},
+		{
+			"id": "prefix-chat",
+			"title": "Shared prefixes and chatbot workloads",
+			"ref": "6.5",
+			"depth": 2,
+			"simple": "Sharing a few-shot prompt prefix raises throughput by 1.67 times with one example and 3.58 times with five examples, and chatbot prompts are cut to the last 1024 tokens.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper synthesizes two translation prefixes for LLaMA-13B on WMT16 English to German: one with one example, about 80 tokens, and one with five examples, about 341 tokens. Sharing the prefix across prompts gives 1.67 times the throughput of Orca (Oracle) in the one-shot case and 3.58 times in the five-shot case."
+				},
+				{
+					"type": "p",
+					"text": "The chatbot workload builds prompts from ShareGPT chat history plus the last user query. Because OPT-13B has a limited context, the paper keeps only the last 1024 tokens of the prompt and lets the model generate up to 1024 tokens."
+				}
+			]
+		},
+		{
+			"id": "recovery",
+			"title": "Recomputation or swapping when memory runs out",
+			"ref": "7.3",
+			"depth": 2,
+			"simple": "Recomputation has a constant cost per block size, swapping has high cost at small blocks, and the paper finds recomputation never costs more than 20 percent of swapping's latency.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "When a sequence is preempted, its blocks can be recovered by swapping them to CPU memory, or by recomputing them later. Swapping is limited by PCIe bandwidth, and small blocks mean many small transfers, so its overhead is large at small block sizes."
+				},
+				{
+					"type": "p",
+					"text": "Recomputation does not depend on the block layout, so its overhead is constant across block sizes. The paper concludes that recomputation is the better choice for small blocks and swapping for large ones, but recomputation's overhead never exceeds 20 percent of swapping's latency. For medium block sizes from 16 to 64, the two perform comparably end to end."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "Discussion and related work",
+			"ref": "8",
+			"depth": 1,
+			"simple": "The paper relates its design to earlier memory managers and to other serving systems.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares its approach with compaction and with other memory managers, and argues that its paging design fits the varied sharing patterns of decoding algorithms better than contiguous allocation."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one generation step under paging",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "What happens to one request's cache at each new token.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"A new token arrives. The scheduler checks whether the request's last block has an empty slot.",
+						"If the last block is full, a new physical block is allocated and added to the block table, so the logical position maps to it.",
+						"The new token's key and value are written into the empty slot of that block.",
+						"The attention kernel loads each block the block table lists, computes block scores with equation 2, and sums the value blocks.",
+						"If memory runs out, the scheduler preempts a request, swapping or recomputing its blocks."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Exercises 01-num-blocks, 02-kv-cache-bytes and 03-block-lookup in the same folder compute the block count, the cache bytes and a block lookup, matching equations 1, 3 and the block table."
+				}
+			]
 		}
 	]
 }

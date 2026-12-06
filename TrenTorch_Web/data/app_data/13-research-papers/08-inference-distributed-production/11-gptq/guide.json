@@ -1,214 +1,760 @@
 {
-	"readMinutes": 24,
+	"readMinutes": 23,
 	"level": "Advanced",
-	"summary": "Rounding each weight to 3 or 4 bits while updating the remaining weights to compensate keeps big language models accurate in a fraction of the memory.",
-	"problem": "Huge models are too large to serve, and naive rounding ruins them at low bit widths.",
-	"idea": "Quantize one weight at a time and use second-order information to fix up the not-yet-quantized weights.",
-	"result": "175-billion-parameter models compressed to 3 or 4 bits in a few hours.",
+	"summary": "GPTQ quantizes a large language model to 3 or 4 bits per weight in one shot, in a few GPU hours, by using second-order information about each layer's inputs.",
+	"problem": "Round-to-nearest quantization is fast but loses too much accuracy when the model has hundreds of billions of parameters. More accurate methods were too slow to run on models that large.",
+	"idea": "Quantize one layer at a time. Use the inverse of a Hessian matrix built from calibration inputs to move the not-yet-quantized weights so they absorb the error of each rounding. Process columns in blocks and use a Cholesky decomposition so the method stays stable at scale.",
+	"result": "GPTQ quantizes OPT-175B and BLOOM-176B in about four GPU hours on one A100, keeps 4-bit perplexity within about 0.03 of the FP16 baseline on OPT-175B, and gives a kernel speedup of about 3.2 times on one A100.",
 	"prerequisites": [
 		{
-			"id": "quant",
-			"title": "Uniform quantization",
-			"revision": "Real numbers are mapped to a small set of evenly spaced levels, stored as integers with a scale and offset. Dequantizing maps them back approximately."
+			"id": "ptq",
+			"title": "Post-training quantization",
+			"revision": "Post-training quantization shrinks a trained model without retraining it. It only needs a few inputs and a few hours of computation.",
+			"context": null,
+			"sectionId": "introduction"
 		},
 		{
-			"id": "lsq",
+			"id": "ls",
 			"title": "Least squares",
-			"revision": "Choosing a result that minimises the squared difference from a target. Here the target is the layer's original outputs."
+			"revision": "Least squares picks parameters that make a linear prediction as close as possible to target values. GPTQ's layer objective is a least-squares problem.",
+			"context": null,
+			"sectionId": "background"
 		},
 		{
-			"id": "hess",
-			"title": "Second derivatives",
-			"revision": "The curvature of the error tells how much changing one weight should be compensated by changing others."
+			"id": "inverse",
+			"title": "Matrix inverse",
+			"revision": "The inverse of a matrix undoes it. Inverting a large matrix is expensive, so updates that avoid full inversions matter.",
+			"context": null,
+			"sectionId": "step1"
 		},
 		{
-			"id": "lm",
-			"title": "Language-model inference",
-			"revision": "Generation is limited by loading weights from memory, so smaller weights mean faster decoding."
+			"id": "gpu",
+			"title": "GPU memory bandwidth",
+			"revision": "A GPU can do far more arithmetic than it can read from memory. Work that reads a lot and computes a little is limited by memory speed.",
+			"context": null,
+			"sectionId": "step2"
 		}
 	],
 	"glossary": {
-		"membound": {
-			"term": "Memory-bound",
-			"abbr": null,
-			"definition": "Limited by how fast data can be moved, not by how fast the chip can calculate.",
-			"why": null
+		"rtn": {
+			"term": "Round-to-nearest",
+			"abbr": "RTN",
+			"definition": "Rounding each weight to the closest value on the quantization grid, with no other adjustment.",
+			"why": "The main baseline in the paper."
 		},
-		"quant": {
-			"term": "Quantization",
-			"abbr": null,
-			"definition": "Storing numbers with fewer bits, for example 4-bit integers instead of 16-bit decimals, by rounding to a coarse grid.",
-			"why": null
-		},
-		"ptq": {
-			"term": "Post-training quantization",
-			"abbr": null,
-			"definition": "Compressing a finished model by rounding its weights, without retraining it.",
-			"why": "Takes hours for the largest model, with no retraining."
-		},
-		"calib": {
-			"term": "Calibration data",
-			"abbr": null,
-			"definition": "A small sample of inputs run through the model to measure how its layers behave.",
-			"why": null
+		"obq": {
+			"term": "Optimal Brain Quantization",
+			"abbr": "OBQ",
+			"definition": "An earlier method that quantizes one weight at a time, always adjusting the remaining weights to absorb the error.",
+			"why": "GPTQ's starting point. It is accurate but too slow for very large layers."
 		},
 		"hessian": {
 			"term": "Hessian",
 			"abbr": null,
-			"definition": "The matrix of second derivatives of the loss. It describes how sensitive the loss is to changes in pairs of weights.",
-			"why": "For a layer, it comes from the calibration inputs alone."
+			"definition": "A matrix of second derivatives. For a layer, it is built from the layer's inputs and tells how sensitive the output is to each weight.",
+			"why": "GPTQ builds it as 2 times X times X transpose."
 		},
 		"perplexity": {
 			"term": "Perplexity",
 			"abbr": null,
-			"definition": "A language-model score where lower means the model predicts text better.",
-			"why": null
+			"definition": "A measure of how surprised a language model is by a text. Lower is better.",
+			"why": "The paper's main accuracy metric, on WikiText2, PTB and C4."
 		},
-		"matmul": {
-			"term": "Matrix multiplication",
+		"calibration": {
+			"term": "Calibration data",
 			"abbr": null,
-			"definition": "The core operation of neural nets, and the one GPUs are fastest at.",
-			"why": null
+			"definition": "A small set of ordinary inputs run through the model to measure what each layer sees.",
+			"why": "The paper uses 128 random 2048-token segments from C4."
 		},
-		"gpu": {
-			"term": "GPU",
-			"abbr": "Graphics Processing Unit",
-			"definition": "A chip with thousands of small cores, built to do many multiplications at once.",
-			"why": null
+		"grouping": {
+			"term": "Grouping",
+			"abbr": null,
+			"definition": "Giving a block of g consecutive weights its own scale and zero point, which costs a few extra bits but keeps the grid closer to the data.",
+			"why": "Improves accuracy at 3 and 2 bits."
+		},
+		"dampening": {
+			"term": "Dampening",
+			"abbr": null,
+			"definition": "Adding a small constant to the diagonal of a matrix so it can be inverted safely.",
+			"why": "The paper adds 1 percent of the average diagonal value."
+		},
+		"cholesky": {
+			"term": "Cholesky decomposition",
+			"abbr": null,
+			"definition": "Splitting a symmetric positive definite matrix into a lower triangular matrix times its transpose.",
+			"why": "Used to get the needed rows of the inverse Hessian stably."
+		},
+		"quantization": {
+			"term": "Quantization",
+			"abbr": null,
+			"definition": "Storing weights with fewer bits by rounding them to a grid.",
+			"why": "The whole method is a quantizer."
+		},
+		"invhessian": {
+			"term": "Inverse Hessian",
+			"abbr": null,
+			"definition": "The inverse of the Hessian proxy, used to update the remaining weights.",
+			"why": "Each rounding step uses it."
+		},
+		"layer": {
+			"term": "Layer",
+			"abbr": null,
+			"definition": "One linear layer of the model, quantized on its own.",
+			"why": "The method works layer by layer."
+		},
+		"weight": {
+			"term": "Weight",
+			"abbr": null,
+			"definition": "A learned number in a layer that is quantized.",
+			"why": "Quantization changes the weights."
+		},
+		"column": {
+			"term": "Column",
+			"abbr": null,
+			"definition": "One input position of a weight matrix, quantized one at a time.",
+			"why": "GPTQ quantizes column by column."
+		},
+		"bits": {
+			"term": "Bits",
+			"abbr": null,
+			"definition": "The number of binary digits used to store one weight.",
+			"why": "The paper compares 2, 3 and 4 bits."
+		},
+		"ternary": {
+			"term": "Ternary weights",
+			"abbr": null,
+			"definition": "Weights restricted to minus one, zero and plus one.",
+			"why": "The paper reaches ternary with tiny groups."
 		}
 	},
 	"symbols": {
-		"w": {
-			"name": "Weight",
-			"tex": "w",
-			"meaning": "A full-precision weight.",
-			"shape": "scalar",
-			"analogy": "The exact value."
-		},
-		"s": {
-			"name": "Scale",
-			"tex": "s",
-			"meaning": "Spacing between quantization levels.",
-			"shape": "scalar",
-			"analogy": "Step size on the grid."
-		},
-		"z": {
-			"name": "Zero point",
-			"tex": "z",
-			"meaning": "Integer that represents zero.",
-			"shape": "integer",
-			"analogy": "Where zero sits on the grid."
-		},
-		"q": {
-			"name": "Integer code",
-			"tex": "q",
-			"meaning": "The stored low-bit integer.",
-			"shape": "integer, 0 to 2^b-1",
-			"analogy": "The number on the ruler."
-		},
-		"b": {
-			"name": "Bits",
-			"tex": "b",
-			"meaning": "Bits per stored weight.",
-			"shape": "scalar, e.g. 3 or 4",
-			"analogy": "Resolution of the ruler."
-		},
 		"W": {
-			"name": "Original weights",
-			"tex": "W",
-			"meaning": "The layer's full-precision weight matrix.",
-			"shape": "matrix",
-			"analogy": "Exact blueprint."
+			"name": "W: weight matrix",
+			"tex": "\\mathbf{W}",
+			"meaning": "The full-precision weight matrix of one linear layer, with d_row rows and d_col columns.",
+			"shape": "matrix, d_row by d_col",
+			"analogy": "The original recipe card for one layer."
 		},
 		"Wh": {
-			"name": "Quantized weights",
-			"tex": "\\widehat W",
-			"meaning": "The layer's low-bit weight matrix, after dequantizing.",
-			"shape": "matrix",
-			"analogy": "The rounded copy."
+			"name": "What: quantized weights",
+			"tex": "\\widehat{\\mathbf{W}}",
+			"meaning": "The quantized weight matrix, whose entries lie on a fixed low-bit grid.",
+			"shape": "matrix, same size as W",
+			"analogy": "The compressed copy of the recipe card."
 		},
 		"X": {
-			"name": "Calibration inputs",
-			"tex": "X",
-			"meaning": "Inputs seen by the layer on calibration data.",
-			"shape": "matrix",
-			"analogy": "Sample questions."
+			"name": "X: layer inputs",
+			"tex": "\\mathbf{X}",
+			"meaning": "The inputs to the layer, one column per calibration token.",
+			"shape": "matrix, d_col by m",
+			"analogy": "The sample dishes the layer is tested on."
+		},
+		"H": {
+			"name": "H: Hessian proxy",
+			"tex": "\\mathbf{H}",
+			"meaning": "Two times X times X transpose, plus a dampening term. It depends only on the inputs.",
+			"shape": "matrix, d_col by d_col",
+			"analogy": "A map of how much each input matters."
+		},
+		"lam": {
+			"name": "lambda: dampening",
+			"tex": "\\lambda",
+			"meaning": "A small constant added to the diagonal of H.",
+			"shape": "scalar",
+			"analogy": "A safety margin so the map can be inverted."
+		},
+		"Hi": {
+			"name": "H inverse",
+			"tex": "\\mathbf{H}^{-1}",
+			"meaning": "The inverse of the Hessian proxy, used to decide how to update the remaining weights.",
+			"shape": "matrix, d_col by d_col",
+			"analogy": "The reverse map."
+		},
+		"wq": {
+			"name": "w_q: weight being quantized",
+			"tex": "w_q",
+			"meaning": "The single weight quantized at this step.",
+			"shape": "scalar",
+			"analogy": "The one dish being graded right now."
+		},
+		"dF": {
+			"name": "delta F: update to the rest",
+			"tex": "\\boldsymbol{\\delta}_F",
+			"meaning": "The change applied to the still-unquantized weights after one rounding step.",
+			"shape": "vector",
+			"analogy": "The corrections to the other dishes."
+		},
+		"g": {
+			"name": "g: group size",
+			"tex": "g",
+			"meaning": "Number of consecutive weights that share one scale and zero point.",
+			"shape": "integer",
+			"analogy": "How many items share one label."
+		},
+		"b": {
+			"name": "b: bits per weight",
+			"tex": "b",
+			"meaning": "The number of bits used to store each quantized weight.",
+			"shape": "integer",
+			"analogy": "How many bits each number gets."
+		},
+		"drow": {
+			"name": "d_row: rows",
+			"tex": "d_{\\text{row}}",
+			"meaning": "Number of rows of the weight matrix, one per output.",
+			"shape": "integer",
+			"analogy": "How many outputs the layer makes."
+		},
+		"dcol": {
+			"name": "d_col: columns",
+			"tex": "d_{\\text{col}}",
+			"meaning": "Number of columns of the weight matrix, one per input.",
+			"shape": "integer",
+			"analogy": "How many inputs the layer reads."
 		}
 	},
 	"equations": {
-		"qz": {
+		"objective": {
 			"number": 1,
-			"caption": "Quantize a weight",
-			"tex": "\\htmlClass{s-q}{q}=\\mathrm{clamp}\\!\\left(\\mathrm{round}\\!\\left(\\frac{\\htmlClass{s-w}{w}}{\\htmlClass{s-s}{s}}\\right)+\\htmlClass{s-z}{z},\\,0,\\,2^{\\htmlClass{s-b}{b}}-1\\right)",
-			"plain": "Divide by the step size, round to the nearest level, shift by the zero point, and clip to the allowed range.",
-			"symbols": ["q", "w", "s", "z", "b"],
-			"inPaper": "This is the basic rounding step applied to each weight. GPTQ does not change the rounding itself, but chooses what the other weights become after each rounding."
+			"caption": "Layer reconstruction objective",
+			"tex": "\\mathrm{argmin}_{\\htmlClass{s-Wh}{\\widehat{\\mathbf{W}}}} \\, \\|\\htmlClass{s-W}{\\mathbf{W}}\\htmlClass{s-X}{\\mathbf{X}} - \\htmlClass{s-Wh}{\\widehat{\\mathbf{W}}}\\htmlClass{s-X}{\\mathbf{X}}\\|_2^2",
+			"plain": "Choose quantized weights so the layer's output stays as close as possible to the original output on the calibration inputs.",
+			"symbols": ["W", "Wh", "X"],
+			"inPaper": "The layerwise problem the paper solves for each linear layer. The grid for Wh is fixed in advance, and each weight may move freely within it."
 		},
-		"dq": {
+		"hessian": {
 			"number": 2,
-			"caption": "Dequantize",
-			"tex": "\\htmlClass{s-w}{\\hat w}=\\htmlClass{s-s}{s}\\,(\\htmlClass{s-q}{q}-\\htmlClass{s-z}{z})",
-			"plain": "Subtract the zero point and multiply by the step size to recover an approximate weight.",
-			"symbols": ["w", "s", "q", "z"],
-			"inPaper": "Weights are stored as integers and expanded back to decimals on the fly. The difference between the original and this value is the rounding error GPTQ tries to cancel."
+			"caption": "Hessian proxy with dampening",
+			"tex": "\\htmlClass{s-H}{\\mathbf{H}} = 2\\htmlClass{s-X}{\\mathbf{X}}\\htmlClass{s-X}{\\mathbf{X}}^\\top + \\htmlClass{s-lam}{\\lambda}\\mathbf{I}",
+			"plain": "The matrix H is built from the inputs alone, with a small extra term added on the diagonal.",
+			"symbols": ["H", "X", "lam"],
+			"inPaper": "The paper uses lambda equal to 1 percent of the average diagonal value. H does not depend on the weights, so it is the same for every row."
 		},
-		"obj": {
+		"obq": {
 			"number": 3,
-			"caption": "Layer-wise objective",
-			"tex": "\\widehat W=\\arg\\min_{\\htmlClass{s-Wh}{\\widehat W}}\\ \\big\\lVert \\htmlClass{s-W}{W}\\htmlClass{s-X}{X}-\\htmlClass{s-Wh}{\\widehat W}\\htmlClass{s-X}{X}\\big\\rVert_2^{2}",
-			"plain": "Choose the low-bit weights whose outputs on the calibration data stay closest to the original outputs.",
-			"symbols": ["Wh", "W", "X"],
-			"inPaper": "The paper compresses one layer at a time against this goal, rather than the whole network. The second-order information in the Hessian follows directly from this objective, which is why updates to other weights can offset each rounding error."
+			"caption": "Greedy single-weight update",
+			"tex": "\\htmlClass{s-dF}{\\boldsymbol{\\delta}_F} = -\\frac{\\htmlClass{s-wq}{w_q} - \\mathrm{quant}(\\htmlClass{s-wq}{w_q})}{[\\htmlClass{s-Hi}{\\mathbf{H}^{-1}}]_{qq}}\\,(\\htmlClass{s-Hi}{\\mathbf{H}^{-1}})_{:,q}",
+			"plain": "Round one weight, then shift every remaining weight by a multiple of one column of the inverse Hessian.",
+			"symbols": ["dF", "wq", "Hi"],
+			"inPaper": "OBQ's core step from Optimal Brain Surgeon. The paper keeps this step and changes how it is ordered and batched."
+		},
+		"inverse": {
+			"number": 4,
+			"caption": "Removing one weight from the inverse Hessian",
+			"tex": "\\htmlClass{s-Hi}{\\mathbf{H}^{-1}_{-q}} = \\Big(\\htmlClass{s-Hi}{\\mathbf{H}^{-1}} - \\frac{1}{[\\htmlClass{s-Hi}{\\mathbf{H}^{-1}}]_{qq}}\\htmlClass{s-Hi}{\\mathbf{H}^{-1}}_{:,q}\\htmlClass{s-Hi}{\\mathbf{H}^{-1}}_{q,:}\\Big)_{-q}",
+			"plain": "After a weight is fixed, its row and column are deleted from the inverse using one Gaussian elimination step.",
+			"symbols": ["Hi"],
+			"inPaper": "The update the paper says it avoids repeating for every weight. GPTQ does it once per column, not once per weight."
+		},
+		"cost": {
+			"number": 5,
+			"caption": "Cost of the layer-wise procedure",
+			"tex": "O(\\htmlClass{s-drow}{d_{\\text{row}}} \\cdot \\htmlClass{s-dcol}{d_{\\text{col}}}^3) \\;\\rightarrow\\; O(\\max\\{\\htmlClass{s-drow}{d_{\\text{row}}}\\cdot\\htmlClass{s-dcol}{d_{\\text{col}}}^2,\\; \\htmlClass{s-dcol}{d_{\\text{col}}}^3\\})",
+			"plain": "The cost goes from cubic in the number of columns for every row to quadratic per row plus one cubic term shared by all rows.",
+			"symbols": ["drow", "dcol"],
+			"inPaper": "The paper's runtime claim. The saving equals min(d_row, d_col), which is large for big layers."
+		},
+		"overhead": {
+			"number": 6,
+			"caption": "Extra bits per weight from grouping",
+			"tex": "\\Delta\\htmlClass{s-b}{b} = \\frac{16 + 4}{\\htmlClass{s-g}{g}}",
+			"plain": "Each group of g weights costs 20 extra bits for its scale and zero point, so the average extra cost is 20 divided by g.",
+			"symbols": ["g", "b"],
+			"inPaper": "Our reconstruction of the paper's accounting: a 16-bit scale and a 4-bit zero point. It gives about 0.15 bits for g = 128 and about 0.02 bits for g = 1024, matching the paper's stated values."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "The problem",
-			"paragraphs": [
-				"A model with hundreds of billions of weights needs many GPUs just to be loaded, and decoding is {{membound}}. {{quant|Quantization}} to few bits would cut memory and speed things up, but simple rounding hurts quality badly below 8 bits.",
-				"Methods that retrain the model are too costly at this scale, so the paper targets {{ptq}}."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: compress a giant model in one shot",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "GPTQ compresses a model to 3 or 4 bits per weight in a few GPU hours, without retraining, and keeps the model usable.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents GPTQ, a one-shot post-training quantizer. It quantizes the weights of a model {{layer|layer}} by layer, using a small set of calibration inputs. The authors report that it can compress OPT-175B and BLOOM-176B in about four GPU hours on one NVIDIA A100, with only a small increase in {{perplexity|perplexity}}. They also report a speedup of about 3.25 times on A100 and 4.5 times on A6000 GPUs, from a custom kernel that reads compressed weights."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of a recipe that must be shortened. Instead of rounding every ingredient to the nearest measuring spoon, you adjust the remaining ingredients each time you round one, so the final dish still tastes right."
+				}
+			]
 		},
 		{
-			"id": "basic",
-			"title": "Quantization basics",
-			"paragraphs": [
-				"Each weight is stored as a small integer plus a shared scale and zero point."
-			],
-			"equation": "qz",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: why compressing huge models is hard",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Storing GPT-3 scale weights in 16 bits needs hundreds of gigabytes, which is more than one GPU has, and simple rounding fails below 8 bits.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Large generative Transformers such as GPT-3, OPT and BLOOM have hundreds of billions of parameters. The paper's example is GPT-3 175B. Stored in 16-bit floating point, its weights take about 326 GB when counted in multiples of 1024. That is more than the memory of a single 80 GB GPU, so inference needs several cards."
+				},
+				{
+					"type": "p",
+					"text": "Model compression is the obvious fix. Methods that need retraining are very expensive at this size. Post-training methods avoid retraining, but the accurate ones were tested only on small networks. The simple method, {{rtn|round-to-nearest}}, scales to large models and works well at 8 {{bits|bits}}, but the paper notes that it fails to keep accuracy at lower rates. So it was open whether one-shot {{quantization|quantization}} to 3 or 4 bits was feasible at this scale."
+				},
+				{
+					"type": "p",
+					"text": "The paper's answer is yes. GPTQ quantizes OPT-175B and BLOOM-176B in about four GPU hours, with minimal perplexity increase. It also reaches roughly 2 bits per {{weight|weight}} with {{grouping|grouping}}, and {{ternary|ternary weights}} with very small groups."
+				},
+				{
+					"type": "table",
+					"caption": "Headline numbers from the paper's introduction",
+					"head": ["Claim", "Number in the paper"],
+					"rows": [
+						["Time to quantize OPT-175B or BLOOM-176B", "About 4 GPU hours on one A100"],
+						["Kernel speedup on A100", "About 3.25 times"],
+						["Kernel speedup on A6000", "About 4.5 times"],
+						["Largest model run on one A100 at 3 bits", "OPT-175B"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper states two limitations. Its kernels do not speed up the multiplications themselves, and activations are not quantized."
+				}
+			]
 		},
 		{
-			"id": "obj",
-			"title": "Layer-wise objective",
-			"paragraphs": [
-				"The aim is to keep each layer's outputs on a small set of {{calib|calibration data}} close to the original ones. The curvature of this error is the {{hessian}}."
-			],
-			"equation": "dq",
-			"callout": null
+			"id": "related",
+			"title": "Related work: quantizing large models",
+			"ref": "2",
+			"depth": 1,
+			"simple": "Earlier accurate methods were built for vision networks and were too slow for models with billions of parameters.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper groups quantization into two families. Quantization during training uses extra training and an approximate gradient through the rounding step. Post-training methods use modest resources, typically a few thousand data samples and a few hours of compute, and they are the focus of the paper."
+				},
+				{
+					"type": "p",
+					"text": "Accurate post-training methods such as AdaRound, BitSplit, AdaQuant and BRECQ mostly came from vision work, and they quantize one layer or a small block at a time. {{obq|OBQ}} is the most direct predecessor. The paper says these approaches work well up to about 100 million parameters, but scaling them to much larger networks is challenging."
+				},
+				{
+					"type": "p",
+					"text": "For large language models, the paper points to ZeroQuant, LLM.int8() and nuQmm. All three choose a careful granularity, such as vector-wise scales, but then round weights to the nearest level so the runtime stays acceptable. ZeroQuant adds layer-wise distillation, but only reaches a 1.3 billion parameter model, where it already takes about 3 hours. GPTQ quantizes models about 100 times larger in about 4 hours."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's key comparison is runtime at scale. A method that is accurate on a 100 million parameter model can still be unusable at 175 billion parameters."
+				}
+			]
 		},
 		{
-			"id": "gptq",
-			"title": "The GPTQ algorithm",
-			"paragraphs": [
-				"Weights in a row are quantized one at a time, and after each one the remaining weights are adjusted using the inverse Hessian to cancel the error. The paper shows the same fixed column order works for all rows, so the heavy inverse is shared.",
-				"Weights are processed in lazy batches of columns so the GPU is kept busy, and a stable matrix factorisation prevents numerical trouble."
-			],
-			"equation": "obj",
-			"callout": null
+			"id": "background",
+			"title": "Background: layer-by-layer quantization",
+			"ref": "3",
+			"depth": 1,
+			"simple": "GPTQ treats each linear layer separately, and asks for quantized weights whose output matches the original output on sample inputs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The method works layer by layer. For a linear layer with weight matrix W and calibration inputs X, the goal is to find quantized weights that minimize the squared difference between the original and quantized outputs (equation 1). The grid of allowed values is fixed in advance, and each weight can move freely within the grid."
+				},
+				{
+					"type": "eq",
+					"id": "objective"
+				},
+				{
+					"type": "p",
+					"text": "The paper builds on Optimal Brain Quantization (OBQ), which solves this problem for each row of W separately. The objective is a quadratic whose {{hessian|Hessian}} is 2 times X times X transpose. OBQ picks the weight whose rounding costs the least, rounds it, and then shifts all remaining weights to compensate (equations 2 and 3)."
+				},
+				{
+					"type": "eq",
+					"id": "hessian"
+				},
+				{
+					"type": "eq",
+					"id": "obq"
+				},
+				{
+					"type": "p",
+					"text": "OBQ removes the rounded weight from the {{invhessian|inverse Hessian}} with one elimination step (equation 4), so it never recomputes the full inverse. Its runtime for a matrix with d_row rows and d_col columns is cubic in d_col for every row. The paper calls this the blocker for models with billions of parameters."
+				},
+				{
+					"type": "eq",
+					"id": "inverse"
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that OBQ takes about one hour for ResNet-50, which has 25 million parameters, on one GPU. Scaling that cost to 175 billion parameters is out of reach, which is why the paper changes the algorithm rather than running OBQ faster."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"OPT-175B and BLOOM-176B are quantized in about four GPU hours. At 4 bits {{perplexity}} barely rises, and at 3 bits it stays usable where plain rounding fails.",
-				"Custom kernels run these models roughly two to four times faster, fitting 175B parameters on one or two GPUs."
-			],
-			"equation": null,
-			"callout": null
+			"id": "step1",
+			"title": "Step 1: quantize all rows in the same order",
+			"ref": "4.1",
+			"depth": 2,
+			"simple": "The greedy order OBQ uses helps only a little on large layers, so any fixed order works, and the inverse only needs updating once per column.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "OBQ quantizes each row greedily, always picking the weight with the least additional error. The paper finds that this order gives only a small improvement over quantizing in an arbitrary order, especially on large layers. The authors suggest the reason: the weights with large individual errors are quantized late, when few unquantized weights remain to absorb the error."
+				},
+				{
+					"type": "p",
+					"text": "So GPTQ uses one fixed order for all rows. The set of unquantized weights is then the same for every row. This works because the Hessian depends only on the inputs, not on the weights. The inverse update therefore needs to run only once per {{column|column}}, instead of once per weight."
+				},
+				{
+					"type": "eq",
+					"id": "cost"
+				},
+				{
+					"type": "example",
+					"title": "Cost of one 12288 by 12288 layer",
+					"steps": [
+						"Cost for OBQ: 12288 rows times 12288 cubed is 12288 to the 4th power, about 2.3 times 10 to the 16th basic steps.",
+						"GPTQ cost: 12288 cubed, about 1.9 times 10 to the 12th basic steps.",
+						"Ratio: exactly 12288, the number of rows, which matches the min(d_row, d_col) factor."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The example shows why the change matters. The paper's claim is a speedup of more than three orders of magnitude for the layers it targets. This is an analytic count from the cost formula, not a measured wall-clock time."
+				}
+			]
+		},
+		{
+			"id": "step2",
+			"title": "Step 2: lazy batch updates",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "GPTQ updates the weights in blocks of 128 columns, which keeps the GPU busy instead of waiting on memory.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The direct version of the scheme is slow in practice. Each inverse update touches a large matrix while doing only a few arithmetic operations per entry. GPUs have far more arithmetic capacity than memory bandwidth, so these operations are limited by memory."
+				},
+				{
+					"type": "p",
+					"text": "The fix is that the rounding decision for column i depends only on updates made to column i. So updates to later columns can wait. GPTQ processes B = 128 columns at a time, keeping updates inside that block and its small B by B piece of the inverse. After a block is finished, it applies the accumulated change to all remaining weights in one large operation."
+				},
+				{
+					"type": "p",
+					"text": "A layer with 12288 columns therefore has 96 blocks. The paper says this gives an order of magnitude speedup on very large models. The same arithmetic is done, so the change is about data movement, not about doing less work."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "It is like carrying groceries. Walking to the kitchen after each item is slow. Carrying a full bag in one trip gets the same items there with fewer walks."
+				}
+			]
+		},
+		{
+			"id": "step3",
+			"title": "Step 3: Cholesky reformulation for stability",
+			"ref": "4.3",
+			"depth": 2,
+			"simple": "On very large models the inverse Hessian can lose positive definiteness, and a Cholesky decomposition computes the needed numbers more stably.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper found a numerical problem. The matrix H inverse can become indefinite, which can make the algorithm push the remaining weights in wrong directions and produce a poor quantization for that layer. The authors observed this more often as models grew. They say it almost certainly happens for a few layers on models larger than a few billion parameters."
+				},
+				{
+					"type": "p",
+					"text": "For smaller models, {{dampening|dampening}} is enough. The paper adds lambda equal to 1 percent of the average diagonal value. For larger models it uses a more robust approach. The only numbers needed from the inverse are the rows that start at the diagonal. These can be computed in advance with a {{cholesky|Cholesky decomposition}}, which is also faster on modern hardware."
+				},
+				{
+					"type": "table",
+					"caption": "What changes between the simple and the final algorithm",
+					"head": ["Part", "Simple version", "Final version"],
+					"rows": [
+						["Order of weights", "Greedy per row", "Fixed order, same for all rows"],
+						["Inverse updates", "Once per weight", "Once per column"],
+						[
+							"Memory access",
+							"Every update touches the whole matrix",
+							"Updates in blocks of 128 columns"
+						],
+						[
+							"Numerical safety",
+							"Plain inverse with dampening",
+							"Cholesky of the inverse, with dampening"
+						]
+					]
+				}
+			]
+		},
+		{
+			"id": "algorithm",
+			"title": "The full GPTQ algorithm",
+			"ref": "4.4",
+			"depth": 2,
+			"simple": "The final procedure combines a fixed order, block updates and a precomputed Cholesky factor, and it is the one the paper uses for all results.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper gives the full procedure as pseudocode. It starts with a zero output matrix and a zero error buffer. It computes the Cholesky factor of the inverse Hessian. Then, for each block of B columns, it quantizes each column in turn, records the scaled error, and updates the rest of the block. After the block, it updates all remaining columns using the stored errors."
+				},
+				{
+					"type": "p",
+					"text": "The result is an algorithm whose inner loop is simple. Each column needs one rounding and one vector update. The expensive part is the matrix products between blocks, which map well to GPU kernels."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Build H from calibration inputs and add dampening.",
+						"Compute the Cholesky factor of the inverse of H.",
+						"For each block of 128 columns, round each column and update the rest of the block.",
+						"Apply the block's accumulated error to all later columns in one operation.",
+						"Move to the next layer, using the already quantized block as its input."
+					]
+				}
+			]
+		},
+		{
+			"id": "setup",
+			"title": "Experimental setup",
+			"ref": "5",
+			"depth": 1,
+			"simple": "GPTQ uses 128 random C4 segments of 2048 tokens for calibration, and it never sees task-specific data.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors implemented GPTQ in PyTorch and used the HuggingFace versions of BLOOM and OPT. They quantized all models, including the 175 billion parameter variants, on a single NVIDIA A100 with 80 GB of memory."
+				},
+				{
+					"type": "p",
+					"text": "The calibration set is 128 random segments of 2048 tokens from C4, a web text dataset. That is 262,144 tokens in total. Because GPTQ never sees the evaluation tasks, the authors describe the results as zero-shot."
+				},
+				{
+					"type": "p",
+					"text": "The quantization is uniform, per-row, asymmetric and min-max, the same grid as the round-to-nearest baseline. This matters for the comparison: the only difference between RTN and GPTQ is how each weight is chosen."
+				},
+				{
+					"type": "p",
+					"text": "To save memory, the procedure loads one Transformer block of six layers at a time. The inputs to the next block come from the already quantized block, not from the full-precision model. The paper says this helps accuracy."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The baseline RTN is strong at 8 bits. The paper's claim is about lower bit widths, where the gap appears."
+				}
+			]
+		},
+		{
+			"id": "small",
+			"title": "Results on small vision and language models",
+			"ref": "6.1",
+			"depth": 2,
+			"simple": "On ResNet and small language models GPTQ matches the best accurate methods at 4 bits, and it finishes in under a minute instead of about an hour.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "As a first ablation, the paper compares GPTQ with other post-training methods on ResNet-18 and ResNet-50. GPTQ is on par at 4 bits and slightly worse than the most accurate methods at 3 bits. It is much better than AdaQuant, the fastest of the earlier methods."
+				},
+				{
+					"type": "p",
+					"text": "On BERT-base and OPT-125M, GPTQ is compared with the full greedy OBQ. At 4 bits the two are similar. At 3 bits GPTQ is slightly better, which the authors suspect is because some OBQ heuristics, such as early outlier rounding, may need tuning for non-vision models."
+				},
+				{
+					"type": "p",
+					"text": "The practical point is time. The paper says GPTQ takes under one minute for these small models, against about one hour for OBQ. That gap is what makes scaling to large models possible."
+				}
+			]
+		},
+		{
+			"id": "big",
+			"title": "Results on OPT-175B and BLOOM-176B",
+			"ref": "6.2",
+			"depth": 2,
+			"simple": "At 4 bits GPTQ stays within about 0.03 perplexity of FP16 on OPT-175B, while round-to-nearest loses about 2.2 points.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The main table compares the FP16 baseline, round-to-nearest and GPTQ on WikiText2, PTB and C4 perplexity, and on LAMBADA accuracy. The gaps below are computed from the paper's table values."
+				},
+				{
+					"type": "table",
+					"caption": "OPT-175B and BLOOM-176B results from the paper (perplexity lower is better)",
+					"head": ["Model and method", "Bits", "Wiki2", "PTB", "C4", "LAMBADA acc."],
+					"rows": [
+						["OPT-175B FP16", "16", "8.34", "12.01", "10.13", "75.59"],
+						["OPT-175B RTN", "4", "10.54", "14.22", "11.61", "71.34"],
+						["OPT-175B GPTQ", "4", "8.37", "12.26", "10.28", "76.80"],
+						["OPT-175B RTN", "3", "7.3e3", "8.0e3", "4.6e3", "0"],
+						["OPT-175B GPTQ", "3", "8.68", "12.68", "10.67", "76.19"],
+						["BLOOM-176B FP16", "16", "8.11", "14.59", "11.71", "67.40"],
+						["BLOOM-176B RTN", "4", "8.37", "15.00", "12.04", "66.70"],
+						["BLOOM-176B GPTQ", "4", "8.21", "14.75", "11.81", "67.71"],
+						["BLOOM-176B GPTQ", "3", "8.64", "15.57", "12.27", "65.10"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The computed gaps on Wikitext2 are these. For OPT-175B at 4 bits, RTN is 2.20 above FP16 and GPTQ is 0.03 above. At 3 bits, RTN collapses to a perplexity in the thousands, while GPTQ is 0.34 above. For BLOOM-176B at 4 bits GPTQ is 0.10 above, and at 3 bits it is 0.53 above."
+				},
+				{
+					"type": "p",
+					"text": "The paper summarizes that at 3 bits GPTQ loses only 0.3 to 0.6 points for more than five times compression. The compression ratio follows from the bit width: 16 bits down to 3 bits is about 5.3 times smaller for the weights."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Perplexity is hard to read on its own. A rise from 8.34 to 8.68 means the model is a little less sure of the next word on average. Small changes matter in a language model."
+				}
+			]
+		},
+		{
+			"id": "grouping",
+			"title": "Grouping and extreme quantization",
+			"ref": "6.3",
+			"depth": 2,
+			"simple": "Grouping gives each small block of weights its own scale, which helps at 3 bits, and it makes about 2 bits per weight usable.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Grouping gives each group of g consecutive weights its own scale and zero point. The paper reports that at 3 bits, group size 128 lowers OPT-175B perplexity from 8.68 to 8.45, a gain of 0.23. Group size 1024 gives a smaller gain. The cost is extra bits for the scale and zero point (equation 6)."
+				},
+				{
+					"type": "eq",
+					"id": "overhead"
+				},
+				{
+					"type": "example",
+					"title": "Extra bits for two group sizes",
+					"steps": [
+						"Group size 128: 20 divided by 128 is about 0.156 extra bits per weight, which the paper rounds to about 0.15.",
+						"Group size 1024: 20 divided by 1024 is about 0.0195 extra bits, which the paper rounds to about 0.02.",
+						"So group size 128 costs about 0.15 bits, and that cost is small next to the gain."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Grouping also reaches extreme quantization. The paper reports that at about 2.2 bits per weight (group size 128, with an FP16 scale and a 2-bit zero point), the perplexity increase is under 1.5 points on the biggest models. At about 2.6 bits (group size 32), the increase is 0.6 to 0.7 points, only slightly worse than vanilla 3-bit."
+				},
+				{
+					"type": "p",
+					"text": "With group size 8, the paper reaches ternary weights, with values of minus one, zero and plus one. It reports a WikiText2 perplexity of 9.20 on OPT-175B, less than one point above FP16. The authors note this pattern could be implemented efficiently on custom hardware such as FPGAs."
+				}
+			]
+		},
+		{
+			"id": "runtime",
+			"title": "Quantization time for the largest models",
+			"ref": "6.4",
+			"depth": 2,
+			"simple": "Quantizing OPT-175B takes about 4.2 hours on one A100, and quantizing the 1 to 7 billion parameter models takes minutes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper measures the full quantization time on one A100. Quantizing the 1 to 3 billion parameter models takes minutes, and the 175 billion parameter models take a few hours."
+				},
+				{
+					"type": "table",
+					"caption": "Full quantization time for the largest models (single A100)",
+					"head": ["Model", "Parameters", "Time"],
+					"rows": [
+						["OPT-13B", "13B", "20.9 min"],
+						["OPT-30B", "30B", "44.9 min"],
+						["OPT-66B", "66B", "1.6 h"],
+						["OPT-175B", "175B", "4.2 h"],
+						["BLOOM-1.7B", "1.7B", "2.9 min"],
+						["BLOOM-3B", "3B", "5.2 min"],
+						["BLOOM-7.1B", "7.1B", "10.0 min"],
+						["BLOOM-176B", "176B", "3.8 h"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "For comparison, the paper notes that ZeroQuant-LKD takes 3 hours for a 1.3 billion parameter model. Scaling that linearly to 175 billion parameters gives about 404 hours, several hundred hours, or a few weeks. The paper says adaptive rounding methods use many more gradient steps and would be even more expensive."
+				}
+			]
+		},
+		{
+			"id": "speed",
+			"title": "Practical speedups and memory",
+			"ref": "7",
+			"depth": 1,
+			"simple": "A compressed OPT-175B fits on one 80 GB A100, and a custom kernel reads 3-bit weights so each generated token is faster.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Quantized to 3 bits, OPT-175B takes about 63 GB including the embeddings and output layer, which stay in FP16. The key and value cache for 2048 tokens adds about 9 GB. Together they fit in one 80 GB A100. The paper notes that 4 bits does not fit, and that FP16 execution needs five 80 GB GPUs while LLM.int8() needs three."
+				},
+				{
+					"type": "p",
+					"text": "Generation produces one token at a time, and each step is a matrix-vector product. These are limited by memory bandwidth, not compute. GPTQ's kernel multiplies a quantized matrix by a full-precision vector, dequantizing weights as needed. It does not quantize activations."
+				},
+				{
+					"type": "table",
+					"caption": "Per-token latency reported by the paper",
+					"head": ["GPU", "FP16", "3-bit", "Speedup", "GPUs for OPT-175B"],
+					"rows": [
+						["A6000 48 GB", "589 ms", "130 ms", "4.53 times", "8 to 2"],
+						["A100 80 GB", "230 ms", "71 ms", "3.24 times", "5 to 1"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says the kernel gives the speedup. Communication costs are negligible in its standard setting. The paper also notes that the compressed multiplications themselves are not faster on current hardware, because there is no mixed FP16 by INT4 support on mainstream chips."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limitations and reproducibility",
+			"ref": "8",
+			"depth": 1,
+			"simple": "The paper is explicit about what it does not do: no activation quantization, no faster multiplications, and results on specific model families.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors list two limitations in the introduction. First, the method does not speed up the multiplications, because mainstream hardware lacks mixed-precision operands such as FP16 by INT4. Second, the results do not quantize activations, because the authors judged them not to be the bottleneck for their target use."
+				},
+				{
+					"type": "p",
+					"text": "The evaluation setup is described in the paper's appendix. The results are reported for OPT and BLOOM, so readers should not assume the same numbers for other architectures."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "9",
+			"depth": 1,
+			"simple": "GPTQ shows that accurate one-shot quantization is practical at 175 billion parameters, with a few GPU hours and a small accuracy cost.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that GPTQ can quantize models with hundreds of billions of parameters in a few hours, to 3 or 4 bits, with little loss of accuracy. It also shows that ternary and near 2-bit models can be usable, and that the accurate layerwise method can be made fast enough for very large models."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: how GPTQ quantizes one layer",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One layer is compressed column by column, with the rest of the weights adjusted after each rounding, in blocks of 128.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Collect the layer's inputs on {{calibration|calibration data}}, and build the Hessian proxy with dampening (equation 2).",
+						"Compute the Cholesky factor of its inverse once.",
+						"Walk the columns in a fixed order, in blocks of 128.",
+						"Round each column, and shift the remaining columns to absorb the error (equation 3).",
+						"After a block, apply the accumulated change to all later columns in one operation.",
+						"If grouping is used, store a scale and zero point per group, which costs about 20 divided by g extra bits (equation 6)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The main idea to remember: a rounding error in one weight is not thrown away. It is spread over the weights that have not been rounded yet."
+				}
+			]
 		}
 	]
 }

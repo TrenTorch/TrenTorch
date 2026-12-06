@@ -1,193 +1,849 @@
 {
-	"readMinutes": 20,
-	"level": "Intermediate",
-	"summary": "Standard data parallelism wastes memory by copying everything on every GPU. Sharding that state removes the duplication.",
-	"problem": "Data parallelism copies weights, gradients and optimizer states on every GPU.",
-	"idea": "Partition those three things across GPUs in stages and gather them only when needed.",
-	"result": "Memory per GPU falls roughly in proportion to the number of GPUs.",
+	"readMinutes": 21,
+	"level": "Advanced",
+	"summary": "ZeRO removes the memory copies that data-parallel GPUs make of model states, by splitting optimizer states, gradients and parameters across the GPUs, so that models of billions of parameters can be trained without model parallelism.",
+	"problem": "In data-parallel training every GPU keeps a full copy of the optimizer states, gradients and parameters, so a model of a few billion parameters can exceed the memory of a 32 GB GPU.",
+	"idea": "Partition the model states across the data-parallel processes in three stages, each process storing and updating only its own slice, and gather the rest on demand, while keeping the communication volume low.",
+	"result": "The paper reports training models of over 100B parameters on 400 V100 GPUs at over 15 PetaFLOPs in total, and a 13B parameter model with no model parallelism; the 17B Turing-NLG model was trained with it.",
 	"prerequisites": [
 		{
 			"id": "dp",
 			"title": "Data parallelism",
-			"revision": "Every GPU holds a full model, processes different data, and the gradients are averaged. It scales well but wastes memory."
+			"revision": "In data parallelism each GPU holds the same model and works on a different batch. The gradients are averaged after each step so the copies stay equal.",
+			"context": null,
+			"sectionId": "related"
 		},
 		{
 			"id": "adam",
-			"title": "Adam optimizer",
-			"revision": "Adam keeps two extra running averages per weight, plus a full-precision copy of the weights in mixed-precision training."
+			"title": "The Adam optimiser",
+			"revision": "Adam keeps two extra numbers per parameter: a running average of gradients and of squared gradients. Those numbers take as much memory as the weights.",
+			"context": null,
+			"sectionId": "memory"
 		},
 		{
 			"id": "mixed",
-			"title": "Mixed-precision training",
-			"revision": "Weights and gradients are kept in 16 bits for speed, with 32-bit copies in the optimizer for accuracy."
+			"title": "Mixed precision training",
+			"revision": "Mixed precision computes in 16-bit numbers for speed but keeps 32-bit copies of the weights for accurate updates. Those copies add to the memory bill.",
+			"context": null,
+			"sectionId": "memory"
 		},
 		{
-			"id": "collective",
-			"title": "All-reduce and all-gather",
-			"revision": "Collectives sum or assemble tensors across devices. Their cost depends on tensor size."
+			"id": "collectives",
+			"title": "Collective communication",
+			"revision": "All-reduce, reduce-scatter and all-gather are standard ways for a group of GPUs to combine or share values. Their cost depends on how many values move.",
+			"context": null,
+			"sectionId": "comm-dp"
 		}
 	],
 	"glossary": {
-		"dataparallel": {
+		"gpu": {
+			"term": "GPU",
+			"abbr": "Graphics Processing Unit",
+			"definition": "A graphics processor that runs many threads in parallel.",
+			"why": "The paper's clusters are V100 GPUs with 32 GB each."
+		},
+		"dp": {
 			"term": "Data parallelism",
 			"abbr": null,
-			"definition": "Every device holds a full copy of the model and trains on a different slice of the batch, then gradients are averaged.",
-			"why": null
+			"definition": "Each device holds a full model copy and processes a different slice of the data, then gradients are averaged.",
+			"why": "The baseline that ZeRO makes memory-efficient."
 		},
-		"mixedprec": {
-			"term": "Mixed precision",
+		"mp": {
+			"term": "Model parallelism",
 			"abbr": null,
-			"definition": "Training mostly in 16-bit numbers while keeping a 32-bit master copy of the weights for accuracy.",
-			"why": null
+			"definition": "Splitting one model across devices so that each device holds part of the weights.",
+			"why": "The usual alternative to ZeRO, which the paper argues is harder to use."
 		},
-		"optstate": {
-			"term": "Optimizer states",
+		"pp": {
+			"term": "Pipeline parallelism",
 			"abbr": null,
-			"definition": "Extra numbers the optimizer keeps per weight, such as running averages of gradients.",
-			"why": null
+			"definition": "Splitting a model by layers and running micro-batches through the stages in turn.",
+			"why": "Also called PP in the paper; not used by ZeRO-DP."
 		},
 		"adam": {
 			"term": "Adam",
-			"abbr": null,
-			"definition": "A popular optimizer that keeps two running averages per weight, so it needs extra memory beyond the weights.",
-			"why": null
+			"abbr": "Adam optimiser",
+			"definition": "An optimiser that keeps a running average of gradients (momentum) and of their squares (variance) for each parameter.",
+			"why": "Its two extra states per parameter are the main memory cost."
 		},
-		"shard": {
-			"term": "Shard",
+		"mixed": {
+			"term": "Mixed precision",
 			"abbr": null,
-			"definition": "One equal slice of a tensor, stored on a single device.",
-			"why": "Each GPU keeps just its own slice."
+			"definition": "Training with 16-bit weights and activations for speed, while keeping 32-bit copies of the weights for the update.",
+			"why": "This is why each parameter needs 16 bytes of model state."
 		},
-		"allgather": {
-			"term": "All-gather",
+		"fp16": {
+			"term": "fp16",
+			"abbr": "16-bit floating point",
+			"definition": "A 16-bit floating-point number, which takes 2 bytes.",
+			"why": "The paper counts parameters and gradients in fp16 at 2 bytes each."
+		},
+		"fp32": {
+			"term": "fp32",
+			"abbr": "32-bit floating point",
+			"definition": "A 32-bit floating-point number, which takes 4 bytes.",
+			"why": "The optimizer keeps fp32 copies of the parameters, momentum and variance."
+		},
+		"zero": {
+			"term": "ZeRO",
+			"abbr": "Zero Redundancy Optimizer",
+			"definition": "Zero Redundancy Optimizer: the paper's method for removing duplicate model states across devices.",
+			"why": "The subject of the paper."
+		},
+		"zero_dp": {
+			"term": "ZeRO-DP",
 			"abbr": null,
-			"definition": "A collective step where every device receives the full tensor assembled from every device's shard.",
-			"why": null
+			"definition": "The part of ZeRO that partitions model states across data-parallel processes.",
+			"why": "Has three stages: P_os, P_os+g, and P_os+g+p."
+		},
+		"zero_r": {
+			"term": "ZeRO-R",
+			"abbr": null,
+			"definition": "The part of ZeRO that reduces residual memory: activations, temporary buffers and fragmentation.",
+			"why": "The second half of the paper's design."
+		},
+		"allreduce": {
+			"term": "All-reduce",
+			"abbr": "All-reduce",
+			"definition": "A collective operation in which every device gets the sum of all devices' values.",
+			"why": "Standard data parallelism uses it for gradients."
 		},
 		"reducescatter": {
 			"term": "Reduce-scatter",
-			"abbr": null,
-			"definition": "A collective step that sums tensors across devices and leaves each device with just one shard of the sum.",
-			"why": null
+			"abbr": "Reduce-scatter",
+			"definition": "A collective that sums values across devices, with each device keeping only its own part of the sum.",
+			"why": "Each device keeps only the gradients it needs to update."
 		},
-		"modelparallel": {
-			"term": "Model parallelism",
-			"abbr": null,
-			"definition": "Splitting the model itself across devices because it is too big for one.",
-			"why": null
+		"allgather": {
+			"term": "All-gather",
+			"abbr": "All-gather",
+			"definition": "A collective in which every device collects every other device's piece.",
+			"why": "Used to rebuild full parameters from partitions."
 		},
-		"gradient": {
-			"term": "Gradient",
+		"broadcast": {
+			"term": "Broadcast",
 			"abbr": null,
-			"definition": "The direction and size by which each weight should change to lower the loss.",
-			"why": null
+			"definition": "Sending one device's data to all the others.",
+			"why": "Used to fetch parameters that a process does not own."
+		},
+		"activation": {
+			"term": "Activation",
+			"abbr": null,
+			"definition": "An intermediate value computed in the forward pass and needed again in the backward pass.",
+			"why": "Activations can take as much memory as the model states."
+		},
+		"actckpt": {
+			"term": "Activation checkpointing",
+			"abbr": null,
+			"definition": "Storing only some activations and recomputing the rest in the backward pass.",
+			"why": "The paper says activations stay large even with it."
+		},
+		"fragmentation": {
+			"term": "Memory fragmentation",
+			"abbr": null,
+			"definition": "Free memory split into pieces too small for a new request, even when the total free memory is large.",
+			"why": "A problem ZeRO-R addresses by defragmenting memory."
+		},
+		"buffer": {
+			"term": "Temporary buffer",
+			"abbr": null,
+			"definition": "A large scratch area used to fuse gradients before an all-reduce, for speed.",
+			"why": "ZeRO-R replaces these with constant-size buffers."
+		},
+		"v100": {
+			"term": "V100",
+			"abbr": null,
+			"definition": "An Nvidia data-centre GPU with 32 GB of memory in the paper's experiments.",
+			"why": "The paper's cluster hardware."
+		},
+		"gpt2": {
+			"term": "GPT-2",
+			"abbr": null,
+			"definition": "A Transformer language model used by the paper for memory examples.",
+			"why": "Its 1.5B model is the paper's first memory example."
+		},
+		"turing": {
+			"term": "Turing-NLG",
+			"abbr": null,
+			"definition": "A 17 billion parameter language model from Microsoft, trained with ZeRO and reported with a WebText-103 perplexity of 10.21.",
+			"why": "The paper's largest result."
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": null,
+			"definition": "The exponential of the average loss per token. Lower is better.",
+			"why": "Used for the Turing-NLG result."
+		},
+		"t5": {
+			"term": "T5",
+			"abbr": null,
+			"definition": "A text-to-text Transformer from Google with 11 billion parameters in its largest form.",
+			"why": "The paper compares its 13B result to T5's 11B."
+		},
+		"megatron": {
+			"term": "Megatron-LM",
+			"abbr": null,
+			"definition": "A model-parallel Transformer training system that the paper uses as the main baseline.",
+			"why": "The paper's baseline for model size and speed."
+		},
+		"arith_int": {
+			"term": "Arithmetic intensity",
+			"abbr": null,
+			"definition": "Computation per unit of data moved.",
+			"why": "High intensity hides the cost of moving activations to other devices."
+		},
+		"frag_free": {
+			"term": "Partition",
+			"abbr": null,
+			"definition": "A slice of the model states that one process owns.",
+			"why": "Each process updates only its partition."
 		}
 	},
 	"symbols": {
-		"M": {
-			"name": "Baseline memory",
-			"tex": "M_{\\text{base}}",
-			"meaning": "Memory per GPU for model state with ordinary data parallelism.",
-			"shape": "bytes",
-			"analogy": "Everyone owns the whole library."
-		},
-		"M3": {
-			"name": "Sharded memory",
-			"tex": "M_{\\text{ZeRO-3}}",
-			"meaning": "Memory per GPU when parameters, gradients and optimizer states are all partitioned.",
-			"shape": "bytes",
-			"analogy": "Everyone owns one shelf."
-		},
 		"Psi": {
-			"name": "Parameter count",
+			"name": "Psi: parameter count",
 			"tex": "\\Psi",
-			"meaning": "Number of weights in the model.",
+			"meaning": "Number of parameters in the model.",
 			"shape": "scalar",
-			"analogy": "Size of the library."
-		},
-		"K": {
-			"name": "Optimizer factor",
-			"tex": "K",
-			"meaning": "Bytes of optimizer state per parameter. It is 12 for Adam with mixed precision.",
-			"shape": "scalar",
-			"analogy": "Extra bookkeeping per book."
+			"analogy": "How many dials the model has."
 		},
 		"Nd": {
-			"name": "GPU count",
+			"name": "N_d: data-parallel degree",
 			"tex": "N_d",
-			"meaning": "Number of data-parallel GPUs.",
+			"meaning": "Number of data-parallel processes sharing the states.",
 			"shape": "scalar",
-			"analogy": "Number of readers."
+			"analogy": "How many workers split the job."
+		},
+		"K": {
+			"name": "K: optimiser bytes per parameter",
+			"tex": "K",
+			"meaning": "Bytes of optimizer state per parameter; 12 for mixed-precision Adam.",
+			"shape": "scalar",
+			"analogy": "The notes Adam keeps for each dial."
+		},
+		"Mem": {
+			"name": "M: model-state memory per GPU",
+			"tex": "M",
+			"meaning": "Bytes of model states stored on one device.",
+			"shape": "scalar",
+			"analogy": "The space one worker needs."
+		},
+		"Vol": {
+			"name": "V: communication volume",
+			"tex": "V",
+			"meaning": "Values moved per training step, in multiples of Psi.",
+			"shape": "scalar",
+			"analogy": "How much talk the team needs per step."
 		}
 	},
 	"equations": {
-		"base": {
+		"state": {
 			"number": 1,
-			"caption": "Baseline memory",
-			"tex": "\\htmlClass{s-M}{M_{\\text{base}}}=(2+2+\\htmlClass{s-K}{K})\\,\\htmlClass{s-Psi}{\\Psi}",
-			"plain": "Each GPU stores two bytes per weight, two per gradient, and the optimizer factor in extra bytes per weight.",
-			"symbols": ["M", "K", "Psi"],
-			"inPaper": "This is the memory the authors set out to cut. With Adam, the optimizer states dominate, taking 12 of the 16 bytes per parameter on every GPU."
+			"caption": "Model-state memory without partitioning",
+			"tex": "\\htmlClass{s-Mem}{M} = (2 + 2 + \\htmlClass{s-K}{K})\\,\\htmlClass{s-Psi}{\\Psi} = 16\\,\\htmlClass{s-Psi}{\\Psi} \\text{ bytes}",
+			"plain": "Without partitioning, each device stores 16 bytes for every parameter.",
+			"symbols": ["Mem", "K", "Psi"],
+			"inPaper": "The baseline in the paper. The 2 and 2 are fp16 parameters and gradients, and K is the 12 bytes of fp32 copies, momentum and variance."
 		},
-		"z3": {
+		"pos": {
 			"number": 2,
-			"caption": "Fully sharded memory",
-			"tex": "\\htmlClass{s-M3}{M_{\\text{ZeRO-3}}}=\\frac{(2+2+\\htmlClass{s-K}{K})\\,\\htmlClass{s-Psi}{\\Psi}}{\\htmlClass{s-Nd}{N_d}}",
-			"plain": "When everything is partitioned, each GPU stores only its share, so memory shrinks in proportion to the number of GPUs.",
-			"symbols": ["M3", "K", "Psi", "Nd"],
-			"inPaper": "This is the headline result of the third stage. With 64 GPUs the model state per GPU drops by a factor of 64, which is what makes trillion-parameter training plausible on paper."
+			"caption": "Stage one: partition optimizer states",
+			"tex": "\\htmlClass{s-Mem}{M}_{P_{os}} = 4\\htmlClass{s-Psi}{\\Psi} + \\frac{\\htmlClass{s-K}{K}\\,\\htmlClass{s-Psi}{\\Psi}}{\\htmlClass{s-Nd}{N_d}}",
+			"plain": "Stage one keeps the parameters and gradients whole and divides the optimizer states across the processes.",
+			"symbols": ["Mem", "Psi", "K", "Nd"],
+			"inPaper": "P_os. The paper notes the saving is up to 4 times when N_d is large."
+		},
+		"posg": {
+			"number": 3,
+			"caption": "Stage two: also partition gradients",
+			"tex": "\\htmlClass{s-Mem}{M}_{P_{os+g}} = 2\\htmlClass{s-Psi}{\\Psi} + \\frac{(2 + \\htmlClass{s-K}{K})\\,\\htmlClass{s-Psi}{\\Psi}}{\\htmlClass{s-Nd}{N_d}}",
+			"plain": "Stage two also divides the gradients, so only the fp16 parameters stay whole.",
+			"symbols": ["Mem", "Psi", "K", "Nd"],
+			"inPaper": "P_os+g. The paper reports up to 8 times the saving when N_d is large."
+		},
+		"posgp": {
+			"number": 4,
+			"caption": "Stage three: partition everything",
+			"tex": "\\htmlClass{s-Mem}{M}_{P_{os+g+p}} = \\frac{16\\,\\htmlClass{s-Psi}{\\Psi}}{\\htmlClass{s-Nd}{N_d}}",
+			"plain": "Stage three divides all the model states, so memory falls in proportion to the number of processes.",
+			"symbols": ["Mem", "Psi", "Nd"],
+			"inPaper": "P_os+g+p. The memory reduction is linear in N_d, which the paper states explicitly."
+		},
+		"vol": {
+			"number": 5,
+			"caption": "Communication per step",
+			"tex": "\\htmlClass{s-Vol}{V}_{\\mathrm{DP}} = 2\\htmlClass{s-Psi}{\\Psi}, \\qquad \\htmlClass{s-Vol}{V}_{P_{os+g}} = 2\\htmlClass{s-Psi}{\\Psi}, \\qquad \\htmlClass{s-Vol}{V}_{P_{os+g+p}} = 3\\htmlClass{s-Psi}{\\Psi}",
+			"plain": "Standard data parallelism and the second stage move the same amount; the third stage moves half as much again.",
+			"symbols": ["Vol", "Psi"],
+			"inPaper": "The paper's communication analysis. Stages one and two add no communication, and stage three is 1.5 times the baseline."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Where memory goes",
-			"paragraphs": [
-				"Under {{dataparallel|data parallelism}} each GPU stores the whole model: {{mixedprec|16-bit}} weights and gradients and the {{optstate|optimizer states}}. For {{adam}} the states alone are about three quarters of the total.",
-				"This duplication is pure waste, since all GPUs hold identical copies."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: removing redundant memory",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Data parallelism copies the whole model to every GPU. ZeRO splits those copies, so each GPU holds only a slice.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Large models give big accuracy gains, but training models with billions of parameters is hard because existing data and {{mp|model parallelism}} cannot fit them into device memory while staying efficient."
+				},
+				{
+					"type": "p",
+					"text": "The paper presents the {{zero|Zero}} Redundancy Optimizer, {{zero|ZeRO}}. It removes the memory copies that data-parallel processes keep, while keeping the communication low."
+				},
+				{
+					"type": "p",
+					"text": "The paper makes these claims: training over 100B parameters on 400 {{v100|V100}} GPUs at over 15 PetaFLOPs, training up to 13B parameters with no model parallelism, and an analysis suggesting scale beyond one trillion parameters on today's hardware."
+				}
+			]
 		},
 		{
-			"id": "baseline",
-			"title": "Counting the bytes",
-			"paragraphs": [
-				"The bookkeeping per parameter is two bytes for weights, two for gradients and twelve for Adam's 32-bit weights and two running averages.",
-				"The paper uses this count to show which part of the state to partition first."
-			],
-			"equation": "base",
-			"callout": null
+			"id": "introduction",
+			"title": "Introduction: the two old options",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Data parallelism is efficient but wasteful; model parallelism saves memory but is hard to use. ZeRO tries to get both benefits.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{dp|Data parallelism}} is efficient because each device does large, coarse computations and communicates once per step. But it is wasteful because every device stores the same model states."
+				},
+				{
+					"type": "p",
+					"text": "Model parallelism splits the model, so each device stores less. But it makes the computations smaller and the communication more frequent, which costs efficiency, especially across nodes. It also needs changes to the model code."
+				},
+				{
+					"type": "p",
+					"text": "The paper's aim is to keep the efficiency of data parallelism and the memory saving of model parallelism. It partitions the model states across data-parallel processes, and it keeps only the states needed at each moment."
+				},
+				{
+					"type": "p",
+					"text": "The paper also introduces {{zero_r|ZeRO-R}}, which reduces the residual memory used by activations, temporary buffers and fragmentation."
+				}
+			]
 		},
 		{
-			"id": "stages",
-			"title": "Three stages of partitioning",
-			"paragraphs": [
-				"Stage one {{shard|shards}} the optimizer states, stage two also shards gradients, and stage three also shards the parameters. Each GPU updates only its own slice.",
-				"In the last stage, parameters are collected with an {{allgather}} just before they are used and then freed. Gradients are summed with a {{reducescatter}}."
-			],
-			"equation": "z3",
-			"callout": null
+			"id": "related",
+			"title": "Related work: parallelism and memory tricks",
+			"ref": "2",
+			"depth": 1,
+			"simple": "A short review of the earlier ways to fit large models, and why the paper treats them as partial solutions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper groups prior work into {{dp|data}}, {{mp|model}} and {{pp|pipeline}} parallelism, which it says each have limits, and into methods that reduce memory without parallelism."
+				},
+				{
+					"type": "p",
+					"text": "The paper's comparison is largely with {{megatron|Megatron-LM}}, a model-parallel system, and with pipeline methods. It argues that these need model changes or lose efficiency at scale."
+				}
+			]
 		},
 		{
-			"id": "comm",
-			"title": "Communication cost",
-			"paragraphs": [
-				"The first two stages cost no more communication than ordinary data parallelism. The third adds about fifty percent more traffic.",
-				"The authors argue this is a good trade for the memory saved."
-			],
-			"equation": null,
-			"callout": null
+			"id": "memory",
+			"title": "Where did all the memory go?",
+			"ref": "3",
+			"depth": 1,
+			"simple": "Two kinds of memory: model states, which grow with the parameter count, and residual memory, which grows with activations and buffers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Most of a device's memory is used by model states during training. The paper separates them from residual memory, which is everything else."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"Combined with {{modelparallel|model parallelism}}, the approach trains models above 100 billion parameters with super-linear speed-up, because the freed memory allows larger batches. The authors then use it to train a 17-billion-parameter language model.",
-				"The takeaway is that most of the memory in data-parallel training was redundant, not essential."
-			],
-			"equation": null,
-			"callout": null
+			"id": "model-states",
+			"title": "Model states: optimizer, gradients and parameters",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "Mixed-precision Adam needs 16 bytes per parameter, and the optimizer states are the largest part.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{adam|Adam}} keeps two optimizer states, the momentum and the variance, for each gradient. {{mixed|Mixed precision}} stores {{fp16|fp16}} parameters and gradients, plus {{fp32|fp32}} copies of the parameters, momentum and variance."
+				},
+				{
+					"type": "eq",
+					"id": "state"
+				},
+				{
+					"type": "p",
+					"text": "The paper's byte counts are 2 bytes for the fp16 parameters, 2 bytes for the fp16 gradients, and 12 bytes for the fp32 optimizer states. For the paper's {{gpt2|GPT-2}} example with 1.5 billion parameters this is at least 24 GB, against 3 GB for the fp16 parameters alone."
+				},
+				{
+					"type": "example",
+					"title": "Adam memory for a 7.5 billion parameter model (ours, checked by script)",
+					"steps": [
+						"Psi is 7.5 billion, so the model states take 16 times 7.5 billion bytes, which is 120 GB.",
+						"That is the paper's data-parallel baseline in its table at DP degree 1.",
+						"Optimizer states alone take 12 times 7.5 billion, which is 90 GB, about three quarters of the total."
+					]
+				}
+			]
+		},
+		{
+			"id": "residual",
+			"title": "Residual memory: activations, buffers and fragmentation",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "Activations are large, temporary buffers grow with the model, and fragmentation can waste free memory.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{activation|Activations}} can take a large amount of memory. The paper's example is a 1.5 billion parameter GPT-2 model with sequence length 1K and batch size 32, which needs about 60 GB. Even with {{actckpt|activation checkpointing}}, a 100 billion parameter model needs about 60 GB at batch size 32."
+				},
+				{
+					"type": "p",
+					"text": "Temporary {{buffer|buffers}} for {{allreduce|all-reduce}} and gradient-norm computation fuse all the gradients into one flat array, so these buffers grow with the model."
+				},
+				{
+					"type": "p",
+					"text": "{{fragmentation|Memory fragmentation}} means a request fails when no contiguous block is large enough, even if the total free memory is larger than the request."
+				}
+			]
+		},
+		{
+			"id": "insights",
+			"title": "ZeRO insights and overview",
+			"ref": "4",
+			"depth": 1,
+			"simple": "ZeRO-DP keeps only the states needed at each moment, and ZeRO-R handles the residual memory.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper gives three insights for {{zero_dp|ZeRO-DP}}. Data parallelism has better scaling efficiency than model parallelism, because model parallelism makes the computation finer and the communication heavier. Data parallelism is memory-inefficient because states are stored redundantly. And not all states are needed at all times: the parameters of a layer are only needed while that layer runs."
+				},
+				{
+					"type": "p",
+					"text": "ZeRO-DP therefore partitions the model states rather than replicating them, and moves states around on a schedule that keeps communication low. ZeRO-R partitions {{activation|activation}} checkpoints across GPUs, uses constant-size buffers, and defragments memory by keeping long-lived and short-lived objects apart."
+				}
+			]
+		},
+		{
+			"id": "zero-dp-stages",
+			"title": "ZeRO-DP: the three partitioning stages",
+			"ref": "5",
+			"depth": 1,
+			"simple": "Three stages, each partitioning more of the model states, and a table of the memory they save.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "With a data-parallel degree N_d, the optimizer states are split into N_d equal parts, and process i only updates part i. Each process then stores and updates only 1 over N_d of the states, and all-gathers the new parameters at the end of the step."
+				}
+			]
+		},
+		{
+			"id": "stage-pos",
+			"title": "Stage one: optimizer state partitioning",
+			"ref": "5.1",
+			"depth": 2,
+			"simple": "Each process keeps the whole fp16 model but only its own slice of the optimizer states.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The memory after this stage is given by equation 2. For a 7.5 billion parameter model with 64-way data parallelism, the paper reports 31.4 GB with this stage, against 120 GB with standard data parallelism."
+				},
+				{
+					"type": "eq",
+					"id": "pos"
+				},
+				{
+					"type": "example",
+					"title": "Stage one for 7.5 billion parameters and N_d = 64 (ours, checked by script)",
+					"steps": [
+						"Parameters and gradients: 2 plus 2 bytes times 7.5 billion, which is 30 GB.",
+						"Optimizer states divided across 64 processes: 12 bytes times 7.5 billion over 64, which is about 1.4 GB.",
+						"Total is 31.4 GB, matching the paper's table."
+					]
+				}
+			]
+		},
+		{
+			"id": "stage-posg",
+			"title": "Stage two: gradient partitioning",
+			"ref": "5.2",
+			"depth": 2,
+			"simple": "Gradients are reduced to the process that owns each partition, so the whole gradient never has to be stored.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Each gradient is reduced to the process that updates its parameters, as soon as it is computed in the backward pass. The paper calls this a {{reducescatter|reduce-scatter}}. It bucketises the gradients to overlap communication with computation."
+				},
+				{
+					"type": "eq",
+					"id": "posg"
+				},
+				{
+					"type": "example",
+					"title": "Stage two for the same model (ours, checked by script)",
+					"steps": [
+						"Parameters in fp16 stay whole: 2 bytes times 7.5 billion, which is 15 GB.",
+						"Gradients and optimizer states divided by 64: 14 bytes times 7.5 billion over 64, about 1.6 GB.",
+						"Total is 16.6 GB, matching the paper's table."
+					]
+				}
+			]
+		},
+		{
+			"id": "stage-pgp",
+			"title": "Stage three: parameter partitioning",
+			"ref": "5.3",
+			"depth": 2,
+			"simple": "Each process keeps only its own parameters and fetches the rest when a layer needs them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Each process stores only the parameters it updates. When other parameters are needed for the forward or backward pass, they are received from the owning process by {{broadcast|broadcast}}. The paper says this adds communication but not too much, as section 7 shows."
+				},
+				{
+					"type": "eq",
+					"id": "posgp"
+				},
+				{
+					"type": "table",
+					"caption": "Per-device model-state memory in GB, from the paper (bold cells fit a 32 GB V100)",
+					"head": [
+						"DP degree",
+						"7.5B P_os",
+						"7.5B P_os+g",
+						"7.5B P_os+g+p",
+						"128B P_os",
+						"128B P_os+g",
+						"128B P_os+g+p",
+						"1T P_os",
+						"1T P_os+g",
+						"1T P_os+g+p"
+					],
+					"rows": [
+						["1", "120", "120", "120", "2048", "2048", "2048", "16000", "16000", "16000"],
+						["4", "52.5", "41.3", "30", "896", "704", "512", "7000", "5500", "4000"],
+						["16", "35.6", "21.6", "7.5", "608", "368", "128", "4750", "2875", "1000"],
+						["64", "31.4", "16.6", "1.88", "536", "284", "32", "4187", "2218", "250"],
+						["256", "30.4", "15.4", "0.47", "518", "263", "8", "4046", "2054", "62.5"],
+						["1024", "30.1", "15.1", "0.12", "513", "257", "2", "4011", "2013", "15.6"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table's bold cells are the paper's own marks for which configurations fit a 32 GB V100. The caption says that, and it is the paper's claim, not a fresh measurement."
+				}
+			]
+		},
+		{
+			"id": "zero-r",
+			"title": "ZeRO-R: activations, buffers and memory layout",
+			"ref": "6",
+			"depth": 1,
+			"simple": "ZeRO-R partitions activation checkpoints, uses constant-size buffers, and defragments memory.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "ZeRO-R partitions the activation checkpoints across model-parallel GPUs and uses {{allgather|all-gather}} to rebuild them when needed, so activation memory falls in proportion to the model-parallel degree. The paper notes that {{arith_int|arithmetic intensity}} is high for large models, so moving the data costs little, and it can even move partitions to CPU memory."
+				},
+				{
+					"type": "p",
+					"text": "Constant-size buffers avoid the growth of temporary buffers with model size, while staying large enough to be efficient. Defragmentation keeps long-lived activation checkpoints and short-lived recomputed activations in separate regions."
+				}
+			]
+		},
+		{
+			"id": "comm-dp",
+			"title": "Communication volume of ZeRO-DP",
+			"ref": "7",
+			"depth": 1,
+			"simple": "ZeRO-DP adds no communication for the first two stages and 1.5 times the baseline for the third.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Standard data parallelism all-reduces the gradients at the end of each step. The paper counts an all-reduce as a reduce-scatter plus an all-gather, each moving Psi elements, so the baseline is 2 Psi per step."
+				},
+				{
+					"type": "eq",
+					"id": "vol"
+				},
+				{
+					"type": "example",
+					"title": "Communication for a 7.5 billion parameter model (ours)",
+					"steps": [
+						"Baseline: 2 times 7.5 billion values, which is 15 billion values per step.",
+						"Stage three: 3 times 7.5 billion, which is 22.5 billion values.",
+						"The ratio is 22.5 over 15, which is 1.5, matching the paper's statement."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper gives the 1.5 times figure as a maximum. Real throughput depends on how well the transfers overlap with computation, which the paper treats as likely small in its setting."
+				}
+			]
+		},
+		{
+			"id": "scale-1t",
+			"title": "A step towards one trillion parameters",
+			"ref": "9",
+			"depth": 1,
+			"simple": "With stage three and 1024 processes, a one trillion parameter model's states fit in about 15.6 GB per device.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The table in §5.3 shows what the stages do at trillion scale. A model with 1 trillion parameters needs 16000 GB of model states unpartitioned. With the third stage at data-parallel degree 1024, the paper reports 15.6 GB per device."
+				},
+				{
+					"type": "p",
+					"text": "The paper says these numbers are the memory of the model states only. Activations and other residual memory still need ZeRO-R, and the paper's estimate is a potential, not a measured run."
+				}
+			]
+		},
+		{
+			"id": "evaluation",
+			"title": "Implementation and evaluation",
+			"ref": "10",
+			"depth": 1,
+			"simple": "On 400 V100 GPUs the paper reports over 38 TeraFLOPs per GPU and 15 PetaFLOPs in total for 100B models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper implements ZeRO-DP for models up to about 100 billion parameters, and compares them with Megatron-LM, which runs out of memory beyond about 20 billion parameters in its test. ZeRO trains 100 billion parameter models at over 38 TeraFLOPs per {{gpu|GPU}} on 400 GPUs, which the paper says is over 15 PetaFLOPs in total."
+				},
+				{
+					"type": "p",
+					"text": "For a 60 billion parameter model going from 64 to 400 GPUs, the paper reports super-linear scaling, with each added GPU adding more than its share of speed. The paper ties this to the memory saving from partitioning, and says more GPUs should raise the per-GPU batch that fits."
+				},
+				{
+					"type": "p",
+					"text": "Using ZeRO without model parallelism, the paper trains models of up to 13 billion parameters, which is more than the 11 billion of {{t5|T5}} and the 8.3 billion of Megatron-LM."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "All the speed numbers are from the paper's cluster. The super-linear result depends on that cluster's memory and network, so it should not be read as a general law."
+				}
+			]
+		},
+		{
+			"id": "turing",
+			"title": "Turing-NLG: the 17 billion parameter model",
+			"ref": "10.1",
+			"depth": 2,
+			"simple": "The paper says Turing-NLG was trained end to end with ZeRO and set a state of the art for perplexity.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports {{turing|Turing-NLG}} as a 17 billion parameter model that was trained with ZeRO. It reports a WebText-103 {{perplexity|perplexity}} of 10.21, which it describes as state of the art for language models at the time."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "This is a single result from the same authors. The paper does not give a training curve, so treat the number as a headline, not as a controlled comparison."
+				}
+			]
+		},
+		{
+			"id": "mp-limit",
+			"title": "The limit of model parallelism alone",
+			"ref": "9.1",
+			"depth": 2,
+			"simple": "The paper says Megatron-LM alone trains a model of only 16 to 20 billion parameters on one DGX-2 at acceptable throughput, because scaling model parallelism across nodes is limited by inter-node bandwidth.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A model parallel run that stays inside one DGX node uses fast NVLink links. Once model parallelism crosses node boundaries, the traffic goes over slower links and efficiency drops. The paper therefore frames the goal as running much larger models without fine-grained model parallelism across nodes."
+				},
+				{
+					"type": "p",
+					"text": "ZeRO-DP needs no change to the model. Because it only partitions state, it can be used like ordinary data parallelism, and the paper argues this lets data scientists train large models without learning model or {{pp|pipeline parallelism}}."
+				}
+			]
+		},
+		{
+			"id": "configs",
+			"title": "Which optimizations each configuration uses",
+			"ref": "10.2",
+			"depth": 2,
+			"simple": "The paper labels five configurations from ZeRO-DP stage choices and ZeRO-R options, and the memory and throughput results compare them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The evaluation turns on the optimizations one at a time. ZeRO-DP stages are P_os, P_os+g and P_os+g+p. ZeRO-R options are activation partitioning P_a, the constant-size buffers C_B, and the memory defragmentation M_D."
+				},
+				{
+					"type": "table",
+					"caption": "Configurations used in the paper's memory and performance analysis",
+					"head": ["Config", "ZeRO-DP", "ZeRO-R"],
+					"rows": [
+						["C1", "P_os", "C_B + M_D"],
+						["C2", "P_os", "C_B + M_D + P_a"],
+						["C3", "P_os+g", "C_B + M_D"],
+						["C4", "P_os+g", "C_B + M_D + P_a"],
+						["C5", "P_os+g", "C_B + M_D + P_a,cpu"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's analysis moves from C1 to C5 and reports the largest model that fits and the throughput at each step. Its maximum-size figure fixes the batch size and the model parallel degree of 16."
+				}
+			]
+		},
+		{
+			"id": "max-size",
+			"title": "Largest trainable model under each configuration",
+			"ref": "10.3",
+			"depth": 2,
+			"simple": "Partitioned activations lift the maximum from 40 billion to 60 billion parameters at model parallel degree 16, and the paper reports reaching 140 billion with C4.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The jump from C1 to C2 comes from partitioning activation checkpoints across the 16 model parallel ranks, which is a 16 times reduction in activation memory. The model grows from 40 billion to 60 billion parameters. The paper attributes the jump to 140 billion with C4 to enabling optimizer and gradient partitioning together with the activation partitioning."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's model sizes are for its fixed batch size and hardware. Treat the numbers as the authors' measured limits, not as a general rule for other clusters."
+				}
+			]
+		},
+		{
+			"id": "comm-r",
+			"title": "Communication cost of partitioned activations",
+			"ref": "6.1",
+			"depth": 2,
+			"simple": "Partitioned activation checkpointing adds one all-gather per transformer block, which is about one twelfth of Megatron's own model parallel traffic, so the paper calls it under 10 percent extra.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In Megatron-LM with {{actckpt|activation checkpointing}}, each transformer block does two all-reduces in the forward pass, two more for the recomputation and two in the backward pass. Each all-reduce is of size batch times sequence length times hidden size, so the baseline traffic is 12 times sequence length times hidden size per block."
+				},
+				{
+					"type": "p",
+					"text": "P_a adds one all-gather per block before recomputation, which costs sequence length times hidden size. Dividing 1 by 12 gives about 8 percent, which the paper rounds to a 10 percent increase in model parallel communication. In exchange, the activation memory falls by the model parallel degree, and the data parallel communication can fall by an order of magnitude when that becomes the bottleneck."
+				},
+				{
+					"type": "example",
+					"title": "Activation partitioning at model parallel degree 16 (ours)",
+					"steps": [
+						"Baseline model parallel traffic per block: 12 times sequence length times hidden size.",
+						"Extra traffic from P_a: one sequence length times hidden size, so 1 over 12 of the baseline, about 8 percent.",
+						"Activation memory per GPU: divided by 16, because each model parallel rank keeps one sixteenth of the checkpoints."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper also describes P_a with CPU offloading. Offloading reduces activation memory to nearly zero, at about twice the data movement of P_a, and helps only when data parallel traffic is the bottleneck."
+				}
+			]
+		},
+		{
+			"id": "trillion-check",
+			"title": "Checking the trillion-parameter claim",
+			"ref": "9.2",
+			"depth": 2,
+			"simple": "The paper says ZeRO-DP with all three stages could fit more than one trillion parameters on 1024 GPUs with data parallelism alone, and the model-state arithmetic supports that bound.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The model state takes 16 bytes per parameter in mixed-precision Adam. With all three stages partitioned across 1024 GPUs, each GPU holds one 1024th of that state."
+				},
+				{
+					"type": "example",
+					"title": "Model state per GPU for one trillion parameters (ours)",
+					"steps": [
+						"Total model state: 16 bytes times 1 trillion, which is 16 TB.",
+						"Per GPU with 1024 GPUs: 16 TB over 1024, about 15.6 GB, or 14.6 GiB.",
+						"This leaves room on a 32 GB or larger GPU for activations and buffers, which is the paper's point. Activation partitioning and offloading handle the rest."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Combined with model parallelism, the paper's table reports models of more than one trillion parameters, which the paper presents as a headline figure."
+				}
+			]
+		},
+		{
+			"id": "speed-scale",
+			"title": "Throughput and scale on 400 GPUs",
+			"ref": "10.4",
+			"depth": 2,
+			"simple": "On 400 GPUs ZeRO runs models up to 170 billion parameters, more than eight times larger than Megatron alone, at about 15 PetaFlops sustained.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports that its 100 billion parameter configuration runs models up to 170 billion parameters on 400 GPUs, more than eight times larger than what Megatron can run in the same setting. Sustained throughput averages about 15 PetaFlops, which the paper says is over 30 percent of the peak, for models from 8 billion to 100 billion parameters."
+				},
+				{
+					"type": "p",
+					"text": "The slight drop beyond 100 billion parameters is attributed to the lack of memory for larger batch sizes. The paper expects performance to improve with more GPUs, because of the super-linear effect described next."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The peak used for the percentage is the paper's own figure, and the text does not give the number of GPUs behind every data point."
+				}
+			]
+		},
+		{
+			"id": "superlinear",
+			"title": "Super-linear scaling and its cause",
+			"ref": "10.5",
+			"depth": 2,
+			"simple": "Partitioning the states lets each GPU's memory shrink with more data parallel ranks, so the same run fits larger batches and gains more than linear throughput.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper shows a 60 billion parameter model scaling from 64 to 400 GPUs with super-linear throughput. Its explanation is that optimizer state partitioning reduces per-GPU memory as the data parallel degree rises. Freed memory allows a larger batch on each GPU, and a larger batch improves efficiency."
+				},
+				{
+					"type": "p",
+					"text": "This is the paper's own explanation of the measured curve. The text read for this guide does not present a separate experiment that isolates it."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Concluding remarks",
+			"ref": "11",
+			"depth": 1,
+			"simple": "The paper's final points: it needs no changes to the model, and it keeps data parallelism's simple interface.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's main claim for users is that ZeRO needs no change to the model, and it can be used as simply as the baseline data parallelism, while giving a large increase in trainable model size."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Mental model (ours): ZeRO is data parallelism with the duplicate copies removed. The same batches and gradients flow, and each GPU just keeps less."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one training step, stage by stage",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The steps of a training step under ZeRO-DP stage three.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Each process holds only its own slice of the fp16 parameters, gradients and optimizer states (equation 4).",
+						"Before each layer's forward pass, the parameters it needs are fetched from their owners by broadcast.",
+						"The backward pass computes gradients, and each gradient is reduce-scattered to the process that owns it.",
+						"Each process updates only its own optimizer states and parameters.",
+						"The communication for the step is about 3 times the parameter count, which is 1.5 times standard data parallelism (equation 5)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Exercises 01-memory-per-gpu, 02-shard-size and 03-{{frag_free|partition}}-bounds in the same folder compute the shard sizes and the partition bounds from this recap."
+				}
+			]
 		}
 	]
 }
