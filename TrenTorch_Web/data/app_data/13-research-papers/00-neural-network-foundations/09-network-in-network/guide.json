@@ -664,7 +664,7 @@
 				},
 				{
 					"type": "p",
-					"text": "This exact formula is Exercise 1 (`conv1x1`). Because the matrix $W$ of shape $(C_{\\text{out}}, C_{\\text{in}})$ and bias $b$ of shape $(C_{\\text{out}},)$ are shared across all $(h, w)$, a $1 \\times 1$ convolution mixes and compresses channels cheaply without touching neighboring pixels."
+					"text": "This exact formula is Exercise 1 (conv1x1). Because the matrix $W$ of shape $(C_{\\text{out}}, C_{\\text{in}})$ and bias $b$ of shape $(C_{\\text{out}},)$ are shared across all $(h, w)$, a $1 \\times 1$ convolution mixes and compresses channels cheaply without touching neighboring pixels."
 				},
 				{
 					"type": "example",
@@ -833,7 +833,7 @@
 				},
 				{
 					"type": "p",
-					"text": "The authors implement NIN on Alex Krizhevsky's GPU `cuda-convnet` codebase, matching the dataset preprocessing and train/validation splits of Goodfellow et al. (2013) for fair comparison against maxout."
+					"text": "The authors implement NIN on Alex Krizhevsky's GPU cuda-convnet codebase, matching the dataset preprocessing and train/validation splits of Goodfellow et al. (2013) for fair comparison against maxout."
 				},
 				{
 					"type": "list",
@@ -1030,7 +1030,7 @@
 				},
 				{
 					"type": "p",
-					"text": "On the `mlpconv` backbone, replacing GAP with an unregularized FC layer raises test error from 10.41% to 11.59% (+1.18 points). Adding dropout before the FC layer recovers part of the gap (10.88%), yet parameter-free GAP still wins by 0.47 percentage points."
+					"text": "On the mlpconv backbone, replacing GAP with an unregularized FC layer raises test error from 10.41% to 11.59% (+1.18 points). Adding dropout before the FC layer recovers part of the gap (10.88%), yet parameter-free GAP still wins by 0.47 percentage points."
 				},
 				{
 					"type": "p",
@@ -1094,7 +1094,7 @@
 			"blocks": [
 				{
 					"type": "p",
-					"text": "The paper's supplementary note (`nin-iclr2014-sup.tex`) spells out the exact layer-by-layer specifications used in `cuda-convnet`. Because shared-mode MLPs are easiest to build as one spatial convolution followed by stacked {{cccp|CCCP}} ($1 \\times 1$) layers, every block is listed as `convolution` + `cccp` + `cccp`."
+					"text": "The paper's supplementary note (nin-iclr2014-sup.tex) spells out the exact layer-by-layer specifications used in cuda-convnet. Because shared-mode MLPs are easiest to build as one spatial convolution followed by stacked {{cccp|CCCP}} ($1 \\times 1$) layers, every block is listed as convolution + cccp + cccp."
 				},
 				{
 					"type": "table",
@@ -1160,7 +1160,7 @@
 			"blocks": [
 				{
 					"type": "p",
-					"text": "Trace a single $32 \\times 32 \\times 3$ CIFAR-10 image (shown in channels-last `(H, W, C)` layout to match the three exercises) all the way through NIN:"
+					"text": "Trace a single $32 \\times 32 \\times 3$ CIFAR-10 image (shown in channels-last (H, W, C) layout to match the three exercises) all the way through NIN:"
 				},
 				{
 					"type": "list",

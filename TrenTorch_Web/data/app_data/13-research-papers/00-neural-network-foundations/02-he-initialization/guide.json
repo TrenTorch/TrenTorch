@@ -863,7 +863,7 @@
 				},
 				{
 					"type": "p",
-					"text": "Next, the authors address a subtle pitfall: preserving variance from layer 1 to the output can overflow `softmax` if input pixels are not normalized to unit scale (here pixels lie in $[-128, 128]$ after mean subtraction)."
+					"text": "Next, the authors address a subtle pitfall: preserving variance from layer 1 to the output can overflow softmax if input pixels are not normalized to unit scale (here pixels lie in $[-128, 128]$ after mean subtraction)."
 				},
 				{
 					"type": "p",
@@ -1209,16 +1209,16 @@
 			"blocks": [
 				{
 					"type": "p",
-					"text": "Consider a single linear or convolutional layer with `fan_in` $= n_{\\text{in}}$ inputs per unit and `fan_out` $= n_{\\text{out}}$ output units, feeding into {{prelu|PReLU}} with initial slope $a = 0.25$ (or ReLU when $a = 0$). Every step below maps directly to the paper and the three coding exercises:"
+					"text": "Consider a single linear or convolutional layer with fan_in $= n_{\\text{in}}$ inputs per unit and fan_out $= n_{\\text{out}}$ output units, feeding into {{prelu|PReLU}} with initial slope $a = 0.25$ (or ReLU when $a = 0$). Every step below maps directly to the paper and the three coding exercises:"
 				},
 				{
 					"type": "list",
 					"ordered": true,
 					"items": [
 						"Compute He standard deviation (Exercise 1): for ReLU ($a = 0$), $\\sigma = \\sqrt{2 / n_{\\text{in}}}$; for PReLU initialized at $a$, $\\sigma = \\sqrt{2 / ((1 + a^2)\\, n_{\\text{in}})}$. (Use $\\hat{n}_l = n_{\\text{out}}$ instead of $n_{\\text{in}}$ for the paper's backward-mode variant.)",
-						"Sample the weight matrix (Exercise 2): draw $W$ of shape `(fan_out, fan_in)` independently from $\\mathcal{N}(0, \\sigma^2)$ and set bias $b = 0$ of shape `(fan_out,)`. For a concrete check with `fan_in = 4` and `fan_out = 3`, $\\sigma = \\sqrt{2/4} \\approx 0.7071$ and $W$ has shape `(3, 4)`.",
-						"Linear forward pass: given input batch $x$ of shape `(B, fan_in)`, compute $y = x \\, W^{\\top} + b$ of shape `(B, fan_out)`. With $x = [1, -1, 2, 0]$ and a `(3, 4)` matrix $W$ whose rows are $[0.8, -0.5, 0.4, -0.9]$, $[-0.6, 0.7, -0.3, 0.5]$, $[0.2, 0.9, -0.8, -0.4]$, we get $y = [2.1, -1.9, -2.3]$.",
-						"PReLU forward pass (Exercise 3): apply $f(y_i) = y_i$ for $y_i > 0$ and $a_i y_i$ for $y_i \\le 0$ element-wise, preserving shape `(B, fan_out)`. On $y = [2.1, -1.9, -2.3]$, ReLU ($a=0$) outputs $[2.1, 0.0, 0.0]$, while PReLU ($a=0.25$) outputs $[2.1, -0.475, -0.575]$.",
+						"Sample the weight matrix (Exercise 2): draw $W$ of shape (fan_out, fan_in) independently from $\\mathcal{N}(0, \\sigma^2)$ and set bias $b = 0$ of shape (fan_out,). For a concrete check with fan_in = 4 and fan_out = 3, $\\sigma = \\sqrt{2/4} \\approx 0.7071$ and $W$ has shape (3, 4).",
+						"Linear forward pass: given input batch $x$ of shape (B, fan_in), compute $y = x \\, W^{\\top} + b$ of shape (B, fan_out). With $x = [1, -1, 2, 0]$ and a (3, 4) matrix $W$ whose rows are $[0.8, -0.5, 0.4, -0.9]$, $[-0.6, 0.7, -0.3, 0.5]$, $[0.2, 0.9, -0.8, -0.4]$, we get $y = [2.1, -1.9, -2.3]$.",
+						"PReLU forward pass (Exercise 3): apply $f(y_i) = y_i$ for $y_i > 0$ and $a_i y_i$ for $y_i \\le 0$ element-wise, preserving shape (B, fan_out). On $y = [2.1, -1.9, -2.3]$, ReLU ($a=0$) outputs $[2.1, 0.0, 0.0]$, while PReLU ($a=0.25$) outputs $[2.1, -0.475, -0.575]$.",
 						"Backward pass and slope update: pass upstream gradients back through $f'(y_i)$ ($1$ if $y_i > 0$, $a_i$ if $y_i \\le 0$), accumulate $\\partial \\mathcal{E}/\\partial a_i$ across non-positive entries, and update $a_i$ with momentum $\\mu = 0.9$ and zero L2 weight decay while weights $W$ receive weight decay $0.0005$."
 					]
 				},
