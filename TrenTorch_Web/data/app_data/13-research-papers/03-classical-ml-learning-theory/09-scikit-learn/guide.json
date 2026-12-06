@@ -1,222 +1,713 @@
 {
-	"readMinutes": 14,
+	"readMinutes": 15,
 	"level": "Beginner",
-	"summary": "Describes a Python library whose uniform estimator interface, preprocessing and cross-validation tools became the backbone of applied machine learning.",
-	"problem": "Machine learning tools were scattered, inconsistent and hard to use outside research labs.",
-	"idea": "Give every model the same small interface and ship it with the tools around it.",
-	"result": "A widely adopted, well-documented and fast library for many algorithms.",
+	"summary": "Scikit-learn is an open-source Python library for machine learning. Its design gives every model the same small set of methods, so one tool can test and tune many models.",
+	"problem": "Machine learning code is often hard to reuse. Each library names things differently, and it is easy to make mistakes when tuning and testing a model.",
+	"idea": "Use one consistent interface: an estimator is fitted with fit, predicts with predict, and is scored with score. Cross-validation tools and pipelines use the same interface, so they work with any estimator.",
+	"result": "The paper shows the design and a benchmark in which scikit-learn's Python code runs close to the speed of its compiled libsvm core on the Madelon data set, with 4400 instances and 500 attributes.",
 	"prerequisites": [
 		{
-			"id": "supervised",
-			"title": "Supervised learning",
-			"revision": "A model learns a mapping from features to labels using labelled examples. It is judged on new examples."
+			"id": "cv_pre",
+			"title": "Cross-validation",
+			"revision": "Cross-validation tests a model on data it did not train on. It repeats the split so that every part of the data is used for testing once.",
+			"context": null,
+			"sectionId": "cv"
 		},
 		{
-			"id": "numpy",
+			"id": "est_pre",
+			"title": "Fitting and predicting",
+			"revision": "A model learns from data in a fit step. It then gives outputs for new data in a predict step.",
+			"context": null,
+			"sectionId": "api"
+		},
+		{
+			"id": "data_pre",
 			"title": "NumPy arrays",
-			"revision": "Numeric data is held as arrays whose rows are samples and columns are features. Libraries share them without copying."
+			"revision": "A NumPy array is a grid of numbers stored compactly, so that arithmetic on it is fast. Scikit-learn takes its inputs as these arrays.",
+			"context": null,
+			"sectionId": "tech"
 		},
 		{
-			"id": "mean",
-			"title": "Mean and standard deviation",
-			"revision": "The mean is the average and the standard deviation measures spread. Standardising uses both."
+			"id": "split_pre",
+			"title": "Train and test sets",
+			"revision": "A training set fits a model and a test set measures it. Keeping them apart is what makes a score honest.",
+			"context": null,
+			"sectionId": "cv"
 		},
 		{
-			"id": "overfit",
-			"title": "Overfitting",
-			"revision": "A model scoring well on its training data but poorly on new data has memorised. Held-out scoring detects it."
+			"id": "pipe_pre",
+			"title": "Parameter tuning",
+			"revision": "Parameter tuning picks the settings of a model that give the best test result. It is usually done with a search over a grid of values.",
+			"context": null,
+			"sectionId": "cv"
 		}
 	],
 	"glossary": {
 		"estimator": {
 			"term": "Estimator",
 			"abbr": null,
-			"definition": "Any object that learns from data through a fit method, such as a classifier or a scaler.",
-			"why": "The library's core abstraction."
+			"definition": "Any object that learns from data with a fit method. Its learned values are stored on the object.",
+			"why": "The basic building block of the library."
 		},
-		"fit": {
-			"term": "fit / predict / transform",
+		"transformer": {
+			"term": "Transformer",
 			"abbr": null,
-			"definition": "The shared methods: fit learns from data, predict outputs labels, transform changes features.",
-			"why": null
-		},
-		"pipeline": {
-			"term": "Pipeline",
-			"abbr": null,
-			"definition": "A chain of preprocessing steps and a final model that behaves like one estimator.",
-			"why": null
+			"definition": "An estimator with a transform method that returns modified input data, such as PCA.",
+			"why": "Lets preprocessing steps chain together."
 		},
 		"cv": {
 			"term": "Cross-validation",
 			"abbr": null,
-			"definition": "Repeatedly split data into train and validation parts to estimate how a model does on unseen data.",
-			"why": null
-		},
-		"fold": {
-			"term": "Fold",
-			"abbr": null,
-			"definition": "One of the k equal parts the data is divided into for cross-validation.",
-			"why": null
-		},
-		"scaler": {
-			"term": "Standardization",
-			"abbr": null,
-			"definition": "Rescaling each feature to mean 0 and standard deviation 1.",
-			"why": null
+			"definition": "A method that splits data into parts, trains on some parts and tests on the rest, and repeats this so every part is tested once.",
+			"why": "Gives a fairer score than one split."
 		},
 		"gridsearch": {
-			"term": "Grid search",
+			"term": "GridSearchCV",
 			"abbr": null,
-			"definition": "Try every combination of chosen hyperparameter values and keep the best by cross-validated score.",
-			"why": null
+			"definition": "A scikit-learn object that wraps an estimator, tries every combination of parameters in a grid using cross-validation, and keeps the best.",
+			"why": "The paper's tool for parameter selection."
 		},
-		"hyper": {
-			"term": "Hyperparameter",
+		"pipeline": {
+			"term": "Pipeline",
 			"abbr": null,
-			"definition": "A setting chosen before training, such as tree depth or regularization strength.",
-			"why": null
+			"definition": "An object that chains transformers and a final estimator into one estimator.",
+			"why": "Applies steps in order and tunes all of them together."
+		},
+		"score": {
+			"term": "Score",
+			"abbr": null,
+			"definition": "A method that returns a number of goodness of fit. Higher is better by convention.",
+			"why": "Used by grid search to rank parameters."
+		},
+		"predict": {
+			"term": "Predict",
+			"abbr": null,
+			"definition": "A method that returns the output for new input data, such as class labels.",
+			"why": "The main way to use a trained model."
+		},
+		"libsvm": {
+			"term": "libsvm",
+			"abbr": "libsvm",
+			"definition": "A compiled C library for support vector machines.",
+			"why": "Scikit-learn's SVM code calls it in the background."
+		},
+		"madelon": {
+			"term": "Madelon",
+			"abbr": null,
+			"definition": "A data set with 4400 instances and 500 attributes, used for the paper's timing comparison.",
+			"why": "The benchmark data set in Table 1."
+		},
+		"bsd": {
+			"term": "BSD license",
+			"abbr": "BSD",
+			"definition": "A permissive open-source license that allows commercial use with few conditions.",
+			"why": "The paper's reason for avoiding some copyleft code."
+		},
+		"numpy": {
+			"term": "NumPy",
+			"abbr": "NumPy",
+			"definition": "A Python library for arrays and fast numerical operations. Scikit-learn stores its data in NumPy arrays.",
+			"why": "The base data structure of the library."
+		},
+		"scipy": {
+			"term": "SciPy",
+			"abbr": "SciPy",
+			"definition": "A Python library with algorithms for linear algebra, sparse matrices and statistics.",
+			"why": "A dependency the paper names."
 		},
 		"cython": {
 			"term": "Cython",
-			"abbr": null,
-			"definition": "A way of writing Python-like code that compiles to fast C.",
-			"why": null
+			"abbr": "Cython",
+			"definition": "A language that compiles Python-like code to C, to reach compiled speed.",
+			"why": "How the paper gets speed from Python code."
 		},
-		"api": {
-			"term": "API",
-			"abbr": "Application Programming Interface",
-			"definition": "The set of functions and methods a library exposes.",
-			"why": null
+		"liblinear": {
+			"term": "LibLinear",
+			"abbr": "LibLinear",
+			"definition": "A compiled C++ library for linear classifiers, used by scikit-learn.",
+			"why": "One of the reference libraries the paper uses."
 		},
-		"leak": {
-			"term": "Data leakage",
+		"inherit": {
+			"term": "Interface versus inheritance",
 			"abbr": null,
-			"definition": "Information from the validation data influencing training, so the score looks better than it should.",
-			"why": null
+			"definition": "Designing by agreeing on method names, instead of forcing all objects to share a parent class.",
+			"why": "The paper's code design choice."
+		},
+		"unittest": {
+			"term": "Unit test",
+			"abbr": "Unit test",
+			"definition": "A small automated check of one piece of code.",
+			"why": "The paper uses them to keep quality high, with 81 percent coverage at release 0.8."
+		},
+		"sparse": {
+			"term": "Sparse matrix",
+			"abbr": null,
+			"definition": "A matrix that stores only its non-zero entries.",
+			"why": "A data type the library supports through SciPy."
+		},
+		"crossval": {
+			"term": "Cross-validation iterator",
+			"abbr": null,
+			"definition": "An object that yields pairs of train and test indices for each split.",
+			"why": "The object that cross-validation tools use."
+		},
+		"warmstart": {
+			"term": "Warm restart",
+			"abbr": null,
+			"definition": "Starting a fit from the solution of a previous, similar fit.",
+			"why": "The paper's example of a faster cross-validation method."
 		}
 	},
 	"symbols": {
-		"k": {
-			"name": "Fold count",
+		"kk": {
+			"name": "k: folds",
 			"tex": "k",
-			"meaning": "Number of folds.",
+			"meaning": "The number of parts in k-fold cross-validation.",
 			"shape": "integer",
-			"analogy": "How many slices of data."
+			"analogy": "How many slices the data is cut into."
 		},
-		"n": {
-			"name": "Sample count",
-			"tex": "n",
-			"meaning": "Number of examples.",
-			"shape": "integer",
-			"analogy": "Size of the dataset."
-		},
-		"s": {
-			"name": "Fold score",
+		"sc": {
+			"name": "s: score",
 			"tex": "s_i",
-			"meaning": "Score on the held-out fold i.",
+			"meaning": "The score on fold i.",
 			"shape": "scalar",
-			"analogy": "Grade on one exam."
+			"analogy": "One test result."
 		},
-		"cv": {
-			"name": "CV score",
+		"mm": {
+			"name": "mean: average score",
 			"tex": "\\bar{s}",
-			"meaning": "Average score across folds.",
+			"meaning": "The average of the k fold scores.",
 			"shape": "scalar",
-			"analogy": "Mean grade."
-		},
-		"x": {
-			"name": "Feature value",
-			"tex": "x",
-			"meaning": "Raw value of a feature.",
-			"shape": "scalar",
-			"analogy": "Original reading."
-		},
-		"mu": {
-			"name": "Feature mean",
-			"tex": "\\mu",
-			"meaning": "Mean of the feature on the training data.",
-			"shape": "scalar",
-			"analogy": "Typical value."
-		},
-		"sg": {
-			"name": "Feature spread",
-			"tex": "\\sigma",
-			"meaning": "Standard deviation of the feature on the training data.",
-			"shape": "scalar, positive",
-			"analogy": "Typical distance from typical."
-		},
-		"z": {
-			"name": "Scaled value",
-			"tex": "z",
-			"meaning": "Standardised feature value.",
-			"shape": "scalar",
-			"analogy": "Reading in units of spread."
+			"analogy": "The overall test result."
 		}
 	},
 	"equations": {
-		"cvm": {
+		"cvmean": {
 			"number": 1,
-			"caption": "Cross-validated score",
-			"tex": "\\htmlClass{s-cv}{\\bar{s}}=\\frac{1}{\\htmlClass{s-k}{k}}\\sum_{i=1}^{\\htmlClass{s-k}{k}}\\htmlClass{s-s}{s_i}",
-			"plain": "Average the held-out score over the folds.",
-			"symbols": ["cv", "k", "s"],
-			"inPaper": "Each fold is held out once, and the library reports the mean to give a steadier estimate than one split. This is what the cross-validation helpers compute."
-		},
-		"std": {
-			"number": 2,
-			"caption": "Standardization",
-			"tex": "\\htmlClass{s-z}{z}=\\frac{\\htmlClass{s-x}{x}-\\htmlClass{s-mu}{\\mu}}{\\htmlClass{s-sg}{\\sigma}}",
-			"plain": "Subtract the feature mean and divide by its spread.",
-			"symbols": ["z", "x", "mu", "sg"],
-			"inPaper": "Many models work better when features are on one scale. The mean and spread are learned on training data in fit and reused in transform, which is how the library avoids leakage."
+			"caption": "Cross-validated score (our summary of the standard definition, not an equation from the paper)",
+			"tex": "\\htmlClass{s-mm}{\\bar{s}} = \\frac{1}{\\htmlClass{s-kk}{k}} \\sum_{\\htmlClass{s-sc}{i}=1}^{\\htmlClass{s-kk}{k}} \\htmlClass{s-sc}{s_i}",
+			"plain": "Add the k fold scores and divide by k.",
+			"symbols": ["mm", "kk", "sc"],
+			"inPaper": "Not an equation in the paper. It is the standard average of fold scores, added by us for the worked example."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Why a library",
-			"paragraphs": [
-				"Before it, algorithms came in separate packages with different conventions. The paper presents one consistent toolkit for non-experts working in Python."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: one interface for many tools",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Scikit-learn is a Python library that gives many machine learning methods one shared interface.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract describes scikit-learn as a Python module for machine learning. It is built on the {{numpy|NumPy}} and {{scipy|SciPy}} scientific libraries."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the library combines a simple interface with efficient code."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of a set of power plugs. If every appliance uses the same plug shape, any appliance works with any socket. The paper's design aims for the same effect with models."
+				}
+			]
 		},
 		{
 			"id": "api",
-			"title": "One interface",
-			"paragraphs": [
-				"Every {{estimator}} exposes the same {{fit|fit, predict and transform}} methods, so models can be swapped with one line. A {{pipeline}} chains steps into one estimator.",
-				"The design stays in plain {{api|API}} terms, reusing NumPy arrays and compiled code from {{cython}} for speed."
-			],
-			"equation": null,
-			"callout": null
+			"title": "4. Code design: estimators and transformers",
+			"ref": "4. Code Design",
+			"depth": 1,
+			"simple": "Every object follows the same few rules, which makes models easy to swap and combine.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper describes the {{estimator|estimator}} interface. An estimator is any object with a fit method that takes data and, for supervised problems, labels."
+				},
+				{
+					"type": "p",
+					"text": "Supervised estimators can implement {{predict|predict}}. Some estimators, called transformers, implement transform, which returns modified input data. PCA is the paper's example of a {{transformer|transformer}}."
+				},
+				{
+					"type": "p",
+					"text": "Estimators may also provide a {{score|score}} method. The paper says score is a measure of goodness of fit, where higher is better, such as a log-likelihood or a negated loss."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"fit learns from data.",
+						"predict gives outputs for new inputs.",
+						"transform returns modified inputs.",
+						"score measures how well the model fits."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: a kitchen where every appliance has an on switch and a timer. You learn the controls once and they work on every appliance."
+				}
+			]
 		},
 		{
-			"id": "evaluation",
-			"title": "Evaluating honestly",
-			"paragraphs": [
-				"{{cv|Cross-validation}} splits data into {{fold|folds}} and averages held-out scores. {{gridsearch|Grid search}} uses it to choose {{hyper|hyperparameters}}."
-			],
-			"equation": "cvm",
-			"callout": null
+			"id": "cv",
+			"title": "4. Code design: cross-validation and model selection",
+			"ref": "4. Code Design",
+			"depth": 2,
+			"simple": "Cross-validation objects give train and test indices, and model selection tools reuse them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper describes {{cv|cross-validation}} iterators. These yield pairs of train and test indices for a data set. Examples named in the paper are K-fold, leave-one-out and stratified splits."
+				},
+				{
+					"type": "p",
+					"text": "Model selection works by wrapping an estimator in a {{gridsearch|GridSearchCV}} object. During fit, it tries each parameter setting on a grid, scores each with cross-validation, and keeps the best. Calls to predict, score or transform are then passed to the tuned estimator."
+				},
+				{
+					"type": "p",
+					"text": "A {{pipeline|Pipeline}} object combines several transformers and an estimator into one estimator. The paper says grid search can then tune the parameters of every step, for example the number of components of a dimension reduction step."
+				},
+				{
+					"type": "example",
+					"title": "A worked split for our example (our arithmetic, not the paper's)",
+					"steps": [
+						"Take n equals 10 data points and k equals 3 folds.",
+						"The fold sizes are 4, 3 and 3, because the first r folds get one extra point.",
+						"Fold 1 tests on indices 0 to 3, fold 2 on indices 4 to 6, and fold 3 on indices 7 to 9.",
+						"Each point is tested exactly once, and the training set is the other folds."
+					]
+				}
+			]
 		},
 		{
-			"id": "prep",
-			"title": "Preprocessing",
-			"paragraphs": [
-				"{{scaler|Standardization}} is fitted on the training data only and then applied to validation data, which prevents {{leak}}."
-			],
-			"equation": "std",
-			"callout": null
+			"id": "intro",
+			"title": "1. Introduction: a Python tool for machine learning",
+			"ref": "1. Introduction",
+			"depth": 1,
+			"simple": "Scikit-learn brings many machine learning algorithms to Python behind an easy interface, and it is open source.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper starts with Python's rise in scientific computing. Its high-level, interactive nature and growing libraries make it an appealing choice for algorithm work and exploratory data analysis."
+				},
+				{
+					"type": "p",
+					"text": "The paper says scikit-learn differs from other Python toolboxes in four ways. It is distributed under the {{bsd|BSD license}}. It incorporates compiled code for efficiency. It depends only on {{numpy|NumPy}} and {{scipy|SciPy}}, which eases distribution. And it focuses on imperative programming rather than a data-flow framework."
+				},
+				{
+					"type": "p",
+					"text": "The package is mostly written in Python. It includes the C++ libraries {{liblinear|LibLinear}} and {{libsvm|LibSVM}}, which provide reference implementations of SVMs and generalized linear models. The paper says it is packaged for Windows and POSIX systems and is part of several free software distributions."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: a well-stocked tool kit with one size of bolt per job, rather than a shop with a thousand unlabelled parts."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"The authors compare running time against other libraries on common algorithms and show scikit-learn is competitive, while keeping a simple API with extensive documentation."
-			],
-			"equation": null,
-			"callout": "The consistent interface is the lasting contribution."
+			"id": "vision",
+			"title": "2. Project vision: solid code over many features",
+			"ref": "2. Project Vision",
+			"depth": 1,
+			"simple": "The project chose solid implementations, unit tests, a permissive license and minimal design.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says the goal is solid implementations rather than as many features as possible. Code quality is kept with unit tests, with test coverage of 81 percent at release 0.8, and with static analysis tools such as pyflakes and pep8."
+				},
+				{
+					"type": "p",
+					"text": "The paper explains the {{bsd|BSD license}} choice. Non-copyleft licences help commercial adoption, but they rule out some existing scientific code, such as the GSL library."
+				},
+				{
+					"type": "p",
+					"text": "The API is kept bare, with few object types and {{numpy|NumPy}} arrays as the data containers. The paper also describes a user guide of about 300 pages, with more than 60 examples, and a policy of minimal machine learning jargon."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper describes goals and practices in 2011. Later versions may differ, so check the current project before relying on specifics."
+				}
+			]
+		},
+		{
+			"id": "tech",
+			"title": "3. Underlying technologies",
+			"ref": "3. Underlying Technologies",
+			"depth": 1,
+			"simple": "NumPy, SciPy and Cython provide the arrays, algorithms and speed that the library relies on.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{numpy|NumPy}} is the base data structure for data and model parameters. Its view-based memory model limits copies, even when code binds to compiled libraries."
+				},
+				{
+					"type": "p",
+					"text": "{{scipy|SciPy}} supplies efficient linear algebra, {{sparse|sparse matrix}} storage, special functions and basic statistics. It binds to standard Fortran numerical packages such as LAPACK, which eases installation across platforms."
+				},
+				{
+					"type": "p",
+					"text": "{{cython|Cython}} combines C with Python. It lets the authors reach compiled-language speed with Python-like syntax, and it binds compiled libraries without much boilerplate code."
+				}
+			]
+		},
+		{
+			"id": "design",
+			"title": "4. Code design: interface, not inheritance",
+			"ref": "4. Code Design",
+			"depth": 1,
+			"simple": "Objects follow a shared interface by naming convention, not by sharing a parent class.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says inheritance is not enforced, so that external objects can be used with scikit-learn. Instead, code conventions provide a consistent {{inherit|interface}}. The central object is an {{estimator|estimator}}, which implements a fit method that takes an input array and, for supervised problems, labels."
+				},
+				{
+					"type": "p",
+					"text": "Supervised estimators can implement predict. {{transformer|Transformers}} implement transform, which returns modified input data, as PCA does. Estimators may also provide {{score|score}}, a measure of goodness of fit where higher is better, and {{predict|predict}} gives outputs for new inputs."
+				},
+				{
+					"type": "p",
+					"text": "The paper says a {{crossval|cross-validation iterator}} provides pairs of train and test indices, for example K-fold, leave-one-out or stratified splits."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"fit learns from data and stores what it learned.",
+						"predict gives outputs for new inputs.",
+						"transform returns modified inputs.",
+						"score measures how well the model fits."
+					]
+				}
+			]
+		},
+		{
+			"id": "selection",
+			"title": "4. Code design: model selection and composition",
+			"ref": "4. Code Design",
+			"depth": 2,
+			"simple": "A grid search wraps an estimator, and a pipeline chains transformers, so both behave like one estimator.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says model selection works by wrapping an estimator in a {{gridsearch|GridSearchCV}} object. During fit, it selects parameters on a grid by maximizing the estimator's score, and then delegates predict, score or transform to the tuned estimator."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that cross-validation can be more efficient for some estimators, by using {{warmstart|warm restarts}} or regularization paths. This is supported through special objects, such as LassoCV."
+				},
+				{
+					"type": "p",
+					"text": "A {{pipeline|Pipeline}} object combines transformers and an estimator, for example to apply dimension reduction before fitting. It behaves as a standard estimator, and grid search can then tune the parameters of all its steps."
+				},
+				{
+					"type": "example",
+					"title": "A worked split for our example (our arithmetic)",
+					"steps": [
+						"Take n equals 10 data points and k equals 3 folds.",
+						"The fold sizes are 4, 3 and 3, because the first r folds get one extra point.",
+						"Fold 1 tests on indices 0 to 3, fold 2 on indices 4 to 6, and fold 3 on indices 7 to 9."
+					]
+				}
+			]
+		},
+		{
+			"id": "score-mean",
+			"title": "Averaging the fold scores",
+			"ref": "4. Code Design",
+			"depth": 2,
+			"simple": "The average of the fold scores is the cross-validated score of the model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Once each {{cv|cross-validation}} fold has a score, the average gives one number for comparing settings."
+				},
+				{
+					"type": "eq",
+					"id": "cvmean"
+				},
+				{
+					"type": "example",
+					"title": "Our example with three made-up fold scores",
+					"steps": [
+						"Fold scores are 0.80, 0.90 and 0.70.",
+						"Their sum is 2.40, and dividing by k equals 3 gives 0.80."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The equation is the standard definition, added by us. The paper does not state it as a formula."
+				}
+			]
+		},
+		{
+			"id": "efficiency",
+			"title": "5. High-level yet efficient: benchmark",
+			"ref": "5. High-level yet Efficient",
+			"depth": 1,
+			"simple": "A benchmark on the Madelon data set compares scikit-learn with five other Python toolkits.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses the {{madelon|Madelon}} data set, with 4400 instances and 500 attributes, and compares run times in seconds for several algorithms across toolkits. Table 1 in the paper lists them."
+				},
+				{
+					"type": "p",
+					"text": "For support vector classification, the paper reports 5.2 seconds for scikit-learn, against 9.47 for mlpy, 17.5 for pybrain, 11.52 for pymvpa, 40.48 for mdp and 5.63 for shogun. Lasso with LARS took 1.17 seconds, against 105.3 for mlpy and 37.35 for pymvpa."
+				},
+				{
+					"type": "p",
+					"text": "For k-nearest neighbours, scikit-learn took 0.57 seconds, against 1.41 for mlpy, 0.56 for pymvpa, 0.58 for mdp and 1.36 for shogun. PCA with 9 components took 0.18 seconds, the fastest value in the row. Other entries are not implemented, or did not converge within an hour."
+				},
+				{
+					"type": "p",
+					"text": "The paper explains the SVM result. The original {{libsvm|libsvm}} is the reference SVM code. Scikit-learn's bindings avoid memory copies and have up to 40 percent less overhead than the original libsvm Python bindings, and the reported timings are from the paper's setup."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "A benchmark is only valid for its data and hardware. Read the paper's setup before comparing these numbers with your own runs."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Table 1 values are from the paper's measurement. They are not a guarantee of speed on another machine or data set."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "6. Conclusion",
+			"ref": "6. Conclusion",
+			"depth": 1,
+			"simple": "The paper ends with a library that is easy to use, consistent and reasonably fast, and open to contributions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The conclusion restates the goal: a tool with a consistent interface, good code quality and efficient implementations. It invites users and developers to contribute."
+				},
+				{
+					"type": "p",
+					"text": "The paper does not claim the library is the best for every task. It trades some flexibility for consistency and ease of use."
+				}
+			]
+		},
+		{
+			"id": "quality",
+			"title": "2. Project vision: code quality practices",
+			"ref": "2. Project Vision",
+			"depth": 2,
+			"simple": "The paper describes how unit tests, static checks and consistent naming keep the code reliable.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says code quality is ensured with {{unittest|unit tests}}. Coverage was 81 percent at release 0.8. Static analysis with pyflakes and pep8 checks the style, and the authors aim for consistent naming of functions and parameters."
+				},
+				{
+					"type": "p",
+					"text": "The project also follows the Python coding guidelines and numpy style documentation. Together these choices keep a shared look across the many estimators."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you contribute to a project like this, the paper's rule is useful: a small, well-tested change is worth more than a large untested feature."
+				}
+			]
+		},
+		{
+			"id": "community",
+			"title": "2. Project vision: community and documentation",
+			"ref": "2. Project Vision",
+			"depth": 2,
+			"simple": "The project is developed in public with git, GitHub and mailing lists, and it keeps its documentation large.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says development is collaborative, using git, GitHub and public mailing lists. External contributions are welcome and encouraged."
+				},
+				{
+					"type": "p",
+					"text": "Documentation is a large part of the project. The paper cites a user guide of about 300 pages, with narrative documentation, class references, a tutorial and installation instructions, plus more than 60 examples, some with real-world applications."
+				}
+			]
+		},
+		{
+			"id": "distribution",
+			"title": "1. Introduction: distribution and dependencies",
+			"ref": "1. Introduction",
+			"depth": 2,
+			"simple": "Depending only on NumPy and SciPy makes the library easy to install and package on many systems.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says scikit-learn depends only on NumPy and SciPy, which is a simple {{bsd|BSD}}-licensed base. Other Python toolboxes have optional dependencies such as R or shogun, which complicates distribution."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that the package is in major free software distributions such as Ubuntu, Debian, Mandriva, NetBSD and Macports, and in a commercial Python distribution. This wide reach is part of the project's aim."
+				}
+			]
+		},
+		{
+			"id": "standardize",
+			"title": "Standardizing features in a pipeline (ours)",
+			"ref": "4. Code Design",
+			"depth": 2,
+			"simple": "Our worked example standardizes a feature, which a pipeline can do before a model is fitted.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This example is ours, not from the paper. A pipeline can standardize features with a transformer and then fit an estimator, and grid search tunes both. Standardizing means subtracting the mean and dividing by the standard deviation."
+				},
+				{
+					"type": "example",
+					"title": "Standardizing [1, 2, 3] by hand (our arithmetic)",
+					"steps": [
+						"The mean is 2, because (1 plus 2 plus 3) divided by 3 equals 2.",
+						"The population standard deviation is the square root of 2 divided by 3, which is about 0.8165.",
+						"The standardized values are minus 1.2247, 0 and 1.2247.",
+						"These values have mean 0 and standard deviation 1, which is the aim of the step."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Fit the scaler on the training fold only. Scaling with statistics from the test fold leaks information into the score."
+				}
+			]
+		},
+		{
+			"id": "workflow",
+			"title": "4. Code design: a tuning workflow (ours)",
+			"ref": "4. Code Design",
+			"depth": 2,
+			"simple": "Our step-by-step workflow combines the paper's pieces into one tuning process.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This workflow is our summary of how the paper's pieces fit together. The paper itself describes the objects, not this exact recipe."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Put the scaler, a transformer, and the estimator in a pipeline.",
+						"Define a grid of parameter values for the estimator.",
+						"Wrap the pipeline in grid search, which runs cross-validation for each setting.",
+						"Use the best setting, and check the final score on a held-out test set that was never used for tuning."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Because every step shares the interface, you can swap the estimator for another one without changing the tuning code."
+				}
+			]
+		},
+		{
+			"id": "mistakes",
+			"title": "Common mistakes (ours)",
+			"ref": "4. Code Design",
+			"depth": 2,
+			"simple": "Our list of mistakes is based on the paper's design, and it helps readers avoid optimistic scores.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "These points are ours. They follow from the cross-validation and pipeline design in the paper."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Tuning on the test set. The test set must stay apart, or the score looks better than it is.",
+						"Fitting the scaler on all data before splitting. A pipeline avoids this by fitting each step inside each training fold.",
+						"Reporting one split's score. Averaging over folds gives a steadier number.",
+						"Comparing benchmark timings across different machines. Table 1 is a single setup."
+					]
+				}
+			]
+		},
+		{
+			"id": "exercise",
+			"title": "Working the K-fold exercise (ours)",
+			"ref": "4. Code Design",
+			"depth": 2,
+			"simple": "Our walk through the first exercise in this track shows how the splits and the averages fit together.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first exercise in this folder asks for a function that returns train and test indices for each of k folds, using contiguous folds from an array split. This is our reading of that task, not part of the paper."
+				},
+				{
+					"type": "example",
+					"title": "Steps for n equals 10 and k equals 3 (ours)",
+					"steps": [
+						"Split the indices 0 to 9 into 3 contiguous parts of sizes 4, 3 and 3.",
+						"For fold 1, use indices 0 to 3 as the test set and indices 4 to 9 as the train set.",
+						"For fold 2, use indices 4 to 6 as the test set and the other indices as the train set.",
+						"For fold 3, use indices 7 to 9 as the test set and indices 0 to 6 as the train set.",
+						"Every index appears in exactly one test set, which is the property cross-validation needs."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Once the splits are correct, the averaging step takes one score from each fold and returns their mean. The score itself comes from the model's score method, which the paper describes as a measure of goodness of fit."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Test your split function on a small n first. Check that the test sets partition the indices and that no train set contains its own test indices."
+				}
+			]
+		},
+		{
+			"id": "why",
+			"title": "Why the design matters (ours, from the paper's goals)",
+			"ref": "2. Project Vision",
+			"depth": 2,
+			"simple": "Our summary of why the paper's choices make the library easier to trust and to extend.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's goals are consistency, quality and easy use. A shared interface means that one tuning tool works for every estimator, so there is less code to check and fewer places for mistakes."
+				},
+				{
+					"type": "p",
+					"text": "The minimal API, built on NumPy arrays, also keeps the number of object types small. A reader needs to learn only a few methods to use the whole library, which is the paper's aim of lowering the barrier to entry."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: a classroom where every student uses the same exam format. Results are easy to compare, even when the subjects differ."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: the whole design in one picture",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Learn one interface, and you can use every estimator, transformer and tuning tool the same way.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Scikit-learn gives every model the same methods. A transformer changes the data, an estimator learns and predicts, and score measures fit."
+				},
+				{
+					"type": "p",
+					"text": "Cross-validation splits the data, grid search tries parameters, and a pipeline chains steps. Because all pieces share one interface, they combine without special code."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Practice idea: write a small script that fits two different classifiers with the same three lines of code, then compare their cross-validated scores."
+				}
+			]
 		}
 	]
 }

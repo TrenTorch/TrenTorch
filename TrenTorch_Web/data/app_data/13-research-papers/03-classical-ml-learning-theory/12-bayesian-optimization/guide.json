@@ -1,245 +1,736 @@
 {
 	"readMinutes": 19,
 	"level": "Intermediate",
-	"summary": "A tutorial on optimizing costly black-box functions by modelling them with a Gaussian process and choosing each next test using an acquisition function.",
-	"problem": "Some functions, such as model training runs, are too expensive to evaluate many times.",
-	"idea": "Fit a probabilistic surrogate and evaluate where an acquisition function says is most promising.",
-	"result": "Good optima in few evaluations; the tutorial covers methods, extensions and practice.",
+	"summary": "Bayesian optimization finds the best setting of an expensive function with few tries. It builds a statistical model of the function and picks each next try with an acquisition function.",
+	"problem": "Some functions, such as a model's validation score, are slow to evaluate. Trying settings at random wastes many of those evaluations.",
+	"idea": "Fit a Gaussian process to the points tried so far. Use the model's predicted mean and uncertainty to score each candidate, and try the candidate with the best expected improvement.",
+	"result": "The paper derives a closed form for the expected improvement of a Gaussian process posterior, and explains that the next point is the one that maximizes it.",
 	"prerequisites": [
 		{
-			"id": "gaussian",
-			"title": "Gaussian distribution",
-			"revision": "A bell curve described by a mean and a standard deviation. Its cumulative function gives probabilities of falling below a value."
+			"id": "opt_pre",
+			"title": "Optimization",
+			"revision": "Optimization finds the input that gives the best value of a function. Often the function is expensive, so each evaluation counts.",
+			"context": null,
+			"sectionId": "intro"
 		},
 		{
-			"id": "blackbox",
-			"title": "Black-box optimization",
-			"revision": "You can evaluate the function but not see inside or differentiate it. Each evaluation costs time or money."
+			"id": "normal_pre",
+			"title": "Normal distribution",
+			"revision": "A normal distribution has a mean and a spread. Most of its mass lies within about two spreads of the mean.",
+			"context": null,
+			"sectionId": "gp-model"
 		},
 		{
-			"id": "explore",
-			"title": "Exploration vs exploitation",
-			"revision": "Sample where the model predicts good results, or where it is uncertain. Good search balances the two."
+			"id": "kern_pre",
+			"title": "Kernels",
+			"revision": "A kernel is a function that scores how similar two inputs are. It sets how strongly predicted values at nearby points move together.",
+			"context": null,
+			"sectionId": "hyper"
 		},
 		{
-			"id": "gp",
-			"title": "Gaussian process regression",
-			"revision": "A prior over functions updated by observations, giving a mean and an uncertainty at every point."
+			"id": "gp_pre",
+			"title": "Gaussian processes",
+			"revision": "A Gaussian process gives a normal prediction at every point. Its predictions are updated when new values are observed.",
+			"context": null,
+			"sectionId": "gp-model"
 		}
 	],
 	"glossary": {
-		"surrogate": {
-			"term": "Surrogate model",
+		"posterior": {
+			"term": "Posterior",
 			"abbr": null,
-			"definition": "A cheap probabilistic model of the expensive function, updated after each evaluation.",
-			"why": null
-		},
-		"gp": {
-			"term": "Gaussian process",
-			"abbr": null,
-			"definition": "A distribution over functions that gives, at every input, a mean prediction and an uncertainty.",
-			"why": "The surrogate used in the tutorial."
-		},
-		"acq": {
-			"term": "Acquisition function",
-			"abbr": null,
-			"definition": "A score that says how useful it would be to evaluate the function at a point.",
-			"why": "The thing maximized to choose the next test."
+			"definition": "The updated belief about a function after seeing its observed values.",
+			"why": "What the model says after each evaluation."
 		},
 		"ei": {
 			"term": "Expected improvement",
-			"abbr": null,
-			"definition": "The average amount by which a new evaluation would beat the best value so far.",
-			"why": null
+			"abbr": "EI",
+			"definition": "The average amount by which a new evaluation would beat the best value found so far.",
+			"why": "The acquisition function the paper focuses on."
 		},
-		"pi": {
-			"term": "Probability of improvement",
+		"kg": {
+			"term": "Knowledge gradient",
 			"abbr": null,
-			"definition": "The chance that a new evaluation beats the best value so far, ignoring by how much.",
-			"why": null
+			"definition": "An acquisition function that values the information a new evaluation gives about the best point.",
+			"why": "The next acquisition function the paper covers."
 		},
-		"lcb": {
-			"term": "Lower confidence bound",
+		"normal": {
+			"term": "Normal distribution",
 			"abbr": null,
-			"definition": "The model mean minus a multiple of its uncertainty. Minimising it prefers low or uncertain points.",
-			"why": "Written for minimization problems."
+			"definition": "A bell-shaped distribution set by a mean and a standard deviation.",
+			"why": "The predicted value at each point is normal."
+		},
+		"gauss": {
+			"term": "Gaussian kernel",
+			"abbr": "Gaussian kernel",
+			"definition": "A kernel that decays with the squared distance between two points, so nearby points are strongly correlated.",
+			"why": "The power exponential kernel in the paper's section 3.1."
+		},
+		"matern": {
+			"term": "Matern kernel",
+			"abbr": "Matern",
+			"definition": "A family of kernels with a smoothness setting nu, widely used for Gaussian processes.",
+			"why": "The kernel named in the paper's hyperparameter example."
+		},
+		"hyper": {
+			"term": "Hyperparameter",
+			"abbr": null,
+			"definition": "A setting of the prior, such as a kernel length scale, that is chosen before or fitted to the data.",
+			"why": "The paper's vector eta."
+		},
+		"mle": {
+			"term": "Maximum likelihood estimate",
+			"abbr": "MLE",
+			"definition": "The value of a parameter that makes the observed data most probable under the model.",
+			"why": "The paper's first way to choose hyperparameters."
+		},
+		"map": {
+			"term": "Maximum a posteriori estimate",
+			"abbr": "MAP",
+			"definition": "Like maximum likelihood, but it also multiplies by a prior on the parameter.",
+			"why": "The paper's second way to choose hyperparameters."
+		},
+		"prior": {
+			"term": "Prior",
+			"abbr": null,
+			"definition": "The belief about a function or parameter before any data is seen.",
+			"why": "The Gaussian process starts from a prior."
+		},
+		"kernel": {
+			"term": "Kernel",
+			"abbr": null,
+			"definition": "A function that says how similar two points are, and so how correlated their predicted values are.",
+			"why": "Set the shape of the Gaussian process."
 		},
 		"explore": {
-			"term": "Exploration",
+			"term": "Exploration and exploitation",
 			"abbr": null,
-			"definition": "Evaluating where the model is uncertain, to learn more.",
-			"why": null
+			"definition": "Exploration tries uncertain points to learn more. Exploitation tries points predicted to be good.",
+			"why": "The trade-off that acquisition functions balance."
 		},
-		"exploit": {
-			"term": "Exploitation",
+		"noise": {
+			"term": "Noisy observation",
 			"abbr": null,
-			"definition": "Evaluating where the model already predicts good values.",
-			"why": null
+			"definition": "A measured value that includes random error, so it is not exactly the function value.",
+			"why": "Changes how the posterior is computed, in the paper's section 5."
 		},
-		"incumbent": {
-			"term": "Incumbent",
+		"parallel": {
+			"term": "Parallel evaluation",
 			"abbr": null,
-			"definition": "The best value found so far.",
-			"why": null
+			"definition": "Evaluating several points at the same time, for example on several machines.",
+			"why": "A setting the paper discusses."
 		},
-		"cdf": {
-			"term": "Normal CDF",
+		"constraint": {
+			"term": "Constraint",
 			"abbr": null,
-			"definition": "The probability that a standard Gaussian variable falls below a number.",
-			"why": null
+			"definition": "A requirement that a point must satisfy, for example a limit on cost.",
+			"why": "A setting the paper discusses."
 		},
-		"hp": {
-			"term": "Hyperparameter tuning",
+		"multifid": {
+			"term": "Multi-fidelity",
 			"abbr": null,
-			"definition": "Choosing settings of a learning algorithm by scoring them with expensive training runs.",
-			"why": "The main application."
+			"definition": "Evaluating a cheaper, less accurate version of the function, such as training for fewer steps.",
+			"why": "A setting the paper discusses."
 		}
 	},
 	"symbols": {
-		"mu": {
-			"name": "Posterior mean",
-			"tex": "\\mu(x)",
-			"meaning": "Surrogate prediction at x.",
-			"shape": "scalar",
-			"analogy": "Best guess."
-		},
-		"sg": {
-			"name": "Posterior spread",
-			"tex": "\\sigma(x)",
-			"meaning": "Surrogate uncertainty at x.",
-			"shape": "scalar, positive",
-			"analogy": "How sure the guess is."
-		},
-		"fb": {
-			"name": "Incumbent",
-			"tex": "f^{*}",
-			"meaning": "Best value observed so far.",
-			"shape": "scalar",
-			"analogy": "Record to beat."
-		},
-		"z": {
-			"name": "Standardized gap",
-			"tex": "z",
-			"meaning": "Gap to the record in units of uncertainty.",
-			"shape": "scalar",
-			"analogy": "How many sigmas ahead."
-		},
-		"Phi": {
-			"name": "Normal CDF",
-			"tex": "\\Phi",
-			"meaning": "Cumulative distribution of a standard normal.",
+		"ff": {
+			"name": "f: objective",
+			"tex": "f",
+			"meaning": "The function being maximized.",
 			"shape": "function",
-			"analogy": "Chance of falling below."
+			"analogy": "The black box to be tuned."
 		},
-		"ph": {
-			"name": "Normal density",
-			"tex": "\\varphi",
-			"meaning": "Density of a standard normal.",
-			"shape": "function",
-			"analogy": "The bell curve height."
+		"xx": {
+			"name": "x: point",
+			"tex": "x",
+			"meaning": "A candidate point in the search space.",
+			"shape": "vector",
+			"analogy": "One setting to try."
 		},
-		"ka": {
-			"name": "Exploration weight",
-			"tex": "\\kappa",
-			"meaning": "How much uncertainty is rewarded.",
-			"shape": "scalar, at least 0",
-			"analogy": "Adventurousness."
-		},
-		"EI": {
-			"name": "Expected improvement",
-			"tex": "\\mathrm{EI}(x)",
-			"meaning": "Average improvement over the record from sampling x.",
+		"sig": {
+			"name": "sigma_n: posterior sd",
+			"tex": "\\sigma_n",
+			"meaning": "The predicted standard deviation of f at x.",
 			"shape": "scalar",
-			"analogy": "Expected gain."
+			"analogy": "How unsure the model is."
 		},
-		"PI": {
-			"name": "Improvement probability",
-			"tex": "\\mathrm{PI}(x)",
-			"meaning": "Chance of beating the record at x.",
-			"shape": "scalar, 0 to 1",
-			"analogy": "Odds of a win."
-		},
-		"LCB": {
-			"name": "Confidence bound",
-			"tex": "\\mathrm{LCB}(x)",
-			"meaning": "Optimistic value for minimization.",
+		"fst": {
+			"name": "f*: best so far",
+			"tex": "f_n^*",
+			"meaning": "The best observed value after n evaluations.",
 			"shape": "scalar",
-			"analogy": "Best case at x."
+			"analogy": "The bar to beat."
+		},
+		"dd": {
+			"name": "Delta: difference",
+			"tex": "\\Delta_n",
+			"meaning": "The predicted mean at x minus the best value so far.",
+			"shape": "scalar",
+			"analogy": "How much better the guess looks."
+		},
+		"ei": {
+			"name": "EI: expected improvement",
+			"tex": "\\mathrm{EI}_n",
+			"meaning": "The expected improvement at x.",
+			"shape": "scalar",
+			"analogy": "The score for a candidate."
+		},
+		"kgs": {
+			"name": "KG: knowledge gradient",
+			"tex": "\\mathrm{KG}_n",
+			"meaning": "The expected gain in the best posterior mean from one more sample at x.",
+			"shape": "scalar",
+			"analogy": "The value of one more look."
+		},
+		"mustar": {
+			"name": "mu*: best posterior mean",
+			"tex": "\\mu^*_n",
+			"meaning": "The largest posterior mean over the domain after n evaluations.",
+			"shape": "scalar",
+			"analogy": "The best guess for the optimum so far."
 		}
 	},
 	"equations": {
-		"ei": {
+		"ei_def": {
 			"number": 1,
-			"caption": "Expected improvement",
-			"tex": "\\htmlClass{s-EI}{\\mathrm{EI}(x)}=(\\htmlClass{s-fb}{f^{*}}-\\htmlClass{s-mu}{\\mu})\\,\\htmlClass{s-Phi}{\\Phi}(\\htmlClass{s-z}{z})+\\htmlClass{s-sg}{\\sigma}\\,\\htmlClass{s-ph}{\\varphi}(\\htmlClass{s-z}{z}),\\quad \\htmlClass{s-z}{z}=\\frac{\\htmlClass{s-fb}{f^{*}}-\\htmlClass{s-mu}{\\mu}}{\\htmlClass{s-sg}{\\sigma}}",
-			"plain": "For minimization, the expected gain over the record has a closed form from the mean and spread.",
-			"symbols": ["EI", "fb", "mu", "Phi", "z", "sg", "ph"],
-			"inPaper": "The first term rewards points predicted to be good, and the second rewards uncertain ones. EI is the tutorial's main acquisition function because it balances the two automatically and is cheap to maximize."
+			"caption": "Expected improvement definition (paper Eq. 7)",
+			"tex": "\\htmlClass{s-ei}{\\mathrm{EI}_n}(\\htmlClass{s-xx}{x}) = \\mathbb{E}_n\\left[\\left(\\htmlClass{s-ff}{f}(\\htmlClass{s-xx}{x}) - \\htmlClass{s-fst}{f_n^*}\\right)^{+}\\right]",
+			"plain": "The expected value of how much the new evaluation beats the best so far, counting zero when it does not. The paper's definition. The expectation is taken under the posterior.",
+			"symbols": ["ei", "xx", "ff", "fst"],
+			"inPaper": "Expected improvement definition (paper Eq. 7)"
 		},
-		"pi": {
+		"ei_closed": {
 			"number": 2,
-			"caption": "Probability of improvement",
-			"tex": "\\htmlClass{s-PI}{\\mathrm{PI}(x)}=\\htmlClass{s-Phi}{\\Phi}\\!\\left(\\frac{\\htmlClass{s-fb}{f^{*}}-\\htmlClass{s-mu}{\\mu}}{\\htmlClass{s-sg}{\\sigma}}\\right)",
-			"plain": "The chance that the new value beats the record, ignoring by how much.",
-			"symbols": ["PI", "Phi", "fb", "mu", "sg"],
-			"inPaper": "This simpler score can favour tiny but certain gains, so it tends to under-explore. It is a baseline that helps show why EI also weighs the size of the improvement."
+			"caption": "Closed form of expected improvement (paper Eq. 8)",
+			"tex": "\\htmlClass{s-ei}{\\mathrm{EI}_n}(\\htmlClass{s-xx}{x}) = \\left[\\htmlClass{s-dd}{\\Delta_n}(\\htmlClass{s-xx}{x})\\right]^{+} + \\htmlClass{s-sig}{\\sigma_n}(\\htmlClass{s-xx}{x})\\,\\varphi\\!\\left(\\frac{\\htmlClass{s-dd}{\\Delta_n}(\\htmlClass{s-xx}{x})}{\\htmlClass{s-sig}{\\sigma_n}(\\htmlClass{s-xx}{x})}\\right) - \\left|\\htmlClass{s-dd}{\\Delta_n}(\\htmlClass{s-xx}{x})\\right| \\Phi\\!\\left(\\frac{\\htmlClass{s-dd}{\\Delta_n}(\\htmlClass{s-xx}{x})}{\\htmlClass{s-sig}{\\sigma_n}(\\htmlClass{s-xx}{x})}\\right)",
+			"plain": "A closed form that avoids numerical integration. It uses the normal density phi and the normal distribution function Phi. The paper's Eq. 8, which it attributes to integration by parts.",
+			"symbols": ["ei", "xx", "dd", "sig"],
+			"inPaper": "Closed form of expected improvement (paper Eq. 8)"
 		},
-		"lcb": {
+		"argmax": {
 			"number": 3,
-			"caption": "Lower confidence bound",
-			"tex": "\\htmlClass{s-LCB}{\\mathrm{LCB}(x)}=\\htmlClass{s-mu}{\\mu}-\\htmlClass{s-ka}{\\kappa}\\,\\htmlClass{s-sg}{\\sigma}",
-			"plain": "Optimistic estimate: the mean minus kappa times the spread.",
-			"symbols": ["LCB", "mu", "ka", "sg"],
-			"inPaper": "Choosing the point with the smallest value picks low means or high uncertainty. The knob kappa sets how much to explore, and it comes with regret guarantees in the bandit literature."
+			"caption": "Next point to evaluate (paper Eq. 9)",
+			"tex": "x_{n+1} = \\arg\\max_{x} \\mathrm{EI}_n(x)",
+			"plain": "Evaluate the point with the largest expected improvement. The paper's rule for choosing the next evaluation.",
+			"symbols": [],
+			"inPaper": "Next point to evaluate (paper Eq. 9)"
+		},
+		"kg": {
+			"number": 4,
+			"caption": "Knowledge gradient (paper Eq. 10)",
+			"tex": "\\htmlClass{s-kgs}{\\mathrm{KG}_n}(\\htmlClass{s-xx}{x}) = \\mathbb{E}_n\\left[\\htmlClass{s-mustar}{\\mu^*_{n+1}} - \\htmlClass{s-mustar}{\\mu^*_n} \\,\\middle|\\, x_{n+1} = \\htmlClass{s-xx}{x}\\right]",
+			"plain": "The expected increase in the best posterior mean if we sample at x. The paper's Eq. 10. It lets the final answer be any point, not only an evaluated one.",
+			"symbols": ["kgs", "xx", "mustar"],
+			"inPaper": "Knowledge gradient (paper Eq. 10)"
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Expensive black boxes",
-			"paragraphs": [
-				"Tuning a model is {{hp}}: every try is a full training run. Optimization must work in a few evaluations with no gradients."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: tuning with few expensive tries",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Bayesian optimization tunes expensive functions by modelling them and choosing points with an acquisition function.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper is a tutorial on Bayesian optimization. It says the method is useful when each evaluation is expensive and there is no simple formula for the function."
+				},
+				{
+					"type": "p",
+					"text": "The paper presents Gaussian process models and several acquisition functions, and describes the {{ei|expected improvement}} in detail."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: a cook testing oven settings. Each test costs time, so she uses what she has learned to pick the next test."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "1. Introduction: the problem of expensive tries",
+			"ref": "1. Introduction",
+			"depth": 1,
+			"simple": "The paper frames the task as maximizing a black-box function where each evaluation is costly.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper considers problems where the function has no known formula and each evaluation takes a lot of time or money. A common example is tuning a machine learning model's settings."
+				},
+				{
+					"type": "p",
+					"text": "The paper's approach has a loop: update a model of the function, choose the next point with an acquisition function, evaluate it, and repeat."
+				}
+			]
+		},
+		{
+			"id": "overview",
+			"title": "2. Overview of Bayesian optimization",
+			"ref": "2. Overview of BayesOpt",
+			"depth": 1,
+			"simple": "The method has three parts: a statistical model, an acquisition function, and a loop that uses both.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper describes the loop in steps. Update the {{posterior|posterior}} distribution on the function using all data so far. Use the posterior to choose the next point. Evaluate it, then repeat."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"A statistical model, usually a Gaussian process, gives a predicted mean and uncertainty at every point.",
+						"An acquisition function turns those predictions into a score for each candidate.",
+						"The next point is the candidate with the best score."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep the three parts separate in your head. Most design choices in practice are about one of them."
+				}
+			]
 		},
 		{
 			"id": "loop",
-			"title": "The Bayesian loop",
-			"paragraphs": [
-				"A {{surrogate}}, usually a {{gp|Gaussian process}}, summarises what is known. An {{acq|acquisition function}} turns it into a score for the next point.",
-				"After each evaluation the surrogate is updated and the loop repeats."
-			],
-			"equation": null,
-			"callout": null
+			"title": "2. Overview: the loop in the paper's Algorithm 1 (paper section 2)",
+			"ref": "2. Overview of BayesOpt",
+			"depth": 2,
+			"simple": "The paper's algorithm repeats three steps: update the posterior, choose the next point with an acquisition function, and evaluate it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents the basic procedure as an algorithm. At each step it updates the posterior distribution on f using all data so far, then picks the next point by maximizing an acquisition function, evaluates f there, and repeats."
+				},
+				{
+					"type": "p",
+					"text": "The paper frames the first step as the key modelling choice: the statistical model is usually a Gaussian process, and its posterior is updated with each new observation. The paper says the posterior after more data is again a Gaussian process, so the loop can continue without any new family of models."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the Gaussian process gives a posterior distribution on f at every point, which is normal at each point, so the acquisition function can be computed from the posterior mean and standard deviation alone."
+				},
+				{
+					"type": "p",
+					"text": "The paper then discusses other acquisition functions in its sections 4.2 and 4.3, the {{kg|knowledge gradient}} and the entropy searches, and it discusses extensions in section 5."
+				}
+			]
+		},
+		{
+			"id": "gp-model",
+			"title": "3. Gaussian process regression",
+			"ref": "3. Gaussian Process (GP) Regression",
+			"depth": 1,
+			"simple": "A Gaussian process gives a normal prediction at each point, and the prediction is updated with each observation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper explains that GP regression gives a posterior probability distribution over the value of the function at each point. At each point the distribution is normal, with a mean and a variance."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that the mean can be read as a point estimate, and that the variance gives a credible interval, which is similar to a confidence interval."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's {{prior|prior}} and {{kernel|kernel}} choices matter a great deal. Section 3.1 of the paper discusses how to choose them."
+				}
+			]
+		},
+		{
+			"id": "kernels",
+			"title": "3.1 Choosing a mean function and kernel",
+			"ref": "3.1 Choosing a Mean Function and Kernel",
+			"depth": 2,
+			"simple": "Kernels make nearby points correlated, and the paper describes the Gaussian (power exponential) kernel and the Matern kernel.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says a kernel usually makes points closer in input space more strongly correlated, and it must be positive semi-definite. Two example kernels are described: the power exponential, or {{gauss|Gaussian}} kernel, and the {{matern|Matern kernel}}."
+				},
+				{
+					"type": "p",
+					"text": "The {{gauss|Gaussian kernel}} has a scale parameter alpha for each input dimension. The paper shows random functions drawn from this prior, and says that changing a parameter changes the belief about how quickly f changes with x."
+				},
+				{
+					"type": "p",
+					"text": "The {{matern|Matern kernel}} adds a smoothness parameter nu, and uses a modified Bessel function. The paper says the hyperparameters are discussed in its section 3.2."
+				},
+				{
+					"type": "p",
+					"text": "The usual mean function is a constant mu. When f is believed to have a trend, the paper allows a mean that adds weighted parametric functions of x, often low-order polynomials."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Our reading: a small length scale makes the model think f changes quickly, so its uncertainty grows fast away from the data. Pick the kernel to match what you believe about the function."
+				}
+			]
+		},
+		{
+			"id": "hyper",
+			"title": "3.2 Choosing hyperparameters",
+			"ref": "3.2 Choosing Hyperparameters",
+			"depth": 1,
+			"simple": "The prior has settings called {{hyper|hyperparameters}}, and the paper says they are chosen by likelihood-based estimates.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The mean function and the {{kernel|kernel}} of the Gaussian process contain parameters. For example, the paper uses a {{matern|Matern kernel}} in its illustration. The paper calls these hyperparameters of the {{prior|prior}}, and collects them in a vector eta. For a Matern kernel and a constant mean, eta holds the length scales, the smoothness and the mean."
+				},
+				{
+					"type": "p",
+					"text": "The paper considers three approaches. The first is the {{mle|maximum likelihood estimate}}: choose eta so that the observed values have the highest probability under the prior. The likelihood is a multivariate normal density."
+				},
+				{
+					"type": "p",
+					"text": "The second approach treats eta as random, with its own prior, and uses the {{map|maximum a posteriori estimate}}, which maximizes the posterior. The paper writes the posterior as the likelihood times the prior on eta."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper names a third approach, which this guide does not transcribe. Read section 3.2 of the paper for it."
+				}
+			]
 		},
 		{
 			"id": "ei",
-			"title": "Expected improvement",
-			"paragraphs": [
-				"{{ei|EI}} averages how much a point would beat the {{incumbent}}. It trades off {{exploit|exploitation}} against {{explore|exploration}} on its own, using the {{cdf}} for the closed form."
-			],
-			"equation": "ei",
-			"callout": null
+			"title": "4. Expected improvement",
+			"ref": "4.1 Expected Improvement",
+			"depth": 1,
+			"simple": "Expected improvement is the average gain over the best value so far, if we evaluate at a candidate.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Assume we may return only an evaluated point. Let f star be the best observed value so far. If we evaluate at x, the improvement is the new value minus f star when that is positive, and zero otherwise."
+				},
+				{
+					"type": "p",
+					"text": "Because the new value is unknown, the paper takes its expected value under the {{posterior|posterior}}. This gives the {{ei|expected improvement}} acquisition function."
+				},
+				{
+					"type": "eq",
+					"id": "ei_def"
+				},
+				{
+					"type": "p",
+					"text": "The paper says this can be evaluated in closed form, using the mean and standard deviation of the posterior at x."
+				},
+				{
+					"type": "eq",
+					"id": "ei_closed"
+				},
+				{
+					"type": "eq",
+					"id": "argmax"
+				},
+				{
+					"type": "example",
+					"title": "Our worked example of the closed form (our arithmetic)",
+					"steps": [
+						"Take a posterior mean of 1.0, a standard deviation of 0.5, and a best value so far of 1.2.",
+						"The difference is 1.0 minus 1.2, which equals minus 0.2. The standardized value is minus 0.4.",
+						"The first term is zero, because the difference is negative.",
+						"The second term is 0.5 times the normal density at minus 0.4, which is about 0.184.",
+						"The third term is 0.2 times the {{normal|normal distribution}} function at minus 0.4, which is about 0.069.",
+						"The expected improvement is about 0.184 minus 0.069, which equals about 0.115."
+					]
+				}
+			]
 		},
 		{
-			"id": "others",
-			"title": "Other acquisition functions",
-			"paragraphs": [
-				"{{pi|Probability of improvement}} counts only the odds of a win. The {{lcb|lower confidence bound}} adds an explicit exploration knob."
-			],
-			"equation": "pi",
-			"callout": null
+			"id": "ei-compare",
+			"title": "A worked comparison of two candidates (ours)",
+			"ref": "4.1 Expected Improvement",
+			"depth": 2,
+			"simple": "Our arithmetic compares two candidates with the same mean but different uncertainty, to show how expected improvement rewards uncertainty.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This comparison is ours, using the closed form in Eq. 2 of this guide. Both candidates have posterior mean 1.0, and the best value so far is 1.2."
+				},
+				{
+					"type": "example",
+					"title": "Two candidates (our arithmetic)",
+					"steps": [
+						"Candidate A has standard deviation 0.5. Its expected improvement is about 0.115, as computed earlier.",
+						"Candidate B has standard deviation 1.0. Its expected improvement is about 0.307.",
+						"B scores higher, although both have the same mean, because the larger spread puts more probability above the best value so far."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our rule: at equal means, EI prefers the more uncertain point, which is how it balances exploration against exploitation."
+				}
+			]
 		},
 		{
-			"id": "lcbsec",
-			"title": "Confidence bounds",
-			"paragraphs": [
-				"The bound is optimistic, so the point with the best bound is tried next.",
-				"The tutorial also covers noisy, batch, multi-fidelity and constrained settings and warns about practical pitfalls."
-			],
-			"equation": "lcb",
-			"callout": null
+			"id": "kg",
+			"title": "5. Knowledge gradient",
+			"ref": "4.2 Knowledge Gradient",
+			"depth": 1,
+			"simple": "The knowledge gradient values the information a new evaluation gives about the best point.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper introduces the {{kg|knowledge gradient}} as another acquisition function, which it covers in its next section. It differs from expected improvement by valuing what is learned about the optimum."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "This guide does not give the knowledge gradient's formula, because we have not transcribed it from the paper."
+				}
+			]
+		},
+		{
+			"id": "kg-detail",
+			"title": "4.2 The knowledge gradient in detail",
+			"ref": "4.2 Knowledge Gradient",
+			"depth": 2,
+			"simple": "The knowledge gradient drops EI's assumption that the final answer must be an evaluated point, and it values the answer by its posterior mean.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper explains that EI assumes we return only a previously evaluated point. That is reasonable with noise-free evaluations and a risk-averse decision-maker. If the decision-maker accepts some risk, or if evaluations are noisy, the final answer has uncertain value anyway."
+				},
+				{
+					"type": "p",
+					"text": "So the knowledge gradient lets the decision-maker return any point, even an unevaluated one. The paper assumes risk-neutrality, so the value of a random outcome is its expected value. The best answer without more sampling is the point with the largest posterior mean, and its value is the largest mean."
+				},
+				{
+					"type": "eq",
+					"id": "kg"
+				},
+				{
+					"type": "p",
+					"text": "The paper says that using the knowledge gradient as the acquisition function means sampling at the point with the largest value of Eq. 10. The paper notes that this idea was first proposed for parallel evaluations, and that it also applies one evaluation at a time."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our way of seeing it: EI asks how much a new point might beat today's best observed value. KG asks how much the best predicted point would improve in expectation, even if that point was never tried."
+				}
+			]
+		},
+		{
+			"id": "noise",
+			"title": "5. Noisy evaluations (paper section 5)",
+			"ref": "5. Exotic Bayesian Optimization",
+			"depth": 2,
+			"simple": "Most of the paper assumes noise-free evaluations, and it later allows stochastic noise that is usually independent and Gaussian.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says that through most of the article it assumes f is observed without noise. In its section 5 it allows f to be obscured by stochastic noise. The paper notes that in almost all work on Bayesian optimization, noise is assumed independent across evaluations and Gaussian with constant variance."
+				},
+				{
+					"type": "p",
+					"text": "The paper's noise setting changes the acquisition functions. Its tutorial material generalizes expected improvement to the noisy case, which is one reason the paper's notation is careful about what the final answer is."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "This guide does not give the noisy formulas, which are in the paper's section 5. Treat this paragraph as a map of where they are."
+				}
+			]
+		},
+		{
+			"id": "exploration",
+			"title": "Exploration and exploitation in practice",
+			"ref": "4.1 Expected Improvement",
+			"depth": 2,
+			"simple": "Acquisition functions balance {{explore|exploration and exploitation}}, and expected improvement does this automatically.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Exploitation picks points with a high predicted mean. Exploration picks points with a large {{normal|predicted spread}}, where the function may be better than we know. A good rule balances both."
+				},
+				{
+					"type": "p",
+					"text": "Our check on the worked example (ours): a point with the same mean of 1.0 but a spread of 1.0 instead of 0.5 has a higher expected improvement than the point with spread 0.5. More uncertainty means more chance of a large gain."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: choosing a restaurant. A familiar good place is exploitation. Trying a new place with unknown quality is exploration."
+				}
+			]
+		},
+		{
+			"id": "exotic",
+			"title": "5. Exotic settings: noise, parallel and more",
+			"ref": "5. Exotic Bayesian Optimization",
+			"depth": 1,
+			"simple": "The paper extends the basic problem to {{noise|noisy observations}}, {{parallel|parallel evaluations}}, {{constraint|constraints}} and {{multifid|multiple fidelities}}.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's conclusion lists the settings it covers: noisy measurements, parallel evaluations, constraints, multiple fidelities and information sources, random environmental conditions with multi-task problems, and derivative observations."
+				},
+				{
+					"type": "p",
+					"text": "Each setting changes the acquisition function or the model. For example, with parallel evaluations the paper extends expected improvement to evaluate several points at once."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "This guide only names these settings. The formulas are in the paper's section 5, and we have not transcribed them."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "6. Limits of what is known",
+			"ref": "7. Conclusion and Research Directions",
+			"depth": 1,
+			"simple": "The paper says the theory behind these methods is incomplete, and it lists open questions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says that settings where multi-step optimal algorithms can be computed are extremely limited. It also says the acquisition functions used in practice perform almost as well as optimal multi-step algorithms when those can be computed, yet finite-time bounds that explain this are missing."
+				},
+				{
+					"type": "p",
+					"text": "On rates of convergence, the paper says relatively little is known, and it notes a rate for expected improvement under a specific extension, established by Bull in 2011. The paper calls for a deeper theory."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Read this as a research map, not as a list of solved problems. The paper presents these as open directions."
+				}
+			]
+		},
+		{
+			"id": "lcb-pi-ours",
+			"title": "Lower confidence bound and probability of improvement (later work, ours)",
+			"ref": "Not in this paper",
+			"depth": 2,
+			"simple": "The exercises in this folder also ask for lower confidence bound and probability of improvement. Neither is in this paper, so we give worked numbers labelled as our own.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is later work, not from the paper. The paper covers expected improvement, knowledge gradient and entropy search. The exercises in this folder ask for two other acquisition functions, which appear in the wider literature."
+				},
+				{
+					"type": "example",
+					"title": "Lower confidence bound for minimization (ours)",
+					"steps": [
+						"Take posterior mean mu equal to 1.0, standard deviation sigma equal to 0.5, and kappa equal to 2.",
+						"The lower confidence bound is mu minus kappa times sigma, which is 1.0 minus 1.0, equal to 0.0.",
+						"For minimization, the candidate with the smallest bound is chosen, so this point is attractive."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Probability of improvement for maximization (ours)",
+					"steps": [
+						"Take mu equal to 1.0, sigma equal to 0.5, and best value so far equal to 1.2.",
+						"The standardized gap is (1.0 minus 1.2) divided by 0.5, which equals minus 0.4.",
+						"The probability of improvement is the normal distribution function at minus 0.4, which is about 0.345."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Compare with expected improvement: the same point has EI of about 0.115 in our earlier example. The probability of improvement ignores how large the gain could be, which is why the paper's EI gives more weight to large possible gains."
+				}
+			]
+		},
+		{
+			"id": "software",
+			"title": "6. Software packages the paper lists",
+			"ref": "6. Software",
+			"depth": 1,
+			"simple": "The paper lists several Gaussian process and Bayesian optimization packages, in R, Python, C++ and MATLAB, as of June 2018.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says there is a variety of codes for Bayesian optimization and Gaussian process regression. Some packages are developed together, with the Bayesian optimization package using the Gaussian process package. Others are standalone."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"DiceKriging and DiceOptim are R packages for Gaussian process regression and Bayesian optimization.",
+						"GPyOpt is a Python library built on GPy, from the Sheffield machine learning group.",
+						"MOE is a C++ library with a Python wrapper, with GPU support. Cornell MOE is built on it, with easier installation and parallel knowledge-gradient support.",
+						"Spearmint is a Python library. DACE is a MATLAB library for Gaussian process regression, last updated in 2002 but still widely used."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's URLs were current in June 2018. Check each project's page before relying on a link."
+				}
+			]
+		},
+		{
+			"id": "entropy",
+			"title": "6. Entropy search",
+			"ref": "4.3 Entropy Search",
+			"depth": 1,
+			"simple": "Entropy search picks points that most reduce uncertainty about where the optimum is.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper describes entropy search and predictive entropy search as acquisition functions that aim to reduce the uncertainty about the location of the global optimum."
+				}
+			]
+		},
+		{
+			"id": "entropy-detail",
+			"title": "4.3 Entropy search in detail",
+			"ref": "4.3 Entropy Search",
+			"depth": 2,
+			"simple": "Entropy search values a point by how much it shrinks the uncertainty about where the global optimum is.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper defines the entropy search acquisition function through the differential entropy of the distribution of the optimum x star. The posterior on f induces a distribution on x star, so each point's observation changes that distribution."
+				},
+				{
+					"type": "p",
+					"text": "The paper explains where the distribution of the optimum comes from. If the domain were finite, the posterior would be a multivariate normal over the vector of values of f, and the optimum would be the largest entry. When the domain is continuous, the same idea applies, and x star is a random variable implied by the Gaussian process posterior."
+				},
+				{
+					"type": "p",
+					"text": "Entropy search picks the point that causes the largest decrease in differential entropy. Predictive entropy search reformulates the same goal using mutual information. The paper says that exact ES and PES would give equivalent acquisition functions, but exact computation is usually not possible, so the approximations differ in practice."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Smaller differential entropy means less uncertainty. The paper's idea is to pick the point that teaches us the most about where the optimum is."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: how the next point is chosen",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Model the function, score each candidate by its expected improvement, and evaluate the best one.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's central step is the expected improvement at each point. It rewards a high predicted mean and a large uncertainty, and it is zero when a point cannot beat the best so far."
+				},
+				{
+					"type": "p",
+					"text": "The paper treats the choice of acquisition function as the main design decision, with expected improvement as the worked example. Keeping the model, the acquisition function and the loop separate makes it easier to change one without rewriting the others."
+				},
+				{
+					"type": "p",
+					"text": "Check your understanding with our example: a mean of 1.0 and a spread of 0.5, against a best of 1.2, gives an expected improvement of about 0.115."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The lower confidence bound and probability of improvement are not covered in this paper. The exercises in this folder cover them, and they are later work beyond the paper."
+				}
+			]
 		}
 	]
 }

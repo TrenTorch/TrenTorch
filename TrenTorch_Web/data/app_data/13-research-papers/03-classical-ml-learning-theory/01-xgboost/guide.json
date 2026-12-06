@@ -1,264 +1,1170 @@
 {
-	"readMinutes": 20,
+	"readMinutes": 33,
 	"level": "Intermediate",
-	"summary": "A fast, regularized implementation of gradient boosted trees that uses second-order gradient information and scales to huge datasets.",
-	"problem": "Boosted trees were accurate but slow, prone to overfit and hard to scale.",
-	"idea": "Fit each tree to a second-order approximation of a regularized loss.",
-	"result": "Won many competitions and scaled to billions of rows.",
+	"summary": "XGBoost is a fast, regularized gradient tree boosting system that uses second-order gradient statistics, handles sparse data and out-of-core data, and became a standard tool for tabular machine learning.",
+	"problem": "Gradient tree boosting was accurate but slow on big data, easy to overfit, and hard to run on sparse or data that does not fit in memory.",
+	"idea": "Fit each new tree to a second-order approximation of a regularized loss, so each leaf value and each split has a closed-form score that uses only summed gradients and hessians.",
+	"result": "The paper reports that XGBoost runs more than ten times faster than popular single-machine tools and scales to all 1.7 billion rows of the Criteo click log on one machine with out-of-core computation.",
 	"prerequisites": [
 		{
 			"id": "trees",
 			"title": "Decision trees",
-			"revision": "A tree splits the data by simple questions until each leaf holds a prediction. Deeper trees fit more detail but overfit more."
+			"revision": "A decision tree splits the data with simple questions until each end point holds a prediction. Each end point is called a leaf.",
+			"context": null,
+			"sectionId": "tree-model"
 		},
 		{
-			"id": "boosting",
-			"title": "Gradient boosting",
-			"revision": "Models are added one at a time, each correcting the errors left by the sum of the earlier ones. The final prediction is the sum of all their outputs."
+			"id": "boost",
+			"title": "Boosting in the broad sense",
+			"revision": "Boosting builds a model in stages, and each stage fits what the earlier stages got wrong. The final prediction is the sum of all the stages.",
+			"context": null,
+			"sectionId": "tree-model"
 		},
 		{
 			"id": "taylor",
-			"title": "Taylor expansion",
-			"revision": "A smooth function near a point looks like a line plus a bend. Keeping the first two terms gives a simple quadratic stand-in."
+			"title": "Taylor approximation",
+			"revision": "A Taylor approximation replaces a function near a point by a polynomial built from its slope and curvature. A quadratic version is accurate for small steps.",
+			"context": null,
+			"sectionId": "tree-model"
 		},
 		{
-			"id": "regularization",
-			"title": "Regularization",
-			"revision": "Add a penalty on model size or weights to the training loss. This pushes toward simpler models that generalise better."
+			"id": "l2",
+			"title": "L2 penalty",
+			"revision": "An L2 penalty adds the sum of squared weights to the loss. It pulls the weights toward zero and makes the fit less wild.",
+			"context": null,
+			"sectionId": "tree-model"
+		},
+		{
+			"id": "quant",
+			"title": "Quantiles and percentiles",
+			"revision": "A quantile is the value below which a given share of the data falls. Percentiles are quantiles written out in hundredths.",
+			"context": null,
+			"sectionId": "approx-split"
 		}
 	],
 	"glossary": {
-		"boost": {
-			"term": "Gradient boosting",
-			"abbr": null,
-			"definition": "Build a strong model by adding many weak ones in sequence, each fitted to reduce the remaining loss.",
-			"why": null
+		"gbt": {
+			"term": "Gradient tree boosting",
+			"abbr": "Gradient Boosted Trees",
+			"definition": "Building a model as many small decision trees, where each new tree is fitted to correct the errors of the trees before it.",
+			"why": "This is the family of models XGBoost trains."
 		},
-		"tree": {
+		"cart": {
 			"term": "Regression tree",
 			"abbr": null,
-			"definition": "A decision tree whose leaves each hold a number, so it outputs a prediction by routing an example to one leaf.",
-			"why": null
+			"definition": "A decision tree that predicts a number. Each leaf holds one constant value.",
+			"why": "Each boosted tree in XGBoost is a tree of this kind."
 		},
 		"leaf": {
-			"term": "Leaf weight",
+			"term": "Leaf",
 			"abbr": null,
-			"definition": "The score a tree assigns to every example that lands in one leaf.",
-			"why": "The quantity the closed-form solution computes."
+			"definition": "The end point of a tree branch. A leaf holds the prediction for every example that reaches it.",
+			"why": "The leaf weight is the value the tree gives those examples."
 		},
-		"grad": {
-			"term": "Gradient statistics",
+		"gradient": {
+			"term": "Gradient",
 			"abbr": null,
-			"definition": "For each example, the first and second derivative of the loss with respect to its current prediction.",
-			"why": "Summed per leaf to score splits."
+			"definition": "The slope of the loss with respect to the current prediction. It says which way and how hard to move the prediction.",
+			"why": "The first-order statistic g_i used by XGBoost."
 		},
-		"reg": {
-			"term": "Regularization",
+		"hessian": {
+			"term": "Hessian",
 			"abbr": null,
-			"definition": "A penalty that discourages complicated models so they overfit less.",
-			"why": null
+			"definition": "The curvature of the loss with respect to the current prediction. It says how sure the loss is about the move.",
+			"why": "The second-order statistic h_i used by XGBoost."
 		},
-		"overfit": {
-			"term": "Overfitting",
+		"regobj": {
+			"term": "Regularized objective",
 			"abbr": null,
-			"definition": "Fitting the training data so closely, noise included, that new data is predicted badly.",
-			"why": null
-		},
-		"split": {
-			"term": "Split",
-			"abbr": null,
-			"definition": "A rule that sends examples left or right of a node, such as feature below a threshold.",
-			"why": null
-		},
-		"sparse": {
-			"term": "Sparsity-aware split finding",
-			"abbr": null,
-			"definition": "A way to handle missing or zero entries by learning a default direction for them at every node.",
-			"why": null
-		},
-		"hess": {
-			"term": "Second-order gradient",
-			"abbr": null,
-			"definition": "The curvature of the loss: how quickly the slope changes. It tells you how far to trust a step.",
-			"why": null
+			"definition": "The training loss plus a penalty on model complexity, so simpler trees are preferred.",
+			"why": "It is the goal XGBoost minimizes."
 		},
 		"shrink": {
 			"term": "Shrinkage",
 			"abbr": null,
-			"definition": "Scaling each new tree by a small factor so no single tree dominates.",
-			"why": null
+			"definition": "Multiplying each new tree's values by a small factor, so each tree changes the model only a little.",
+			"why": "It works like a learning rate."
+		},
+		"colsub": {
+			"term": "Column subsampling",
+			"abbr": null,
+			"definition": "Using a random subset of the features when building each tree.",
+			"why": "The paper says it helps prevent overfitting, an effect that many users have observed."
+		},
+		"exact_greedy": {
+			"term": "Exact greedy algorithm",
+			"abbr": null,
+			"definition": "Trying every possible split point on every feature, after sorting the values.",
+			"why": "It is exact, but needs all data in memory."
+		},
+		"quantile": {
+			"term": "Quantile",
+			"abbr": null,
+			"definition": "The value below which a given share of the data falls. The median is the 0.5 quantile.",
+			"why": "Candidate splits are chosen at quantiles of each feature."
+		},
+		"sketch": {
+			"term": "Quantile sketch",
+			"abbr": null,
+			"definition": "A small summary of a large list of numbers that can answer quantile questions approximately.",
+			"why": "XGBoost's sketch works on weighted data, which is new in this paper."
+		},
+		"sparsity": {
+			"term": "Sparse data",
+			"abbr": null,
+			"definition": "A table where most entries are zero or missing.",
+			"why": "Common after one-hot encoding or with missing values."
+		},
+		"default_dir": {
+			"term": "Default direction",
+			"abbr": null,
+			"definition": "The branch a missing value is sent to at a split. XGBoost learns it from the data.",
+			"why": "It handles missing values inside the split search itself."
+		},
+		"block": {
+			"term": "Block",
+			"abbr": null,
+			"definition": "A chunk of the data, stored in sorted column order, that the split search can scan quickly.",
+			"why": "XGBoost sorts each block once and reuses it."
+		},
+		"prefetch": {
+			"term": "Prefetching",
+			"abbr": null,
+			"definition": "Loading data into fast memory before the processor asks for it.",
+			"why": "Used to hide slow memory reads."
+		},
+		"oocore": {
+			"term": "Out-of-core computation",
+			"abbr": null,
+			"definition": "Training on data that is stored on disk and read in pieces, because it does not fit in memory.",
+			"why": "This is how XGBoost trains on 1.7 billion rows on one machine."
+		},
+		"auc": {
+			"term": "AUC",
+			"abbr": "Area Under the Curve",
+			"definition": "Area under the ROC curve. A score from 0 to 1 that says how well a model ranks positives above negatives. Higher is better.",
+			"why": "The paper's classification metric."
+		},
+		"ndcg": {
+			"term": "NDCG",
+			"abbr": "Normalized Discounted Cumulative Gain",
+			"definition": "A ranking score that rewards putting the most relevant items near the top of a list.",
+			"why": "The paper's learning-to-rank metric at position 10."
+		},
+		"pgbrt": {
+			"term": "pGBRT",
+			"abbr": null,
+			"definition": "A parallel gradient boosting system that the paper compares against on learning to rank.",
+			"why": "The strongest previous system on the Yahoo task."
+		},
+		"logloss": {
+			"term": "Logistic loss",
+			"abbr": null,
+			"definition": "A loss for yes or no labels that punishes confident wrong predictions. It is also called cross-entropy.",
+			"why": "The loss whose derivatives appear in Exercise 3."
+		},
+		"onehot": {
+			"term": "One-hot encoding",
+			"abbr": null,
+			"definition": "Turning a category into one yes-or-no column for each possible value.",
+			"why": "A common cause of sparse data."
+		},
+		"variance": {
+			"term": "Variance",
+			"abbr": null,
+			"definition": "How much a number changes from sample to sample.",
+			"why": "Why a noisy statistic can lead to bad splits."
+		},
+		"rowsub": {
+			"term": "Row subsampling",
+			"abbr": null,
+			"definition": "Training each tree on a random subset of the examples.",
+			"why": "XGBoost supports it as well as column sampling."
 		}
 	},
 	"symbols": {
-		"G": {
-			"name": "Gradient sum",
-			"tex": "G",
-			"meaning": "Sum of first derivatives of the loss over the examples in a leaf.",
+		"xi": {
+			"name": "x_i: features of example i",
+			"tex": "\\mathbf{x}_i",
+			"meaning": "The feature vector of training example i.",
+			"shape": "vector of length m",
+			"analogy": "A row of a spreadsheet with one cell per feature."
+		},
+		"yi": {
+			"name": "y_i: label of example i",
+			"tex": "y_i",
+			"meaning": "The true target of example i.",
 			"shape": "scalar",
-			"analogy": "The total push all examples in the leaf want."
+			"analogy": "The answer written next to the row."
 		},
-		"H": {
-			"name": "Curvature sum",
-			"tex": "H",
-			"meaning": "Sum of second derivatives of the loss over the examples in a leaf.",
+		"yhat": {
+			"name": "ŷ_i: prediction",
+			"tex": "\\hat{y}_i",
+			"meaning": "The model's prediction for example i.",
 			"shape": "scalar",
-			"analogy": "How firmly the loss resists a big step."
+			"analogy": "The guess the model writes on the row."
 		},
-		"lam": {
-			"name": "Weight penalty",
-			"tex": "\\lambda",
-			"meaning": "Strength of the penalty on squared leaf weights.",
-			"shape": "scalar, at least 0",
-			"analogy": "A brake on large scores."
+		"fk": {
+			"name": "f_k: tree k",
+			"tex": "f_k",
+			"meaning": "One regression tree in the ensemble.",
+			"shape": "function",
+			"analogy": "One expert in a panel of experts."
 		},
-		"gam": {
-			"name": "Leaf penalty",
-			"tex": "\\gamma",
-			"meaning": "Fixed cost paid for every extra leaf.",
-			"shape": "scalar, at least 0",
-			"analogy": "A fee for adding a leaf."
+		"K": {
+			"name": "K: number of trees",
+			"tex": "K",
+			"meaning": "How many trees are added to the model.",
+			"shape": "integer",
+			"analogy": "The number of experts on the panel."
+		},
+		"Tl": {
+			"name": "T: number of leaves",
+			"tex": "T",
+			"meaning": "How many leaves a tree has.",
+			"shape": "integer",
+			"analogy": "How many boxes the tree sorts examples into."
 		},
 		"w": {
-			"name": "Leaf weight",
-			"tex": "w^{*}",
-			"meaning": "Best score for a leaf given its gradient sums.",
-			"shape": "scalar",
-			"analogy": "The verdict the leaf announces."
+			"name": "w: leaf weights",
+			"tex": "w",
+			"meaning": "The score that each leaf gives to the examples in it.",
+			"shape": "vector of length T",
+			"analogy": "The number each box writes down."
 		},
-		"GL": {
-			"name": "Left gradient sum",
-			"tex": "G_L",
-			"meaning": "Gradient sum of examples sent left by a split.",
+		"gam": {
+			"name": "γ: leaf penalty",
+			"tex": "\\gamma",
+			"meaning": "The penalty for adding one more leaf.",
 			"shape": "scalar",
-			"analogy": "The left group's push."
+			"analogy": "A fee for each extra box."
 		},
-		"GR": {
-			"name": "Right gradient sum",
-			"tex": "G_R",
-			"meaning": "Gradient sum of examples sent right by a split.",
+		"lam": {
+			"name": "λ: L2 penalty",
+			"tex": "\\lambda",
+			"meaning": "The penalty on the size of the leaf weights.",
 			"shape": "scalar",
-			"analogy": "The right group's push."
+			"analogy": "A brake that stops any one box from shouting too loudly."
 		},
-		"HL": {
-			"name": "Left curvature sum",
-			"tex": "H_L",
-			"meaning": "Curvature sum of the left group.",
-			"shape": "scalar",
-			"analogy": "The left group's resistance."
-		},
-		"HR": {
-			"name": "Right curvature sum",
-			"tex": "H_R",
-			"meaning": "Curvature sum of the right group.",
-			"shape": "scalar",
-			"analogy": "The right group's resistance."
+		"loss": {
+			"name": "l: loss function",
+			"tex": "l",
+			"meaning": "A differentiable loss that measures the gap between prediction and target.",
+			"shape": "function",
+			"analogy": "A score for how wrong a guess is."
 		},
 		"L": {
-			"name": "Objective",
+			"name": "L: objective",
 			"tex": "\\mathcal{L}",
-			"meaning": "Training loss plus the penalty on the trees.",
+			"meaning": "The training objective to minimise.",
 			"shape": "scalar",
-			"analogy": "The total bill to minimise."
+			"analogy": "The total mark that the model tries to lower."
 		},
-		"T": {
-			"name": "Leaf count",
-			"tex": "T",
-			"meaning": "Number of leaves in a tree.",
-			"shape": "integer",
-			"analogy": "Size of the tree."
+		"Om": {
+			"name": "Ω: complexity penalty",
+			"tex": "\\Omega",
+			"meaning": "The complexity penalty for one tree.",
+			"shape": "function",
+			"analogy": "A tax on complicated trees."
 		},
-		"W2": {
-			"name": "Weight vector",
-			"tex": "\\mathbf{w}",
-			"meaning": "All leaf weights of one tree.",
-			"shape": "vector, length T",
-			"analogy": "The scorecard of the tree."
+		"g": {
+			"name": "g_i: gradient",
+			"tex": "g_i",
+			"meaning": "The first derivative of the loss for example i.",
+			"shape": "scalar",
+			"analogy": "How far and which way the prediction should move."
+		},
+		"h": {
+			"name": "h_i: hessian",
+			"tex": "h_i",
+			"meaning": "The second derivative of the loss for example i.",
+			"shape": "scalar",
+			"analogy": "How sure the loss is about that move."
+		},
+		"Ij": {
+			"name": "I_j: examples in leaf j",
+			"tex": "I_j",
+			"meaning": "The set of examples that fall in leaf j.",
+			"shape": "set",
+			"analogy": "The group of people sitting in one box."
+		},
+		"G": {
+			"name": "G: sum of gradients",
+			"tex": "G",
+			"meaning": "The sum of g_i over a set of examples.",
+			"shape": "scalar",
+			"analogy": "The total push for a group."
+		},
+		"H": {
+			"name": "H: sum of hessians",
+			"tex": "H",
+			"meaning": "The sum of h_i over a set of examples.",
+			"shape": "scalar",
+			"analogy": "The total certainty for a group."
+		},
+		"GL": {
+			"name": "G_L: left sum",
+			"tex": "G_L",
+			"meaning": "The gradient sum on the left side of a split.",
+			"shape": "scalar",
+			"analogy": "The push for the left group."
+		},
+		"HL": {
+			"name": "H_L: left hessian sum",
+			"tex": "H_L",
+			"meaning": "The hessian sum on the left side of a split.",
+			"shape": "scalar",
+			"analogy": "The certainty for the left group."
+		},
+		"GR": {
+			"name": "G_R: right sum",
+			"tex": "G_R",
+			"meaning": "The gradient sum on the right side of a split.",
+			"shape": "scalar",
+			"analogy": "The push for the right group."
+		},
+		"HR": {
+			"name": "H_R: right hessian sum",
+			"tex": "H_R",
+			"meaning": "The hessian sum on the right side of a split.",
+			"shape": "scalar",
+			"analogy": "The certainty for the right group."
+		},
+		"rk": {
+			"name": "r_k: rank function",
+			"tex": "r_k",
+			"meaning": "The weighted share of values of feature k that lie below z.",
+			"shape": "function",
+			"analogy": "A running percentage bar."
+		},
+		"Dk": {
+			"name": "D_k: weighted feature data",
+			"tex": "\\mathcal{D}_k",
+			"meaning": "The pairs (value, hessian) for feature k.",
+			"shape": "multiset",
+			"analogy": "A list of values, each with a weight."
+		},
+		"Lsplit": {
+			"name": "L_split: split gain",
+			"tex": "\\mathcal{L}_{split}",
+			"meaning": "The loss reduction from one split, before the leaf penalty is paid.",
+			"shape": "scalar",
+			"analogy": "The saving a split brings."
+		},
+		"z": {
+			"name": "z: a threshold",
+			"tex": "z",
+			"meaning": "A candidate split value.",
+			"shape": "scalar",
+			"analogy": "A cut point on a ruler."
 		}
 	},
 	"equations": {
-		"obj": {
+		"pred": {
 			"number": 1,
-			"caption": "Regularized objective",
-			"tex": "\\htmlClass{s-L}{\\mathcal{L}}=\\sum_i l(y_i,\\hat y_i)+\\sum_k\\Big(\\htmlClass{s-gam}{\\gamma}\\,\\htmlClass{s-T}{T}+\\tfrac12\\htmlClass{s-lam}{\\lambda}\\,\\lVert\\htmlClass{s-W2}{\\mathbf{w}}\\rVert^2\\Big)",
-			"plain": "Fit the data well, but pay for having many leaves and large leaf scores.",
-			"symbols": ["L", "gam", "T", "lam", "W2"],
-			"inPaper": "Ordinary boosting only minimises the loss. XGBoost adds a price per leaf and a price on big leaf scores, which keeps each tree small and its outputs modest, so the ensemble overfits less."
+			"caption": "Ensemble prediction",
+			"tex": "\\htmlClass{s-yhat}{\\hat{y}_i} = \\sum_{k=1}^{\\htmlClass{s-K}{K}} \\htmlClass{s-fk}{f_k}(\\htmlClass{s-xi}{\\mathbf{x}_i}), \\qquad \\htmlClass{s-fk}{f_k} \\in \\mathcal{F}",
+			"plain": "The prediction is the sum of the outputs of all the trees.",
+			"symbols": ["yhat", "K", "fk", "xi"],
+			"inPaper": "Equation 1 is the model itself. Each tree adds a small correction to the running sum."
 		},
-		"wstar": {
+		"obj": {
 			"number": 2,
+			"caption": "Regularized objective",
+			"tex": "\\htmlClass{s-L}{\\mathcal{L}}(\\phi) = \\sum_{i} \\htmlClass{s-loss}{l}(\\htmlClass{s-yhat}{\\hat{y}_i}, \\htmlClass{s-yi}{y_i}) + \\sum_{k} \\htmlClass{s-Om}{\\Omega}(\\htmlClass{s-fk}{f_k}), \\qquad \\htmlClass{s-Om}{\\Omega}(f) = \\htmlClass{s-gam}{\\gamma} \\htmlClass{s-Tl}{T} + \\tfrac{1}{2} \\htmlClass{s-lam}{\\lambda} \\lVert \\htmlClass{s-w}{w} \\rVert^2",
+			"plain": "Training balances a fit term against a penalty for the number of leaves and the size of the leaf weights.",
+			"symbols": ["L", "loss", "yhat", "yi", "Om", "fk", "gam", "Tl", "lam", "w"],
+			"inPaper": "The objective that the whole paper derives from. The paper says the penalty makes the learned weights smoother and helps against overfitting."
+		},
+		"approx": {
+			"number": 3,
+			"caption": "Second-order approximation at step t",
+			"tex": "\\tilde{\\htmlClass{s-L}{\\mathcal{L}}}^{(t)} = \\sum_{i=1}^{n} \\left[\\htmlClass{s-g}{g_i} f_t(\\htmlClass{s-xi}{\\mathbf{x}_i}) + \\tfrac{1}{2} \\htmlClass{s-h}{h_i} f_t^2(\\htmlClass{s-xi}{\\mathbf{x}_i})\\right] + \\htmlClass{s-Om}{\\Omega}(f_t)",
+			"plain": "The new tree is scored by a quadratic guess that uses only the slope and the curvature of the loss at each example.",
+			"symbols": ["L", "g", "xi", "h", "Om"],
+			"inPaper": "The paper's simplified step-t objective, after removing constant terms. It is what makes the leaf formula closed form."
+		},
+		"leafobj": {
+			"number": 4,
+			"caption": "Objective regrouped by leaf",
+			"tex": "\\sum_{j=1}^{\\htmlClass{s-Tl}{T}} \\left[\\Big(\\sum_{i \\in \\htmlClass{s-Ij}{I_j}} \\htmlClass{s-g}{g_i}\\Big) \\htmlClass{s-w}{w_j} + \\tfrac{1}{2}\\Big(\\sum_{i \\in \\htmlClass{s-Ij}{I_j}} \\htmlClass{s-h}{h_i} + \\htmlClass{s-lam}{\\lambda}\\Big) \\htmlClass{s-w}{w_j}^2\\right] + \\htmlClass{s-gam}{\\gamma} \\htmlClass{s-Tl}{T}",
+			"plain": "Group the examples by leaf, so each leaf contributes a simple quadratic in its own weight.",
+			"symbols": ["Tl", "Ij", "g", "w", "h", "lam", "gam"],
+			"inPaper": "Shows that for a fixed tree shape each leaf can be optimised on its own."
+		},
+		"leafw": {
+			"number": 5,
 			"caption": "Optimal leaf weight",
-			"tex": "\\htmlClass{s-w}{w^{*}}=-\\frac{\\htmlClass{s-G}{G}}{\\htmlClass{s-H}{H}+\\htmlClass{s-lam}{\\lambda}}",
-			"plain": "After a quadratic approximation, the best leaf score is minus the gradient sum divided by curvature plus the penalty.",
-			"symbols": ["w", "G", "H", "lam"],
-			"inPaper": "Using both gradient and curvature, the best score of a leaf has a closed form, so no line search is needed. The penalty in the denominator shrinks scores of leaves backed by little curvature."
+			"tex": "\\htmlClass{s-w}{w^*_j} = -\\frac{\\sum_{i \\in \\htmlClass{s-Ij}{I_j}} \\htmlClass{s-g}{g_i}}{\\sum_{i \\in \\htmlClass{s-Ij}{I_j}} \\htmlClass{s-h}{h_i} + \\htmlClass{s-lam}{\\lambda}}",
+			"plain": "The best value for a leaf is the negative gradient sum divided by the hessian sum plus the penalty.",
+			"symbols": ["w", "Ij", "g", "h", "lam"],
+			"inPaper": "The closed-form answer that Exercise 1 asks you to code. The paper gives this as its leaf-weight equation for a fixed tree structure."
+		},
+		"score": {
+			"number": 6,
+			"caption": "Structure score of a tree",
+			"tex": "\\tilde{\\htmlClass{s-L}{\\mathcal{L}}}(q) = -\\frac{1}{2} \\sum_{j=1}^{\\htmlClass{s-Tl}{T}} \\frac{\\htmlClass{s-G}{G_j}^2}{\\htmlClass{s-H}{H_j} + \\htmlClass{s-lam}{\\lambda}} + \\htmlClass{s-gam}{\\gamma} \\htmlClass{s-Tl}{T}",
+			"plain": "Each tree shape gets one number that says how good it is, with a penalty for each leaf.",
+			"symbols": ["L", "Tl", "G", "H", "lam", "gam"],
+			"inPaper": "The paper calls this a scoring function that plays the role of an impurity measure, but for a wider range of losses."
 		},
 		"gain": {
-			"number": 3,
-			"caption": "Split gain",
-			"tex": "\\text{Gain}=\\tfrac12\\Big[\\frac{\\htmlClass{s-GL}{G_L}^2}{\\htmlClass{s-HL}{H_L}+\\htmlClass{s-lam}{\\lambda}}+\\frac{\\htmlClass{s-GR}{G_R}^2}{\\htmlClass{s-HR}{H_R}+\\htmlClass{s-lam}{\\lambda}}-\\frac{(\\htmlClass{s-GL}{G_L}+\\htmlClass{s-GR}{G_R})^2}{\\htmlClass{s-HL}{H_L}+\\htmlClass{s-HR}{H_R}+\\htmlClass{s-lam}{\\lambda}}\\Big]-\\htmlClass{s-gam}{\\gamma}",
-			"plain": "A split is worth the score of the two children minus the score of the parent, minus the cost of one more leaf.",
-			"symbols": ["GL", "GR", "HL", "HR", "lam", "gam"],
-			"inPaper": "This formula ranks every candidate split from the gradient sums alone. A split with negative gain is not made, which acts as built-in pruning."
+			"number": 7,
+			"caption": "Loss reduction from a split",
+			"tex": "\\htmlClass{s-Lsplit}{\\mathcal{L}_{split}} = \\frac{1}{2}\\left[\\frac{\\htmlClass{s-GL}{G_L}^2}{\\htmlClass{s-HL}{H_L} + \\htmlClass{s-lam}{\\lambda}} + \\frac{\\htmlClass{s-GR}{G_R}^2}{\\htmlClass{s-HR}{H_R} + \\htmlClass{s-lam}{\\lambda}} - \\frac{(\\htmlClass{s-GL}{G_L} + \\htmlClass{s-GR}{G_R})^2}{\\htmlClass{s-HL}{H_L} + \\htmlClass{s-HR}{H_R} + \\htmlClass{s-lam}{\\lambda}}\\right] - \\htmlClass{s-gam}{\\gamma}",
+			"plain": "A split is kept only if the two child scores beat the parent score by more than the leaf penalty.",
+			"symbols": ["Lsplit", "GL", "HL", "lam", "GR", "HR", "gam"],
+			"inPaper": "The formula the split finder maximises. Exercise 2 implements it."
+		},
+		"rank": {
+			"number": 8,
+			"caption": "Weighted rank function of a feature",
+			"tex": "\\htmlClass{s-rk}{r_k}(\\htmlClass{s-z}{z}) = \\frac{1}{\\sum_{(x,\\htmlClass{s-h}{h}) \\in \\htmlClass{s-Dk}{\\mathcal{D}_k}} \\htmlClass{s-h}{h}} \\sum_{(x,\\htmlClass{s-h}{h}) \\in \\htmlClass{s-Dk}{\\mathcal{D}_k},\\, x < \\htmlClass{s-z}{z}} \\htmlClass{s-h}{h}",
+			"plain": "The rank of a value is the share of total hessian weight that lies below it.",
+			"symbols": ["rk", "z", "h", "Dk"],
+			"inPaper": "Defines the weighted quantiles used to choose candidate splits. The paper introduces this weighting from the loss's second-order form."
 		}
 	},
 	"sections": [
 		{
-			"id": "problem",
-			"title": "Why another boosting library",
-			"paragraphs": [
-				"{{boost|Gradient boosting}} of trees was already the strongest method for tables of features, but implementations were slow and easy to {{overfit}}.",
-				"The paper presents a whole system: a better learning objective and the engineering needed to run on very large data."
-			],
-			"equation": null,
-			"callout": null
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "XGBoost is a scalable system for tree boosting. It adds tricks for sparse data, weighted percentiles, and data that does not fit in memory.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract describes tree boosting as a highly effective and widely used method. The authors present XGBoost as an end-to-end system that data scientists use to reach state-of-the-art results in many machine learning challenges."
+				},
+				{
+					"type": "p",
+					"text": "The paper claims three things. It proposes a sparsity-aware algorithm for {{sparsity|sparse data}}, and a weighted {{quantile|quantile}} sketch for approximate tree learning. It also shares lessons on cache access, data compression and sharding."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"A sparsity-aware split finder that handles missing and zero values in one way.",
+						"A weighted {{sketch|quantile sketch}} with a proof of accuracy, used to choose candidate splits on big data.",
+						"A system design that scales beyond billions of examples with far fewer resources than earlier systems."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A mental model (ours, not the paper's): the paper is less about one clever formula and more about making one formula fast on real hardware. Keep that in mind while reading the system sections."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: why XGBoost became a default",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Gradient tree boosting was winning competitions, and XGBoost made it fast enough and general enough to be the default choice.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The introduction says that {{gbt|gradient tree boosting}} is one technique that shines in many applications. Its variants have been used for ranking, ad click prediction, and many challenge solutions. The paper also notes that the same method is the de facto choice for ensembles."
+				},
+				{
+					"type": "p",
+					"text": "The authors count the Kaggle solutions published in 2015. Among 29 winning solutions from the top three teams of each competition, 17 used XGBoost. Eight used only XGBoost, while deep neural nets appeared in 11 of the solutions. The paper reports that every winning team in the top ten of KDD Cup 2015 used XGBoost."
+				},
+				{
+					"type": "p",
+					"text": "The paper credits scalability as the main reason for this adoption. It says the system runs more than ten times faster than popular solutions on one machine, and scales to billions of examples in distributed or memory-limited settings."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"A tree learning algorithm for {{sparsity|sparse data}}.",
+						"A weighted {{sketch|quantile sketch}} that handles instance weights in approximate tree learning.",
+						"Parallel and distributed computing that makes learning faster.",
+						"{{oocore|Out-of-core computation}}, so a desktop can process hundreds of millions of examples."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The contributions list has four items: a scalable end-to-end system, a theoretically justified weighted {{quantile|quantile}} sketch, a sparsity-aware parallel algorithm, and a cache-aware {{block|block}} structure for out-of-core learning. The paper also adds a {{regobj|regularized objective}} and says it is included for completeness."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's claim of more than ten times speed is backed by one comparison, against scikit-learn on the 1-million-row Higgs subset (see the evaluation section). Read it as a result on that setup, not a general law."
+				}
+			]
+		},
+		{
+			"id": "tree-model",
+			"title": "Tree boosting in a nutshell",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "XGBoost builds an ensemble of regression trees, one at a time, by minimizing a regularized loss with a second-order Taylor approximation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section reviews {{gbt|gradient tree boosting}} and introduces the paper's {{regobj|regularized objective}}. The paper says the second-order method comes from earlier work on additive functional optimisation, and that its own changes to the objective are small."
+				}
+			]
 		},
 		{
 			"id": "objective",
-			"title": "A regularized objective",
-			"paragraphs": [
-				"Each new {{tree}} is chosen to lower a loss plus a {{reg|regularization}} term that punishes many leaves and large {{leaf|leaf weights}}.",
-				"Writing the loss to second order lets the method use {{grad|gradient statistics}} and the {{hess|curvature}} of the loss for every example."
-			],
-			"equation": "obj",
-			"callout": null
+			"title": "The regularized learning objective",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "A tree ensemble adds up the outputs of many trees, and training penalizes the number of leaves and the size of the leaf weights.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The data has n examples, each with m features and a real target. The model predicts by summing K trees. Each tree maps an example to one of its leaves and returns that {{leaf|leaf}}'s weight."
+				},
+				{
+					"type": "eq",
+					"id": "pred"
+				},
+				{
+					"type": "p",
+					"text": "The space of trees is written as functions that send an example to a {{leaf|leaf}} index and then to a leaf weight. The paper calls these trees CART, the standard {{cart|regression tree}}. Unlike a classification tree, every leaf holds a continuous score."
+				},
+				{
+					"type": "p",
+					"text": "Training minimizes a loss over the data plus a penalty for each tree. The loss is any differentiable convex function of the prediction and target. The penalty uses the number of leaves T and the squared size of the leaf weights."
+				},
+				{
+					"type": "eq",
+					"id": "obj"
+				},
+				{
+					"type": "p",
+					"text": "The paper says the penalty smooths the learned weights and prevents overfitting. It is similar to the regularized greedy forest method, but simpler and easier to parallelize. If the penalty parameters are set to zero, the objective falls back to traditional {{gradient|gradient}} tree boosting."
+				},
+				{
+					"type": "example",
+					"title": "Reading the penalty",
+					"steps": [
+						"Take one tree with 3 leaves, gamma = 0.1 and lambda = 1.",
+						"The leaf penalty is gamma times T, so 0.1 times 3 = 0.3.",
+						"If the leaf weights are (0.2, -0.1, 0.4), the squared norm is 0.04 + 0.01 + 0.16 = 0.21.",
+						"The weight penalty is one half times lambda times that norm, so 0.5 times 0.21 = 0.105.",
+						"Total penalty for this tree: 0.3 + 0.105 = 0.405."
+					]
+				}
+			]
 		},
 		{
-			"id": "math",
-			"title": "Closed-form leaves and split scores",
-			"paragraphs": [
-				"With the quadratic approximation, the best score for a leaf follows directly from two sums over its examples.",
-				"The same sums score any candidate {{split}}, so the tree grows greedily by picking the highest gain."
-			],
-			"equation": "wstar",
-			"callout": null
+			"id": "gradient-boosting",
+			"title": "Gradient tree boosting with second-order terms",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Each new tree is chosen to minimize a quadratic guess of the loss, built from the gradient and hessian of each example.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The tree ensemble cannot be optimized with ordinary methods in Euclidean space, because its parameters are whole functions. So the model is trained additively. At step t the new tree f_t is added to the running prediction, and the step is chosen to lower the objective the most."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses a second-order Taylor approximation of the loss. It defines the first-order {{gradient|gradient}} g_i and second-order {{hessian|hessian}} h_i of the loss with respect to the previous prediction, then drops the constant terms."
+				},
+				{
+					"type": "eq",
+					"id": "approx"
+				},
+				{
+					"type": "p",
+					"text": "Next the paper groups examples by leaf. For leaf j, call I_j the set of examples that land in that leaf. Summing the terms leaf by leaf gives a sum of simple quadratics, one for each leaf weight."
+				},
+				{
+					"type": "eq",
+					"id": "leafobj"
+				},
+				{
+					"type": "p",
+					"text": "For a fixed tree shape the best weight of each leaf has a closed form. The answer is the negative sum of gradients in the leaf, divided by the sum of hessians plus lambda. This is the same as a Newton step with a penalty term."
+				},
+				{
+					"type": "eq",
+					"id": "leafw"
+				},
+				{
+					"type": "p",
+					"text": "Plugging the best weights back in gives a score for the tree shape. The score uses only the summed gradient and summed {{hessian|hessian}} of each leaf, so it measures the quality of a structure without computing the weights."
+				},
+				{
+					"type": "eq",
+					"id": "score"
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that this score plays the role of an impurity measure in decision trees, but applies to a much wider class of losses. It is impossible to enumerate all tree shapes, so the paper grows the tree greedily. It starts from one leaf and adds branches one at a time."
+				},
+				{
+					"type": "p",
+					"text": "When a leaf is split into a left child with instance set I_L and a right child with set I_R, the loss reduction is given by the gain formula. Each child contributes its own score and the parent contributes the subtraction term. The leaf penalty gamma is then subtracted."
+				},
+				{
+					"type": "eq",
+					"id": "gain"
+				},
+				{
+					"type": "example",
+					"title": "Leaf weight by hand (Exercise 1 checks this)",
+					"steps": [
+						"Gradients of three examples in one leaf: 0.6, -0.2 and -0.9.",
+						"Hessians: 0.25 each, so the hessian sum is 0.75.",
+						"Gradient sum: 0.6 + (-0.2) + (-0.9) = -0.5.",
+						"Leaf weight with lambda = 1: -(-0.5) / (0.75 + 1) = 0.5 / 1.75 = 0.2857.",
+						"The leaf predicts about 0.2857, a small move up toward the targets."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Split gain by hand (Exercise 2 checks this)",
+					"steps": [
+						"Left child: G_L = -0.50 and H_L = 0.75. Its score is G_L squared over H_L plus lambda: 0.1429.",
+						"Right child: G_R = 1.20 and H_R = 1.00. Its score is 0.7200.",
+						"Parent: G = 0.70 and H = 1.75. Its score is 0.1782.",
+						"Half of (0.1429 + 0.7200 - 0.1782) is 0.3423.",
+						"Subtract gamma = 0.1: the gain is 0.2423. The split is worth making."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The gain can be negative. That means the split does not pay for the extra leaf penalty, and the algorithm should not make it."
+				}
+			]
 		},
 		{
-			"id": "gainsec",
-			"title": "Scoring splits",
-			"paragraphs": [
-				"Gain compares children against the parent and subtracts the per-leaf fee. When it is negative the split is skipped."
-			],
-			"equation": "gain",
-			"callout": null
+			"id": "shrinkage",
+			"title": "Shrinkage and column subsampling",
+			"ref": "§2.3",
+			"depth": 2,
+			"simple": "Two extra tricks, shrinkage and column subsampling, reduce overfitting and make each tree change the model only a little.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses two more techniques against overfitting. The first is {{shrink|shrinkage}}, introduced by Friedman. After each boosting step the new leaf weights are multiplied by a factor eta. The paper says this works like a learning rate in stochastic optimization. It shrinks each tree's influence and leaves room for later trees to improve the model."
+				},
+				{
+					"type": "p",
+					"text": "The second is {{colsub|column subsampling}}, borrowed from random forests. Each tree sees only a random subset of the features. The paper says this is implemented in a commercial package but not in the open-source tools of the time. The authors report that user feedback found {{colsub|column subsampling}} prevents overfitting even more than traditional {{rowsub|row subsampling}}, which XGBoost also supports."
+				},
+				{
+					"type": "p",
+					"text": "Column subsampling also speeds up the parallel algorithm, because fewer columns have to be scanned. The paper does not give a formula for {{shrink|shrinkage}}, so the update rule is described only in words here."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's evidence for column subsampling is partly user feedback and partly the Higgs test, where the gain was slightly negative. The paper says so itself, so do not assume subsampling always helps."
+				}
+			]
+		},
+		{
+			"id": "split-finding",
+			"title": "Split finding algorithms",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "To grow a tree, XGBoost has to find the best split. It can search every possible split exactly, or search a small set of candidates when the data is too big.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Finding the best split means checking every feature and every candidate threshold, then choosing the one with the largest gain. This section describes two search strategies and the sketch that makes the approximate one work."
+				}
+			]
+		},
+		{
+			"id": "exact-greedy",
+			"title": "Basic exact greedy algorithm",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The exact method sorts each feature and scans all split points, which is accurate but needs all data in memory.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{exact_greedy|exact greedy algorithm}} enumerates all possible splits on all features. For each feature it sorts the examples by that feature's value. Then it walks through the sorted list, adding each example's gradient and hessian to a running left-side sum, and scores the split at every step."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that most single-machine implementations of tree boosting at the time supported this exact method, including scikit-learn, R's gbm, and the single-machine version of XGBoost. Its cost is high for continuous features, because each feature must be sorted and scanned."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A mental model (ours): sort the people by height, then move a cut point down the line, keeping a running total of the two groups. The paper does the same thing for gradients and hessians."
+				}
+			]
+		},
+		{
+			"id": "approx-split",
+			"title": "Approximate algorithm",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "The approximate method proposes a few candidate split points from feature percentiles, then scores only those candidates.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The approximate framework first proposes candidate splits from the percentiles of each feature. It then maps each value into a bucket between two candidates, adds up the gradient and hessian in each bucket, and picks the best candidate using the bucket totals."
+				},
+				{
+					"type": "p",
+					"text": "The paper describes two variants. The global variant proposes all candidates once, before building the tree, and reuses them at every level. The local variant proposes new candidates after each split. The global method needs fewer proposal steps but usually more candidate points, because they are not refined."
+				},
+				{
+					"type": "p",
+					"text": "On the Higgs data, the paper finds that local proposals need fewer buckets. The global proposal can match the local one given enough candidates. The quantile strategy can match the exact method at a reasonable approximation level."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure: approximate split accuracy on Higgs 10M",
+					"text": "The figure compares test AUC against training rounds for different sketch accuracy levels, where eps roughly sets the number of buckets to 1 over eps. The caption says local proposals need fewer buckets. The figure itself is not described beyond the caption."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper does not state the exact number of rounds or the seeds used for this curve. Treat the bucket counts as a rough guide, not a tuned recommendation."
+				}
+			]
+		},
+		{
+			"id": "quantile-sketch",
+			"title": "Weighted quantile sketch",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "The sketch chooses candidate splits at weighted percentiles, where each example's weight is its hessian, and comes with a proof of accuracy.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Candidate splits should be spread evenly over the data, so percentiles are used. The paper defines the weighted rank of a value z. It is the share of the total hessian that lies below z. Each example's weight is its hessian, which is what the second-order view gives."
+				},
+				{
+					"type": "eq",
+					"id": "rank"
+				},
+				{
+					"type": "p",
+					"text": "The goal is to find candidate points s_k1 up to s_kl so that the rank changes by less than eps between neighbouring candidates. The first and last candidates are the minimum and maximum of the feature. Roughly 1 over eps candidates result."
+				},
+				{
+					"type": "p",
+					"text": "A weighted rank is needed because the approximate algorithm, in this view, is a weighted squared loss with labels g_i over h_i and weights h_i. Standard quantile sketches handle equal weights only. The paper says earlier methods either sorted a random subset, which can fail, or used heuristics without guarantees."
+				},
+				{
+					"type": "p",
+					"text": "The paper's answer is a distributed weighted {{sketch|quantile sketch}} with merge and prune operations. Merging two summaries with errors eps_1 and eps_2 gives a summary with error at most the larger of the two. Pruning a summary to b plus 1 elements raises the error by 1 over b. The paper gives the proofs in its appendix."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of the sketch as a list of bars, each showing how much hessian weight lies between two cut points. Merging bars from two machines keeps the error bounded, and pruning keeps the list short."
+				}
+			]
+		},
+		{
+			"id": "sparsity",
+			"title": "Sparsity-aware split finding",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "Each split gets a default direction, learned from the data, so missing and zero entries are handled inside the split search.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Real data is often sparse, for three reasons. Values can be missing, statistics can be zero, and feature engineering such as {{onehot|one-hot encoding}} creates many zeros. The paper wants one algorithm for all these patterns."
+				},
+				{
+					"type": "p",
+					"text": "The paper adds a {{default_dir|default direction}} to each tree node. When a value needed for the split is missing, the example goes in the {{default_dir|default direction}}. The algorithm learns the best default direction for each branch from the data."
+				},
+				{
+					"type": "p",
+					"text": "The split search visits only the non-missing entries. It tries two passes per feature: one where missing values are sent right, and one where they are sent left. It keeps the split and default direction with the largest gain. The computation becomes linear in the number of non-missing entries."
+				},
+				{
+					"type": "p",
+					"text": "On Allstate-10K, which is sparse mainly because of {{onehot|one-hot encoding}}, the paper reports that the sparsity-aware version runs more than 50 times faster than a naive version that ignores sparsity. This is one dataset, so the speed-up should not be generalised without care."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The 50 times result comes from one subset of one dataset. The paper does not give {{variance|variance}} across runs."
+				}
+			]
 		},
 		{
 			"id": "system",
-			"title": "Making it scale",
-			"paragraphs": [
-				"The system sorts columns once and stores them in blocks, supports parallel and out-of-core computation, and uses approximate split proposals on quantiles.",
-				"It also learns a default direction for missing values through {{sparse}}, and uses {{shrink}} and column subsampling to cut overfitting further."
-			],
-			"equation": null,
-			"callout": null
+			"title": "System design",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "XGBoost stores data in sorted blocks, reads memory in cache-friendly order, and can stream blocks from disk.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The most time-consuming part of tree learning is putting the data in sorted order. XGBoost stores the data once, in in-memory blocks in compressed column format, with each column sorted by its feature value. The {{block|block}} is computed once before training and reused in every iteration."
+				}
+			]
 		},
 		{
-			"id": "results",
-			"title": "Results",
-			"paragraphs": [
-				"XGBoost won a large share of Kaggle competitions in its time and ran an order of magnitude faster than earlier tree boosters, handling datasets with billions of examples on a cluster."
-			],
-			"equation": null,
-			"callout": "Remember the order: add trees, score splits with G and H, then prune with gamma."
+			"id": "column-block",
+			"title": "Column blocks for parallel learning",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Sorted columns let the split search be a single linear scan, which can run in parallel across columns.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In the exact method the whole dataset is one block. The split search scans the pre-sorted entries once, and it finds the split statistics for all leaves of the current level in that single pass. Collecting statistics for each column can run in parallel."
+				},
+				{
+					"type": "p",
+					"text": "The approximate method uses several blocks, each holding a subset of rows. Blocks can be spread across machines or stored on disk. The sorted structure also makes the quantile step a linear scan, and the binary search for histograms becomes a linear merge."
+				},
+				{
+					"type": "p",
+					"text": "Column blocks also make column subsampling cheap, because selecting a subset of columns is easy. The paper gives the complexity of several methods. For the exact method the sparsity-aware cost falls from K times d times the non-missing entries times log n to K times d times the non-missing entries, plus a one-time sort cost. Here K is the number of trees and d the maximum depth."
+				}
+			]
+		},
+		{
+			"id": "cache",
+			"title": "Cache-aware access",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Reading gradients in feature order jumps around memory, so XGBoost prefetches them in small batches and sizes its blocks to fit the cache.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "After sorting, the algorithm reads gradient statistics by row index in feature order. That is not contiguous memory. A naive loop then waits on each read before it can accumulate, which stalls the processor when the statistics do not fit in the cache."
+				},
+				{
+					"type": "p",
+					"text": "For the exact method the paper uses cache-aware {{prefetch|prefetching}}. Each thread gets an internal buffer, copies the gradient statistics into it, and accumulates in small batches. The paper reports that this runs twice as fast as the naive version on large datasets."
+				},
+				{
+					"type": "p",
+					"text": "For the approximate method the paper picks a block size. The block size is the maximum number of examples in a block, because that reflects the cache cost of the statistics. Blocks that are too small under-use the threads. Blocks that are too large cause cache misses. The paper says 2 to the power 16, that is 65,536 examples per block, balances the two."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure: cache miss pattern and block size",
+					"text": "Two figures in the paper show the short-range dependency that causes cache stalls, and the effect of block size on speed. Their captions state the conclusions above. Their images are not described here."
+				}
+			]
+		},
+		{
+			"id": "out-of-core",
+			"title": "Blocks for out-of-core computation",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "When data is too big for memory, XGBoost stores compressed blocks on disk, prefetches them in a separate thread, and reads several disks in turn.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The goal is to use disk space as well as memory. The data is split into blocks stored on disk. A separate thread prefetches each block into a memory buffer, so computing and disk reading overlap. The paper says disk reading still takes most of the time, so reducing the cost of each read matters."
+				},
+				{
+					"type": "p",
+					"text": "Block compression stores each column compressed, decompressed on the fly by another thread. Row indexes are stored as offsets from the block's start, in 16-bit integers. That is why a block holds 2 to the power 16 examples. The paper reports a compression ratio of roughly 26 to 29 percent on most datasets it tested."
+				},
+				{
+					"type": "p",
+					"text": "Block sharding spreads the blocks across several disks. A prefetcher thread is assigned to each disk and fills an in-memory buffer. The training thread then reads from the buffers in turn, which raises disk throughput when several disks are present."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "XGBoost builds on gradient boosting, regularized greedy forests, column sampling and quantile summaries, and adds out-of-core and cache-aware learning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says its system implements gradient boosting, which performs additive optimization in function space. The regularized objective resembles the regularized greedy forest, but is simpler and easier to parallelize. Column sampling is borrowed from random forests."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that sparsity-aware learning is standard for linear models, but few tree methods handled it in a principled way. It claims its algorithm is the first unified approach to all kinds of sparsity patterns. Other parallel tree methods mostly fall into the approximate framework."
+				},
+				{
+					"type": "table",
+					"caption": "Table: comparison of major tree boosting systems (as reported by the paper)",
+					"head": [
+						"System",
+						"Exact greedy",
+						"Approx global",
+						"Approx local",
+						"Out-of-core",
+						"Sparsity aware",
+						"Parallel"
+					],
+					"rows": [
+						["XGBoost", "yes", "yes", "yes", "yes", "yes", "yes"],
+						["pGBRT", "no", "no", "yes", "no", "no", "yes"],
+						["Spark MLLib", "no", "yes", "no", "no", "partially", "yes"],
+						["H2O", "no", "yes", "no", "no", "partially", "yes"],
+						["scikit-learn", "yes", "no", "no", "no", "no", "no"],
+						["R GBM", "yes", "no", "no", "no", "partially", "no"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper claims that the weighted quantile sketch is the first method to solve the weighted quantile problem for tree learning. It notes that classical quantile summaries work on unweighted data, as in the GK algorithm."
+				}
+			]
+		},
+		{
+			"id": "evaluation",
+			"title": "End-to-end evaluation",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper tests XGBoost on four datasets, on one machine and on clusters, and compares it with scikit-learn, pGBRT, Spark MLlib and H2O.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section reports the end-to-end results. The authors describe the implementation, the datasets, and then four experiments: single-machine classification, learning to rank, out-of-core training, and distributed training."
+				}
+			]
+		},
+		{
+			"id": "setup",
+			"title": "Datasets and setup",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "The paper uses four datasets, from insurance claims to 1.7 billion click records.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The implementation is an open-source package that runs in several languages and integrates with scikit-learn pipelines. The distributed version runs on Hadoop, MPI and Grid Engine and was later extended to Flink and Spark."
+				},
+				{
+					"type": "table",
+					"caption": "Table: datasets used in the experiments",
+					"head": ["Dataset", "n (rows)", "m (features)", "Task"],
+					"rows": [
+						["Allstate", "10 M", "4227", "Insurance claim classification"],
+						["Higgs Boson", "10 M", "28", "Event classification"],
+						["Yahoo LTRC", "473 K", "700", "Learning to rank"],
+						["Criteo", "1.7 B", "67", "Click-through rate prediction"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Allstate was used with 10 million training rows, with the rest as evaluation. Most of its sparse features come from one-hot encoding. Higgs also used 10 million training rows, and its 28 features are kinematic measures from a physics simulation."
+				},
+				{
+					"type": "p",
+					"text": "Yahoo LTRC is the standard learning-to-rank benchmark. The text says it has 20,000 queries, each with about 22 documents, and the table lists 473,000 rows. Criteo was preprocessed by replacing ID features with click statistics from the first ten days, leaving 67 features."
+				},
+				{
+					"type": "p",
+					"text": "Single-machine experiments ran on a server with two eight-core Xeon processors and 64 GB of memory. Unless stated, all cores were used. The common setting was maximum depth 8, shrinkage 0.1, and no column subsampling."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text describes Yahoo as 20,000 queries, but its table gives 473,000 rows. These are different units (queries and documents), so the numbers are not in conflict, but the paper does not spell this out."
+				}
+			]
+		},
+		{
+			"id": "single-machine",
+			"title": "Classification on one machine",
+			"ref": "§6.2",
+			"depth": 2,
+			"simple": "On a 1-million-row Higgs subset, XGBoost matches scikit-learn's accuracy and trains about 40 times faster per tree.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This experiment compares exact greedy methods on the dense Higgs data with 1 million rows, since scikit-learn only accepts dense input. R's GBM expands only one branch at a time, which is faster but less accurate."
+				},
+				{
+					"type": "table",
+					"caption": "Table: exact greedy methods, 500 trees on Higgs-1M",
+					"head": ["Method", "Time per tree (s)", "Test AUC"],
+					"rows": [
+						["XGBoost", "0.6841", "0.8304"],
+						["XGBoost (colsample=0.5)", "0.6401", "0.8245"],
+						["scikit-learn", "28.51", "0.8302"],
+						["R.gbm", "1.032", "0.6224"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "XGBoost and scikit-learn both beat R's GBM. XGBoost runs more than ten times faster than scikit-learn. Our arithmetic gives a ratio of about 41.7 times per tree, which is consistent with the paper's statement."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that column subsampling gave slightly worse accuracy here. It suggests that few features matter in this dataset, so greedy choice across all features helps."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The {{auc|AUC}} gap between XGBoost (0.8304) and scikit-learn (0.8302) is 0.0002, which is within what one would expect from run-to-run noise. The paper does not report repeats."
+				}
+			]
+		},
+		{
+			"id": "ltr",
+			"title": "Learning to rank",
+			"ref": "§6.3",
+			"depth": 2,
+			"simple": "On the Yahoo ranking task, XGBoost is faster per tree than pGBRT, and column subsampling gives slightly better ranking quality.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares against {{pgbrt|pGBRT}}, which it calls the best previously published system on this task. XGBoost runs the exact greedy method, while {{pgbrt|pGBRT}} supports only the approximate method."
+				},
+				{
+					"type": "table",
+					"caption": "Table: learning to rank with 500 trees on Yahoo LTRC",
+					"head": ["Method", "Time per tree (s)", "NDCG@10"],
+					"rows": [
+						["XGBoost", "0.826", "0.7892"],
+						["XGBoost (colsample=0.5)", "0.506", "0.7913"],
+						["pGBRT", "2.576", "0.7915"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "XGBoost is faster. Our arithmetic gives about 3.1 times faster per tree than pGBRT. The paper also notes that column subsampling cut the time and gave a slightly higher {{ndcg|NDCG}} than no subsampling. It suggests this may come from reduced overfitting."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "{{ndcg|NDCG}}@10 is the number at position 10. It ignores everything below that, so a model can win on this number and still rank poorly further down the list."
+				}
+			]
+		},
+		{
+			"id": "out-of-core-exp",
+			"title": "Out-of-core experiment",
+			"ref": "§6.4",
+			"depth": 2,
+			"simple": "On one cloud machine with SSDs, compression and sharding let XGBoost train on all 1.7 billion Criteo rows.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The out-of-core test ran on one large cloud instance with 32 virtual cores, two 320 GB solid-state drives, and 60 GB of memory. The paper says the dataset is large enough to drain the file cache, so the test really reads from disk."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that compression speeds up computation about three times, and sharding into two disks gives another two-fold speed-up. The basic method can only handle about 200 million examples, and the speed changes once the file cache runs out, from about 400 million examples onward."
+				},
+				{
+					"type": "p",
+					"text": "The final method processes all 1.7 billion examples on one machine. The paper notes the transition is less sharp in the final method, which it attributes to higher disk throughput and better use of compute."
+				}
+			]
+		},
+		{
+			"id": "distributed-exp",
+			"title": "Distributed experiment",
+			"ref": "§6.5",
+			"depth": 2,
+			"simple": "On a cluster, XGBoost is faster than Spark MLlib and H2O, and scales linearly with the number of machines.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The distributed test used a YARN cluster on cloud machines with 8 cores, 30 GB of RAM and two 80 GB disks. Data was stored in object storage rather than HDFS. The paper compares with Spark MLlib and H2O on 32 machines at several data sizes."
+				},
+				{
+					"type": "p",
+					"text": "The paper says XGBoost is faster than both baselines. Both baselines are in-memory frameworks, while XGBoost can switch to out-of-core mode when memory runs out. The paper reports that the figure caption gives XGBoost more than 10 times the speed of Spark per iteration and 2.2 times the speed of H2O's optimized version."
+				},
+				{
+					"type": "p",
+					"text": "The scaling test varies the number of machines on the full 1.7 billion rows. The paper reports close to linear scaling, and says XGBoost can process the whole dataset with only four machines."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The speed claims in the distributed section are read from figure captions. The paper gives no table with the raw numbers, so check the exact values before quoting them."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "The paper's lessons: sparse-aware splits, weighted sketches, and careful memory access make tree boosting scale.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors summarise the lessons learnt while building XGBoost. They highlight the sparsity-aware algorithm and the weighted quantile sketch as algorithmic contributions. They say cache access patterns, compression and sharding are essential for scalable systems."
+				},
+				{
+					"type": "p",
+					"text": "The paper also says the same lessons may apply to other machine learning systems. It claims XGBoost solves real-world scale problems with a minimal amount of resources."
+				}
+			]
+		},
+		{
+			"id": "appendix-sketch",
+			"title": "Appendix A: weighted quantile sketch proofs",
+			"ref": "Appendix A",
+			"depth": 1,
+			"simple": "The appendix defines a weighted quantile summary, proves that merge and prune keep its error bound, and shows how to answer quantile queries.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix starts from a multiset of points with weights. It defines two rank functions, one counting weight strictly below a point and one counting weight at or below it. It also defines the weight of a single point, which is the difference between the two."
+				},
+				{
+					"type": "p",
+					"text": "A quantile summary is a tuple of retained points together with three functions on those points. The summary must keep the first and last points, and its functions must satisfy inequalities that bound the true ranks. The summary is called eps-approximate when the uncertainty at every point is at most eps times the total weight."
+				},
+				{
+					"type": "p",
+					"text": "The paper proves three facts. First, merging two summaries with errors eps_1 and eps_2 gives a summary with error at most the maximum of the two. Second, pruning to b plus 1 elements raises the error by one over b. Third, a query for a rank d returns a point whose rank is within half of eps of d, in each direction."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A mental model (ours): the summary keeps a few ruler marks with a guaranteed range of possible ranks. Merging two rulers keeps the worst range, and pruning trades a little accuracy for fewer marks."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The appendix states its key lemmas with proofs sketched in the source, and some proof steps are written in shorthand. This guide describes the statements, not each algebra step."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: training one tree, step by step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The whole algorithm, from gradients to a finished tree, in order.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is one boosting round on a dataset with n rows and m features, following the paper's framework."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Compute g_i and h_i for each example from the current prediction and the loss (Exercise 3 does this for {{logloss|logistic loss}}).",
+						"Sort each feature once. Store the data in column blocks (or stream them, if out-of-core).",
+						"For each leaf, sum the gradients and hessians of its examples: G and H.",
+						"For each feature and each candidate threshold, compute the split gain from equation 7. Use the sketch to limit candidates on big data. Learn a default direction for missing values.",
+						"Pick the split with the largest positive gain. If none is positive, make the node a leaf.",
+						"Set each leaf weight with the closed form in equation 5 (Exercise 1 checks this).",
+						"Multiply the new weights by the shrinkage factor, add the tree to the running prediction, and repeat with the next tree."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Exercise 2 checks the gain in step 4 on a small example, and the Recap formula is the same one the paper uses."
+				}
+			]
 		}
 	]
 }
