@@ -79,6 +79,13 @@ describe('Landing page', () => {
 			'href',
 			'https://x.com/aadityansha_06'
 		);
+		expect(screen.getByText('Open-source')).toBeInTheDocument();
+		expect(screen.getByText('free, no paywalls')).toBeInTheDocument();
+		expect(screen.queryByText(/Attention \(head/i)).not.toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Trace token The' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
 	});
 
 	it('switches case studies and updates the KV cache calculator', async () => {
@@ -95,5 +102,14 @@ describe('Landing page', () => {
 		const gqaBtn = screen.getByRole('button', { name: 'GQA · 8' });
 		await fireEvent.click(gqaBtn);
 		expect(gqaBtn).toHaveAttribute('aria-pressed', 'true');
+
+		const learnsTok = screen.getByRole('button', { name: 'Trace token learns' });
+		await fireEvent.click(learnsTok);
+		expect(learnsTok).toHaveAttribute('aria-pressed', 'true');
+
+		const learnsL1 = screen.getByRole('button', { name: 'Trace learns through L1' });
+		await fireEvent.click(learnsL1);
+		expect(learnsL1).toHaveAttribute('aria-pressed', 'true');
+		expect(screen.getByText(/forward pass · “learns” → L1/)).toBeInTheDocument();
 	});
 });

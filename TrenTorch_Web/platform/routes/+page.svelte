@@ -10,6 +10,7 @@
 	import { githubStars, formatStars } from '../lib/github-stars.svelte';
 	import { dotMark, lib } from '../lib/illustrations';
 	import HeroAttention from './HeroAttention.svelte';
+	import HeroTerrain from './HeroTerrain.svelte';
 	import LandingMarginalia from '$components/LandingMarginalia.svelte';
 	import type { PageData } from './$types';
 
@@ -22,6 +23,7 @@
 
 	// Fresh-visit loader & scroll reveals: skip in reduced motion, automated tests, and intra-site arrivals.
 	let introActive = $state(false);
+	let loaderWithCurtain = $state(false);
 	let loaderVisible = $state(false);
 	let loaderOut = $state(false);
 	let loaderNum = $state('000');
@@ -743,7 +745,7 @@
 		window.addEventListener('scroll', updateScroll, { passive: true });
 		cleanups.push(() => window.removeEventListener('scroll', updateScroll));
 
-		// Loader on fresh external visit when motion is allowed.
+		// Loader on fresh landing and page refreshes when motion is allowed.
 		let seen: boolean;
 		try {
 			const nav = performance.getEntriesByType('navigation')[0] as
@@ -754,15 +756,16 @@
 			);
 			seen = navType === 'back_forward' || (navType === 'navigate' && internal);
 		} catch {
-			seen = true;
+			seen = false;
 		}
 		if (!still && !seen) {
+			loaderWithCurtain = true;
 			loaderVisible = true;
 			const t0 = performance.now();
-			const D = 900;
+			const D = 880;
 			let rafId = 0;
 			const tickLoader = (now: number) => {
-				const p = Math.min(1, (now - t0) / D);
+				const p = Math.min(1, Math.max(0, (now - t0) / D));
 				loaderNum = String(Math.round(p * 100)).padStart(3, '0');
 				if (p < 1) rafId = requestAnimationFrame(tickLoader);
 			};
@@ -773,7 +776,7 @@
 					loaderVisible = false;
 				}, 730);
 			};
-			const tOut = window.setTimeout(lift, D + 150);
+			const tOut = window.setTimeout(lift, D + 140);
 			cleanups.push(() => {
 				cancelAnimationFrame(rafId);
 				window.clearTimeout(tOut);
@@ -1001,7 +1004,7 @@
 />
 
 <!-- eslint-disable svelte/no-at-html-tags -- all SVG/brand markup comes from internal static illustration helpers -->
-<div class="tt-landing" class:intro={introActive}>
+<div class="tt-landing" class:intro={introActive} class:curtain={loaderWithCurtain}>
 	<LandingMarginalia />
 	<!-- Top scroll indicator right below the site navbar -->
 	<div class="progress" aria-hidden="true" style:transform={`scaleX(${scrollProgress})`}></div>
@@ -1114,8 +1117,8 @@
 					</p>
 					<div class="stats" style="--i:8">
 						<div><b>Current</b><span>with frontier research</span></div>
-						<div><b>Deep</b><span>from the math to the kernel</span></div>
-						<div><b>Durable</b><span>skills that outlast the hype</span></div>
+						<div><b>Deep</b><span>math to kernel</span></div>
+						<div><b>Open-source</b><span>free, no paywalls</span></div>
 					</div>
 					<div class="ctas" style="--i:9">
 						<a class="btn btn-ink" href={resolve('/problemset')}>
@@ -1137,6 +1140,7 @@
 					<HeroAttention />
 				</div>
 			</div>
+			<HeroTerrain />
 		</section>
 
 		<!-- LEARNERS -->
@@ -2601,9 +2605,13 @@
 
 	/* ---------- hero ---------- */
 	.hero {
-		padding: clamp(44px, 5.5vw, 80px) 0 clamp(36px, 4vw, 56px);
+		position: relative;
+		overflow: hidden;
+		padding: clamp(44px, 5.5vw, 80px) 0 clamp(128px, 14vw, 210px);
 	}
 	.hero .g12 {
+		position: relative;
+		z-index: 2;
 		align-items: center;
 	}
 	.hero-copy {
@@ -2692,8 +2700,9 @@
 	}
 	.stats b {
 		display: block;
-		font: 600 clamp(24px, 2.2vw, 32px) / 1 var(--sans);
+		font: 600 clamp(20px, 1.9vw, 29px) / 1 var(--sans);
 		letter-spacing: -0.03em;
+		white-space: nowrap;
 	}
 	.stats span {
 		display: block;
@@ -2720,8 +2729,16 @@
 	.intro .hero .stats,
 	.intro .hero .ctas,
 	.intro .hero-plate {
-		animation: rise 0.6s var(--ease) both;
-		animation-delay: calc(0.05s + var(--i, 0) * 47ms);
+		animation: rise 0.65s var(--ease) both;
+		animation-delay: calc(0.05s + var(--i, 0) * 50ms);
+	}
+	.intro.curtain .hero .label,
+	.intro.curtain .hero h1 .w,
+	.intro.curtain .hero .lede,
+	.intro.curtain .hero .stats,
+	.intro.curtain .hero .ctas,
+	.intro.curtain .hero-plate {
+		animation-delay: calc(0.95s + var(--i, 0) * 52ms);
 	}
 	@keyframes rise {
 		from {
@@ -3653,7 +3670,8 @@
 
 	/* ---------- 03 CUDA ---------- */
 	.gpu {
-		background: var(--peri);
+		background: transparent;
+		border-block: 1px solid var(--rule);
 	}
 	.gpu .head {
 		align-items: end;
@@ -3665,7 +3683,7 @@
 		grid-column: 8/13;
 		display: grid;
 		grid-template-columns: repeat(3, 1fr);
-		border-top: 1px solid var(--peri-2);
+		border-top: 1px solid var(--rule);
 	}
 	.gpu .figs div {
 		padding: 16px 0 0;
@@ -3690,7 +3708,7 @@
 	.course {
 		grid-column: 1/5;
 		background: var(--paper);
-		border: 1px solid var(--peri-2);
+		border: 1px solid var(--rule-2);
 		border-radius: 10px;
 		overflow: hidden;
 		align-self: start;
@@ -3771,7 +3789,7 @@
 	.stage {
 		grid-column: 5/13;
 		background: var(--paper);
-		border: 1px solid var(--peri-2);
+		border: 1px solid var(--rule-2);
 		border-radius: 10px;
 		padding: clamp(18px, 2vw, 28px);
 		display: flex;
@@ -4787,6 +4805,9 @@
 		}
 		.hero h1 {
 			font-size: clamp(42px, 12.4vw, 56px);
+		}
+		.stats b {
+			font-size: 17px;
 		}
 		.stats div {
 			padding-right: 10px;
