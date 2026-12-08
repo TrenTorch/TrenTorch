@@ -314,12 +314,12 @@
 	}
 	.acct-stats dd {
 		margin: 0;
-		font: 600 34px/1 var(--sans);
+		font: 600 28px/1 var(--sans);
 		letter-spacing: -0.02em;
 		font-variant-numeric: tabular-nums;
 	}
 	.acct-stats small {
-		font: 600 34px/1 var(--sans);
+		font: 600 28px/1 var(--sans);
 		color: var(--ink);
 	}
 	.acct-grid {

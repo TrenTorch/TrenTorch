@@ -14,27 +14,35 @@
 		Medium: 'Intermediate',
 		Hard: 'Advanced'
 	};
+	const tone: Record<Difficulty, string> = {
+		Easy: 'var(--ok)',
+		Medium: 'var(--ultra)',
+		Hard: 'var(--ultra-ink)'
+	};
 </script>
 
-<ul class="m-0 list-none border-t border-[var(--rule)] p-0">
+<ul class="m-0 grid list-none gap-4 p-0">
 	{#each rows as row (row.difficulty)}
-		{@const percent = row.total === 0 ? 0 : Math.round((row.solved / row.total) * 100)}
-		<li
-			class="grid grid-cols-[110px_minmax(0,1fr)_56px] items-center gap-x-4 border-b border-[var(--rule)] py-2.5"
-		>
+		{@const percent = row.total === 0 ? 0 : (row.solved / row.total) * 100}
+		<li class="grid grid-cols-[104px_minmax(0,1fr)_auto] items-center gap-x-4">
 			<span class="text-[14.5px]">{label[row.difficulty]}</span>
 			<span
-				class="h-1 overflow-hidden rounded-full bg-[var(--stone)]"
+				class="h-[5px] overflow-hidden rounded-full bg-[var(--stone)]"
 				role="progressbar"
 				aria-label={label[row.difficulty]}
 				aria-valuenow={row.solved}
 				aria-valuemin="0"
 				aria-valuemax={row.total}
 			>
-				<i class="block h-full bg-[var(--ultra)]" style="width: {percent}%"></i>
+				<i
+					class="block h-full rounded-full"
+					style="width: max({percent}%, {row.solved > 0 ? 4 : 3}px); background: {tone[
+						row.difficulty
+					]}"
+				></i>
 			</span>
-			<span class="text-right font-mono text-xs text-[var(--ink-3)] tabular-nums">
-				{row.solved}/{row.total}
+			<span class="text-right font-mono text-[12.5px] text-[var(--ink-2)] tabular-nums">
+				{row.solved} / {row.total}
 			</span>
 		</li>
 	{/each}

@@ -95,6 +95,7 @@
 						{#if metaLine[domain.id]}
 							<em class="open">{metaLine[domain.id]}</em>
 						{/if}
+						<span class="f-more" aria-hidden="true">Show all topics<i>→</i></span>
 					</div>
 				</a>
 			{:else}

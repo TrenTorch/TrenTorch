@@ -35,15 +35,13 @@ const arrow = (x, y, dir = 1, c = C.ink) =>
 
 /* ----------------------------------------------------------------------------- Reinforcement learning */
 function rlRocket() {
-	const W = 960,
-		H = 420,
+	const W = 660,
+		H = 390,
 		DUR = 16;
-	let b = grid('rlr', W, H);
+	let b = '';
 	b += t(40, 36, 'REINFORCEMENT LEARNING · A ROCKET LEARNS TO LAND', { size: 10, ls: '.08em' });
 
 	// ---- sky panel
-	b += box(40, 54, 580, 330, { c: C.ink3, w: 0.8 });
-	b += t(56, 76, 'EPISODES', { ls: '.08em', fill: C.ink3 });
 	// ground, pad, hatch
 	b += path('M40 336H620', { w: 1.3 });
 	for (let x = 56; x < 620; x += 22) b += path(`M${x} 336l-8 12`, { w: 0.8, op: 0.45 });
@@ -124,52 +122,11 @@ function rlRocket() {
 		b += `<g opacity="0">${i === 3 ? `<animate attributeName="opacity" calcMode="discrete" values="0;0;1;1" keyTimes="0;${a};${f(a + 0.01)};1" dur="${DUR}s" repeatCount="indefinite"/>` : only(a, end, DUR)}${t(604, 76, ep, { anchor: 'end', fill: i === 3 ? C.red : C.ink, ls: '.06em' })}${t(604, 90, r, { anchor: 'end', size: 8.5, fill: i === 3 ? C.red : C.ink3 })}</g>`;
 	});
 
-	// ---- reward curve
-	b += box(650, 54, 270, 138, { c: C.ink3, w: 0.8 });
-	b += t(664, 76, 'REWARD / EPISODE', { ls: '.08em', fill: C.ink3 });
-	b += path('M668 168H904M668 168V88', { w: 0.8, op: 0.5 });
-	b += path('M668 128H904', { w: 0.6, op: 0.35, dash: '2 4' });
-	b += t(904, 124, '0', { size: 8, anchor: 'end', fill: C.ink3 });
-	const curve = 'M670 162C700 160 716 150 736 152S772 140 790 126 826 108 846 100 884 92 902 90';
-	b += path(curve, {
-		c: C.red,
-		w: 1.9,
-		extra: 'pathLength="1" stroke-dasharray="1" stroke-dashoffset="0"'
-	}).replace(
-		'/>',
-		`><animate attributeName="stroke-dashoffset" values="1;0;0" keyTimes="0;.74;1" dur="${DUR}s" repeatCount="indefinite"/></path>`
-	);
-	b += `<circle r="3.6" fill="${C.red}"><animateMotion path="${curve}" dur="${DUR}s" repeatCount="indefinite" calcMode="linear" keyPoints="0;1;1" keyTimes="0;.74;1"/></circle>`;
-	b +=
-		t(664, 184, 'episodes', { serif: true, size: 13, fill: C.ink3 }) +
-		t(904, 184, 'learning', { serif: true, size: 13, fill: C.ink3, anchor: 'end' });
-
-	// ---- agent-environment loop
-	b += box(650, 208, 270, 176, { c: C.ink3, w: 0.8 });
-	b += t(664, 230, 'THE LOOP', { ls: '.08em', fill: C.ink3 });
-	b += box(700, 242, 170, 34, { c: C.ink });
-	b += t(785, 263, 'AGENT · policy π', { anchor: 'middle', fill: C.ink });
-	b += box(700, 336, 170, 34, { c: C.ink });
-	b += t(785, 357, 'ENVIRONMENT · physics', { anchor: 'middle', fill: C.ink });
-	// action: agent -> environment (left side), state + reward: environment -> agent (right side)
-	b +=
-		path('M722 276V336') +
-		`<path d="M718 330L722 336L726 330" fill="none" stroke="${C.ink}" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>`;
-	b +=
-		path('M848 336V276') +
-		`<path d="M844 282L848 276L852 282" fill="none" stroke="${C.ink}" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>`;
-	b +=
-		t(732, 300, 'action', { serif: true, size: 14, fill: C.ink }) +
-		t(732, 316, 'a = thrust', { size: 8, fill: C.ink3 });
-	b +=
-		t(838, 297, 'state sₜ', { serif: true, size: 14, anchor: 'end', fill: C.ink }) +
-		t(838, 312, 'reward rₜ', { serif: true, size: 14, anchor: 'end', fill: C.red });
-	b += `<circle r="4" fill="${C.red}" stroke="${C.paper}" stroke-width="1.5"><animateMotion path="M722 276V336H848V276H722" dur="3.2s" repeatCount="indefinite"/></circle>`;
 	return svg(
 		'rl-rocket',
 		W,
 		H,
-		'A rocket learning to land: three faint failed episode trajectories and one bold successful descent onto a landing pad, beside a reward curve that rises over episodes and the agent and environment loop of state, action and reward',
+		'A rocket learning to land: three faint failed episode trajectories and one bold successful descent onto a landing pad',
 		b
 	);
 }

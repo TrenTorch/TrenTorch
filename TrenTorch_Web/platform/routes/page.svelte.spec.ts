@@ -13,7 +13,7 @@ vi.mock('$app/paths', () => ({
 		return out;
 	}
 }));
-vi.mock('$processes/potd/get-todays-potd', () => ({ getTodaysPotd: () => undefined }));
+vi.mock('$processes/potd/get-todays-potd', () => ({ getPillPotd: () => undefined }));
 vi.mock('$processes/potd/potd-countdown.svelte', () => ({
 	createPotdCountdown: () => ({
 		get time() {
@@ -82,10 +82,10 @@ describe('Landing page', () => {
 		expect(screen.getByText('Open-source')).toBeInTheDocument();
 		expect(screen.getByText('free, no paywalls')).toBeInTheDocument();
 		expect(screen.queryByText(/Attention \(head/i)).not.toBeInTheDocument();
-		expect(screen.getByRole('button', { name: 'Trace token The' })).toHaveAttribute(
-			'aria-pressed',
-			'true'
-		);
+		expect(
+			screen.getByRole('application', { name: /Network with four layers/ })
+		).toBeInTheDocument();
+		expect(screen.getByText(/forward pass · neuron \d+ → /)).toBeInTheDocument();
 	});
 
 	it('switches case studies and updates the KV cache calculator', async () => {
@@ -103,13 +103,9 @@ describe('Landing page', () => {
 		await fireEvent.click(gqaBtn);
 		expect(gqaBtn).toHaveAttribute('aria-pressed', 'true');
 
-		const learnsTok = screen.getByRole('button', { name: 'Trace token learns' });
-		await fireEvent.click(learnsTok);
-		expect(learnsTok).toHaveAttribute('aria-pressed', 'true');
-
-		const learnsL1 = screen.getByRole('button', { name: 'Trace learns through L1' });
-		await fireEvent.click(learnsL1);
-		expect(learnsL1).toHaveAttribute('aria-pressed', 'true');
-		expect(screen.getByText(/forward pass · “learns” → L1/)).toBeInTheDocument();
+		const net = screen.getByRole('application', { name: /Network with four layers/ });
+		const neurons = net.querySelectorAll('.hn-n');
+		await fireEvent.pointerEnter(neurons[14 + 4]); // layer L1, neuron 5
+		expect(screen.getByText(/forward pass · neuron 5 → L1/)).toBeInTheDocument();
 	});
 });

@@ -2085,7 +2085,7 @@ const api = (function (root) {
 			'ai-stack',
 			W,
 			H,
-			`The AI Systems track as four stacked layers, ${tiers.map((t) => `${t[0]} with ${t[2].length} subjects`).join(', ')}`,
+			`The ML track as four stacked layers, ${tiers.map((t) => `${t[0]} with ${t[2].length} subjects`).join(', ')}`,
 			body
 		);
 	}

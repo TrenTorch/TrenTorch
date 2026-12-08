@@ -40,9 +40,20 @@
 </script>
 
 <Dialog.Root bind:open={signInPrompt.isOpen} {onOpenChange}>
-	<Dialog.Content>
-		<Dialog.Title>{text.title}</Dialog.Title>
-		<Dialog.Description class="mb-4">{text.description}</Dialog.Description>
+	<Dialog.Content class="max-w-[26rem] gap-0 rounded-2xl p-8 shadow-2xl sm:p-9">
+		<div
+			class="mb-5 flex items-center gap-2 text-[11px] font-medium tracking-widest text-muted-foreground uppercase"
+		>
+			<span class="size-1.5 bg-[var(--ultra,#d11f1f)]" aria-hidden="true"></span>
+			TrenTorch
+		</div>
+		<Dialog.Title class="text-2xl leading-tight font-semibold tracking-tight text-balance">
+			{text.title}
+		</Dialog.Title>
+		<Dialog.Description class="mt-2 mb-7 text-sm leading-relaxed text-pretty">
+			{text.description}
+		</Dialog.Description>
 		<AuthPanel />
+		<p class="mt-6 text-center text-xs text-muted-foreground">Free, no card needed.</p>
 	</Dialog.Content>
 </Dialog.Root>

@@ -40,11 +40,6 @@
 			.slice(0, 2)
 			.toUpperCase()
 	);
-	const subtitle = $derived(
-		[profile?.jobTitle, profile?.organization].filter(Boolean).join(' at ') ||
-			profile?.location ||
-			''
-	);
 	const shareUrl = $derived(
 		profile?.username && typeof window !== 'undefined'
 			? `${window.location.origin}/accounts/@${profile.username}`
@@ -58,6 +53,12 @@
 		if (copyState === 'copied') copyTimer = setTimeout(() => (copyState = 'idle'), 2000);
 	}
 
+	// Real profile fields only: what they do, where, and which links they chose to share.
+	const chips = $derived(
+		[profile?.jobTitle, profile?.organization, profile?.location].filter((value): value is string =>
+			Boolean(value)
+		)
+	);
 	const links = $derived(
 		profile
 			? [
@@ -72,49 +73,29 @@
 </script>
 
 {#if signedIn}
-	<div class="flex flex-wrap items-center gap-x-5 gap-y-4">
-		<Avatar.Root class="size-16 rounded-full after:rounded-full">
+	<div class="flex flex-wrap items-center gap-x-6 gap-y-4">
+		<Avatar.Root class="size-[92px] rounded-2xl after:rounded-2xl">
 			{#if avatarUrl}
-				<Avatar.Image src={avatarUrl} alt="" class="rounded-full" />
+				<Avatar.Image src={avatarUrl} alt="" class="rounded-2xl" />
 			{/if}
-			<Avatar.Fallback class="rounded-full font-mono text-lg">{initials}</Avatar.Fallback>
+			<Avatar.Fallback class="rounded-2xl font-mono text-xl">{initials}</Avatar.Fallback>
 		</Avatar.Root>
 		<div class="min-w-0 flex-1">
-			<p class="truncate font-serif text-3xl leading-tight tracking-tight">{name}</p>
-			<p class="mt-1 truncate font-mono text-[12.5px] text-[var(--ink-3)]">
-				{#if profile?.username}<span class="text-[var(--ultra-ink)]">@{profile.username}</span>{/if}
-				{#if subtitle}{profile?.username ? ' · ' : ''}{subtitle}{/if}
+			<p class="truncate text-[clamp(30px,3.4vw,40px)] leading-[1.05] font-semibold tracking-tight">
+				{name}
 			</p>
-		</div>
-		<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-			{#if own && onedit}
-				<button type="button" class="btn-txt" onclick={onedit}>Edit profile</button>
-			{/if}
-			{#if profile?.username && profile.isPublic}
-				<button
-					type="button"
-					class="btn-txt inline-flex items-center gap-1.5"
-					onclick={copyShareLink}
-				>
-					{#if copyState === 'copied'}
-						<Check class="size-3.5" /> Link copied
-					{:else}
-						<Share2 class="size-3.5" /> Share
-					{/if}
-				</button>
+			{#if profile?.username}
+				<p class="mt-2 truncate font-mono text-[15px] text-[var(--ultra-ink)]">
+					@{profile.username}
+				</p>
 			{/if}
 		</div>
 	</div>
-	{#if profile?.bio}
-		<p class="mt-4 max-w-[62ch] text-[15.5px] leading-relaxed text-[var(--ink-2)]">{profile.bio}</p>
-	{/if}
-	{#if copyState === 'failed'}
-		<p class="mt-2 text-xs break-all text-[var(--ink-3)]">
-			Could not copy automatically. Your link: <span class="select-all">{shareUrl}</span>
-		</p>
-	{/if}
-	{#if links.length > 0}
-		<div class="mt-3 flex flex-wrap gap-2">
+	{#if chips.length > 0 || links.length > 0}
+		<div class="mt-5 flex flex-wrap gap-2.5">
+			{#each chips as chip (chip)}
+				<span class="chip">{chip}</span>
+			{/each}
 			{#each links as link (link.label)}
 				<!-- eslint-disable svelte/no-navigation-without-resolve -->
 				<a class="chip no-underline" href={link.href} target="_blank" rel="noopener noreferrer">
@@ -123,6 +104,32 @@
 				<!-- eslint-enable svelte/no-navigation-without-resolve -->
 			{/each}
 		</div>
+	{/if}
+	<div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+		{#if own && onedit}
+			<button type="button" class="btn-txt" onclick={onedit}>Edit profile</button>
+		{/if}
+		{#if profile?.username && profile.isPublic}
+			<button
+				type="button"
+				class="btn-txt inline-flex items-center gap-1.5"
+				onclick={copyShareLink}
+			>
+				{#if copyState === 'copied'}
+					<Check class="size-3.5" /> Link copied
+				{:else}
+					<Share2 class="size-3.5" /> Share
+				{/if}
+			</button>
+		{/if}
+	</div>
+	{#if profile?.bio}
+		<p class="mt-4 max-w-[62ch] text-[15.5px] leading-relaxed text-[var(--ink-2)]">{profile.bio}</p>
+	{/if}
+	{#if copyState === 'failed'}
+		<p class="mt-2 text-xs break-all text-[var(--ink-3)]">
+			Could not copy automatically. Your link: <span class="select-all">{shareUrl}</span>
+		</p>
 	{/if}
 	{#if own && session.user}
 		<p class="mt-4 flex flex-wrap items-center gap-x-3 text-[13px] text-[var(--ink-3)]">

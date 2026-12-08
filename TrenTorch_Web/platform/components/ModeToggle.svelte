@@ -35,7 +35,17 @@
 		return () => window.removeEventListener('storage', onStorage);
 	});
 
+	// Colours ease between themes instead of snapping; the class is removed once the fade is over.
+	let fadeTimer: ReturnType<typeof setTimeout> | undefined;
+	function fadeThemeChange() {
+		const root = document.documentElement;
+		root.classList.add('theme-fade');
+		clearTimeout(fadeTimer);
+		fadeTimer = setTimeout(() => root.classList.remove('theme-fade'), 450);
+	}
+
 	function toggle() {
+		fadeThemeChange();
 		const nextDark = !(
 			document.documentElement.dataset.theme === 'dark' ||
 			document.documentElement.classList.contains('dark')

@@ -7,8 +7,6 @@
 	import ModeToggle from './ModeToggle.svelte';
 	import AccountButton from './AccountButton.svelte';
 	import { githubStars, formatStars } from '../lib/github-stars.svelte';
-	import { potdEntries } from '$data/potd';
-	import { istDateString } from '$processes/potd/ist-date-string';
 
 	export interface Crumb {
 		label: string;
@@ -27,14 +25,6 @@
 		{ href: resolve('/problemset'), label: 'Problemset', prefix: '/problemset' },
 		{ href: resolve('/papers'), label: 'Research', prefix: '/papers' }
 	];
-
-	// Today's problem opens straight in the editor. IST day, decided in the browser; until then
-	// (and on days with no entry) the link goes to the Problem of the Day list.
-	let today = $state<string | null>(null);
-	const potdHref = $derived.by(() => {
-		const entry = today ? potdEntries.find((e) => e.date === today) : undefined;
-		return entry ? resolve('/ide/[id]', { id: entry.questionId }) + '?src=potd' : resolve('/potd');
-	});
 
 	// Scroll progress for the torch-red line under the bar.
 	let progress = $state(0);
@@ -99,7 +89,6 @@
 
 	onMount(() => {
 		githubStars.load();
-		today = istDateString(new Date());
 		let frame = 0;
 		const update = () => {
 			frame = 0;
@@ -145,8 +134,6 @@
 				{link.label}
 			</a>
 		{/each}
-		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved in potdHref -->
-		<a href={potdHref} aria-current={isCurrent('/potd') ? 'page' : undefined}>Problem of the Day</a>
 	</nav>
 	<ModeToggle />
 	<a
@@ -203,9 +190,5 @@
 				{link.label}
 			</a>
 		{/each}
-		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved in potdHref -->
-		<a href={potdHref} aria-current={isCurrent('/potd') ? 'page' : undefined}>
-			Problem of the Day
-		</a>
 	</nav>
 {/if}

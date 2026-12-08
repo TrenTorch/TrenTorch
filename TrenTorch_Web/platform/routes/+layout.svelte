@@ -2,6 +2,7 @@
 	import './layout.css';
 	import 'katex/dist/katex.min.css';
 	import { page } from '$app/state';
+	import { onNavigate } from '$app/navigation';
 	import Navbar from '$components/Navbar.svelte';
 	import Footer from '$components/Footer.svelte';
 	import SignInDialog from '$components/SignInDialog.svelte';
@@ -18,6 +19,19 @@
 	// The IDE has its own single top bar (logo, back, Run, Submit, account), so the
 	// site navbar steps aside there and the workspace gets its height back.
 	let showNavbar = $derived(!page.url.pathname.startsWith('/ide'));
+
+	// Page changes crossfade (and the navbar stays put) in browsers that support view transitions.
+	// Skipped for reduced motion and when the browser cannot do it: navigation then works as before.
+	onNavigate((navigation) => {
+		if (!document.startViewTransition) return;
+		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		return new Promise((resolve) => {
+			document.startViewTransition(async () => {
+				resolve();
+				await navigation.complete;
+			});
+		});
+	});
 </script>
 
 <svelte:head>

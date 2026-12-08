@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { ArrowUp } from '@lucide/svelte';
 	import { copyText } from '$processes/profile/copy-text';
 	import type { TheoryPage } from '$processes/dsa-theory/read-theory';
@@ -218,20 +218,34 @@
 		}
 	}
 
+	// The chapter body is swapped in place when you move between chapters, so the figures, code tabs and
+	// copy buttons are set up again for each body, not just on the first page load.
+	let firstBody = true;
+	$effect(() => {
+		void bodyHtml;
+		const root = content;
+		if (!root) return;
+		return untrack(() => {
+			tidyBody(root);
+			heatTables(root);
+			addCopyButtons(root);
+			enhance(root);
+			const stopEnhance = enhanceFigures?.(root);
+			const stopWatching = watchHeadings(root);
+			if (firstBody && location.hash)
+				document.getElementById(location.hash.slice(1))?.scrollIntoView();
+			firstBody = false;
+			return () => {
+				if (typeof stopEnhance === 'function') stopEnhance();
+				stopWatching();
+			};
+		});
+	});
+
 	onMount(() => {
 		const root = document.documentElement;
 		const previousBehavior = root.style.scrollBehavior;
 		root.style.scrollBehavior = 'smooth';
-		const stopWatching = content ? watchHeadings(content) : undefined;
-		let stopEnhance: void | (() => void);
-		if (content) {
-			tidyBody(content);
-			heatTables(content);
-			addCopyButtons(content);
-			enhance(content);
-			stopEnhance = enhanceFigures?.(content);
-		}
-		if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 
 		const onDocClick = (e: MouseEvent) => {
 			if (ddOpen && ddEl && !ddEl.contains(e.target as Node)) ddOpen = false;
@@ -245,8 +259,6 @@
 		return () => {
 			document.removeEventListener('click', onDocClick);
 			document.removeEventListener('keydown', onKey);
-			if (typeof stopEnhance === 'function') stopEnhance();
-			stopWatching?.();
 			root.style.scrollBehavior = previousBehavior;
 		};
 	});

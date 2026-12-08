@@ -5,12 +5,12 @@
 	import SEO from '$components/SEO.svelte';
 	import { buildSiteJsonLd } from '$processes/seo/build-site-json-ld';
 	import { buildFaqJsonLd, landingFaq } from '$processes/seo/landing-faq';
-	import { getTodaysPotd } from '$processes/potd/get-todays-potd';
+	import { getPillPotd } from '$processes/potd/get-todays-potd';
 	import { createPotdCountdown } from '$processes/potd/potd-countdown.svelte';
 	import { SUBJECT_BY_PART_ID } from '../lib/curriculum';
 	import { githubStars, formatStars } from '../lib/github-stars.svelte';
 	import { dotMark, lib } from '../lib/illustrations';
-	import HeroAttention from './HeroAttention.svelte';
+	import HeroNetwork from './HeroNetwork.svelte';
 	import HeroTerrain from './HeroTerrain.svelte';
 	import LandingMarginalia from '$components/LandingMarginalia.svelte';
 	import type { PageData } from './$types';
@@ -32,7 +32,7 @@
 
 	// Speed-run POTD pill synced to the visitor's IST day.
 	let day = $state<string | null>(null);
-	const todaysPotd = $derived(day ? getTodaysPotd(data.potdSummaries) : undefined);
+	const todaysPotd = $derived(day ? getPillPotd(data.potdSummaries) : undefined);
 	const countdown = createPotdCountdown((d) => (day = d));
 
 	// Simple Icons path data & brand colors for case studies and rotating company headline.
@@ -1140,7 +1140,7 @@
 					</div>
 				</div>
 				<div class="hero-plate" id="heroPlate" style="--i:4">
-					<HeroAttention />
+					<HeroNetwork />
 				</div>
 			</div>
 			<HeroTerrain />
@@ -1243,7 +1243,11 @@
 					<span class="q-src">{@html brandLogoSvg('linkedin')}</span>
 					<blockquote>
 						<p class="q-big" aria-label="“Leetcode of ML.”">
-							<span aria-hidden="true">{qTyped}</span><i class="caret" aria-hidden="true"></i>
+							<span aria-hidden="true">
+								{qTyped}<i class="caret"></i><span class="q-rest">
+									{qTypeFull.slice(qTyped.length)}
+								</span>
+							</span>
 						</p>
 						<p>
 							A completely free and open-source platform to learn ML, inference, and CUDA and
@@ -2804,7 +2808,7 @@
 	.trust {
 		border-top: 1px solid var(--rule);
 		border-bottom: 1px solid var(--rule);
-		padding: clamp(52px, 6vw, 88px) 0 clamp(44px, 5vw, 72px);
+		padding: clamp(52px, 6vw, 88px) 0 clamp(24px, 3vw, 40px);
 	}
 	.trust-hero {
 		text-align: center;
@@ -2975,8 +2979,9 @@
 		letter-spacing: -0.01em;
 		max-width: 22ch;
 	}
+	/* Left edge lines up with the heading above (same gutter as .wrap); the wall bleeds off the right. */
 	.q-bleed {
-		padding: 0 0 0 clamp(16px, 2vw, 32px);
+		padding: 0 0 0 calc(max(0px, (100% - 1360px) / 2) + var(--pad));
 	}
 	.quotes {
 		margin-top: 26px;
@@ -3014,6 +3019,11 @@
 	.q-lead:hover {
 		border-color: var(--ultra);
 	}
+	/* --ink flips to a light colour in dark mode, so the lead card needs its own dark surface */
+	:global(html[data-theme='dark']) .q-lead {
+		background: var(--night-2);
+		border-color: var(--rule-2);
+	}
 	.q-link {
 		position: absolute;
 		inset: 0;
@@ -3046,6 +3056,10 @@
 	}
 	:global(html[data-theme='dark']) .q-big {
 		color: var(--ink) !important;
+	}
+	/* the not-yet-typed rest keeps its place (hidden), so lines wrap exactly as in the finished headline */
+	.q-rest {
+		visibility: hidden;
 	}
 	.caret {
 		display: inline-block;
@@ -3135,7 +3149,7 @@
 	}
 	.qset {
 		display: flex;
-		align-items: flex-start;
+		align-items: stretch;
 		gap: 12px;
 		padding-right: 12px;
 	}
@@ -3143,10 +3157,11 @@
 		position: relative;
 		flex: none;
 		width: 270px;
+		height: 196px;
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
-		padding: 16px 16px 14px;
+		padding: 18px 18px 16px;
 		border: 1px solid var(--rule);
 		border-radius: 12px;
 		background: var(--paper);
@@ -3171,12 +3186,19 @@
 		font-size: 15px;
 		line-height: 1.5;
 		padding-right: 22px;
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 5;
+		line-clamp: 5;
+		overflow: hidden;
 	}
 	.qc .q-src {
 		top: 16px;
 		right: 16px;
 	}
+	/* every card is the same height, with the author pinned to the bottom edge */
 	.qc-by {
+		margin-top: auto;
 		display: flex;
 		align-items: center;
 		gap: 10px;
@@ -3235,7 +3257,7 @@
 
 	/* ---------- 01 curriculum ---------- */
 	.curr {
-		padding: clamp(56px, 6.5vw, 96px) 0 clamp(44px, 5vw, 72px);
+		padding: clamp(44px, 5vw, 72px) 0 clamp(44px, 5vw, 72px);
 	}
 	.curr-head {
 		display: grid;
@@ -3467,6 +3489,12 @@
 	.mod.also ol li b {
 		color: #fff;
 		font-weight: 500;
+	}
+	/* --ink is light in dark mode, so this card keeps its own dark surface for the pale text inside */
+	:global(html[data-theme='dark']) .mod.also {
+		background: var(--night-2);
+		color: var(--ink);
+		border-color: var(--rule-2);
 	}
 	.curr-rail {
 		display: none;
@@ -3815,6 +3843,11 @@
 	.course button[aria-pressed='true'] .i,
 	.course button[aria-pressed='true'] .tag {
 		color: color-mix(in srgb, var(--ultra) 50%, #fff);
+	}
+	/* the active row is a light chip in dark mode, so its index and tag need dark-red text, not pale pink */
+	:global(html[data-theme='dark']) .course button[aria-pressed='true'] .i,
+	:global(html[data-theme='dark']) .course button[aria-pressed='true'] .tag {
+		color: var(--ultra);
 	}
 	.course button .bar {
 		position: absolute;
@@ -4463,6 +4496,12 @@
 		color: var(--ivory);
 		overflow: hidden;
 	}
+	/* --ink is light in dark mode; keep the closing band dark so its pale text stays readable */
+	:global(html[data-theme='dark']) .closing {
+		background: var(--night-2);
+		color: var(--ink);
+		border-block: 1px solid var(--rule);
+	}
 	.closing .wrap {
 		display: grid;
 		grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -4808,7 +4847,8 @@
 			margin-inline: calc(var(--pad) * -1);
 		}
 		.q-bleed {
-			padding: 0 16px;
+			padding: 0 var(--pad);
+			overflow-x: clip;
 		}
 	}
 	@media (max-width: 980px) {

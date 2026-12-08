@@ -4620,6 +4620,31 @@ a.dd-row:hover {
 	background: var(--ink);
 	color: var(--ivory);
 }
+.f-meta .f-more {
+	display: flex;
+	width: max-content;
+	align-items: center;
+	gap: 6px;
+	margin: 12px 0 0;
+	font: 500 12.5px/1 var(--sans);
+	color: var(--ink);
+	border-bottom: 1px solid var(--rule);
+	padding-bottom: 2px;
+	transition:
+		border-color 0.2s,
+		color 0.2s;
+}
+.f-more i {
+	font-style: normal;
+	color: var(--ultra);
+	transition: translate 0.25s var(--ease);
+}
+.folder:hover .f-more {
+	border-color: var(--ultra);
+}
+.folder:hover .f-more i {
+	translate: 3px 0;
+}
 .f-meta em.soon {
 	background: var(--stone);
 	color: var(--ink-2);
@@ -5027,6 +5052,9 @@ a.dd-row:hover {
 }
 .cur-next .label {
 	color: color-mix(in srgb, var(--ivory) 60%, transparent);
+}
+html[data-theme='dark'] .cur-next .label {
+	color: var(--ink-3);
 }
 .cur-next b {
 	grid-column: 1;

@@ -19,3 +19,20 @@ export function getTodaysPotd(
 	const summary = summaries.find((s) => s.id === entry.questionId);
 	return summary ? toDisplayQuestion(summary) : undefined;
 }
+
+// What the landing-page pill opens. Today's problem when one is scheduled;
+// otherwise the most recent scheduled one, so the pill always lands straight in
+// an editor instead of on a list. Falls back to the earliest entry only if
+// every entry is still in the future.
+export function getPillPotd(
+	summaries: PotdSummary[],
+	now: Date = new Date()
+): PotdDisplayQuestion | undefined {
+	const today = istDateString(now);
+	const resolvable = [...potdEntries]
+		.filter((e) => summaries.some((s) => s.id === e.questionId))
+		.sort((a, b) => a.date.localeCompare(b.date));
+	const entry = resolvable.findLast((e) => e.date <= today) ?? resolvable[0];
+	const summary = entry ? summaries.find((s) => s.id === entry.questionId) : undefined;
+	return summary ? toDisplayQuestion(summary) : undefined;
+}
