@@ -4,14 +4,13 @@
 	import { onMount } from 'svelte';
 	import SEO from '$components/SEO.svelte';
 	import { buildSiteJsonLd } from '$processes/seo/build-site-json-ld';
-	import { aiSystemsParts } from '$data/domains';
-	import { problemsetProblems } from '$data/problemset';
 	import { getTodaysPotd } from '$processes/potd/get-todays-potd';
 	import { createPotdCountdown } from '$processes/potd/potd-countdown.svelte';
 	import { SUBJECT_BY_PART_ID } from '../lib/curriculum';
 	import { githubStars, formatStars } from '../lib/github-stars.svelte';
 	import { dotMark, lib } from '../lib/illustrations';
 	import HeroAttention from './HeroAttention.svelte';
+	import LandingMarginalia from '$components/LandingMarginalia.svelte';
 	import type { PageData } from './$types';
 
 	const { data }: { data: PageData } = $props();
@@ -19,7 +18,7 @@
 	const GITHUB_URL = 'https://github.com/TrenTorch/TrenTorch';
 	const SUPPORT_URL = 'https://github.com/sponsors/Shashank-Tripathi-07';
 
-	const totalProblems = $derived(problemsetProblems.length + data.cuda.problems);
+	const totalProblems = $derived(data.problemsetTotal + data.cuda.problems);
 
 	// Fresh-visit loader & scroll reveals: skip in reduced motion, automated tests, and intra-site arrivals.
 	let introActive = $state(false);
@@ -147,14 +146,6 @@
 			verified: true
 		},
 		{
-			url: 'https://x.com/tech_Shreya_200/status/2099201391038545981',
-			text: "It's codeforce for ML and inference and free entirely…",
-			img: '/testimonials/shreya.png',
-			name: 'Shreya',
-			handle: '@tech_Shreya_200',
-			verified: true
-		},
-		{
 			url: 'https://x.com/ascorbichelix/status/2099468952573460564',
 			text: 'Amazing Man 🚀',
 			img: '/testimonials/unmesh.png',
@@ -167,7 +158,8 @@
 			text: 'SAVED, even if i had no plan of learnjng or doing ML right now, but I will definitely do this and keep updating u guys 🤝',
 			img: '/testimonials/simran.png',
 			name: 'Simran',
-			handle: '@simm_designs'
+			handle: '@simm_designs',
+			verified: true
 		},
 		{
 			url: 'https://x.com/AdityaPat_/status/2099571984078368861',
@@ -192,7 +184,8 @@
 			text: 'Love this.... This make my process of learning ML easier. I will solve a module a day and try to come out of the video lecture loop.',
 			img: '/testimonials/vaibhav.png',
 			name: 'Vaibhav Chaudhary',
-			handle: '@Vaibhav_14ry'
+			handle: '@Vaibhav_14ry',
+			verified: true
 		},
 		{
 			url: 'https://x.com/syuggupta/status/2099199455081926796',
@@ -236,7 +229,7 @@
 		}
 	];
 
-	// Section 01: Curriculum headline rotation + module glyphs mapped from real aiSystemsParts.
+	// Section 01: Curriculum headline rotation + module glyphs mapped from real curriculum parts.
 	const ROT = [
 		{ a: 'an', k: 'anthropic', n: 'Anthropic', r: 'research engineer' },
 		{ a: 'a', k: 'google', n: 'Google', r: 'L6 engineer' },
@@ -274,7 +267,7 @@
 	};
 
 	const curriculumCards = $derived(
-		aiSystemsParts.map((part, idx) => {
+		data.curriculumParts.map((part, idx) => {
 			const meta = SUBJECT_BY_PART_ID.get(part.id);
 			const slug = meta?.slug ?? 'python';
 			const tier = meta?.tier ?? 'Core';
@@ -291,7 +284,7 @@
 							: tier === 'Core'
 								? 't-core'
 								: 't-foundations',
-				tracks: (part.sections ?? part.tracks).map((t) => t.name),
+				tracks: part.tracks,
 				glyph: MODULE_GLYPHS[slug] ?? MODULE_GLYPHS.python,
 				cta: idx === 0 ? 'Start here' : 'Open module',
 				href: resolve('/modules/aisys/[subject]', { subject: slug })
@@ -738,6 +731,8 @@
 				: true;
 		const still = Boolean(navigator.webdriver) || reduceMotion;
 		introActive = !still;
+		// Start the headline quote blank so it types in when the section arrives.
+		if (!still) qTyped = '';
 
 		// Scroll progress fallback for top bar (works in all browsers).
 		const updateScroll = () => {
@@ -825,6 +820,21 @@
 			// eslint-disable-next-line svelte/prefer-svelte-reactivity
 			const started = new Set<string>();
 			let bigmarkLiveTimer: number | undefined;
+			let trustLoop: number | undefined;
+			let trustVisible = false;
+			let countRaf = 0;
+			const runLearnerCount = (from: number) => {
+				cancelAnimationFrame(countRaf);
+				const t0 = performance.now();
+				const dur = from > 0 ? 900 : 1070;
+				const step = (now: number) => {
+					const p = Math.min(1, Math.max(0, (now - t0) / dur));
+					const eased = 1 - Math.pow(1 - p, 4);
+					learnerCount = Math.round(from + (8000 - from) * eased);
+					if (p < 1) countRaf = requestAnimationFrame(step);
+				};
+				countRaf = requestAnimationFrame(step);
+			};
 
 			document.querySelectorAll<HTMLElement>('.quotes [data-r]').forEach((el, i) => {
 				el.style.setProperty('--rd', `${i * 0.06}s`);
@@ -837,6 +847,7 @@
 					for (const entry of entries) {
 						const t = entry.target as HTMLElement;
 						if (!entry.isIntersecting) {
+							if (t === trustNumEl) trustVisible = false;
 							if (t.hasAttribute('data-r')) t.classList.remove('in');
 							continue;
 						}
@@ -849,16 +860,17 @@
 							bigmarkLiveTimer = window.setTimeout(() => bigmarkEl?.classList.add('live'), 1600);
 							continue;
 						}
-						if (t === trustNumEl && !started.has('trustNum')) {
+						if (t === trustNumEl) {
+							// Full count-up on first view, then a short re-roll into 8,000
+							// every few seconds while the number stays on screen.
+							trustVisible = true;
+							runLearnerCount(started.has('trustNum') ? 7900 : 0);
 							started.add('trustNum');
-							const t0 = performance.now();
-							const stepCount = (now: number) => {
-								const p = Math.min(1, (now - t0) / 1070);
-								const eased = 1 - Math.pow(1 - p, 4);
-								learnerCount = Math.round(8000 * eased);
-								if (p < 1) requestAnimationFrame(stepCount);
-							};
-							requestAnimationFrame(stepCount);
+							if (!trustLoop) {
+								trustLoop = window.setInterval(() => {
+									if (trustVisible && !document.hidden) runLearnerCount(7900);
+								}, 4200);
+							}
 							continue;
 						}
 						if (t === infBoxEl && !started.has('infBox')) {
@@ -869,15 +881,6 @@
 						if (t === gpuSectionEl && !started.has('gpu')) {
 							started.add('gpu');
 							startGpuTour();
-							continue;
-						}
-						if (t === quotesEl && !started.has('quotes')) {
-							started.add('quotes');
-							triggerQuoteTyping();
-							const qInterval = window.setInterval(() => {
-								if (!document.hidden) triggerQuoteTyping();
-							}, 9000);
-							cleanups.push(() => window.clearInterval(qInterval));
 							continue;
 						}
 						if (t === gdPlateEl) {
@@ -899,12 +902,31 @@
 			if (infBoxEl) io.observe(infBoxEl);
 			if (gpuSectionEl) io.observe(gpuSectionEl);
 			if (gdPlateEl) io.observe(gdPlateEl);
-			if (quotesEl) io.observe(quotesEl);
+			// The headline quote types itself as soon as the testimonial section
+			// starts entering the viewport, then retypes every 9 s.
+			if (quotesEl) {
+				const qio = new IntersectionObserver(
+					(entries) => {
+						if (!entries.some((e) => e.isIntersecting)) return;
+						qio.disconnect();
+						triggerQuoteTyping();
+						const qInterval = window.setInterval(() => {
+							if (!document.hidden) triggerQuoteTyping();
+						}, 9000);
+						cleanups.push(() => window.clearInterval(qInterval));
+					},
+					{ rootMargin: '0px 0px -10% 0px' }
+				);
+				qio.observe(quotesEl);
+				cleanups.push(() => qio.disconnect());
+			}
 			if (trustNumEl) io.observe(trustNumEl);
 
 			cleanups.push(() => {
 				io.disconnect();
 				if (bigmarkLiveTimer) window.clearTimeout(bigmarkLiveTimer);
+				if (trustLoop) window.clearInterval(trustLoop);
+				cancelAnimationFrame(countRaf);
 			});
 		}
 
@@ -980,6 +1002,7 @@
 
 <!-- eslint-disable svelte/no-at-html-tags -- all SVG/brand markup comes from internal static illustration helpers -->
 <div class="tt-landing" class:intro={introActive}>
+	<LandingMarginalia />
 	<!-- Top scroll indicator right below the site navbar -->
 	<div class="progress" aria-hidden="true" style:transform={`scaleX(${scrollProgress})`}></div>
 
@@ -1203,6 +1226,13 @@
 						if (introActive) triggerQuoteTyping();
 					}}
 				>
+					<a
+						class="q-link"
+						href="https://lnkd.in/p/dUNc5pqD"
+						target="_blank"
+						rel="noopener noreferrer"
+						aria-label="Read Harsh Jain's post on LinkedIn"
+					></a>
 					<span class="q-src">{@html brandLogoSvg('linkedin')}</span>
 					<blockquote>
 						<p class="q-big" aria-label="“Leetcode of ML.”">
@@ -1277,7 +1307,20 @@
 										<span class="qc-by">
 											<img src={item.img} alt="" width="34" height="34" loading="lazy" />
 											<span>
-												<b>{item.name}</b>
+												<b>
+													{item.name}
+													{#if item.verified}
+														<svg class="tick" viewBox="0 0 22 22" aria-label="Verified">
+															<path
+																fill="#1D9BF0"
+																d="M20.4 11c0-1.3-.8-2.4-1.9-2.9.4-1.2.2-2.6-.7-3.5s-2.3-1.1-3.5-.7C13.8 2.8 12.6 2 11.3 2S8.8 2.8 8.3 3.9c-1.2-.4-2.6-.2-3.5.7s-1.1 2.3-.7 3.5C3 8.6 2.2 9.7 2.2 11s.8 2.4 1.9 2.9c-.4 1.2-.2 2.6.7 3.5s2.3 1.1 3.5.7c.5 1.1 1.7 1.9 3 1.9s2.4-.8 2.9-1.9c1.2.4 2.6.2 3.5-.7s1.1-2.3.7-3.5c1.2-.5 2-1.6 2-2.9z"
+															/><path
+																fill="#fff"
+																d="M9.8 14.6 6.9 11.7l1.2-1.2 1.7 1.7 4.2-4.2 1.2 1.2z"
+															/>
+														</svg>
+													{/if}
+												</b>
 												{item.handle}
 											</span>
 										</span>
@@ -1331,7 +1374,20 @@
 										<span class="qc-by">
 											<img src={item.img} alt="" width="34" height="34" loading="lazy" />
 											<span>
-												<b>{item.name}</b>
+												<b>
+													{item.name}
+													{#if item.verified}
+														<svg class="tick" viewBox="0 0 22 22" aria-label="Verified">
+															<path
+																fill="#1D9BF0"
+																d="M20.4 11c0-1.3-.8-2.4-1.9-2.9.4-1.2.2-2.6-.7-3.5s-2.3-1.1-3.5-.7C13.8 2.8 12.6 2 11.3 2S8.8 2.8 8.3 3.9c-1.2-.4-2.6-.2-3.5.7s-1.1 2.3-.7 3.5C3 8.6 2.2 9.7 2.2 11s.8 2.4 1.9 2.9c-.4 1.2-.2 2.6.7 3.5s2.3 1.1 3.5.7c.5 1.1 1.7 1.9 3 1.9s2.4-.8 2.9-1.9c1.2.4 2.6.2 3.5-.7s1.1-2.3.7-3.5c1.2-.5 2-1.6 2-2.9z"
+															/><path
+																fill="#fff"
+																d="M9.8 14.6 6.9 11.7l1.2-1.2 1.7 1.7 4.2-4.2 1.2 1.2z"
+															/>
+														</svg>
+													{/if}
+												</b>
 												{item.handle}
 											</span>
 										</span>
@@ -1416,7 +1472,7 @@
 							<div class="mod-top"><span>Also on TrenTorch</span></div>
 							<h3>Practice beyond the modules.</h3>
 							<ol>
-								<li>The problemset <b>{problemsetProblems.length}</b></li>
+								<li>The problemset <b>{data.problemsetTotal}</b></li>
 								<li>CUDA from first principles <b>{data.cuda.problems}</b></li>
 								<li>Inference engineering <b>track</b></li>
 								<li>Landmark papers <b>annotated</b></li>
@@ -2135,6 +2191,16 @@
 							<a href="https://x.com/TrenTorch" target="_blank" rel="noopener noreferrer">X</a>
 						</li>
 						<li><a href={resolve('/contact')}>Contact</a></li>
+						<li><a href="mailto:engineering@trentorch.com">engineering@trentorch.com</a></li>
+						<li>
+							<a
+								href="{GITHUB_URL}/blob/TrenTorch-Dev/CODE_OF_CONDUCT.md"
+								target="_blank"
+								rel="noopener noreferrer"
+							>
+								Code of Conduct
+							</a>
+						</li>
 						<li>
 							<a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer">Support</a>
 						</li>
@@ -2147,11 +2213,16 @@
 			<p class="credit">Designed by <b>Aadityansha</b><i aria-hidden="true"></i></p>
 			<div class="fine">
 				<span>
-					PolyForm Noncommercial 1.0.0 · free for personal and educational use ·
+					TrenTorch · free forever · PolyForm Noncommercial 1.0.0 ·
 					<a href={resolve('/terms')}>Terms</a> ·
 					<a href={resolve('/privacy')}>Privacy</a>
 				</span>
-				<span>Signup domains shown are aggregate counts, not endorsements</span>
+				<span class="fine-note">
+					"Learners signing up from" is based on the email domains people used to sign up, counted
+					in aggregate; no individual is named. It does not mean these organizations endorse,
+					sponsor, or are affiliated with TrenTorch. All names and trademarks belong to their
+					respective owners.
+				</span>
 			</div>
 		</div>
 	</footer>
@@ -2159,9 +2230,15 @@
 
 <style>
 	.tt-landing {
+		position: relative;
 		color: var(--ink);
 		font: 400 17px/1.6 var(--sans);
 		font-variant-numeric: tabular-nums;
+	}
+	.tt-landing > :global(main),
+	.tt-landing > :global(footer) {
+		position: relative;
+		z-index: 1;
 	}
 	.tt-landing h1,
 	.tt-landing h2,
@@ -2356,7 +2433,7 @@
 		position: relative;
 	}
 	.sec {
-		padding: clamp(88px, 10vw, 150px) 0;
+		padding: clamp(56px, 6.5vw, 96px) 0;
 	}
 	.sec-head .label {
 		margin-bottom: 22px;
@@ -2641,7 +2718,7 @@
 	.trust {
 		border-top: 1px solid var(--rule);
 		border-bottom: 1px solid var(--rule);
-		padding: clamp(72px, 8vw, 120px) 0 clamp(64px, 7vw, 100px);
+		padding: clamp(52px, 6vw, 88px) 0 clamp(44px, 5vw, 72px);
 	}
 	.trust-hero {
 		text-align: center;
@@ -2708,7 +2785,7 @@
 		align-items: center;
 		gap: 16px;
 		margin-bottom: 22px;
-		margin-top: clamp(48px, 6vw, 80px);
+		margin-top: clamp(36px, 4.5vw, 60px);
 		padding-top: 18px;
 		border-top: 1px solid var(--rule);
 	}
@@ -2803,7 +2880,7 @@
 	}
 
 	.q-head {
-		margin-top: clamp(56px, 7vw, 96px);
+		margin-top: clamp(40px, 5vw, 68px);
 		margin-bottom: 26px;
 	}
 	.q-head h3 {
@@ -2842,12 +2919,23 @@
 		translate: 0 -3px;
 	}
 	.q-lead {
+		position: relative;
 		background: var(--ink);
 		color: var(--ivory);
 		border-color: var(--ink);
 	}
 	.q-lead:hover {
 		border-color: var(--ultra);
+	}
+	.q-link {
+		position: absolute;
+		inset: 0;
+		z-index: 2;
+		border-radius: inherit;
+	}
+	.q-link:focus-visible {
+		outline: 2px solid var(--ultra);
+		outline-offset: 3px;
 	}
 	.q blockquote {
 		margin: 0;
@@ -3060,7 +3148,7 @@
 
 	/* ---------- 01 curriculum ---------- */
 	.curr {
-		padding: clamp(88px, 10vw, 140px) 0 clamp(60px, 7vw, 100px);
+		padding: clamp(56px, 6.5vw, 96px) 0 clamp(44px, 5vw, 72px);
 	}
 	.curr-head {
 		display: grid;
@@ -4471,6 +4559,11 @@
 		border-top: 1px solid var(--rule);
 		font: 400 12px/1.4 var(--mono);
 		color: var(--ink-3);
+	}
+	.fine-note {
+		flex-basis: 100%;
+		max-width: 92ch;
+		font: 400 12px/1.6 var(--sans);
 	}
 	.fine a {
 		color: inherit;

@@ -7,6 +7,8 @@
 	import { DIFFICULTY_LABEL, toDifficultyCode, type DifficultyCode } from '../lib/curriculum';
 	import { solved } from '$processes/progress-tracking/solved.svelte';
 	import { attempted } from '$processes/progress-tracking/attempted.svelte';
+	import CurriculumVisualization from './curriculum-visualizations/CurriculumVisualization.svelte';
+	import { curriculumVisualizationFor } from '../lib/curriculum-visualizations';
 
 	export interface ReaderRow {
 		id: string;
@@ -58,6 +60,7 @@
 		figureName?: string;
 		figureArgs?: Record<string, unknown>;
 		figureLive?: boolean;
+		visualizationScope?: string;
 		switcher: SwitcherConfig;
 		prevLink?: StepLink | null;
 		nextLink?: StepLink | null;
@@ -74,6 +77,7 @@
 		figureName,
 		figureArgs,
 		figureLive = false,
+		visualizationScope,
 		switcher,
 		prevLink = null,
 		nextLink = null,
@@ -707,6 +711,7 @@
 
 				{#each ch.subsections as sub, subIdx (sub.id)}
 					{@const subVisState = chVisState?.subMap.get(sub.id)}
+					{@const visualization = curriculumVisualizationFor(visualizationScope, sub.title)}
 					<div class="cur-sub" id={sub.id} hidden={!(subVisState?.visible ?? true)}>
 						<h3>
 							<i>{ch.num}.{subIdx + 1}</i>
@@ -720,6 +725,9 @@
 								</a>
 							{/if}
 						</h3>
+						{#if visualization && contentFilter !== 'problems'}
+							<CurriculumVisualization id={visualization.id} style={visualization.style} />
+						{/if}
 
 						{#if sub.rows.length > 0}
 							{#if contentFilter !== 'theory'}

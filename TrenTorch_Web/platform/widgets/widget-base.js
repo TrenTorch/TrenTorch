@@ -47,15 +47,15 @@ export function getWidgetTheme(el = null) {
 		return val || fallback;
 	};
 
-	const bg = tok('--background', tok('--ivory', isDark ? '#111111' : '#F6F6F3'));
+	const bg = tok('--background', tok('--ivory', isDark ? '#111111' : '#FCFCFA'));
 	const paper = tok('--paper', isDark ? '#181818' : '#FFFFFF');
-	const surface = tok('--muted', tok('--stone', isDark ? '#222222' : '#ECECE7'));
-	const border = tok('--border', tok('--rule', isDark ? '#2A2A2A' : '#DFDFD9'));
-	const borderStrong = tok('--rule-2', isDark ? '#3A3A3A' : '#C7C7BE');
-	const ink = tok('--foreground', tok('--ink', isDark ? '#F2F2EE' : '#121211'));
-	const ink2 = tok('--ink-2', isDark ? '#B0B0AA' : '#4A4A46');
-	const muted = tok('--muted-foreground', tok('--ink-3', isDark ? '#787872' : '#7A7A73'));
-	const accent = tok('--ultra', isDark ? '#E04848' : '#D92B2B');
+	const surface = tok('--muted', tok('--stone', isDark ? '#222221' : '#F1F1EE'));
+	const border = tok('--border', tok('--rule', isDark ? '#2A2A28' : '#E8E8E3'));
+	const borderStrong = tok('--rule-2', isDark ? '#3A3A37' : '#D3D3CD');
+	const ink = tok('--foreground', tok('--ink', isDark ? '#EDEAE2' : '#171820'));
+	const ink2 = tok('--ink-2', isDark ? '#A9A7A1' : '#4A4B55');
+	const muted = tok('--muted-foreground', tok('--ink-3', isDark ? '#7E7C77' : '#6B6C74'));
+	const accent = tok('--ultra', isDark ? '#E8473C' : '#D11F1F');
 
 	return {
 		isDark,
@@ -71,13 +71,15 @@ export function getWidgetTheme(el = null) {
 		strokeSoft: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(18,18,17,0.14)',
 		accent,
 		accentSoft: isDark ? 'rgba(224,72,72,0.28)' : 'rgba(217,43,43,0.18)',
-		blue: isDark ? '#60a5fa' : '#2563eb',
-		green: isDark ? '#34d399' : '#16a34a',
-		orange: isDark ? '#f59e0b' : '#d97706',
-		purple: isDark ? '#c084fc' : '#7c3aed',
-		pink: isDark ? '#f472b6' : '#db2777',
+		// Additional series use neutral ink values. Red remains the active
+		// series; green is reserved for explicit success/readiness states.
+		blue: tok('--ink-2', isDark ? '#A9A7A1' : '#4A4B55'),
+		green: tok('--ok', isDark ? '#5BC08E' : '#2F7A57'),
+		orange: accent,
+		purple: tok('--ink-3', isDark ? '#7E7C77' : '#6B6C74'),
+		pink: tok('--rule-2', isDark ? '#3A3A37' : '#D3D3CD'),
 		red: accent,
-		warning: isDark ? '#fbbf24' : '#b45309',
+		warning: tok('--bad', isDark ? '#F07A62' : '#C2402A'),
 		onFill: isDark ? '#09090b' : '#ffffff'
 	};
 }

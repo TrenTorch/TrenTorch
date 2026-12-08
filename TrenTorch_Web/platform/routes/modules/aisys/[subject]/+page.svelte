@@ -49,6 +49,7 @@
 	title={ctx.part.title}
 	figureName={ctx.meta.figure}
 	figureLive={Boolean(ctx.meta.live)}
+	visualizationScope={ctx.meta.slug}
 	switcher={ctx.switcher}
 	prevLink={ctx.prevLink}
 	nextLink={ctx.nextLink}

@@ -19,9 +19,8 @@
 			// as the very first thing in <head>.
 			try {
 				const stored = localStorage.getItem('theme');
-				const dark = stored
-					? stored === 'dark'
-					: window.matchMedia('(prefers-color-scheme: dark)').matches;
+				// Light is the default; dark only when the visitor picked it.
+				const dark = stored === 'dark';
 				document.documentElement.classList.toggle('dark', dark);
 				document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 			} catch {

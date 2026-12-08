@@ -29,6 +29,12 @@ vi.mock('$processes/potd/potd-countdown.svelte', () => ({
 const props = {
 	data: {
 		dsaTotal: 250,
+		problemsetTotal: 250,
+		curriculumParts: aiSystemsParts.map((part) => ({
+			id: part.id,
+			title: part.title,
+			tracks: (part.sections ?? part.tracks).map((t) => t.name)
+		})),
 		cuda: { problems: 45, stages: 7, chapters: 28 },
 		latestPaper: { title: 'Attention Is All You Need', year: 2017 },
 		buildDay: '2026-12-08',

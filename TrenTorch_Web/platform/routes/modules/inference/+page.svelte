@@ -37,6 +37,7 @@
 	headLabel="Track · Serving"
 	title="Inference"
 	figureName="inference"
+	visualizationScope="inference"
 	switcher={ctx.switcher}
 	chapters={ctx.chapters}
 />

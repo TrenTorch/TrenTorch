@@ -11,7 +11,9 @@
 
 	let { children } = $props();
 
-	let showFooter = $derived(!page.url.pathname.startsWith('/ide') && page.url.pathname !== '/');
+	// The full footer (links, licence, signup-domain disclaimer) lives only on
+	// the landing page, which renders its own; other pages end with the content.
+	let showFooter = $derived(false);
 
 	// The IDE has its own single top bar (logo, back, Run, Submit, account), so the
 	// site navbar steps aside there and the workspace gets its height back.
