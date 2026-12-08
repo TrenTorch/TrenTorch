@@ -4801,6 +4801,9 @@
 		.quotes {
 			grid-template-columns: 1fr;
 		}
+		.q-lead {
+			max-width: 560px;
+		}
 		.qwall {
 			margin-inline: calc(var(--pad) * -1);
 		}
