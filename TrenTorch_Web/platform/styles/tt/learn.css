@@ -131,6 +131,27 @@ kbd {
 	text-decoration: none;
 	color: var(--ink);
 }
+/* torch-red progress line: grows with the page scroll, and the bar gains a soft shadow once the page moves */
+.bar::after {
+	content: '';
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: -1px;
+	height: 2px;
+	background: var(--ultra);
+	transform: scaleX(var(--scroll, 0));
+	transform-origin: left center;
+	pointer-events: none;
+}
+.bar.scrolled {
+	box-shadow: 0 10px 24px -22px rgba(23, 24, 32, 0.55);
+}
+@media (prefers-reduced-motion: no-preference) {
+	.bar {
+		transition: box-shadow 0.3s;
+	}
+}
 .bar .brand .dotmark {
 	height: 20px;
 	width: auto;
@@ -4563,6 +4584,28 @@ a.dd-row:hover {
 	line-height: 1.45;
 	color: var(--ink-2);
 }
+.f-topics {
+	list-style: none;
+	margin: 10px 0 0;
+	padding: 0;
+	display: grid;
+	gap: 5px;
+}
+.f-topics li {
+	position: relative;
+	padding-left: 14px;
+	font: 400 12.5px/1.35 var(--sans);
+	color: var(--ink-2);
+}
+.f-topics li::before {
+	content: '';
+	position: absolute;
+	left: 0;
+	top: 0.5em;
+	width: 5px;
+	height: 5px;
+	background: var(--ultra);
+}
 .f-meta em {
 	display: inline-block;
 	margin-top: 8px;
@@ -4679,6 +4722,9 @@ a.dd-row:hover {
 		gap: 24px 12px;
 	}
 	.hub-f .f-meta span {
+		display: none;
+	}
+	.hub-f .f-meta .f-topics {
 		display: none;
 	}
 }

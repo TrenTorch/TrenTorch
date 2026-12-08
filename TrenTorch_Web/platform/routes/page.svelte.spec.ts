@@ -48,7 +48,7 @@ const props = {
 describe('Landing page', () => {
 	afterEach(cleanup);
 
-	it('renders the hero, all 11 AI Systems modules, and dynamic CUDA counts', () => {
+	it('renders the hero, all 11 ML modules, and dynamic CUDA counts', () => {
 		render(HomePage, props);
 		expect(
 			screen.getByRole('heading', { level: 1, name: /Learn machine learning by building it/i })

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { House, ChartNoAxesColumn, CalendarDays, Settings } from '@lucide/svelte';
 	import AccountHeader from '$components/AccountHeader.svelte';
 	import PartsChart from '$components/PartsChart.svelte';
 	import DifficultyChart from '$components/DifficultyChart.svelte';
@@ -11,18 +12,45 @@
 	import { withSiteName } from '$processes/seo/with-site-name';
 	import { getProgressStats } from '$data/questions';
 	import { solved } from '$processes/progress-tracking/solved.svelte';
+	import { attempted } from '$processes/progress-tracking/attempted.svelte';
+	import { fetchSolvedDates } from '$processes/progress-tracking/supabase-solved-store';
+	import { currentStreak } from '$processes/progress-tracking/streak';
 	import { session } from '$processes/auth/session.svelte';
 	import { ratingStore } from '$processes/rating/rating-store.svelte';
 	import { getProblemsetProgressStats } from '$processes/problemset/progress-stats';
 
+	type View = 'overview' | 'progress' | 'activity' | 'settings';
+	const views: { id: View; label: string; Icon: typeof House }[] = [
+		{ id: 'overview', label: 'Overview', Icon: House },
+		{ id: 'progress', label: 'Progress', Icon: ChartNoAxesColumn },
+		{ id: 'activity', label: 'Activity', Icon: CalendarDays },
+		{ id: 'settings', label: 'Settings', Icon: Settings }
+	];
+	let view = $state<View>('overview');
+
 	const stats = $derived(getProgressStats(solved.slugs));
 	const problemsetStats = $derived(getProblemsetProgressStats(solved.slugs));
 	const rating = $derived(ratingStore.rating);
+	const inProgress = $derived(
+		[...attempted.slugs].filter((slug) => !solved.slugs.has(slug)).length
+	);
 
-	let profileOpen = $state(false);
+	let solvedDates = $state<string[] | null>(null);
+	$effect(() => {
+		const id = session.user?.id;
+		if (!id) {
+			solvedDates = null;
+			return;
+		}
+		fetchSolvedDates(id).then((rows) => {
+			if (session.user?.id === id) solvedDates = rows;
+		});
+	});
+	const streak = $derived(solvedDates ? currentStreak(solvedDates) : null);
+
 	let profileEl = $state<HTMLElement>();
 	async function editProfile() {
-		profileOpen = true;
+		view = 'settings';
 		await tick();
 		profileEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 	}
@@ -35,142 +63,373 @@
 	noindex
 />
 
-<main id="main" class="mx-auto max-w-[880px] px-4 py-10 md:px-6 md:py-14">
-	<header class="mb-8">
-		<p class="label">Your account</p>
-		<h1 class="mt-2 font-serif text-4xl tracking-tight md:text-5xl">Progress, in one place.</h1>
-	</header>
+<main id="main" class="acct">
+	<aside class="acct-side" aria-label="Account sections">
+		<span class="acct-label">Account</span>
+		<nav>
+			{#each views as v (v.id)}
+				<button
+					type="button"
+					class="acct-nav"
+					aria-current={view === v.id ? 'page' : undefined}
+					onclick={() => (view = v.id)}
+				>
+					<v.Icon class="size-[18px]" aria-hidden="true" />
+					{v.label}
+				</button>
+			{/each}
+		</nav>
+	</aside>
 
-	<AccountHeader onedit={editProfile} />
+	<div class="acct-main">
+		<p class="acct-crumb">
+			<i aria-hidden="true"></i>Account <span aria-hidden="true">/</span>
+			<b>{views.find((v) => v.id === view)?.label}</b>
+		</p>
 
-	<section class="mt-10" aria-label="Progress at a glance">
-		<div class="stats">
-			<div class="stat"><b>{stats.completed}</b><span>of {stats.total} solved</span></div>
-			{#if session.user && rating !== null}
-				<div class="stat"><b>{rating}</b><span>POTD rating</span></div>
+		{#if view === 'overview'}
+			<div class="acct-top">
+				<AccountHeader onedit={editProfile} />
+				<dl class="acct-stats" aria-label="Progress at a glance">
+					{#if session.user && rating !== null}
+						<div>
+							<dt>Rating</dt>
+							<dd>{rating}</dd>
+						</div>
+					{/if}
+					<div>
+						<dt>Solved</dt>
+						<dd>{stats.completed}<small>&nbsp;/&nbsp;{stats.total}</small></dd>
+					</div>
+					<div>
+						<dt>In progress</dt>
+						<dd>{inProgress}</dd>
+					</div>
+					{#if streak !== null}
+						<div>
+							<dt>Day streak</dt>
+							<dd>{streak}</dd>
+						</div>
+					{/if}
+				</dl>
+			</div>
+
+			{#if session.user}
+				<div class="acct-grid">
+					<section class="acct-panel wide" aria-label="Rating history"><RatingHistory /></section>
+					<section class="acct-panel" aria-label="Activity"><ContributionGraph /></section>
+				</div>
 			{/if}
-			<div class="stat">
-				<b>{problemsetStats.solved}</b><span>of {problemsetStats.total} problemset</span>
-			</div>
-		</div>
-
-		<div class="mt-8">
-			<h2 class="h">By level</h2>
-			<DifficultyChart />
-		</div>
-		<div class="mt-8">
-			<h2 class="h">By part</h2>
-			<PartsChart />
-		</div>
-		<details class="more mt-8">
-			<summary>Problemset by level</summary>
-			<div class="body">
-				<ul class="m-0 list-none border-t border-[var(--rule)] p-0">
-					{#each problemsetStats.byDifficulty as p (p.difficulty)}
-						{@const pct = p.total ? (p.solved / p.total) * 100 : 0}
-						<li
-							class="grid grid-cols-[110px_minmax(0,1fr)_56px] items-center gap-x-4 border-b border-[var(--rule)] py-2.5"
-						>
-							<span class="text-[14.5px]">
-								{(
-									{ Easy: 'Beginner', Medium: 'Intermediate', Hard: 'Advanced' } as Record<
-										string,
-										string
-									>
-								)[p.difficulty] ?? p.difficulty}
-							</span>
-							<span class="h-1 overflow-hidden rounded-full bg-[var(--stone)]">
-								<i class="block h-full bg-[var(--ultra)]" style="width: {pct}%"></i>
-							</span>
-							<span class="text-right font-mono text-xs text-[var(--ink-3)] tabular-nums">
-								{p.solved}/{p.total}
-							</span>
+			<div class="acct-grid even">
+				<section class="acct-panel" aria-label="Progress">
+					<h2 class="acct-h">Progress</h2>
+					<ul class="acct-bars">
+						<li>
+							<span>Curriculum</span>
+							<i style="--w:{stats.total ? (stats.completed / stats.total) * 100 : 0}%"></i>
+							<em>{stats.completed} / {stats.total}</em>
 						</li>
-					{/each}
-				</ul>
+						<li>
+							<span>Problemset</span>
+							<i
+								style="--w:{problemsetStats.total
+									? (problemsetStats.solved / problemsetStats.total) * 100
+									: 0}%"
+							></i>
+							<em>{problemsetStats.solved} / {problemsetStats.total}</em>
+						</li>
+					</ul>
+				</section>
+				<section class="acct-panel" aria-label="By difficulty">
+					<h2 class="acct-h">By difficulty</h2>
+					<DifficultyChart />
+				</section>
 			</div>
-		</details>
-	</section>
-
-	<section class="mt-10">
-		<details class="more" style="border-top: 1px solid var(--rule)">
-			<summary>Activity and rating history</summary>
-			<div class="body">
-				<ContributionGraph />
-				<RatingHistory />
+		{:else if view === 'progress'}
+			<h1 class="acct-title">Progress</h1>
+			<div class="acct-grid even">
+				<section class="acct-panel">
+					<h2 class="acct-h">By level</h2>
+					<DifficultyChart />
+				</section>
+				<section class="acct-panel">
+					<h2 class="acct-h">Problemset by level</h2>
+					<ul class="acct-bars">
+						{#each problemsetStats.byDifficulty as p (p.difficulty)}
+							<li>
+								<span>
+									{(
+										{ Easy: 'Beginner', Medium: 'Intermediate', Hard: 'Advanced' } as Record<
+											string,
+											string
+										>
+									)[p.difficulty] ?? p.difficulty}
+								</span>
+								<i style="--w:{p.total ? (p.solved / p.total) * 100 : 0}%"></i>
+								<em>{p.solved} / {p.total}</em>
+							</li>
+						{/each}
+					</ul>
+				</section>
 			</div>
-		</details>
-		<div bind:this={profileEl} class="scroll-mt-20">
-			<details class="more" bind:open={profileOpen}>
-				<summary>Edit profile</summary>
-				<div class="body"><ProfileSection /></div>
-			</details>
-		</div>
-		<details class="more">
-			<summary>Account settings</summary>
-			<div class="body"><DeleteAccountCard /></div>
-		</details>
-	</section>
+			<section class="acct-panel flat">
+				<h2 class="acct-h">By part</h2>
+				<PartsChart />
+			</section>
+		{:else if view === 'activity'}
+			<h1 class="acct-title">Activity</h1>
+			<section class="acct-panel flat"><ContributionGraph /></section>
+			<section class="acct-panel flat"><RatingHistory /></section>
+		{:else}
+			<h1 class="acct-title">Settings</h1>
+			<div bind:this={profileEl} class="scroll-mt-20">
+				<section class="acct-panel flat">
+					<h2 class="acct-h">Edit profile</h2>
+					<ProfileSection />
+				</section>
+			</div>
+			<section class="acct-panel flat">
+				<h2 class="acct-h">Delete account</h2>
+				<DeleteAccountCard />
+			</section>
+		{/if}
+	</div>
 </main>
 
 <style>
-	.stats {
+	.acct {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-		border-block: 1px solid var(--rule);
+		grid-template-columns: 220px minmax(0, 1fr);
+		max-width: 1240px;
+		margin: 0 auto;
+		padding: 0 clamp(16px, 3vw, 40px);
+		min-height: calc(100vh - 60px);
 	}
-	.stat {
-		padding: 20px 0;
-		padding-right: 16px;
+	.acct-side {
+		border-right: 1px solid var(--rule);
+		padding: 44px 24px 40px 0;
 	}
-	.stat b {
+	.acct-label {
 		display: block;
-		font: 400 38px/1 var(--serif);
-		letter-spacing: -0.02em;
-		font-variant-numeric: tabular-nums;
-	}
-	.stat span {
-		display: block;
-		margin-top: 8px;
-		font: 500 11.5px/1.3 var(--mono);
-		letter-spacing: 0.1em;
+		font: 500 11.5px/1 var(--mono);
+		letter-spacing: 0.12em;
 		text-transform: uppercase;
-		color: var(--ink-3);
+		margin-bottom: 26px;
 	}
-	.h {
-		margin: 0 0 12px;
-		font: 500 11.5px/1.3 var(--mono);
-		letter-spacing: 0.1em;
-		text-transform: uppercase;
-		color: var(--ink-3);
+	.acct-side nav {
+		display: grid;
+		gap: 2px;
 	}
-	.more {
-		border-bottom: 1px solid var(--rule);
-	}
-	.more > summary {
+	.acct-nav {
+		all: unset;
+		box-sizing: border-box;
+		display: flex;
+		align-items: center;
+		gap: 14px;
 		cursor: pointer;
-		padding: 16px 0;
-		font-size: 15px;
+		padding: 14px 0;
+		font-size: 15.5px;
+		color: var(--ink-2);
+		border-bottom: 1px solid transparent;
+	}
+	.acct-nav:hover {
+		color: var(--ink);
+	}
+	.acct-nav[aria-current='page'] {
+		color: var(--ultra-ink);
 		font-weight: 500;
-		list-style: none;
+		border-bottom-color: var(--rule);
 	}
-	.more > summary::-webkit-details-marker {
-		display: none;
-	}
-	.more > summary::after {
-		content: '+';
-		float: right;
-		font-family: var(--mono);
-		color: var(--ink-3);
-	}
-	.more[open] > summary::after {
-		content: '\2212';
-	}
-	.more > summary:focus-visible {
+	.acct-nav:focus-visible {
 		outline: 2px solid var(--ultra);
 		outline-offset: 2px;
 	}
-	.more > .body {
-		padding-bottom: 24px;
+	.acct-main {
+		padding: 44px 0 64px clamp(20px, 3vw, 44px);
+		min-width: 0;
+	}
+	.acct-crumb {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin: 0 0 28px;
+		font: 500 11.5px/1 var(--mono);
+		letter-spacing: 0.1em;
+		text-transform: uppercase;
+		color: var(--ink-3);
+	}
+	.acct-crumb i {
+		width: 7px;
+		height: 7px;
+		background: var(--ultra);
+	}
+	.acct-crumb b {
+		color: var(--ink);
+		font-weight: 500;
+	}
+	.acct-title {
+		margin: 0 0 24px;
+		font: 400 clamp(32px, 4vw, 44px) / 1.05 var(--serif);
+		letter-spacing: -0.01em;
+	}
+	.acct-top {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 28px 40px;
+		padding-bottom: 32px;
+		border-bottom: 1px solid var(--rule);
+	}
+	.acct-top > :global(*:first-child) {
+		flex: 1 1 360px;
+		min-width: 0;
+	}
+	.acct-stats {
+		display: flex;
+		margin: 0;
+	}
+	.acct-stats > div {
+		padding: 0 26px;
+		border-left: 1px solid var(--rule);
+	}
+	.acct-stats > div:first-child {
+		border-left: 0;
+	}
+	.acct-stats > div:last-child {
+		padding-right: 0;
+	}
+	.acct-stats dt {
+		order: 2;
+		margin-top: 8px;
+		font: 500 11px/1 var(--mono);
+		letter-spacing: 0.12em;
+		text-transform: uppercase;
+		color: var(--ink-3);
+	}
+	.acct-stats > div {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+	}
+	.acct-stats dd {
+		margin: 0;
+		font: 600 34px/1 var(--sans);
+		letter-spacing: -0.02em;
+		font-variant-numeric: tabular-nums;
+	}
+	.acct-stats small {
+		font: 600 34px/1 var(--sans);
+		color: var(--ink);
+	}
+	.acct-grid {
+		display: grid;
+		grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+		gap: 0;
+		border-bottom: 1px solid var(--rule);
+	}
+	.acct-grid.even {
+		grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+		border-bottom: 0;
+	}
+	.acct-panel {
+		padding: 28px 0 32px;
+		min-width: 0;
+	}
+	.acct-grid > .acct-panel + .acct-panel {
+		padding-left: 32px;
+		border-left: 1px solid var(--rule);
+	}
+	.acct-panel.flat {
+		border-top: 1px solid var(--rule);
+		padding-right: 0;
+	}
+	.acct-panel :global(.border-t) {
+		border-top-width: 0;
+	}
+	.acct-h {
+		margin: 0 0 18px;
+		font: 600 24px/1.1 var(--sans);
+		letter-spacing: -0.02em;
+		text-transform: none;
+		color: var(--ink);
+	}
+	.acct-bars {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: 22px;
+	}
+	.acct-bars li {
+		display: grid;
+		grid-template-columns: 96px minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 14px;
+		font-size: 15px;
+	}
+	.acct-bars i {
+		position: relative;
+		display: block;
+		height: 4px;
+		border-radius: 2px;
+		background: var(--stone);
+		overflow: hidden;
+	}
+	.acct-bars i::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		width: max(var(--w), 3px);
+		background: var(--ultra);
+		border-radius: 2px;
+	}
+	.acct-bars em {
+		font: 400 12.5px/1 var(--mono);
+		font-style: normal;
+		color: var(--ink-3);
+		font-variant-numeric: tabular-nums;
+	}
+	@media (max-width: 900px) {
+		.acct {
+			grid-template-columns: 1fr;
+		}
+		.acct-side {
+			border-right: 0;
+			border-bottom: 1px solid var(--rule);
+			padding: 24px 0 0;
+		}
+		.acct-label {
+			margin-bottom: 8px;
+		}
+		.acct-side nav {
+			display: flex;
+			gap: 20px;
+			overflow-x: auto;
+		}
+		.acct-nav {
+			padding: 12px 0;
+			white-space: nowrap;
+		}
+		.acct-main {
+			padding-left: 0;
+		}
+		.acct-grid,
+		.acct-grid.even {
+			grid-template-columns: 1fr;
+		}
+		.acct-grid > .acct-panel + .acct-panel {
+			padding-left: 0;
+			border-left: 0;
+			border-top: 1px solid var(--rule);
+		}
+		.acct-stats {
+			flex-wrap: wrap;
+			row-gap: 20px;
+		}
+		.acct-stats > div {
+			padding: 0 20px 0 0;
+			border-left: 0;
+		}
 	}
 </style>

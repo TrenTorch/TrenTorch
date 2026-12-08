@@ -36,10 +36,7 @@ describe('Curriculum hub', () => {
 
 	it('lists the five live tracks as links into their pages', () => {
 		render(ModulesPage, props);
-		expect(screen.getByRole('link', { name: /AI Systems/ })).toHaveAttribute(
-			'href',
-			'/modules/aisys'
-		);
+		expect(screen.getByRole('link', { name: /^ML\b/ })).toHaveAttribute('href', '/modules/aisys');
 		expect(screen.getByRole('link', { name: /Inference/ })).toHaveAttribute(
 			'href',
 			'/modules/inference'
@@ -65,9 +62,9 @@ describe('Curriculum hub', () => {
 		expect(screen.getAllByText('Being written')).toHaveLength(2);
 	});
 
-	it('renders one-click jump links for AI Systems subjects', () => {
+	it('renders one-click jump links for ML subjects', () => {
 		render(ModulesPage, props);
-		const nav = screen.getByRole('navigation', { name: 'Jump to an AI Systems subject' });
+		const nav = screen.getByRole('navigation', { name: 'Jump to an ML subject' });
 		expect(nav.querySelectorAll('a').length).toBe(11);
 	});
 });

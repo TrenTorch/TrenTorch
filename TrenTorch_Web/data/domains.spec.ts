@@ -6,7 +6,7 @@ describe('domains', () => {
 		expect(new Set(domains.map((d) => d.id)).size).toBe(domains.length);
 	});
 
-	it('leaves research papers and inference out of AI Systems', () => {
+	it('leaves research papers and inference out of ML', () => {
 		expect(aiSystemsParts.length).toBeGreaterThan(0);
 		expect(aiSystemsParts.some((part) => part.id === 'part-research-papers')).toBe(false);
 		expect(aiSystemsParts.some((part) => part.id === 'part-inference')).toBe(false);

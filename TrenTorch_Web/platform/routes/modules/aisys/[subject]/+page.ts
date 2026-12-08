@@ -17,7 +17,7 @@ export const load: PageLoad = ({ params }) => {
 		crumbs: [
 			{ label: 'TrenTorch', href: '/' },
 			{ label: 'Curriculum', href: '/modules' },
-			{ label: 'AI Systems', href: '/modules/aisys' },
+			{ label: 'ML', href: '/modules/aisys' },
 			{ label: part.title }
 		]
 	};

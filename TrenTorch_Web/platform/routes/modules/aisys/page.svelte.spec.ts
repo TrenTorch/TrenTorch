@@ -19,10 +19,10 @@ vi.mock('$processes/progress-tracking/solved.svelte', () => ({
 	solved: { slugs: new Set<string>(), isSolved: () => false }
 }));
 
-describe('AI Systems page', () => {
+describe('ML page', () => {
 	afterEach(cleanup);
 
-	it('lists all 11 AI Systems subjects and excludes Research Papers and Inference', () => {
+	it('lists all 11 ML subjects and excludes Research Papers and Inference', () => {
 		render(AiSystemsPage);
 		expect(aiSystemsParts).toHaveLength(11);
 		for (const part of aiSystemsParts) {

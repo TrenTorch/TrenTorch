@@ -29,7 +29,7 @@ const toDifficulty = (d: string): ProblemsetDifficulty =>
 			: 'Advanced';
 
 /**
- * Every domain that has questions in the curriculum but none in the Problemset itself: the other AI Systems
+ * Every domain that has questions in the curriculum but none in the Problemset itself: the other ML
  * subjects, Inference, GPU/CUDA and the DSA Sheet. Counts are computed from the data, never typed in.
  */
 export function buildCurriculumDomains(

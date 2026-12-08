@@ -51,7 +51,7 @@ export function buildQuestionSeo(slug: string, today: string = latestLiveDate())
 	const breadcrumbs = [
 		{ name: 'Home', path: '/' },
 		{ name: 'Modules', path: '/modules' },
-		{ name: 'AI Systems', path: '/modules/aisys' },
+		{ name: 'ML', path: '/modules/aisys' },
 		...(location
 			? [{ name: location.part.title, path: `/modules/aisys?part=${location.part.id}` }]
 			: []),

@@ -67,7 +67,7 @@ export function buildTrackSwitcher(
 	currentTrack: 'aisys' | 'inference' | 'gpu' | 'software' | 'papers'
 ): SwitcherConfig {
 	const labels: Record<typeof currentTrack, string> = {
-		aisys: 'AI Systems',
+		aisys: 'ML',
 		inference: 'Inference',
 		gpu: 'GPU Programming',
 		software: 'DSA Sheet',
@@ -83,7 +83,7 @@ export function buildTrackSwitcher(
 				items: [
 					{
 						code: '→',
-						label: 'AI Systems',
+						label: 'ML',
 						href: resolve('/modules/aisys'),
 						current: currentTrack === 'aisys'
 					},
@@ -163,7 +163,7 @@ export function getAiSubjectContext(slug: string) {
 		switcher: {
 			code: String(metaIndex + 1).padStart(2, '0'),
 			label: part.title,
-			headTitle: 'AI Systems',
+			headTitle: 'ML',
 			allHref: resolve('/modules'),
 			groups: buildSwitcherGroups(meta.slug)
 		} satisfies SwitcherConfig,
@@ -176,7 +176,7 @@ export function getAiSubjectContext(slug: string) {
 					}
 				: {
 						code: '← Track',
-						label: 'AI Systems',
+						label: 'ML',
 						href: resolve('/modules/aisys')
 					},
 		nextLink:

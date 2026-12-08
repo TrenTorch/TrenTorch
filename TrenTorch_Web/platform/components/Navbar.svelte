@@ -7,6 +7,8 @@
 	import ModeToggle from './ModeToggle.svelte';
 	import AccountButton from './AccountButton.svelte';
 	import { githubStars, formatStars } from '../lib/github-stars.svelte';
+	import { potdEntries } from '$data/potd';
+	import { istDateString } from '$processes/potd/ist-date-string';
 
 	export interface Crumb {
 		label: string;
@@ -26,6 +28,18 @@
 		{ href: resolve('/papers'), label: 'Research', prefix: '/papers' }
 	];
 
+	// Today's problem opens straight in the editor. IST day, decided in the browser; until then
+	// (and on days with no entry) the link goes to the Problem of the Day list.
+	let today = $state<string | null>(null);
+	const potdHref = $derived.by(() => {
+		const entry = today ? potdEntries.find((e) => e.date === today) : undefined;
+		return entry ? resolve('/ide/[id]', { id: entry.questionId }) + '?src=potd' : resolve('/potd');
+	});
+
+	// Scroll progress for the torch-red line under the bar.
+	let progress = $state(0);
+	let scrolled = $state(false);
+
 	const isCurrent = (prefix: string) =>
 		page.url.pathname === prefix || page.url.pathname.startsWith(`${prefix}/`);
 
@@ -44,7 +58,7 @@
 		const home: Crumb = { label: 'TrenTorch', href: resolve('/') };
 		if (path === '/modules') return [home, { label: 'Curriculum' }];
 		if (path === '/modules/aisys')
-			return [home, { label: 'Curriculum', href: resolve('/modules') }, { label: 'AI Systems' }];
+			return [home, { label: 'Curriculum', href: resolve('/modules') }, { label: 'ML' }];
 		if (path === '/modules/inference')
 			return [home, { label: 'Curriculum', href: resolve('/modules') }, { label: 'Inference' }];
 		if (path === '/modules/gpu')
@@ -83,10 +97,31 @@
 		return null;
 	});
 
-	onMount(() => githubStars.load());
+	onMount(() => {
+		githubStars.load();
+		today = istDateString(new Date());
+		let frame = 0;
+		const update = () => {
+			frame = 0;
+			const max = document.documentElement.scrollHeight - window.innerHeight;
+			progress = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+			scrolled = window.scrollY > 8;
+		};
+		const onScroll = () => {
+			if (!frame) frame = requestAnimationFrame(update);
+		};
+		update();
+		window.addEventListener('scroll', onScroll, { passive: true });
+		window.addEventListener('resize', onScroll, { passive: true });
+		return () => {
+			window.removeEventListener('scroll', onScroll);
+			window.removeEventListener('resize', onScroll);
+			if (frame) cancelAnimationFrame(frame);
+		};
+	});
 </script>
 
-<header class="bar">
+<header class="bar" class:scrolled style:--scroll={progress}>
 	<a class="brand" href={resolve('/')} aria-label="TrenTorch home"><Logo /></a>
 	{#if crumbs}
 		<div class="crumbs">{@render crumbs()}</div>
@@ -110,6 +145,8 @@
 				{link.label}
 			</a>
 		{/each}
+		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved in potdHref -->
+		<a href={potdHref} aria-current={isCurrent('/potd') ? 'page' : undefined}>Problem of the Day</a>
 	</nav>
 	<ModeToggle />
 	<a
@@ -166,7 +203,8 @@
 				{link.label}
 			</a>
 		{/each}
-		<a href={resolve('/potd')} aria-current={isCurrent('/potd') ? 'page' : undefined}>
+		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved in potdHref -->
+		<a href={potdHref} aria-current={isCurrent('/potd') ? 'page' : undefined}>
 			Problem of the Day
 		</a>
 	</nav>

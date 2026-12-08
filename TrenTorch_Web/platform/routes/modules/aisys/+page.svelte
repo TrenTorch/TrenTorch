@@ -151,7 +151,7 @@
 </script>
 
 <SEO
-	title={withSiteName('AI Systems curriculum')}
+	title={withSiteName('ML curriculum')}
 	description="{subjects.length} subjects, {totalChapters} chapters and {totalProblems.toLocaleString(
 		'en-US'
 	)} problems: Python, maths, classical ML, deep learning, NLP, RL, vision, agents, distributed systems and production ML."
@@ -160,10 +160,10 @@
 		buildBreadcrumbJsonLd([
 			{ name: 'Home', path: '/' },
 			{ name: 'Curriculum', path: '/modules' },
-			{ name: 'AI Systems', path: '/modules/aisys' }
+			{ name: 'ML', path: '/modules/aisys' }
 		]),
 		buildCourseJsonLd(
-			'AI Systems',
+			'ML',
 			'Python to production ML, one subsystem at a time. Every chapter ends in code you write and run.',
 			'/modules/aisys'
 		)
@@ -171,7 +171,7 @@
 />
 
 <main id="main" class="reader cur cur-track">
-	<aside class="side mini cur-side" aria-label="AI Systems subjects">
+	<aside class="side mini cur-side" aria-label="ML subjects">
 		<span class="label"><span class="sq" aria-hidden="true"></span>Curriculum</span>
 		<div class="navdd" class:open={switcherOpen} bind:this={switcherEl}>
 			<button
@@ -238,7 +238,7 @@
 	<article>
 		<header class="cur-head">
 			<span class="label">Track · Curriculum</span>
-			<h1>AI Systems</h1>
+			<h1>ML</h1>
 			<dl class="cur-stats">
 				<div>
 					<dt>Subjects</dt>

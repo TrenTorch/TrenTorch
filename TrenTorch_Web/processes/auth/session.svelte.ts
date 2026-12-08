@@ -2,6 +2,7 @@ import { browser } from '$app/env';
 import type { Session, User } from '@supabase/supabase-js';
 import { getSupabaseClient } from './supabase-client';
 import { signInSkipped } from './preview-mode';
+import { markSignInStarted } from './after-sign-in-destination';
 
 // One module-level $state pair, subscribed to Supabase's own
 // onAuthStateChange once in the browser -- every component reads through
@@ -44,6 +45,7 @@ function redirectTo(): string {
 }
 
 export async function signInWithGitHub() {
+	markSignInStarted();
 	const supabase = getSupabaseClient();
 	await supabase.auth.signInWithOAuth({
 		provider: 'github',
@@ -52,6 +54,7 @@ export async function signInWithGitHub() {
 }
 
 export async function signInWithGoogle() {
+	markSignInStarted();
 	const supabase = getSupabaseClient();
 	await supabase.auth.signInWithOAuth({
 		provider: 'google',
@@ -60,6 +63,7 @@ export async function signInWithGoogle() {
 }
 
 export async function signInWithMagicLink(email: string) {
+	markSignInStarted();
 	const supabase = getSupabaseClient();
 	const { error } = await supabase.auth.signInWithOtp({
 		email,

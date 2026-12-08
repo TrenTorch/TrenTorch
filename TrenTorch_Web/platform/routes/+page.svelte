@@ -4,6 +4,7 @@
 	import { onMount } from 'svelte';
 	import SEO from '$components/SEO.svelte';
 	import { buildSiteJsonLd } from '$processes/seo/build-site-json-ld';
+	import { buildFaqJsonLd, landingFaq } from '$processes/seo/landing-faq';
 	import { getTodaysPotd } from '$processes/potd/get-todays-potd';
 	import { createPotdCountdown } from '$processes/potd/potd-countdown.svelte';
 	import { SUBJECT_BY_PART_ID } from '../lib/curriculum';
@@ -20,6 +21,7 @@
 	const SUPPORT_URL = 'https://github.com/sponsors/Shashank-Tripathi-07';
 
 	const totalProblems = $derived(data.problemsetTotal + data.cuda.problems);
+	const faq = $derived(landingFaq(totalProblems));
 
 	// Fresh-visit loader & scroll reveals: skip in reduced motion, automated tests, and intra-site arrivals.
 	let introActive = $state(false);
@@ -110,8 +112,7 @@
 		{ name: 'IIT Bombay', logo: '/logos/iit-bombay.svg', w: 33, h: 32, withName: true },
 		{ name: 'BITS Pilani', logo: '/logos/bits-pilani.png', w: 32, h: 32, withName: true },
 		{ name: 'IISc', logo: '/logos/iisc.svg', w: 36, h: 32, withName: true },
-		{ name: 'NITs' },
-		{ name: 'IIITs' }
+		{ name: 'Waterloo', logo: '/logos/uwaterloo.svg', w: 32, h: 32, withName: true }
 	];
 
 	interface TestimonialCard {
@@ -527,6 +528,14 @@
 		tourStatus = 'live figures';
 	}
 
+	// Off screen the tour just pauses, so it costs nothing and picks up again when the section returns.
+	// Unlike stopGpuTour, this does not count as the visitor taking over.
+	function pauseGpuTour() {
+		if (tourTimer) window.clearInterval(tourTimer);
+		tourTimer = undefined;
+		tourActive = false;
+	}
+
 	function startGpuTour() {
 		if (!introActive || tourActive || tourStopped) return;
 		tourActive = true;
@@ -574,6 +583,12 @@
 	let infTimer: number | undefined;
 	let infLoop: number | undefined;
 	const infSvg = $derived(lib['inference']({ step: infStep }));
+
+	// Off screen the timeline stops; it plays again from the start each time it comes back into view.
+	function pauseInf() {
+		if (infLoop) window.clearTimeout(infLoop);
+		stopInf();
+	}
 
 	function stopInf() {
 		if (infTimer) window.clearInterval(infTimer);
@@ -653,7 +668,6 @@
 	let gpuSectionEl = $state<HTMLElement>();
 	let quotesEl = $state<HTMLElement>();
 	let trustNumEl = $state<HTMLElement>();
-	let scrollProgress = $state(0);
 
 	// Section 06 word split for scroll ink animation.
 	const WHY_LINE_1 = "The goal isn't just to teach you how to write the code.".split(' ');
@@ -735,15 +749,6 @@
 		introActive = !still;
 		// Start the headline quote blank so it types in when the section arrives.
 		if (!still) qTyped = '';
-
-		// Scroll progress fallback for top bar (works in all browsers).
-		const updateScroll = () => {
-			const max = document.documentElement.scrollHeight - window.innerHeight;
-			scrollProgress = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
-		};
-		updateScroll();
-		window.addEventListener('scroll', updateScroll, { passive: true });
-		cleanups.push(() => window.removeEventListener('scroll', updateScroll));
 
 		// Loader on fresh landing and page refreshes when motion is allowed.
 		let seen: boolean;
@@ -851,6 +856,8 @@
 						const t = entry.target as HTMLElement;
 						if (!entry.isIntersecting) {
 							if (t === trustNumEl) trustVisible = false;
+							if (t === infBoxEl) pauseInf();
+							if (t === gpuSectionEl) pauseGpuTour();
 							if (t.hasAttribute('data-r')) t.classList.remove('in');
 							continue;
 						}
@@ -876,13 +883,11 @@
 							}
 							continue;
 						}
-						if (t === infBoxEl && !started.has('infBox')) {
-							started.add('infBox');
-							playInf();
+						if (t === infBoxEl) {
+							if (!infHeld) playInf();
 							continue;
 						}
-						if (t === gpuSectionEl && !started.has('gpu')) {
-							started.add('gpu');
+						if (t === gpuSectionEl) {
 							startGpuTour();
 							continue;
 						}
@@ -997,17 +1002,15 @@
 </script>
 
 <SEO
-	title="TrenTorch | Free ML, DSA and CUDA practice: PyTorch from scratch, multi-GPU"
-	description={`${totalProblems} free practice problems. Build PyTorch from scratch, solve DSA, and write CUDA C++ with multi-GPU on a virtual NVIDIA A100, all free in your browser: classical ML, deep learning, transformers, CUDA theory and more.`}
+	title="TrenTorch: Free ML and CUDA Engineering, Built by Hand"
+	description={`Keep up with the frontier by building it. ${totalProblems.toLocaleString('en-US')} free problems run in your browser: PyTorch from scratch, CUDA kernels on a virtual A100, inference, and research papers.`}
 	path="/"
-	jsonLd={buildSiteJsonLd()}
+	jsonLd={[...buildSiteJsonLd(), buildFaqJsonLd(faq)]}
 />
 
 <!-- eslint-disable svelte/no-at-html-tags -- all SVG/brand markup comes from internal static illustration helpers -->
 <div class="tt-landing" class:intro={introActive} class:curtain={loaderWithCurtain}>
 	<LandingMarginalia />
-	<!-- Top scroll indicator right below the site navbar -->
-	<div class="progress" aria-hidden="true" style:transform={`scaleX(${scrollProgress})`}></div>
 
 	{#if loaderVisible}
 		<div
@@ -2116,6 +2119,24 @@
 			</div>
 		</section>
 
+		<!-- FAQ: the same words are in the FAQPage structured data -->
+		<section class="faq" aria-labelledby="h2faq">
+			<div class="wrap">
+				<div class="sec-head" data-r>
+					<div class="label"><span class="sq" aria-hidden="true"></span>Questions</div>
+					<h2 id="h2faq">Straight answers.</h2>
+				</div>
+				<div class="faq-list" data-r>
+					{#each faq as item (item.question)}
+						<details>
+							<summary>{item.question}</summary>
+							<p>{item.answer}</p>
+						</details>
+					{/each}
+				</div>
+			</div>
+		</section>
+
 		<!-- CLOSING -->
 		<section class="closing" aria-labelledby="h2close">
 			<div class="wrap">
@@ -2309,17 +2330,49 @@
 		flex: none;
 	}
 
-	/* Scroll progress rule under the sticky navbar */
-	.progress {
-		position: fixed;
-		left: 0;
-		right: 0;
-		top: 57px;
-		height: 2px;
-		background: var(--ultra);
-		transform-origin: 0 50%;
-		z-index: 41;
-		pointer-events: none;
+	/* ---------- FAQ ---------- */
+	.faq {
+		padding: clamp(56px, 8vw, 104px) 0;
+		border-top: 1px solid var(--rule);
+	}
+	.faq-list {
+		margin-top: 28px;
+		max-width: 820px;
+		border-top: 1px solid var(--rule);
+	}
+	.faq-list details {
+		border-bottom: 1px solid var(--rule);
+	}
+	.faq-list summary {
+		cursor: pointer;
+		list-style: none;
+		padding: 18px 0;
+		font: 500 17px/1.35 var(--sans);
+		display: flex;
+		justify-content: space-between;
+		gap: 16px;
+	}
+	.faq-list summary::-webkit-details-marker {
+		display: none;
+	}
+	.faq-list summary::after {
+		content: '+';
+		font-family: var(--mono);
+		color: var(--ink-3);
+	}
+	.faq-list details[open] summary::after {
+		content: '\2212';
+	}
+	.faq-list summary:focus-visible {
+		outline: 2px solid var(--ultra);
+		outline-offset: 2px;
+	}
+	.faq-list p {
+		margin: 0 0 20px;
+		max-width: 64ch;
+		font-size: 16px;
+		line-height: 1.6;
+		color: var(--ink-2);
 	}
 
 	/* ---------- loader ---------- */
@@ -2928,7 +2981,8 @@
 	.quotes {
 		margin-top: 26px;
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+		grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+		align-items: stretch;
 		gap: 14px;
 	}
 	.q {
@@ -3081,18 +3135,18 @@
 	}
 	.qset {
 		display: flex;
+		align-items: flex-start;
 		gap: 12px;
 		padding-right: 12px;
 	}
 	.qc {
 		position: relative;
 		flex: none;
-		width: 300px;
+		width: 270px;
 		display: flex;
 		flex-direction: column;
-		justify-content: space-between;
-		gap: 16px;
-		padding: 18px 18px 16px;
+		gap: 12px;
+		padding: 16px 16px 14px;
 		border: 1px solid var(--rule);
 		border-radius: 12px;
 		background: var(--paper);

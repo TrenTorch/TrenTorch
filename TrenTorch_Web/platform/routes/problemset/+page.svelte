@@ -37,7 +37,7 @@
 
 	let { data }: PageProps = $props();
 
-	// Domains the Problemset has its own questions for, plus every other curriculum domain (other AI Systems
+	// Domains the Problemset has its own questions for, plus every other curriculum domain (other ML
 	// subjects, Inference, GPU, DSA Sheet) with its questions, all counted from the data.
 	const extra = $derived(
 		buildCurriculumDomains(new Set(problemsetModules.map((m) => m.id)), data.cuda ?? [])

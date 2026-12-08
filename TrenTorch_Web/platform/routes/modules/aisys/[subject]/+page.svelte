@@ -29,14 +29,14 @@
 </script>
 
 <SEO
-	title={withSiteName(`${ctx.part.title} · AI Systems · Curriculum`)}
+	title={withSiteName(`${ctx.part.title} · ML · Curriculum`)}
 	{description}
 	{path}
 	jsonLd={[
 		buildBreadcrumbJsonLd([
 			{ name: 'Home', path: '/' },
 			{ name: 'Curriculum', path: '/modules' },
-			{ name: 'AI Systems', path: '/modules/aisys' },
+			{ name: 'ML', path: '/modules/aisys' },
 			{ name: ctx.part.title, path }
 		]),
 		buildCourseJsonLd(ctx.part.title, description, path)
@@ -44,8 +44,8 @@
 />
 
 <CurriculumReader
-	trackLabel="AI Systems · {ctx.meta.tier}"
-	headLabel="AI Systems · {ctx.meta.tier}"
+	trackLabel="ML · {ctx.meta.tier}"
+	headLabel="ML · {ctx.meta.tier}"
 	title={ctx.part.title}
 	figureName={ctx.meta.figure}
 	figureLive={Boolean(ctx.meta.live)}

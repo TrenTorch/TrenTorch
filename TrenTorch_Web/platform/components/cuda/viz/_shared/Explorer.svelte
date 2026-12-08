@@ -79,6 +79,11 @@
 		c.format ? c.format(v) : String(Number(v.toPrecision(4)));
 
 	// ---- charts ----
+	const FW = 640,
+		FH = 196,
+		FY1 = 18,
+		FY2 = 128,
+		FCH = 18;
 	const W = 460,
 		H = 220,
 		PAD = { l: 52, r: 12, t: 12, b: 36 };
@@ -212,6 +217,58 @@
 					</div>
 				{/each}
 				<p class="caption">{fr.caption}</p>
+			{:else if p.kind === 'fanout'}
+				{@const nb = p.bottom.cells.length}
+				{@const cw = Math.min(40, FW / Math.max(nb, 1))}
+				{@const x0 = (FW - nb * cw) / 2}
+				<svg
+					viewBox="0 0 {FW} {FH}"
+					class="fanout"
+					role="img"
+					aria-label="{p.top.label}, each connected to the sector it reads in {p.bottom.label}"
+				>
+					<text x="0" y="9" class="fo-lbl">{p.top.label}</text>
+					{#each p.links as target, i (i)}
+						{#if target >= 0}
+							{@const xt = (i + 0.5) * (FW / p.top.cells.length)}
+							{@const xb = x0 + (target + 0.5) * cw}
+							<path
+								d="M{xt.toFixed(1)} {FY1 + FCH} C{xt.toFixed(1)} {(FY1 + FCH + FY2) /
+									2} {xb.toFixed(1)} {(FY1 + FCH + FY2) / 2} {xb.toFixed(1)} {FY2}"
+								class="fo-link"
+							/>
+						{/if}
+					{/each}
+					{#each p.top.cells as c, i (i)}
+						<rect
+							x={i * (FW / p.top.cells.length) + 1}
+							y={FY1}
+							width={FW / p.top.cells.length - 2}
+							height={FCH}
+							rx="2"
+							class="fo-lane"
+						>
+							<title>{c.title ?? `lane ${i}`}</title>
+						</rect>
+					{/each}
+					{#each p.bottom.cells as c, j (j)}
+						<rect x={x0 + j * cw + 1} y={FY2} width={cw - 2} height={FCH + 4} rx="2" class="fo-sec">
+							<title>{c.title}</title>
+						</rect>
+						{#if cw >= 24}
+							<text
+								x={x0 + (j + 0.5) * cw}
+								y={FY2 + FCH / 2 + 5}
+								text-anchor="middle"
+								class="fo-txt"
+							>
+								{c.text}
+							</text>
+						{/if}
+					{/each}
+					<text x="0" y={FH - 4} class="fo-cap">{p.bottom.label}</text>
+				</svg>
+				<p class="caption">{p.caption}</p>
 			{:else if p.kind === 'bars'}
 				{@const mx = barMax(p)}
 				<div class="bars">
@@ -566,6 +623,42 @@
 	.bv {
 		font: 600 12px var(--mono);
 		color: var(--ink-2);
+	}
+	.fanout {
+		width: 100%;
+		height: auto;
+		display: block;
+		overflow: visible;
+		padding: 6px 18px 0;
+		box-sizing: border-box;
+	}
+	.fanout .fo-lbl {
+		font: 500 9px var(--mono);
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		fill: var(--ink-3);
+	}
+	.fanout .fo-lane {
+		fill: var(--ultra);
+	}
+	.fanout .fo-link {
+		fill: none;
+		stroke: var(--ultra);
+		stroke-opacity: 0.4;
+		stroke-width: 1;
+	}
+	.fanout .fo-sec {
+		fill: color-mix(in srgb, var(--ultra) 16%, var(--paper));
+		stroke: var(--ultra);
+		stroke-width: 1;
+	}
+	.fanout .fo-txt {
+		font: 500 9px var(--mono);
+		fill: var(--ink);
+	}
+	.fanout .fo-cap {
+		font: italic 400 15px var(--serif);
+		fill: var(--ink-2);
 	}
 	.chart {
 		width: 100%;

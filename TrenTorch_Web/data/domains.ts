@@ -16,7 +16,7 @@ export interface Domain {
 export const domains: Domain[] = [
 	{
 		id: 'aisys',
-		title: 'AI Systems',
+		title: 'ML',
 		blurb:
 			'Python to production ML, one subsystem at a time. Every chapter ends in code you write and run.',
 		href: 'modules/aisys'

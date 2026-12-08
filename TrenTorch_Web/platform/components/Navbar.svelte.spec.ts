@@ -4,7 +4,13 @@ import Navbar from './Navbar.svelte';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/modules/aisys') } }));
 vi.mock('$app/paths', () => ({
-	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
+	resolve: (path: string, params?: Record<string, string>) => {
+		const filled = Object.entries(params ?? {}).reduce(
+			(acc, [key, value]) => acc.replace(`[${key}]`, value),
+			path
+		);
+		return filled.startsWith('/') ? filled : `/${filled}`;
+	}
 }));
 
 describe('Navbar', () => {
@@ -27,12 +33,14 @@ describe('Navbar', () => {
 
 	const primary = () => screen.getByRole('navigation', { name: 'Primary' });
 
-	it('lists Curriculum, Problemset and Research in the primary nav', () => {
-		const links = [...primary().querySelectorAll('a')].map((a) => [a.textContent, a.href]);
-		expect(links).toEqual([
-			['Curriculum', 'http://localhost:3000/modules'],
-			['Problemset', 'http://localhost:3000/problemset'],
-			['Research', 'http://localhost:3000/papers']
+	it('lists Curriculum, Problemset, Research and the Problem of the Day in the primary nav', () => {
+		const links = [...primary().querySelectorAll('a')].map((a) => a.textContent?.trim());
+		expect(links).toEqual(['Curriculum', 'Problemset', 'Research', 'Problem of the Day']);
+		const hrefs = [...primary().querySelectorAll('a')].slice(0, 3).map((a) => a.href);
+		expect(hrefs).toEqual([
+			'http://localhost:3000/modules',
+			'http://localhost:3000/problemset',
+			'http://localhost:3000/papers'
 		]);
 	});
 
@@ -53,7 +61,7 @@ describe('Navbar', () => {
 			'href',
 			'/modules'
 		);
-		expect(within(crumbs).getByText('AI Systems')).toBeInTheDocument();
+		expect(within(crumbs).getByText('ML')).toBeInTheDocument();
 	});
 
 	it('has a theme toggle and a GitHub stars link', () => {
@@ -95,5 +103,37 @@ describe('Navbar', () => {
 		expect(document.documentElement.classList.contains('dark')).toBe(false);
 		expect(document.documentElement.dataset.theme).toBe('light');
 		expect(localStorage.getItem('theme')).toBe('light');
+	});
+});
+
+describe('Navbar Problem of the Day link', () => {
+	afterEach(() => {
+		cleanup();
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+
+	function renderOn(isoInstant: string) {
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date(isoInstant) });
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
+		render(Navbar);
+		return within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', {
+			name: 'Problem of the Day'
+		});
+	}
+
+	it('opens the problem of the day in the editor when the IST day has an entry', async () => {
+		// 2026-09-14 in IST is still the 14th at 06:00 UTC.
+		const link = renderOn('2026-09-14T06:00:00Z');
+		await vi.waitFor(() =>
+			expect(link.getAttribute('href')).toBe(
+				'/ide/regularized-linear-models-ridge-regression-gaussian-elimination?src=potd'
+			)
+		);
+	});
+
+	it('falls back to the Problem of the Day list when the day has no entry', async () => {
+		const link = renderOn('2031-01-01T06:00:00Z');
+		await vi.waitFor(() => expect(link.getAttribute('href')).toBe('/potd'));
 	});
 });
