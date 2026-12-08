@@ -1,18 +1,17 @@
-<!-- The banner is drawn for a dark page with no background of its own, so it sits directly on the page. In the
-     light theme its greys are inverted (hue kept) so the figure and captions stay readable on the light page. -->
-<footer class="mx-auto mt-14 w-full max-w-3xl px-4 pb-10 sm:px-5 md:px-6">
-	<img
-		src="/cuda/climb.svg"
-		alt="A stick figure made of stars climbs a constellation mountain toward a glowing red star while small figures say you can't. Neural networks were out of fashion for decades; Geoffrey Hinton kept training them anyway. Believe in your intuition."
-		class="climb w-full opacity-60"
-		loading="lazy"
-		width="960"
-		height="440"
-	/>
-</footer>
+<script lang="ts">
+	import { lib } from '../../lib/illustrations';
 
-<style>
-	:global(html:not(.dark)) .climb {
-		filter: invert(1) hue-rotate(180deg);
-	}
-</style>
+	const svg = lib['climb']?.() ?? '';
+</script>
+
+<section class="closer" aria-label="A note to keep going">
+	<figure>
+		<!-- eslint-disable-next-line svelte/no-at-html-tags -- static SVG from our own library -->
+		{@html svg}
+		<figcaption>
+			Neural networks were out of fashion for decades. Geoffrey Hinton kept training them anyway,
+			and later shared a Nobel Prize for it.
+			<span>You don’t need to follow the trend. Believing in your intuition is what it takes.</span>
+		</figcaption>
+	</figure>
+</section>

@@ -23,6 +23,7 @@
 					? stored === 'dark'
 					: window.matchMedia('(prefers-color-scheme: dark)').matches;
 				document.documentElement.classList.toggle('dark', dark);
+				document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 			} catch {
 				// localStorage unavailable (private mode, disabled storage): fall
 				// back to light, same as a fresh visitor with no stored preference.

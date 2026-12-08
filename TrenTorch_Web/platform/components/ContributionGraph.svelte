@@ -104,12 +104,18 @@
 </script>
 
 {#if userId}
-	<Card.Root class="rounded-2xl border border-border bg-transparent p-0 ring-0">
-		<Card.Header class="px-6 pt-6">
-			<Card.Title class="font-mono font-semibold">Activity</Card.Title>
+	<Card.Root
+		class="gap-0 rounded-none border-0 border-t border-border bg-transparent p-0 py-5 shadow-none ring-0"
+	>
+		<Card.Header class="mb-3 px-0 pt-0">
+			<Card.Title
+				class="font-mono text-[11.5px] font-medium tracking-[.1em] text-[var(--ink-3)] uppercase"
+			>
+				Activity
+			</Card.Title>
 			<Card.Description>Questions you solved each day over the past year.</Card.Description>
 		</Card.Header>
-		<Card.Content class="px-6 pb-6">
+		<Card.Content class="px-0 pb-0">
 			{#if loading}
 				<p class="text-sm text-muted-foreground">Loading your activity...</p>
 			{:else if dates === null}
@@ -134,8 +140,10 @@
 							y={9}
 							font-size="9"
 							fill="currentColor"
-							fill-opacity="0.6">{month.label}</text
+							fill-opacity="0.6"
 						>
+							{month.label}
+						</text>
 					{/each}
 					{#each [1, 3, 5] as day (day)}
 						<text
@@ -143,8 +151,10 @@
 							y={TOP + day * STEP + CELL - 1}
 							font-size="9"
 							fill="currentColor"
-							fill-opacity="0.6">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][day]}</text
+							fill-opacity="0.6"
 						>
+							{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][day]}
+						</text>
 					{/each}
 					{#each shownCells as cell (cell.key)}
 						<rect

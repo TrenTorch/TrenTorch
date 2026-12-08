@@ -105,14 +105,20 @@
 </script>
 
 {#if userId}
-	<Card.Root class="rounded-2xl border border-border bg-transparent p-0 ring-0">
-		<Card.Header class="px-6 pt-6">
-			<Card.Title class="font-mono font-semibold">Rating history</Card.Title>
+	<Card.Root
+		class="gap-0 rounded-none border-0 border-t border-border bg-transparent p-0 py-5 shadow-none ring-0"
+	>
+		<Card.Header class="mb-3 px-0 pt-0">
+			<Card.Title
+				class="font-mono text-[11.5px] font-medium tracking-[.1em] text-[var(--ink-3)] uppercase"
+			>
+				Rating history
+			</Card.Title>
 			<Card.Description>
 				Every Problem of the Day you finish moves your rating. Bands are the rating tiers.
 			</Card.Description>
 		</Card.Header>
-		<Card.Content class="px-6 pb-6">
+		<Card.Content class="px-0 pb-0">
 			{#if loading}
 				<p class="text-sm text-muted-foreground">Loading your rating history...</p>
 			{:else if history === null}
@@ -154,8 +160,10 @@
 									text-anchor="end"
 									font-size="9"
 									fill="currentColor"
-									fill-opacity="0.75">{tier.name}</text
+									fill-opacity="0.75"
 								>
+									{tier.name}
+								</text>
 							{/each}
 							<Spline seriesKey="pos" />
 							{#each points as point (point.i)}

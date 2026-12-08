@@ -27,12 +27,12 @@
 		},
 		{
 			"source": "/cuda/theory",
-			"destination": "/modules/gpu/theory",
+			"destination": "/modules/gpu?show=theory",
 			"permanent": true
 		},
 		{
 			"source": "/cuda/problems",
-			"destination": "/modules/gpu/problems",
+			"destination": "/modules/gpu?show=problems",
 			"permanent": true
 		},
 		{
@@ -48,6 +48,16 @@
 		{
 			"source": "/cuda/theory/:chapter",
 			"destination": "/modules/gpu/theory/:chapter",
+			"permanent": true
+		},
+		{
+			"source": "/modules/gpu/theory",
+			"destination": "/modules/gpu?show=theory",
+			"permanent": true
+		},
+		{
+			"source": "/modules/gpu/problems",
+			"destination": "/modules/gpu?show=problems",
 			"permanent": true
 		},
 		{

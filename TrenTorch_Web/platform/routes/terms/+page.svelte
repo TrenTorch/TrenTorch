@@ -7,9 +7,14 @@
 
 <SEO title={withSiteName('Terms')} description="Terms of use for TrenTorch." path="/terms" />
 
-<div class="container max-w-3xl px-4 py-12 md:px-6">
-	<h1 class="mb-1 font-mono text-2xl font-bold tracking-tight">Terms</h1>
-	<p class="mb-8 text-sm text-muted-foreground">Last updated: {LAST_UPDATED}</p>
+<main id="main" class="container max-w-3xl px-4 py-12 md:px-6">
+	<span class="label mb-3 block"><span class="sq" aria-hidden="true"></span>Legal · Terms</span>
+	<h1
+		class="mb-2 font-sans text-[clamp(30px,3.6vw,44px)] leading-none font-semibold tracking-[-0.03em]"
+	>
+		Terms
+	</h1>
+	<p class="mb-8 font-mono text-xs text-[var(--ink-3)] uppercase">Last updated: {LAST_UPDATED}</p>
 
 	<div class="question-prose">
 		<h2>What this is</h2>
@@ -23,10 +28,11 @@
 		<p>
 			The site, its source code, and the curriculum content are licensed under the <a
 				href="https://github.com/TrenTorch/TrenTorch-Web/blob/main/LICENSE"
-				>PolyForm Noncommercial License 1.0.0</a
-			>. You're free to read, fork, modify, and reuse any of it, including the questions themselves,
-			for personal use, education, research, and noncommercial purposes generally. Commercial use
-			isn't licensed under these terms; if you want to use this commercially,
+			>
+				PolyForm Noncommercial License 1.0.0
+			</a>. You're free to read, fork, modify, and reuse any of it, including the questions
+			themselves, for personal use, education, research, and noncommercial purposes generally.
+			Commercial use isn't licensed under these terms; if you want to use this commercially,
 			<a href="https://github.com/TrenTorch/TrenTorch-Web/issues">reach out</a> first.
 		</p>
 
@@ -73,8 +79,10 @@
 		<h2>Contact</h2>
 		<p>
 			Questions about these terms, or anything else: <a
-				href="https://github.com/TrenTorch/TrenTorch-Web/issues">open an issue on GitHub</a
-			>.
+				href="https://github.com/TrenTorch/TrenTorch-Web/issues"
+			>
+				open an issue on GitHub
+			</a>.
 		</p>
 	</div>
-</div>
+</main>

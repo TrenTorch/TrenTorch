@@ -4,7 +4,7 @@
 // question's README (a `[data-widget="distribution-shape-explorer"]` root
 // containing #dcanvas, #discreteBtn/#continuousBtn, #nCtrl/#pCtrl/#aCtrl/
 // #bCtrl with their sliders, and #roMean/#roVar readout spans).
-import { observeCanvasResize, bindRange, fmt } from './widget-base.js';
+import { observeCanvasResize, bindRange, fmt, getWidgetTheme } from './widget-base.js';
 
 /**
  * @param {number} n
@@ -64,6 +64,7 @@ export function mount(root) {
 	}
 
 	function draw() {
+		const T = getWidgetTheme(canvas);
 		const w = canvas.clientWidth;
 		const h = canvas.clientHeight;
 		ctx.clearRect(0, 0, w, h);
@@ -75,7 +76,7 @@ export function mount(root) {
 			for (let k = 0; k <= n; k++) pmfs.push(binomialPmf(n, p, k));
 			const maxPmf = Math.max(...pmfs, 1e-9);
 			const barWidth = w / (n + 1);
-			ctx.fillStyle = '#ef4444';
+			ctx.fillStyle = T.accent;
 			for (let k = 0; k <= n; k++) {
 				const barHeight = (pmfs[k] / maxPmf) * (h - 20);
 				ctx.fillRect(k * barWidth + 2, h - barHeight, barWidth - 4, barHeight);
@@ -94,9 +95,9 @@ export function mount(root) {
 			/** @param {number} y */
 			const Y = (y) => h - (y / yMax) * (h - 20) - 10;
 
-			ctx.fillStyle = 'rgba(239,68,68,0.28)';
+			ctx.fillStyle = T.accentSoft;
 			ctx.fillRect(X(lo), Y(density), X(hi) - X(lo), h - Y(density));
-			ctx.strokeStyle = '#ef4444';
+			ctx.strokeStyle = T.accent;
 			ctx.lineWidth = 2;
 			ctx.beginPath();
 			ctx.moveTo(X(xMin), Y(0));

@@ -1,30 +1,41 @@
 <script lang="ts">
+	import { onMount, tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import Fuse from 'fuse.js';
-	import { Check, RotateCcw } from '@lucide/svelte';
-	import FilterBar from '$components/FilterBar.svelte';
-	import PagePill from '$components/PagePill.svelte';
 	import SEO from '$components/SEO.svelte';
-	import StatTile from '$components/StatTile.svelte';
 	import { recent } from '$processes/progress-tracking/recent.svelte';
 	import { solved } from '$processes/progress-tracking/solved.svelte';
+	import { attempted } from '$processes/progress-tracking/attempted.svelte';
+	import { buildTrackSwitcher } from '../../lib/curriculum-builders';
+	import { lib } from '../../lib/illustrations';
+	import { topicFigure } from '../../lib/illustrations/papers/figures';
+	import { pfLive } from '../../lib/illustrations/papers/live';
+	import { buildBreadcrumbJsonLd } from '$processes/seo/build-breadcrumb-json-ld';
+	import { buildCourseJsonLd } from '$processes/seo/build-course-json-ld';
 	import { withSiteName } from '$processes/seo/with-site-name';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
 	const topics = $derived(data.topics);
+	const pad = (n: number) => String(n).padStart(2, '0');
+	const kindLabel = { foundational: 'Foundational', breakthrough: 'Breakthrough' } as const;
+	const switcher = buildTrackSwitcher('papers');
+
 	const allPapers = $derived(
-		topics.flatMap((topic) =>
-			topic.papers.map((paper, index) => ({
+		topics.flatMap((topic, ti) =>
+			topic.papers.map((paper) => ({
 				...paper,
 				topicSlug: topic.slug,
 				topicTitle: topic.title,
-				trackOrder: index + 1
+				chapterId: `ch-${ti + 1}`
 			}))
 		)
 	);
-	// Green on the pill: the paper they last read, else the first one.
+	const exerciseCount = $derived(allPapers.reduce((n, p) => n + p.exerciseSlugs.length, 0));
+	type Row = (typeof allPapers)[number];
+
+	// The paper they last read, else the first one.
 	const paperGreen = $derived.by(() => {
 		const last = allPapers.find((paper) => paper.slug === recent.get('paper'));
 		const paper = last ?? allPapers[0];
@@ -35,56 +46,48 @@
 				}
 			: null;
 	});
-	const exerciseCount = $derived(allPapers.reduce((n, p) => n + p.exerciseSlugs.length, 0));
-
-	const HUES = ['#e0393c', '#3fa56b', '#6b72e8', '#c9a23a', '#4a90c2', '#b05fc9'];
-	const CAPTIONS = ['dropout(x, p=0.5)', 'adam.step(grads)', 'attention(q, k, v)'];
-	const kindLabel = { foundational: 'Foundational', breakthrough: 'Breakthrough' } as const;
-	const pad = (n: number) => String(n).padStart(2, '0');
 
 	// A paper is done when every one of its exercises is solved (client side, from local progress).
-	const isPaperSolved = (paper: (typeof allPapers)[number]) =>
-		paper.exerciseSlugs.length > 0 && paper.exerciseSlugs.every((slug) => solved.isSolved(slug));
-	const doneIn = (topic: (typeof topics)[number]) =>
-		topic.papers.filter((p) => p.exerciseSlugs.every((slug) => solved.isSolved(slug))).length;
-
-	// The last word of the title is set in italics.
-	const split = (title: string) => {
-		const at = title.lastIndexOf(' ');
-		return at < 0 ? [title, ''] : [title.slice(0, at), title.slice(at + 1)];
+	const status = (paper: Row): 'solved' | 'attempted' | 'todo' => {
+		if (paper.exerciseSlugs.length > 0 && paper.exerciseSlugs.every((s) => solved.isSolved(s)))
+			return 'solved';
+		if (paper.exerciseSlugs.some((s) => solved.isSolved(s) || attempted.slugs.has(s)))
+			return 'attempted';
+		return 'todo';
 	};
 
-	const VIEWS = [
-		{ value: 'foundational', label: 'Foundational' },
-		{ value: 'breakthrough', label: 'Breakthrough' }
-	];
-	const difficulties = ['Beginner', 'Intermediate', 'Advanced'];
-	const statuses = [
-		{ value: 'all', label: 'All papers' },
-		{ value: 'solved', label: 'Solved' },
-		{ value: 'unsolved', label: 'Unsolved' }
-	];
-	const trackChoices = $derived(
-		topics.map((topic) => ({
-			value: topic.slug,
-			label: topic.title,
-			count: topic.papers.length
-		}))
+	/* ---- chapters: one per topic, its papers split into Foundational / Breakthrough ---- */
+	const chapters = $derived(
+		topics.map((topic, ti) => {
+			const id = `ch-${ti + 1}`;
+			const subs = (['foundational', 'breakthrough'] as const)
+				.map((kind) => ({
+					id: `${id}-${kind}`,
+					kind,
+					title: kindLabel[kind],
+					rows: allPapers.filter((p) => p.topicSlug === topic.slug && p.kind === kind)
+				}))
+				.filter((s) => s.rows.length > 0);
+			return {
+				id,
+				num: pad(ti + 1),
+				topic,
+				subs,
+				figure: topicFigure(topic.slug)
+			};
+		})
 	);
 
-	let searchQuery = $state('');
-	let selectedKind = $state('');
-	let selectedTrack = $state('');
-	let selectedLevel = $state('');
-	let selectedStatus = $state<'all' | 'solved' | 'unsolved'>('all');
-
-	const isFiltering = $derived(
-		searchQuery.trim() !== '' ||
-			selectedKind !== '' ||
-			selectedTrack !== '' ||
-			selectedLevel !== '' ||
-			selectedStatus !== 'all'
+	/* ---- search + filters ---- */
+	let query = $state('');
+	let statusFilter = $state<'' | 'todo' | 'attempted' | 'solved'>('');
+	let levelFilter = $state('');
+	let kindFilter = $state('');
+	const q = $derived(query.trim());
+	const filterCount = $derived(
+		(statusFilter ? 1 : 0) + (levelFilter ? 1 : 0) + (kindFilter ? 1 : 0)
 	);
+	const isFiltering = $derived(q !== '' || filterCount > 0);
 
 	const searchIndex = $derived(
 		new Fuse(
@@ -101,234 +104,461 @@
 			}
 		)
 	);
-	const matchingSlugs = $derived.by(() => {
-		const q = searchQuery.trim();
-		if (!q) return null;
-		return new Set(searchIndex.search(q).map((r) => r.item.slug));
+	const matching = $derived(q ? new Set(searchIndex.search(q).map((r) => r.item.slug)) : null);
+	const shown = $derived(
+		new Set(
+			allPapers
+				.filter((p) => {
+					if (matching && !matching.has(p.slug)) return false;
+					if (kindFilter && p.kind !== kindFilter) return false;
+					if (levelFilter && p.level !== levelFilter) return false;
+					if (statusFilter && status(p) !== statusFilter) return false;
+					return true;
+				})
+				.map((p) => p.slug)
+		)
+	);
+	const countIn = (ch: (typeof chapters)[number]) =>
+		ch.subs.reduce((n, s) => n + s.rows.filter((r) => shown.has(r.slug)).length, 0);
+	const doneIn = (ch: (typeof chapters)[number]) =>
+		ch.subs.reduce((n, s) => n + s.rows.filter((r) => status(r) === 'solved').length, 0);
+	const noun = (n: number) => `${n} ${n === 1 ? 'paper' : 'papers'}`;
+
+	function reset() {
+		query = '';
+		statusFilter = '';
+		levelFilter = '';
+		kindFilter = '';
+	}
+
+	/* ---- dropdowns, scroll spy ---- */
+	let switcherOpen = $state(false);
+	let filterOpen = $state(false);
+	let switcherEl: HTMLElement | undefined = $state();
+	let filterEl: HTMLElement | undefined = $state();
+	let searchEl: HTMLInputElement | undefined = $state();
+	let activeCh = $state('ch-1');
+	let activeSub = $state('');
+	const activeChapter = $derived(chapters.find((c) => c.id === activeCh) ?? chapters[0]);
+
+	async function toggleSwitcher() {
+		switcherOpen = !switcherOpen;
+		filterOpen = false;
+		if (switcherOpen) {
+			await tick();
+			switcherEl?.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' });
+		}
+	}
+
+	onMount(() => {
+		const onClick = (e: MouseEvent) => {
+			const t = e.target as Node | null;
+			if (switcherOpen && switcherEl && t && !switcherEl.contains(t)) switcherOpen = false;
+			if (filterOpen && filterEl && t && !filterEl.contains(t)) filterOpen = false;
+		};
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === 'Escape') {
+				switcherOpen = false;
+				filterOpen = false;
+			} else if (
+				e.key === '/' &&
+				!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName ?? '')
+			) {
+				e.preventDefault();
+				searchEl?.focus();
+			}
+		};
+		document.addEventListener('click', onClick);
+		document.addEventListener('keydown', onKey);
+
+		const spy = (selector: string, set: (id: string) => void) => {
+			const els = [...document.querySelectorAll<HTMLElement>(selector)];
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local to the observer, not reactive state
+			const seen = new Set<HTMLElement>();
+			const io = new IntersectionObserver(
+				(entries) => {
+					for (const en of entries) {
+						if (en.isIntersecting) seen.add(en.target as HTMLElement);
+						else seen.delete(en.target as HTMLElement);
+					}
+					const top = els.find((el) => seen.has(el));
+					if (top) set(top.id);
+				},
+				{ rootMargin: '-80px 0px -65% 0px' }
+			);
+			els.forEach((el) => io.observe(el));
+			return io;
+		};
+		const a = spy('.pp-sec', (id) => (activeCh = id));
+		const b = spy('.pp-sub', (id) => (activeSub = id));
+		return () => {
+			document.removeEventListener('click', onClick);
+			document.removeEventListener('keydown', onKey);
+			a.disconnect();
+			b.disconnect();
+		};
 	});
 
-	const filteredPapers = $derived(
-		allPapers.filter((paper) => {
-			if (matchingSlugs && !matchingSlugs.has(paper.slug)) return false;
-			if (selectedKind && paper.kind !== selectedKind) return false;
-			if (selectedTrack && paper.topicSlug !== selectedTrack) return false;
-			if (selectedLevel && paper.level !== selectedLevel) return false;
-			if (selectedStatus === 'solved' && !isPaperSolved(paper)) return false;
-			if (selectedStatus === 'unsolved' && isPaperSolved(paper)) return false;
-			return true;
-		})
+	const heroSvg = $derived(lib['papers-iso']?.({ n: allPapers.length }) ?? '');
+	const description = $derived(
+		`Research Papers: ${topics.length} chapters and ${allPapers.length} papers. ${topics
+			.slice(0, 6)
+			.map((t) => t.title)
+			.join(', ')}.`
 	);
-
-	function resetFilters() {
-		searchQuery = '';
-		selectedKind = '';
-		selectedTrack = '';
-		selectedLevel = '';
-		selectedStatus = 'all';
-	}
+	const ARROW =
+		'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 </script>
 
 <SEO
-	title={withSiteName('Research papers, read and coded')}
-	description="Foundational and breakthrough machine learning papers, with the core ideas implemented in the browser."
+	title={withSiteName('Research Papers · Curriculum')}
+	{description}
 	path="/papers"
+	jsonLd={[
+		buildBreadcrumbJsonLd([
+			{ name: 'Home', path: '/' },
+			{ name: 'Curriculum', path: '/modules' },
+			{ name: 'Research Papers', path: '/papers' }
+		]),
+		buildCourseJsonLd('Research Papers', description, '/papers')
+	]}
 />
 
-<main class="mx-auto w-full max-w-[1180px] space-y-8 px-4 pt-8 pb-20 sm:px-5 md:px-6 md:pt-10">
-	<header class="dot-texture">
-		<PagePill slug="papers/" area="paper" resume={paperGreen} />
-		<h1 class="mb-3 font-mono text-3xl font-bold tracking-tight sm:text-4xl">Research papers</h1>
-		<p class="max-w-xl text-lg text-muted-foreground">
-			Read the paper, then write the idea yourself.
-		</p>
-		<div class="mt-6 grid max-w-xl grid-cols-3 gap-3 sm:gap-4">
-			<StatTile label="Tracks" value={topics.length} tone="positive" />
-			<StatTile label="Papers" value={allPapers.length} tone="positive" />
-			<StatTile label="Implementations" value={exerciseCount} tone="positive" />
+<main id="main" class="reader cur pp-reader">
+	<aside class="side mini cur-side" aria-label="Track and chapters">
+		<span class="label"><span class="sq" aria-hidden="true"></span>Research Papers</span>
+		<div class="navdd" class:open={switcherOpen} bind:this={switcherEl}>
+			<button
+				type="button"
+				class="dd-btn"
+				aria-expanded={switcherOpen}
+				aria-controls="subjList"
+				onclick={toggleSwitcher}
+			>
+				<span class="k">{switcher.code}</span>
+				<span class="t">{switcher.label}</span>
+				<svg viewBox="0 0 16 16" aria-hidden="true">
+					<path
+						d="M4 6l4 4 4-4"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.6"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+					/>
+				</svg>
+			</button>
+			<div class="dd-panel" id="subjList" hidden={!switcherOpen}>
+				<div class="dd-head">
+					<b>{switcher.headTitle}</b>
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by the builder -->
+					<a href={switcher.allHref}>All tracks</a>
+				</div>
+				{#each switcher.groups as group, gi (gi)}
+					<ol class="dd-list">
+						{#each group.items as item (item.href)}
+							<li>
+								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by the builder -->
+								<a class="dd-row" href={item.href} aria-current={item.current ? 'page' : undefined}>
+									<i>{item.code}</i><span>{item.label}</span>
+								</a>
+							</li>
+						{/each}
+					</ol>
+				{/each}
+			</div>
 		</div>
-	</header>
 
-	<FilterBar
-		bind:view={selectedKind}
-		views={VIEWS}
-		bind:query={searchQuery}
-		bind:topic={selectedTrack}
-		bind:difficulty={selectedLevel}
-		bind:status={selectedStatus}
-		topics={trackChoices}
-		{difficulties}
-		{statuses}
-		resultCount={filteredPapers.length}
-		total={allPapers.length}
-		placeholder="Search papers, authors, or tracks..."
-		noun="paper"
-	/>
-
-	{#if isFiltering}
-		{#if filteredPapers.length === 0}
-			<p class="py-12 text-center text-sm text-muted-foreground">
-				Nothing matches {searchQuery.trim() ? `"${searchQuery.trim()}"` : 'these filters'}.
-				<button
-					type="button"
-					class="ml-2 inline-flex items-center gap-1 underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
-					onclick={resetFilters}
-				>
-					<RotateCcw class="size-3.5" aria-hidden="true" /> Clear filters
-				</button>
-			</p>
-		{:else}
-			<ol class="border-t border-border">
-				{#each filteredPapers as paper, i (paper.slug)}
-					{@const done = isPaperSolved(paper)}
-					<li class="border-b border-border">
-						<a
-							href={resolve('/papers/[slug]', { slug: paper.slug })}
-							class="group flex items-center gap-4 px-2 py-4 transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
-						>
-							<span class="w-7 shrink-0 font-mono text-sm text-muted-foreground tabular-nums"
-								>{pad(i + 1)}</span
-							>
-							<span class="min-w-0 flex-1">
-								<span
-									class="flex items-center gap-2 leading-snug font-semibold tracking-tight text-balance group-hover:text-primary"
-								>
-									<span>{paper.title}</span>
-									{#if done}
-										<Check class="size-4 shrink-0 text-[#3fb950]" aria-label="Solved" />
-									{/if}
-								</span>
-								<span class="mt-1 block text-sm text-muted-foreground">
-									{paper.authors} · {paper.year}
-								</span>
-								<span class="mt-1 block font-mono text-[11px] text-muted-foreground">
-									{paper.topicTitle} · {kindLabel[paper.kind]} · {paper.level}{paper.readMinutes
-										? ` · ${paper.readMinutes} min`
-										: ''}
-								</span>
-							</span>
-							<span
-								class="shrink-0 font-mono text-sm text-muted-foreground group-hover:text-primary"
-								>Open →</span
-							>
+		<nav class="cur-chs" aria-label="Chapters">
+			<ol class="cur-nav">
+				{#each chapters as ch (ch.id)}
+					{@const total = ch.topic.papers.length}
+					{@const done = doneIn(ch)}
+					<li hidden={isFiltering && countIn(ch) === 0}>
+						<a href="#{ch.id}" class:on={activeCh === ch.id}>
+							<i>{ch.num}</i>
+							<span>{ch.topic.title}</span>
+							<small>{done > 0 ? `${done}/${total}` : total}</small>
 						</a>
 					</li>
 				{/each}
 			</ol>
-		{/if}
-	{:else}
-		<ul class="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-			{#each topics as topic, i (topic.slug)}
-				{@const [lead, last] = split(topic.title)}
-				{@const done = doneIn(topic)}
-				{@const variant = i % 3}
-				<li
-					class="track-card group relative isolate flex flex-col overflow-hidden rounded-md border border-border"
-					style="--hue: {HUES[
-						i % HUES.length
-					]}; background-color: color-mix(in oklab, var(--hue) 13%, var(--background));"
+		</nav>
+	</aside>
+
+	<article>
+		<header class="cur-head">
+			<div class="flex flex-wrap items-center justify-between gap-3">
+				<span class="label">Track · Papers</span>
+				{#if paperGreen}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved above -->
+					<a class="btn btn-line btn-sm" href={paperGreen.href}>Continue {paperGreen.label} →</a>
+				{/if}
+			</div>
+			<h1>Research Papers</h1>
+			<dl class="cur-stats">
+				<div>
+					<dt>Chapters</dt>
+					<dd>{topics.length}</dd>
+				</div>
+				<div>
+					<dt>Papers</dt>
+					<dd>{allPapers.length}</dd>
+				</div>
+				<div>
+					<dt>Implementations</dt>
+					<dd>{exerciseCount}</dd>
+				</div>
+			</dl>
+			<figure class="cur-fig live" aria-hidden="true">
+				<!-- eslint-disable-next-line svelte/no-at-html-tags -- static SVG from our own library -->
+				{@html heroSvg}
+			</figure>
+		</header>
+
+		<div class="pl-bar cur-bar">
+			<label class="srch">
+				<svg viewBox="0 0 16 16" aria-hidden="true">
+					<circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5" /><path
+						d="M10.5 10.5L14 14"
+						stroke="currentColor"
+						stroke-width="1.5"
+						stroke-linecap="round"
+					/>
+				</svg>
+				<span class="sr-only">Search papers</span>
+				<input
+					bind:this={searchEl}
+					bind:value={query}
+					id="cq"
+					type="search"
+					placeholder="Search papers, authors or chapters"
+					autocomplete="off"
+					spellcheck="false"
+				/>
+				<kbd>/</kbd>
+			</label>
+			<div class="navdd fdd" class:open={filterOpen} bind:this={filterEl}>
+				<button
+					type="button"
+					class="dd-btn fbtn"
+					aria-expanded={filterOpen}
+					aria-controls="cfPanel"
+					onclick={() => {
+						filterOpen = !filterOpen;
+						switcherOpen = false;
+					}}
 				>
-					<div
-						class="m-4 mb-0 overflow-hidden rounded-xl border border-border bg-background"
-						aria-hidden="true"
-					>
-						<div
-							class="flex items-center gap-2 border-b border-border px-3 py-1.5 font-mono text-[11px] text-muted-foreground"
-						>
-							<span class="size-2 rounded-full" style="background: var(--hue)"></span>
-							<span class="truncate">{topic.caption ?? CAPTIONS[i % CAPTIONS.length]}</span>
-						</div>
-						<svg viewBox="0 0 280 96" class="block h-24 w-full" fill="none">
-							{#if variant === 0}
-								{#each [0, 1, 2, 3] as r (r)}
-									{#each [0, 1, 2, 3, 4, 5, 6, 7, 8] as c (c)}
-										{@const off = (r * 9 + c) % 3 === 1}
-										<rect
-											x={6 + c * 30}
-											y={6 + r * 22}
-											width="20"
-											height="14"
-											rx="3"
-											fill={off ? 'none' : 'var(--hue)'}
-											fill-opacity=".8"
-											stroke="currentColor"
-											stroke-opacity=".35"
-											stroke-dasharray={off ? '3 2' : '0'}
-										/>
-									{/each}
-								{/each}
-							{:else if variant === 1}
-								<path
-									d="M6 80 C60 78 70 20 130 40 S210 70 274 16"
-									stroke="var(--hue)"
-									stroke-width="2.5"
-								/>
-								<path d="M6 88H274" stroke="currentColor" stroke-opacity=".35" />
-							{:else}
-								{#each [0, 1, 2] as a (a)}
-									{#each [0, 1, 2, 3] as b (b)}
-										<line
-											x1={50 + a * 90}
-											y1={12 + b * 24}
-											x2={140 + a * 90}
-											y2={20 + ((b + 1) % 4) * 22}
-											stroke="currentColor"
-											stroke-opacity=".3"
-										/>
-									{/each}
-								{/each}
-								{#each [0, 1, 2] as a (a)}
-									{#each [0, 1, 2, 3] as b (b)}
-										<circle
-											cx={50 + a * 90}
-											cy={12 + b * 24}
-											r="7"
-											fill={(a + b) % 3 === 0 ? 'var(--hue)' : 'var(--background)'}
-											stroke="currentColor"
-											stroke-opacity=".4"
-										/>
-									{/each}
-								{/each}
-							{/if}
-						</svg>
-					</div>
-					<div class="flex flex-1 flex-col gap-4 px-6 pt-4 pb-6">
-						<div>
-							<h2 class="font-mono text-2xl leading-tight font-bold tracking-tight">
-								{lead}{#if last}&nbsp;<i class="font-medium">{last}</i>{/if}
-							</h2>
-							<p class="mt-2 text-sm text-muted-foreground">{topic.description}</p>
-						</div>
-						<div class="mt-auto flex items-center justify-between gap-3">
-							<div class="min-w-0">
-								<div class="h-1 w-28 overflow-hidden rounded-full bg-secondary">
-									<div
-										class="h-full rounded-full"
-										style="background: var(--hue); width: {(done / topic.papers.length) * 100}%"
-									></div>
-								</div>
-								<p class="mt-1.5 font-mono text-xs text-muted-foreground tabular-nums">
-									{done}/{topic.papers.length}
-								</p>
-							</div>
-							<a
-								href={resolve('/papers/[slug]', { slug: topic.slug })}
-								aria-label="Open {topic.title}"
-								class="inline-flex h-10 items-center gap-1.5 rounded-full bg-foreground px-5 text-sm font-medium whitespace-nowrap text-background after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
-							>
-								Open →
-							</a>
+					<svg viewBox="0 0 16 16" aria-hidden="true">
+						<path
+							d="M2 4h12M4.5 8h7M7 12h2"
+							stroke="currentColor"
+							stroke-width="1.5"
+							stroke-linecap="round"
+						/>
+					</svg>
+					Filters
+					{#if filterCount > 0}<span class="fcount">{filterCount}</span>{/if}
+				</button>
+				<div class="dd-panel fpanel" id="cfPanel" hidden={!filterOpen}>
+					<div class="fsec">
+						<span class="flab">Status</span>
+						<div class="fchips">
+							{#each [{ v: '', l: 'Any' }, { v: 'todo', l: 'Not started' }, { v: 'attempted', l: 'Attempted' }, { v: 'solved', l: 'Solved' }] as st (st.l)}
+								<button
+									type="button"
+									class="fchip"
+									aria-pressed={statusFilter === st.v}
+									onclick={() => (statusFilter = st.v as typeof statusFilter)}
+								>
+									{st.l}
+								</button>
+							{/each}
 						</div>
 					</div>
-				</li>
-			{/each}
-		</ul>
-	{/if}
+					<div class="fsec">
+						<span class="flab">Level</span>
+						<div class="fchips">
+							{#each ['', 'Beginner', 'Intermediate', 'Advanced'] as lv (lv)}
+								<button
+									type="button"
+									class="fchip"
+									aria-pressed={levelFilter === lv}
+									onclick={() => (levelFilter = lv)}
+								>
+									{lv || 'Any'}
+								</button>
+							{/each}
+						</div>
+					</div>
+					<div class="fsec">
+						<span class="flab">Kind</span>
+						<div class="fchips">
+							{#each [{ v: '', l: 'Any' }, { v: 'foundational', l: 'Foundational' }, { v: 'breakthrough', l: 'Breakthrough' }] as k (k.l)}
+								<button
+									type="button"
+									class="fchip"
+									aria-pressed={kindFilter === k.v}
+									onclick={() => (kindFilter = k.v)}
+								>
+									{k.l}
+								</button>
+							{/each}
+						</div>
+					</div>
+					<div class="ffoot">
+						<button type="button" class="btn-txt" onclick={reset}>Reset</button>
+						<button type="button" class="btn btn-ink btn-sm" onclick={() => (filterOpen = false)}>
+							Show {noun(shown.size)}
+						</button>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		{#if isFiltering && shown.size === 0}
+			<p class="cur-empty">
+				Nothing on this page matches.
+				<button type="button" class="btn-txt" onclick={reset}>Clear filters</button>
+			</p>
+		{/if}
+
+		{#each chapters as ch (ch.id)}
+			{@const n = countIn(ch)}
+			<section
+				class="cur-sec pp-sec"
+				id={ch.id}
+				aria-labelledby="{ch.id}-h"
+				hidden={isFiltering && n === 0}
+			>
+				<header>
+					<span class="num">{ch.num}</span>
+					<h2 id="{ch.id}-h">{ch.topic.title}</h2>
+					<span class="cnt">{noun(isFiltering ? n : ch.topic.papers.length)}</span>
+				</header>
+				{#if ch.topic.description}<p class="cur-d">{ch.topic.description}</p>{/if}
+				<figure class="pp-fig" {@attach pfLive}>
+					<!-- eslint-disable-next-line svelte/no-at-html-tags -- static SVG from our own library -->
+					{@html ch.figure}
+				</figure>
+
+				{#each ch.subs as sub, si (sub.id)}
+					{@const subShown = sub.rows.filter((r) => shown.has(r.slug)).length}
+					<div class="cur-sub pp-sub" id={sub.id} hidden={isFiltering && subShown === 0}>
+						<h3><i>{ch.num}.{si + 1}</i><span>{sub.title}</span></h3>
+						<ul class="cur-rows">
+							{#each sub.rows as paper (paper.slug)}
+								{@const st = status(paper)}
+								<li hidden={!shown.has(paper.slug)}>
+									<a class="cur-row" href={resolve('/papers/[slug]', { slug: paper.slug })}>
+										<span
+											class="st"
+											class:st-solved={st === 'solved'}
+											class:st-attempted={st === 'attempted'}
+											title={st === 'solved'
+												? 'Solved'
+												: st === 'attempted'
+													? 'Attempted'
+													: 'Not started'}
+										></span>
+										<span class="t">
+											{paper.title}<small class="pp-by">
+												{paper.authors} · {paper.level}{paper.readMinutes
+													? ` · ${paper.readMinutes} min`
+													: ''}
+											</small>
+										</span>
+										<span class="yr">{paper.year}</span>
+										<span class="go" aria-hidden="true">
+											<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
+											{@html ARROW}
+										</span>
+									</a>
+								</li>
+							{/each}
+						</ul>
+					</div>
+				{/each}
+			</section>
+		{/each}
+	</article>
+
+	<aside class="rail cur-rail">
+		<nav class="toc" aria-label="In this chapter">
+			<h4 class="label">In this chapter</h4>
+			{#if activeChapter}
+				<ol>
+					{#each activeChapter.subs as sub (sub.id)}
+						<li><a href="#{sub.id}" class:on={activeSub === sub.id}>{sub.title}</a></li>
+					{/each}
+				</ol>
+			{/if}
+		</nav>
+	</aside>
 </main>
 
 <style>
-	@media (prefers-reduced-motion: reduce) {
-		.track-card {
-			transition: none;
+	/* Own grid: rails have real minimum widths and the centre column gives way first, so
+	   nothing sits under the window edge at 1280, 1440 or 1920. Rails fold away under 1100px. */
+	.pp-reader {
+		grid-template-columns:
+			minmax(200px, 240px)
+			minmax(0, 780px)
+			minmax(176px, 244px);
+		justify-content: center;
+		gap: clamp(28px, 3.2vw, 56px);
+		padding-inline: clamp(20px, 3vw, 48px);
+	}
+	.pp-reader > :global(.rail) {
+		display: flex;
+	}
+	.pp-reader > :global(article) {
+		width: 100%;
+		min-width: 0;
+		max-width: none;
+		margin-inline: 0;
+	}
+	@media (max-width: 1100px) {
+		.pp-reader {
+			grid-template-columns: minmax(200px, 230px) minmax(0, 1fr);
+			gap: 36px;
 		}
+		.pp-reader :global(.rail) {
+			display: none;
+		}
+	}
+	@media (max-width: 900px) {
+		.pp-reader {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 20px;
+		}
+	}
+	.pp-fig {
+		margin: 20px 0 4px;
+		border: 1px solid var(--rule);
+		border-radius: 12px;
+		background: var(--paper);
+		overflow: hidden;
+	}
+	.pp-fig :global(svg) {
+		display: block;
+		width: 100%;
+		height: auto;
+	}
+	.pp-by {
+		display: block;
+		margin-top: 2px;
+		font: 400 11.5px/1.4 var(--mono);
+		color: var(--ink-3);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.pp-sec[hidden],
+	.pp-sub[hidden] {
+		display: none;
+	}
+	.cur-rail :global(.toc a.on) {
+		color: var(--ink);
 	}
 </style>

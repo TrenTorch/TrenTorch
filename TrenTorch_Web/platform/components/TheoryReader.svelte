@@ -1,8 +1,21 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { ArrowLeft, ArrowUp } from '@lucide/svelte';
+	import { onMount, tick } from 'svelte';
+	import { ArrowUp } from '@lucide/svelte';
 	import { copyText } from '$processes/profile/copy-text';
 	import type { TheoryPage } from '$processes/dsa-theory/read-theory';
+
+	export interface TheoryNavGroup {
+		id: string;
+		title: string;
+		open?: boolean;
+		items: { code: string; label: string; href: string; current?: boolean }[];
+	}
+
+	export interface TheoryPagerLink {
+		code: string;
+		title: string;
+		href: string;
+	}
 
 	// Shared by the DSA sheet theory pages and the CUDA course chapters.
 	let {
@@ -10,6 +23,19 @@
 		backHref,
 		backLabel,
 		titlePrefix = 'Theory',
+		headMeta = '',
+		chips = [],
+		navLabel = '',
+		navCode = '',
+		navTitle = '',
+		navHeadTitle = '',
+		navHeadMeta = '',
+		navGroups = [],
+		miniMeta = [],
+		prereqCards = [],
+		prereqTitle = 'Before this chapter',
+		prevLink = null,
+		nextLink = null,
 		meta = '',
 		enhance: enhanceFigures = undefined
 	}: {
@@ -17,23 +43,55 @@
 		backHref: string;
 		backLabel: string;
 		titlePrefix?: string;
-		/** One line under the title (reading time, prerequisites, book chapters). */
+		headMeta?: string;
+		chips?: { label: string; accent?: boolean }[];
+		navLabel?: string;
+		navCode?: string;
+		navTitle?: string;
+		navHeadTitle?: string;
+		navHeadMeta?: string;
+		navGroups?: TheoryNavGroup[];
+		miniMeta?: string[];
+		prereqCards?: { id: string; title: string }[];
+		prereqTitle?: string;
+		prevLink?: TheoryPagerLink | null;
+		nextLink?: TheoryPagerLink | null;
 		meta?: string;
-		/** Called once with the article element; may mount interactive figures. Return a cleanup. */
 		enhance?: (root: HTMLElement) => void | (() => void);
 	} = $props();
 
 	let content: HTMLElement | undefined = $state();
-	let nav: HTMLElement | undefined = $state();
+	let ddEl: HTMLElement | undefined = $state();
+	let ddOpen = $state(false);
 	let activeId = $state('');
 	let showTop = $state(false);
 
-	// The chapter whose sections are open in the side menu: the one holding the heading on screen.
-	const activeChapter = $derived(
-		theory.toc.find((c) => c.id === activeId || c.sections.some((s) => s.id === activeId))?.id ?? ''
+	const norm = (t: string) => t.trim().toLowerCase();
+	// The page header already shows the title, so a body that opens with the same h1 drops it
+	// before render: no duplicate heading on first paint and only one h1 in the served page.
+	const bodyHtml = $derived.by(() => {
+		const m = /^\s*<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(theory.html);
+		if (!m) return theory.html;
+		const text = m[1].replace(/<[^>]*>/g, '').replace(/&amp;/g, '&');
+		return norm(text) === norm(theory.title) ? theory.html.slice(m[0].length) : theory.html;
+	});
+	const tocItems = $derived(
+		theory.toc
+			.flatMap((c) => [
+				{ id: c.id, title: c.title, isSub: false },
+				...c.sections.map((s) => ({ id: s.id, title: s.title, isSub: true }))
+			])
+			.filter((item, i) => !(i === 0 && norm(item.title) === norm(theory.title)))
 	);
 
-	// Marks the last heading that has scrolled past the top of the window.
+	async function toggleDropdown() {
+		ddOpen = !ddOpen;
+		if (ddOpen) {
+			await tick();
+			ddEl?.querySelector<HTMLElement>('[aria-current]')?.scrollIntoView({ block: 'center' });
+		}
+	}
+
 	function watchHeadings(root: HTMLElement) {
 		const headings = [...root.querySelectorAll<HTMLElement>('h1[id], h2[id]')];
 		const update = () => {
@@ -50,28 +108,18 @@
 		return () => window.removeEventListener('scroll', update);
 	}
 
-	// Keeps the highlighted menu entry in view inside the (separately scrolling) side menu.
-	$effect(() => {
-		if (!nav || !activeId) return;
-		const link = nav.querySelector<HTMLElement>(`a[data-id="${CSS.escape(activeId)}"]`);
-		if (link) nav.scrollTo({ top: link.offsetTop - nav.clientHeight / 2, behavior: 'smooth' });
-	});
-
 	const LANGUAGES = [
 		{ id: 'python', label: 'Python' },
 		{ id: 'cpp', label: 'C++' }
 	];
 	const STORAGE_KEY = 'trentorch-theory-language';
 
-	// A Python block followed by a C++ block arrives as <div class="code-tabs"> with both
-	// <pre> blocks inside. Add a switch above each one; the choice is shared by every block
-	// on the page and remembered for the next visit.
 	function enhance(root: HTMLElement) {
 		let language = 'python';
 		try {
 			language = localStorage.getItem(STORAGE_KEY) === 'cpp' ? 'cpp' : 'python';
 		} catch {
-			// private window or blocked storage: the default is fine
+			// private window or blocked storage
 		}
 		const groups = [...root.querySelectorAll<HTMLElement>('.code-tabs')];
 		const apply = () => {
@@ -81,7 +129,6 @@
 						? 'cpp'
 						: 'python';
 					pre.hidden = lang !== language;
-					// the copy button's wrapper follows the block it belongs to
 					if (pre.parentElement?.classList.contains('code-block'))
 						pre.parentElement.hidden = pre.hidden;
 				}
@@ -107,7 +154,7 @@
 					try {
 						localStorage.setItem(STORAGE_KEY, id);
 					} catch {
-						// not persisted, still switches
+						// not persisted
 					}
 					apply();
 				});
@@ -118,8 +165,18 @@
 		apply();
 	}
 
-	// Every code block gets a Copy button. The block is wrapped so the button stays in the
-	// corner while a long line scrolls sideways inside the <pre>.
+	// The page header already carries the title: drop the body's own leading h1,
+	// and mark the "Rule of thumb" paragraph as a pull-quote.
+	function tidyBody(root: HTMLElement) {
+		const first = root.querySelector('h1');
+		if (first && norm(first.textContent ?? '') === norm(theory.title)) first.remove();
+		for (const h of root.querySelectorAll<HTMLElement>('h2')) {
+			if (norm(h.textContent ?? '') !== 'rule of thumb') continue;
+			const next = h.nextElementSibling;
+			if (next?.tagName === 'P') next.classList.add('rule-pull');
+		}
+	}
+
 	function addCopyButtons(root: HTMLElement) {
 		for (const pre of root.querySelectorAll<HTMLElement>('pre')) {
 			const wrapper = document.createElement('div');
@@ -142,6 +199,25 @@
 		}
 	}
 
+	function heatTables(el: HTMLElement) {
+		for (const table of el.querySelectorAll('table')) {
+			const rows = [...table.querySelectorAll('tbody tr')];
+			const vals = rows.map((r) => {
+				const last = r.lastElementChild?.textContent ?? '';
+				const m = /^[~\s]*([\d.]+)\s*%/.exec(last);
+				return m ? parseFloat(m[1]) : NaN;
+			});
+			if (rows.length < 2 || vals.some(Number.isNaN)) continue;
+			const max = Math.max(...vals) || 1;
+			rows.forEach((r, i) => {
+				for (const td of [...r.children].slice(1)) {
+					(td as HTMLElement).dataset.heat = '';
+					(td as HTMLElement).style.setProperty('--heat', String(vals[i] / max));
+				}
+			});
+		}
+	}
+
 	onMount(() => {
 		const root = document.documentElement;
 		const previousBehavior = root.style.scrollBehavior;
@@ -149,14 +225,26 @@
 		const stopWatching = content ? watchHeadings(content) : undefined;
 		let stopEnhance: void | (() => void);
 		if (content) {
+			tidyBody(content);
+			heatTables(content);
 			addCopyButtons(content);
 			enhance(content);
 			stopEnhance = enhanceFigures?.(content);
 		}
-		// A link such as /modules/software/theory/sorting#selection-sort: the page is prerendered, so the
-		// browser has already placed the heading; scroll again once the code blocks changed height.
 		if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+
+		const onDocClick = (e: MouseEvent) => {
+			if (ddOpen && ddEl && !ddEl.contains(e.target as Node)) ddOpen = false;
+		};
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === 'Escape' && ddOpen) ddOpen = false;
+		};
+		document.addEventListener('click', onDocClick);
+		document.addEventListener('keydown', onKey);
+
 		return () => {
+			document.removeEventListener('click', onDocClick);
+			document.removeEventListener('keydown', onKey);
 			if (typeof stopEnhance === 'function') stopEnhance();
 			stopWatching?.();
 			root.style.scrollBehavior = previousBehavior;
@@ -165,60 +253,170 @@
 </script>
 
 <svelte:head>
-	<title>{titlePrefix}: {theory.title} | {backLabel}</title>
+	<title>{titlePrefix}: {theory.title} · {backLabel} · TrenTorch</title>
 </svelte:head>
 
-<div class="mx-auto w-full max-w-[96rem] px-4 py-6 lg:px-8">
-	<!-- eslint-disable svelte/no-navigation-without-resolve -- backHref is already passed through resolve() by the page that renders this -->
-	<a
-		href={backHref}
-		class="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-	>
-		<ArrowLeft class="size-4" />
-		{backLabel}
-	</a>
-	<!-- eslint-enable svelte/no-navigation-without-resolve -->
-	<h1 class="text-3xl font-semibold tracking-tight {meta ? 'mb-2' : 'mb-6'}">
-		{titlePrefix}: {theory.title}
-	</h1>
-	{#if meta}<p class="mb-6 text-sm text-muted-foreground">{meta}</p>{/if}
+<main id="main" class="reader theory-reader">
+	<aside class="side mini" aria-label="Chapters">
+		<span class="label">
+			<span class="sq" aria-hidden="true"></span>{navLabel || `Theory · ${backLabel}`}
+		</span>
 
-	<div class="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[14.5rem_minmax(0,1fr)]">
-		<nav
-			aria-label="On this page"
-			class="theory-toc lg:sticky lg:top-4 lg:self-start"
-			bind:this={nav}
-		>
-			{#each theory.toc as chapter (chapter.id)}
-				<a
-					class="chapter"
-					class:active={activeId === chapter.id}
-					data-id={chapter.id}
-					href="#{chapter.id}">{chapter.title}</a
+		{#if navGroups.length > 0}
+			<div class="navdd" class:open={ddOpen} bind:this={ddEl}>
+				<button
+					type="button"
+					class="dd-btn"
+					aria-expanded={ddOpen}
+					aria-controls="chList"
+					onclick={toggleDropdown}
 				>
-				{#if activeChapter === chapter.id}
-					{#each chapter.sections as section (section.id)}
-						<a
-							class="section"
-							class:active={activeId === section.id}
-							data-id={section.id}
-							href="#{section.id}">{section.title}</a
-						>
+					<span class="k">{navCode || titlePrefix}</span>
+					<span class="t">{navTitle || theory.title}</span>
+					<svg viewBox="0 0 16 16" aria-hidden="true">
+						<path
+							d="M4 6l4 4 4-4"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.6"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+						/>
+					</svg>
+				</button>
+				<div class="dd-panel" id="chList" hidden={!ddOpen}>
+					<div class="dd-head">
+						<b>{navHeadTitle || backLabel}</b>
+						{#if navHeadMeta}<span>{navHeadMeta}</span>{/if}
+					</div>
+					{#each navGroups as group (group.id)}
+						<details class="dd-g" open={group.open}>
+							<summary>{group.title}<i>{group.items.length}</i></summary>
+							<ol>
+								{#each group.items as item (item.href + item.code)}
+									<li>
+										{#if item.current}
+											<span class="dd-row" aria-current="page">
+												<i>{item.code}</i><span>{item.label}</span>
+											</span>
+										{:else}
+											<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by caller -->
+											<a class="dd-row" href={item.href}>
+												<i>{item.code}</i><span>{item.label}</span>
+											</a>
+										{/if}
+									</li>
+								{/each}
+							</ol>
+						</details>
 					{/each}
+				</div>
+			</div>
+		{:else}
+			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by caller -->
+			<a class="dd-btn" href={backHref} style="text-decoration:none">
+				<span class="k">←</span>
+				<span class="t">{backLabel}</span>
+			</a>
+		{/if}
+
+		{#if miniMeta.length > 0}
+			<div class="mini-meta">
+				{#each miniMeta as m, i (i)}
+					<span>{m}</span>
+				{/each}
+			</div>
+		{/if}
+
+		{#if prevLink || nextLink}
+			<div class="mini-step">
+				{#if prevLink}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by caller -->
+					<a href={prevLink.href}><b>← {prevLink.code}</b>{prevLink.title}</a>
 				{/if}
-			{/each}
-		</nav>
-		<article class="question-prose theory-body min-w-0" bind:this={content}>
+				{#if nextLink}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by caller -->
+					<a href={nextLink.href}><b>{nextLink.code} →</b>{nextLink.title}</a>
+				{/if}
+			</div>
+		{/if}
+	</aside>
+
+	<article>
+		<header class="doc-head">
+			<span class="label">
+				<b>{titlePrefix}</b>{#if headMeta}
+					· {headMeta}{:else if meta}
+					· {meta}{/if}
+			</span>
+			<h1>{theory.title}</h1>
+			{#if chips.length > 0}
+				<div class="doc-meta">
+					{#each chips as chip (chip.label)}
+						<span class="chip" class:acc={chip.accent}>{chip.label}</span>
+					{/each}
+				</div>
+			{/if}
+		</header>
+
+		<div class="theory-body prose" bind:this={content}>
 			<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised with DOMPurify at build time -->
-			{@html theory.html}
-		</article>
-	</div>
-</div>
+			{@html bodyHtml}
+		</div>
+
+		{#if prevLink || nextLink}
+			<nav class="pager" aria-label="Chapters">
+				{#if prevLink}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by caller -->
+					<a href={prevLink.href}>
+						<span class="label">← {prevLink.code}</span>
+						<b>{prevLink.title}</b>
+					</a>
+				{:else}
+					<span></span>
+				{/if}
+				{#if nextLink}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by caller -->
+					<a href={nextLink.href}>
+						<span class="label">{nextLink.code} →</span>
+						<b>{nextLink.title}</b>
+					</a>
+				{/if}
+			</nav>
+		{/if}
+	</article>
+
+	<aside class="rail">
+		{#if tocItems.length > 0}
+			<nav class="toc" aria-label="On this page">
+				<h4 class="label">On this page</h4>
+				<ol>
+					{#each tocItems as item (item.id)}
+						<li class:d2={item.isSub}>
+							<a href="#{item.id}" class:on={activeId === item.id}>{item.title}</a>
+						</li>
+					{/each}
+				</ol>
+			</nav>
+		{/if}
+		{#if prereqCards.length > 0}
+			<div class="meta-card">
+				<span class="label">{prereqTitle}</span>
+				<dl>
+					{#each prereqCards as p (p.id)}
+						<dt>{p.id}</dt>
+						<dd>{p.title}</dd>
+					{/each}
+				</dl>
+			</div>
+		{/if}
+	</aside>
+</main>
 
 {#if showTop}
 	<button
 		type="button"
-		class="fixed right-6 bottom-6 z-40 flex size-10 items-center justify-center rounded-full border border-border bg-background text-foreground shadow-md hover:bg-secondary"
+		class="fixed right-6 bottom-6 z-40 flex size-10 items-center justify-center rounded-full border border-rule-2 bg-paper text-ink shadow-md hover:border-ink"
 		aria-label="Go to top"
 		onclick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
 	>
@@ -227,52 +425,130 @@
 {/if}
 
 <style>
-	.theory-toc {
-		display: flex;
-		flex-direction: column;
-		gap: 0.15rem;
-		font-size: 0.85rem;
-		max-height: calc(100vh - 2rem);
-		overflow-y: auto;
-		position: relative;
-		scrollbar-width: thin;
-	}
-	.theory-toc .chapter {
-		margin-top: 0.75rem;
-		font-weight: 600;
-		color: var(--foreground);
-	}
-	.theory-toc .section {
-		padding-left: 0.75rem;
-		color: var(--muted-foreground);
-	}
-	.theory-toc a:hover,
-	.theory-toc a.active {
-		color: var(--foreground);
-	}
-	.theory-toc a.active {
-		font-weight: 600;
-	}
 	.theory-body {
-		max-width: 64rem;
-
-		/* Code colours, from the same token classes the editor uses. */
-		--tok-keyword: #a626a4;
-		--tok-string: #3b7d1d;
-		--tok-number: #b45f06;
-		--tok-comment: #7a7f87;
-		--tok-type: #0b7285;
-		--tok-name: #c2410c;
-		--tok-operator: #4b5563;
+		--tok-keyword: #b3261e;
+		--tok-string: #8a5a00;
+		--tok-number: #b4501f;
+		--tok-comment: #7a7b85;
+		--tok-type: #1f7a6d;
+		--tok-name: var(--ink);
+		--tok-operator: var(--ink-3);
+		--tw-prose-body: var(--ink-2);
+		--tw-prose-headings: var(--ink);
+		--tw-prose-lead: var(--ink-2);
+		--tw-prose-links: var(--ink);
+		--tw-prose-bold: var(--ink);
+		--tw-prose-counters: var(--ink-3);
+		--tw-prose-bullets: var(--ink-3);
+		--tw-prose-hr: var(--rule);
+		--tw-prose-quotes: var(--ink);
+		--tw-prose-quote-borders: var(--ultra);
+		--tw-prose-captions: var(--ink-3);
+		--tw-prose-code: var(--ink);
+		--tw-prose-pre-code: var(--code-ink);
+		--tw-prose-pre-bg: var(--code-bg);
+		--tw-prose-th-borders: var(--ink);
+		--tw-prose-td-borders: var(--rule);
+		--code-bg: var(--stone);
+		--code-ink: var(--ink);
+		--code-btn: var(--paper);
 	}
-	:global(.dark) .theory-body {
-		--tok-keyword: #d6a0f0;
-		--tok-string: #98c379;
-		--tok-number: #e5a56a;
-		--tok-comment: #8b929c;
-		--tok-type: #56c2d6;
-		--tok-name: #e68a6e;
-		--tok-operator: #aab2bf;
+	:global(html[data-theme='dark']) .theory-body {
+		--tok-keyword: #f1c3c3;
+		--tok-string: #e6c07b;
+		--tok-number: #f0a58a;
+		--tok-comment: #8b8d9e;
+		--tok-type: #8fd3c8;
+		--tok-name: #ffffff;
+		--tok-operator: #a3a2a8;
+		--code-bg: var(--night);
+		--code-ink: var(--night-ink);
+		--code-btn: var(--night-2);
+	}
+	/* prototype layout: rail at the page padding, article centred, rail right */
+	:global(.theory-reader) {
+		grid-template-columns: 214px minmax(0, 1fr) 260px;
+		gap: clamp(28px, 3.4vw, 48px);
+		max-width: none;
+		margin-inline: 0;
+		padding-inline: var(--pad);
+		justify-content: stretch;
+	}
+	:global(.theory-reader > article) {
+		min-width: 0;
+		max-width: 740px;
+		width: 100%;
+		margin-inline: auto;
+	}
+	:global(.theory-reader > .side),
+	:global(.theory-reader > .rail) {
+		min-width: 0;
+	}
+	:global(.theory-reader > .rail) {
+		display: flex;
+		max-height: calc(100vh - 110px);
+		overflow-y: auto;
+	}
+	@media (max-width: 1279px) {
+		:global(.theory-reader) {
+			grid-template-columns: 214px minmax(0, 1fr);
+		}
+		:global(.theory-reader > .rail) {
+			display: none;
+		}
+	}
+	@media (max-width: 1100px) {
+		:global(.theory-reader) {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 20px;
+		}
+		:global(.theory-reader > .side) {
+			position: static;
+			max-height: none;
+		}
+	}
+	:global(.theory-body :is(pre, table, figure, img, svg, .code-block)) {
+		max-width: 100%;
+	}
+
+	:global(.theory-body td[data-heat]) {
+		background: color-mix(in srgb, var(--ultra) calc(var(--heat) * 17%), transparent);
+	}
+	:global(html[data-theme='dark'] .theory-body td[data-heat]) {
+		background: color-mix(in srgb, var(--ultra) calc(var(--heat) * 7%), transparent);
+	}
+	.theory-body :global(.rule-pull) {
+		margin: 6px 0 26px;
+		padding: 20px 26px;
+		border-left: 3px solid var(--ultra);
+		background: var(--paper);
+		border-radius: 0 10px 10px 0;
+		font: italic 400 26px/1.25 var(--serif);
+		color: var(--ink);
+		max-width: none;
+	}
+	.theory-body :global(.rule-pull strong) {
+		font-weight: 400;
+	}
+	.theory-body :global(.rule-pull code) {
+		font-style: normal;
+	}
+	.theory-body :global(h1) {
+		font-size: clamp(28px, 3vw, 38px);
+		letter-spacing: -0.03em;
+		line-height: 1.1;
+		margin: 40px 0 14px;
+	}
+	.theory-body :global(code::before),
+	.theory-body :global(code::after) {
+		content: none;
+	}
+	.theory-body :global(h2) {
+		letter-spacing: -0.02em;
+	}
+	.theory-body :global(img),
+	.theory-body :global(svg) {
+		max-width: 100%;
 	}
 	.theory-body :global(.tok-keyword),
 	.theory-body :global(.tok-controlKeyword),
@@ -312,125 +588,174 @@
 	.theory-body :global(.tok-punctuation) {
 		color: var(--tok-operator);
 	}
-	/* The same monospace font as the IDE editor. */
+
 	.theory-body :global(pre),
 	.theory-body :global(code) {
-		font-family: 'IBM Plex Mono', 'Geist Mono', ui-monospace, Menlo, monospace;
+		font-family: var(--mono);
+	}
+	.theory-body :global(.code-block) {
+		position: relative;
+		margin: 16px 0 22px;
+		border-radius: 10px;
+		background: var(--code-bg);
+		color: var(--code-ink);
+		border: 1px solid var(--rule);
+		overflow: hidden;
+	}
+	.theory-body :global(.code-block pre) {
+		margin: 0;
+		padding: 18px 20px;
+		overflow-x: auto;
+		font: 400 14px/1.65 var(--mono);
+		background: transparent;
+	}
+	.theory-body :global(.code-block pre code) {
+		background: transparent;
+		padding: 0;
+		border: 0;
+		color: inherit;
+	}
+	.theory-body :global(.code-copy) {
+		position: absolute;
+		top: 8px;
+		right: 8px;
+		padding: 5px 10px;
+		border-radius: 6px;
+		font: 500 11px/1 var(--mono);
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--ink-3);
+		background: var(--code-btn);
+		border: 1px solid var(--rule);
+		cursor: pointer;
+	}
+	.theory-body :global(.code-copy:hover),
+	.theory-body :global(.code-copy:focus-visible) {
+		color: var(--ink);
+	}
+	.theory-body :global(.code-tab-bar) {
+		display: inline-flex;
+		gap: 4px;
+		padding: 4px;
+		margin-bottom: 6px;
+		background: var(--stone);
+		border-radius: 999px;
+	}
+	.theory-body :global(.code-tab-bar button) {
+		padding: 4px 12px;
+		border-radius: 999px;
+		font: 500 12px/1 var(--mono);
+		color: var(--ink-2);
+		border: 0;
+		background: transparent;
+		cursor: pointer;
+	}
+	.theory-body :global(.code-tab-bar button.active) {
+		background: var(--paper);
+		color: var(--ink);
+		box-shadow: 0 0 0 1px var(--rule);
 	}
 	.theory-body :global(h1),
 	.theory-body :global(h2),
 	.theory-body :global(h3) {
-		scroll-margin-top: 1.5rem;
+		scroll-margin-top: 84px;
 	}
-	/* On a phone, wide formulas and tables scroll sideways instead of widening the page. */
 	.theory-body :global(.katex-display) {
 		overflow-x: auto;
 		overflow-y: hidden;
+		margin: 18px 0 22px;
+		padding: 20px 22px;
+		border: 1px solid var(--rule);
+		border-radius: 10px;
+		background: var(--paper);
 	}
 	.theory-body :global(table) {
+		width: 100%;
 		display: block;
 		max-width: 100%;
 		overflow-x: auto;
+		border-collapse: collapse;
+		margin: 12px 0 22px;
+		font-size: 15px;
+		line-height: 1.45;
 	}
-	.theory-body :global(.code-block) {
-		position: relative;
+	.theory-body :global(th) {
+		font: 500 11px/1.3 var(--mono);
+		letter-spacing: 0.07em;
+		text-transform: uppercase;
+		color: var(--ink-3);
+		text-align: left;
+		padding: 10px 14px 10px 0;
+		border-bottom: 1px solid var(--ink);
 	}
-	.theory-body :global(.code-block pre) {
-		margin: 0;
+	.theory-body :global(td) {
+		padding: 11px 14px 11px 0;
+		border-bottom: 1px solid var(--rule);
+		vertical-align: top;
 	}
-	.theory-body :global(.code-copy) {
-		position: absolute;
-		top: 0.4rem;
-		right: 0.4rem;
-		padding: 0.1rem 0.55rem;
-		border-radius: 0.375rem;
-		font-size: 0.75rem;
-		color: var(--muted-foreground);
-		background: var(--background);
-		border: 1px solid var(--border);
-		opacity: 0.75;
-	}
-	.theory-body :global(.code-copy:hover),
-	.theory-body :global(.code-copy:focus-visible) {
-		opacity: 1;
-		color: var(--foreground);
-	}
-	.theory-body :global(.code-tab-bar) {
-		display: flex;
-		gap: 0.25rem;
-		margin-bottom: 0.25rem;
-	}
-	.theory-body :global(.code-tab-bar button) {
-		padding: 0.15rem 0.7rem;
-		border-radius: 0.375rem;
-		font-size: 0.8rem;
-		color: var(--muted-foreground);
-		border: 1px solid var(--border);
-	}
-	.theory-body :global(.code-tab-bar button.active) {
-		background: var(--secondary);
-		color: var(--foreground);
-	}
-
-	/* ---- CUDA course elements ---- */
 	.theory-body :global(.coming-soon) {
-		margin: 1rem 0;
-		padding: 0.85rem 1rem;
-		border: 1px dashed var(--border);
-		border-radius: 0.6rem;
-		background: color-mix(in oklab, var(--secondary) 55%, transparent);
+		margin: 18px 0;
+		padding: 14px 18px;
+		border: 1px dashed var(--rule-2);
+		border-radius: 10px;
+		background: var(--paper);
 	}
 	.theory-body :global(.coming-soon .cs-head) {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: 0.75rem;
+		gap: 12px;
 	}
 	.theory-body :global(.coming-soon .cs-badge) {
-		font-size: 0.7rem;
+		font: 500 11px/1 var(--mono);
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
-		padding: 0.1rem 0.5rem;
-		border: 1px solid var(--border);
+		padding: 4px 8px;
+		border: 1px solid var(--rule);
 		border-radius: 999px;
-		color: var(--muted-foreground);
+		color: var(--ink-3);
 	}
 	.theory-body :global(.coming-soon p) {
-		margin: 0.4rem 0 0;
-		color: var(--muted-foreground);
+		margin: 6px 0 0;
+		color: var(--ink-2);
+		font-size: 14.5px;
 	}
 	.theory-body :global(details.answers) {
-		margin: 1rem 0;
-		padding: 0.5rem 1rem;
-		border: 1px solid var(--border);
-		border-radius: 0.6rem;
+		margin: 16px 0;
+		padding: 10px 16px;
+		border: 1px solid var(--rule);
+		border-radius: 10px;
+		background: var(--paper);
 	}
 	.theory-body :global(details.answers > summary) {
 		cursor: pointer;
 		font-weight: 600;
 	}
 	.theory-body :global(details.answers[open] > summary) {
-		margin-bottom: 0.5rem;
+		margin-bottom: 8px;
 	}
 	.theory-body :global(.cuda-viz) {
-		margin: 1rem 0 1.5rem;
-		border: 1px solid var(--border);
-		border-radius: 0.75rem;
-		background: color-mix(in oklab, var(--card) 80%, transparent);
+		margin: 22px 0 26px;
+		border: 1px solid var(--rule-2);
+		border-radius: 14px;
+		background: var(--paper);
+		overflow: hidden;
 		min-height: 3rem;
+		max-width: 100%;
 	}
 	.theory-body :global(.cuda-viz .viz-pending) {
-		padding: 1rem;
-		font-size: 0.85rem;
-		color: var(--muted-foreground);
+		padding: 16px 18px;
+		font-size: 14px;
+		color: var(--ink-3);
 	}
 	.theory-body :global(.g1-card) {
-		margin: 1rem 0;
-		padding: 0.75rem 1rem;
-		border: 1px solid var(--border);
-		border-radius: 0.75rem;
+		margin: 16px 0;
+		padding: 14px 18px;
+		border: 1px solid var(--rule);
+		border-radius: 10px;
+		background: var(--paper);
 	}
 	.theory-body :global(.g1-card > p:first-child) {
-		margin-top: 0.25rem;
+		margin-top: 4px;
 	}
 </style>

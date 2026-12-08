@@ -259,10 +259,10 @@
 			></button>
 			<div role="dialog" aria-label="Filters" class="popover">
 				<div class="pop-head">
-					<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
 					<span class="pop-title">filters</span>
-					<span class="pop-meta">{applied.length ? `${applied.length} active` : 'none active'}</span
-					>
+					<span class="pop-meta">
+						{applied.length ? `${applied.length} active` : 'none active'}
+					</span>
 					{#if applied.length}
 						<button type="button" class="pop-reset" onclick={reset}>
 							<RotateCcw class="size-3" aria-hidden="true" />
@@ -442,9 +442,9 @@
 								aria-checked={companyCases}
 								onclick={() => (companyCases = !companyCases)}
 							>
-								<span class="switch {companyCases ? 'on' : ''}" aria-hidden="true"
-									><span></span></span
-								>
+								<span class="switch {companyCases ? 'on' : ''}" aria-hidden="true">
+									<span></span>
+								</span>
 								<span class="switch-text">
 									Company Case Studies
 									<small>Questions written around a company</small>
@@ -669,30 +669,6 @@
 		padding: 10px 12px 10px 14px;
 		font-family: var(--font-mono);
 		font-size: 0.72rem;
-	}
-
-	.dots {
-		display: inline-flex;
-		gap: 6px;
-	}
-
-	.dots i {
-		display: block;
-		width: 9px;
-		height: 9px;
-		border-radius: 50%;
-	}
-
-	.dots i:nth-child(1) {
-		background: #ff5f57;
-	}
-
-	.dots i:nth-child(2) {
-		background: #febc2e;
-	}
-
-	.dots i:nth-child(3) {
-		background: #28c840;
 	}
 
 	.pop-title {

@@ -58,9 +58,14 @@
 	path="/contact"
 />
 
-<div class="container max-w-3xl px-4 py-12 md:px-6">
-	<h1 class="mb-3 font-mono text-3xl font-bold tracking-tight sm:text-4xl">Contact</h1>
-	<p class="mb-8 text-sm text-muted-foreground">Reach the team, report a bug, or share an idea</p>
+<main id="main" class="container max-w-3xl px-4 py-12 md:px-6">
+	<span class="label mb-3 block"><span class="sq" aria-hidden="true"></span>Project · Contact</span>
+	<h1
+		class="mb-3 font-sans text-[clamp(30px,3.6vw,44px)] leading-none font-semibold tracking-[-0.03em]"
+	>
+		Contact
+	</h1>
+	<p class="mb-8 text-base text-[var(--ink-2)]">Reach the team, report a bug, or share an idea</p>
 
 	<h2 class={headingClass}>Found a bug?</h2>
 	<div
@@ -166,4 +171,4 @@
 			</div>
 		{/each}
 	</div>
-</div>
+</main>

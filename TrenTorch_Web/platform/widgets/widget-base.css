@@ -328,21 +328,21 @@
 	margin: 12px 0;
 	padding: 7px 10px;
 	border: 0;
-	border-left: 2px solid #f87171;
+	border-left: 2px solid var(--ultra, #d92b2b);
 	border-radius: 0;
 	background: transparent;
-	color: var(--foreground, #e4e4e7);
+	color: var(--foreground, var(--ink, #121211));
 	text-align: left;
 	cursor: pointer;
 	transition: background-color 140ms ease;
 }
 
 .interactive-visualizer-cta:hover {
-	background: color-mix(in srgb, #f87171 8%, transparent);
+	background: color-mix(in srgb, var(--ultra, #d92b2b) 8%, transparent);
 }
 
 .interactive-visualizer-cta-kicker {
-	color: #f87171;
+	color: var(--ultra-ink, var(--ultra, #d92b2b));
 	font:
 		650 10px/1.2 ui-monospace,
 		Menlo,
@@ -354,11 +354,11 @@
 .interactive-visualizer-cta-copy {
 	font-size: 12px;
 	font-weight: 500;
-	color: var(--muted-foreground, #a1a1aa);
+	color: var(--muted-foreground, var(--ink-2, #4a4a46));
 }
 
 .interactive-visualizer-cta-action {
-	color: #f87171;
+	color: var(--ultra-ink, var(--ultra, #d92b2b));
 	font:
 		600 11px/1.3 ui-monospace,
 		Menlo,

@@ -39,8 +39,8 @@
 </script>
 
 {#if session.user}
-	<div class="rounded-2xl border border-destructive p-6">
-		<h2 class="mb-1 font-mono font-semibold text-destructive">Delete account</h2>
+	<div>
+		<h3 class="mb-1 text-[15px] font-medium">Delete account</h3>
 		<p class="mb-4 text-sm text-muted-foreground">
 			Permanently deletes your account, profile, rating history, solved questions and synced code.
 			This cannot be undone. Solutions already saved to your GitHub repo stay there.
@@ -49,7 +49,7 @@
 			type="button"
 			variant="outline"
 			size="sm"
-			class="rounded-xl! border-destructive text-destructive hover:bg-destructive hover:text-white"
+			class="rounded-full! border-destructive text-destructive hover:bg-destructive hover:text-white"
 			onclick={() => (open = true)}
 		>
 			Delete my account
@@ -78,7 +78,7 @@
 					<Button
 						type="submit"
 						size="sm"
-						class="rounded-xl! bg-destructive text-white hover:bg-destructive/90"
+						class="rounded-full! bg-destructive text-white hover:bg-destructive/90"
 						disabled={!canDelete}
 					>
 						{busy ? 'Deleting...' : 'Delete forever'}
@@ -87,7 +87,7 @@
 						type="button"
 						variant="outline"
 						size="sm"
-						class="rounded-xl!"
+						class="rounded-full!"
 						disabled={busy}
 						onclick={() => onOpenChange(false)}
 					>

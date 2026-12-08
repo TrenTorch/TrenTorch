@@ -2,6 +2,7 @@
 	import type { SubmissionResult } from '$data/curriculum/types';
 	import { parseTestFailure } from '$processes/code-execution/parse-test-failure';
 	import { ArrowRight, Check, X } from '@lucide/svelte';
+	import { lib } from '../../lib/illustrations';
 
 	let {
 		results = null,
@@ -94,6 +95,17 @@
 						</a>
 					{/if}
 				</div>
+				{#if !results.isSample}
+					<div
+						class="mb-4 flex items-center gap-3 rounded-md border border-border bg-secondary/40 px-3 py-2"
+					>
+						<!-- eslint-disable-next-line svelte/no-at-html-tags -- static SVG from our own library -->
+						<div class="w-16 shrink-0">{@html lib['summit']?.() ?? ''}</div>
+						<p class="text-xs text-muted-foreground">
+							Every solved problem is another ridge behind you. Keep the streak alive.
+						</p>
+					</div>
+				{/if}
 			{:else if startError}
 				<div class="mb-4 flex items-start gap-3">
 					<X class="mt-0.5 size-5 shrink-0 text-(--ide-bad)" />
@@ -160,8 +172,9 @@
 							<span class="truncate font-mono text-xs text-muted-foreground">{selected.name}</span>
 							<span
 								class="font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums"
-								>{selected.durationMs} ms</span
 							>
+								{selected.durationMs} ms
+							</span>
 						</div>
 
 						{#if failure}
@@ -179,9 +192,9 @@
 							{/if}
 							{#if failure.trace}
 								<details class="mt-3">
-									<summary class="cursor-pointer text-xs text-muted-foreground"
-										>Full traceback</summary
-									>
+									<summary class="cursor-pointer text-xs text-muted-foreground">
+										Full traceback
+									</summary>
 									<pre class="detail-pre mt-2">{failure.trace}</pre>
 								</details>
 							{/if}

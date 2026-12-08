@@ -2,7 +2,6 @@
 	import './layout.css';
 	import 'katex/dist/katex.min.css';
 	import { page } from '$app/state';
-	import favicon from '$assets/trentorch-logo.webp';
 	import Navbar from '$components/Navbar.svelte';
 	import Footer from '$components/Footer.svelte';
 	import SignInDialog from '$components/SignInDialog.svelte';
@@ -12,23 +11,16 @@
 
 	let { children } = $props();
 
-	// Footer only appears on the homepage. It was previously shown on every
-	// route except /ide, but a long, scrollable list page (Questions,
-	// Account) doesn't want a footer competing with pagination for "the
-	// bottom of the content" -- the homepage is the one place it's meant to
-	// be a page-ending element.
-	let showFooter = $derived(page.url.pathname === '/');
+	let showFooter = $derived(!page.url.pathname.startsWith('/ide') && page.url.pathname !== '/');
 
 	// The IDE has its own single top bar (logo, back, Run, Submit, account), so the
-	// site navbar steps aside there and the workspace gets its height back. The long theory
-	// pages hide it too, so the side menu and the text get the full height.
-	let showNavbar = $derived(
-		!page.url.pathname.startsWith('/ide') && !page.url.pathname.startsWith('/modules/software/theory')
-	);
+	// site navbar steps aside there and the workspace gets its height back.
+	let showNavbar = $derived(!page.url.pathname.startsWith('/ide'));
 </script>
 
 <svelte:head>
-	<link rel="icon" type="image/webp" href={favicon} />
+	<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png" />
+	<link rel="apple-touch-icon" href="/icon-180.png" />
 	<link rel="preconnect" href="https://fonts.googleapis.com" />
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
 	<link
@@ -42,6 +34,7 @@
      content at a readable width via the shared .container class instead. -->
 <div class="relative flex min-h-screen flex-col">
 	{#if showNavbar}
+		<a class="skip" href="#main">Skip to content</a>
 		<Navbar />
 	{/if}
 	<div class="w-full flex-1">

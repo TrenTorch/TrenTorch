@@ -1,0 +1,73 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { aiSystemsParts } from '$data/domains';
+import HomePage from './+page.svelte';
+
+vi.mock('$app/env', () => ({ browser: true }));
+vi.mock('$app/paths', () => ({
+	resolve: (path: string, params?: Record<string, string>) => {
+		let out = path.startsWith('/') ? path : `/${path}`;
+		if (params) {
+			for (const [k, v] of Object.entries(params)) out = out.replace(`[${k}]`, v);
+		}
+		return out;
+	}
+}));
+vi.mock('$processes/potd/get-todays-potd', () => ({ getTodaysPotd: () => undefined }));
+vi.mock('$processes/potd/potd-countdown.svelte', () => ({
+	createPotdCountdown: () => ({
+		get time() {
+			return '12:34:56';
+		},
+		get day() {
+			return '2026-12-08';
+		},
+		start: () => () => {}
+	})
+}));
+
+const props = {
+	data: {
+		dsaTotal: 250,
+		cuda: { problems: 45, stages: 7, chapters: 28 },
+		latestPaper: { title: 'Attention Is All You Need', year: 2017 },
+		buildDay: '2026-12-08',
+		potdPreviews: [],
+		potdSummaries: []
+	},
+	params: {},
+	form: null
+};
+
+describe('Landing page', () => {
+	afterEach(cleanup);
+
+	it('renders the hero, all 11 AI Systems modules, and dynamic CUDA counts', () => {
+		render(HomePage, props);
+		expect(
+			screen.getByRole('heading', { level: 1, name: /Learn machine learning by building it/i })
+		).toBeInTheDocument();
+		for (const part of aiSystemsParts) {
+			expect(screen.getByRole('heading', { level: 3, name: part.title })).toBeInTheDocument();
+		}
+		expect(screen.getAllByText('45').length).toBeGreaterThanOrEqual(1);
+		expect(screen.getByText('28')).toBeInTheDocument();
+		expect(screen.getByText(/Designed by/i)).toBeInTheDocument();
+	});
+
+	it('switches case studies and updates the KV cache calculator', async () => {
+		render(HomePage, props);
+		await fireEvent.click(screen.getByRole('button', { name: /Entropy of clicks/i }));
+		expect(
+			screen.getByRole('heading', { level: 3, name: /Entropy of click outcomes/i })
+		).toBeInTheDocument();
+		expect(screen.getByRole('link', { name: /Open in IDE/i })).toHaveAttribute(
+			'href',
+			'/ide/entropy-of-clicks-company-203?src=problemset'
+		);
+
+		const gqaBtn = screen.getByRole('button', { name: 'GQA · 8' });
+		await fireEvent.click(gqaBtn);
+		expect(gqaBtn).toHaveAttribute('aria-pressed', 'true');
+	});
+});

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { ideOrigin } from './ide-origin';
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
+	import { browser } from '$app/env';
 	import type { QuestionContent, RuntimeState } from '$data/curriculum/types';
 	import type { SourceList, TrackQuestions } from '$processes/ide-content/get-track-questions';
 	import SolvedMark from '$components/SolvedMark.svelte';
@@ -22,10 +24,12 @@
 	} from '@lucide/svelte';
 	import ThemePicker from './ThemePicker.svelte';
 	import { dsaSteps } from '$data/dsa-sheet';
-	import LogoBadge from '$components/LogoBadge.svelte';
+	import Logo from '$components/Logo.svelte';
+	import ModeToggle from '$components/ModeToggle.svelte';
 	import AccountButton from '$components/AccountButton.svelte';
+	import { returnToLabel, safeReturnTo } from '../../lib/safe-return-to';
+	import { lib } from '../../lib/illustrations';
 	import { istDateString } from '$processes/potd/ist-date-string';
-	import { browser } from '$app/env';
 
 	let {
 		content,
@@ -102,39 +106,56 @@
 			hasTrack: trackQuestions.questions.length > 0
 		})
 	);
+	const returnTo = $derived(safeReturnTo(browser ? page.url.searchParams.get('returnTo') : null));
 
 	// See +page.svelte's fromPage comment -- ?from=N carries the Questions
 	// page a student came from back through here.
 	let backHref = $derived(
-		origin === 'dsa'
-			? resolve('/modules/software')
-			: origin === 'cuda'
-				? resolve('/modules/gpu/problems')
-				: origin === 'potd'
-					? fromPage
-						? resolve(`/potd?page=${fromPage}`)
-						: resolve('/potd')
-					: origin === 'problemset'
+		returnTo
+			? resolve(returnTo as '/')
+			: origin === 'dsa'
+				? resolve('/modules/software')
+				: origin === 'cuda'
+					? resolve((returnTo ?? '/modules/gpu') as '/')
+					: origin === 'potd'
 						? fromPage
-							? resolve(`/problemset?page=${fromPage}`)
-							: resolve('/problemset')
-						: fromPage
-							? resolve(`/modules/aisys?page=${fromPage}`)
-							: trackQuestions.partId
-								? resolve(`/modules/aisys?part=${trackQuestions.partId}`)
-								: resolve('/modules/aisys')
+							? resolve(`/potd?page=${fromPage}`)
+							: resolve('/potd')
+						: origin === 'problemset'
+							? fromPage
+								? resolve(`/problemset?page=${fromPage}`)
+								: resolve('/problemset')
+							: fromPage
+								? resolve(`/modules/aisys?page=${fromPage}`)
+								: trackQuestions.partId
+									? resolve(`/modules/aisys?part=${trackQuestions.partId}`)
+									: resolve('/modules/aisys')
 	);
 	const backLabel = $derived(
-		origin === 'dsa'
-			? 'Back to DSA Sheet'
-			: origin === 'cuda'
-				? 'Back to CUDA problems'
-				: origin === 'potd'
-					? 'Back to Problem of the Day'
-					: origin === 'problemset'
-						? 'Back to Problemset'
-						: 'Back to Module'
+		returnTo
+			? returnToLabel(returnTo)
+			: origin === 'dsa'
+				? 'Back to DSA Sheet'
+				: origin === 'cuda'
+					? 'Back to GPU curriculum'
+					: origin === 'potd'
+						? 'Back to Problem of the Day'
+						: origin === 'problemset'
+							? 'Back to Problemset'
+							: 'Back to Module'
 	);
+
+	// No returnTo: prefer real browser history when the student arrived from another curriculum page.
+	function goBack(e: MouseEvent) {
+		if (returnTo || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+		if (history.length > 1 && document.referrer.startsWith(location.origin)) {
+			const ref = new URL(document.referrer).pathname;
+			if (!ref.startsWith('/ide/')) {
+				e.preventDefault();
+				history.back();
+			}
+		}
+	}
 
 	let isNavOpen = $state(false);
 
@@ -143,6 +164,7 @@
 	function questionHref(id: string) {
 		const query = [
 			fromPage && `from=${fromPage}`,
+			returnTo && `returnTo=${encodeURIComponent(returnTo)}`,
 			origin === 'potd' && 'src=potd',
 			origin === 'problemset' && fromProblemset && 'src=problemset'
 		].filter(Boolean);
@@ -167,7 +189,7 @@
 		origin === 'dsa'
 			? 'DSA Sheet'
 			: origin === 'cuda'
-				? 'CUDA'
+				? 'GPU Programming'
 				: origin === 'potd'
 					? 'Problem of the Day'
 					: origin === 'problemset'
@@ -215,11 +237,12 @@
 			title="TrenTorch home"
 			aria-label="TrenTorch home"
 		>
-			<LogoBadge class="size-8" />
+			<Logo />
 		</a>
 		<span class="ide-header-divider h-5 w-px bg-border" aria-hidden="true"></span>
 		<a
 			href={backHref}
+			onclick={goBack}
 			class="flex items-center rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 			title={backLabel}
 			aria-label={backLabel}
@@ -240,11 +263,11 @@
 			{:else}
 				<div class="ide-header-divider h-4 w-px bg-border"></div>
 				<Dialog.Trigger
-					class="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-amber-600 transition-colors hover:bg-amber-500/10 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
+					class="flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-foreground transition-colors hover:bg-muted"
 					title="Problem list"
 				>
-					<ListChecks class="size-3.5" />
-					<span class="hidden truncate sm:inline">{content.metadata.title}</span>
+					<ListChecks class="size-3.5 shrink-0 text-muted-foreground" />
+					<span class="hidden truncate font-medium sm:inline">{content.metadata.title}</span>
 				</Dialog.Trigger>
 			{/if}
 			<!-- Not portaled, so SvelteKit's router handles these links and it shows in fullscreen. -->
@@ -269,7 +292,7 @@
 							onclick={() => (isNavOpen = false)}
 							aria-current={isCurrent ? 'page' : undefined}
 							class="flex items-center gap-3 border-l-2 px-4 py-2 transition-colors hover:bg-secondary {isCurrent
-								? 'border-yellow-500 bg-secondary font-medium text-foreground dark:border-yellow-400'
+								? 'border-(--ide-accent) bg-secondary font-medium text-foreground'
 								: 'border-transparent text-muted-foreground hover:text-foreground'}"
 						>
 							<span class="w-5 shrink-0 text-right tabular-nums opacity-60">{i + 1}</span>
@@ -277,7 +300,7 @@
 							<span class="truncate">{question.title}</span>
 							{#if isCurrent}
 								<span
-									class="ml-auto size-2.5 shrink-0 rounded-full bg-yellow-500 dark:bg-yellow-400"
+									class="ml-auto size-2 shrink-0 rounded-full bg-(--ide-accent)"
 									title="Current problem"
 								></span>
 							{/if}
@@ -286,6 +309,13 @@
 						<p class="px-4 py-2 text-muted-foreground">No problems listed here yet.</p>
 					{/each}
 				</nav>
+				<figure class="border-t border-border bg-secondary/40 px-4 py-3 text-center">
+					<!-- eslint-disable-next-line svelte/no-at-html-tags -- static SVG from our own library -->
+					<div class="mx-auto max-w-[140px] opacity-80">{@html lib['summit']?.() ?? ''}</div>
+					<figcaption class="mt-1.5 font-sans text-[11px] text-muted-foreground">
+						Grandmasters aren’t made by courses, they’re made by consistency.
+					</figcaption>
+				</figure>
 			</Dialog.Content>
 		</Dialog.Root>
 
@@ -305,9 +335,9 @@
 				<ChevronLeft class="size-4" />
 			</a>
 			{#if place}
-				<span class="px-1 text-xs text-muted-foreground tabular-nums"
-					>{place.position} / {place.total}</span
-				>
+				<span class="px-1 text-xs text-muted-foreground tabular-nums">
+					{place.position} / {place.total}
+				</span>
 			{/if}
 			<a
 				href={nextHref ?? undefined}
@@ -354,8 +384,9 @@
 		</button>
 	</div>
 
-	<!-- Right: Re-attempt / Reset / Fullscreen -->
-	<div class="ide-header-tools flex items-center gap-1 justify-self-end">
+	<!-- Right: ModeToggle / ThemePicker / More / Account -->
+	<div class="ide-header-tools flex items-center gap-1.5 justify-self-end">
+		<ModeToggle />
 		<ThemePicker {fontSize} {onFontSize} />
 		<div class="relative" bind:this={menuRoot}>
 			<button

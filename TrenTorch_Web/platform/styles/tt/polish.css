@@ -1,0 +1,216 @@
+/* TrenTorch refinement layer — shared, deliberately additive. */
+:root {
+	--motion-fast: 180ms;
+	--motion-base: 280ms;
+	--motion-slow: 520ms;
+	--shadow-soft: 0 14px 38px -28px rgba(23, 24, 32, 0.24);
+	--shadow-lift: 0 22px 48px -30px rgba(23, 24, 32, 0.3);
+}
+html {
+	scroll-behavior: smooth;
+	scroll-padding-top: 84px;
+}
+body {
+	-webkit-font-smoothing: antialiased;
+	text-rendering: optimizeLegibility;
+}
+::selection {
+	background: var(--peri);
+	color: var(--ink);
+}
+a,
+button,
+input,
+textarea,
+select,
+[role='button'] {
+	-webkit-tap-highlight-color: transparent;
+}
+a {
+	transition:
+		color var(--motion-fast) ease,
+		border-color var(--motion-fast) ease;
+}
+:focus-visible {
+	outline: 2px solid var(--ultra);
+	outline-offset: 3px;
+}
+button,
+.btn {
+	transition:
+		transform var(--motion-base) var(--ease),
+		background-color var(--motion-fast) ease,
+		border-color var(--motion-fast) ease,
+		color var(--motion-fast) ease,
+		box-shadow var(--motion-base) ease;
+}
+button:active,
+.btn:active {
+	transform: translateY(1px);
+}
+/* Shared navigation */
+.nav {
+	backdrop-filter: saturate(125%) blur(16px);
+	-webkit-backdrop-filter: saturate(125%) blur(16px);
+	background: color-mix(in srgb, var(--ivory) 91%, transparent);
+}
+.nav-links a {
+	transition: color var(--motion-fast) ease;
+}
+.nav-links a:hover {
+	color: var(--ultra-ink);
+}
+/* A quieter, more tactile surface language */
+.card,
+.pcard,
+.viz,
+.meta-card,
+.callout,
+.math-block,
+.quiz li,
+.practice a,
+.mk,
+.lib .card {
+	transition:
+		border-color var(--motion-base) ease,
+		box-shadow var(--motion-base) ease,
+		transform var(--motion-base) var(--ease);
+}
+.card:hover,
+.pcard:hover,
+.lib .card:hover {
+	border-color: var(--rule-2);
+	box-shadow: var(--shadow-soft);
+}
+.viz {
+	box-shadow: 0 1px 0 rgba(23, 24, 32, 0.025);
+}
+.btn-ink,
+.btn-light {
+	box-shadow: 0 1px 0 rgba(23, 24, 32, 0.08);
+}
+.btn-ink:hover {
+	box-shadow: var(--shadow-soft);
+}
+/* Landing page rhythm */
+.hero {
+	isolation: isolate;
+}
+.hero-copy h1,
+.doc-head h1 {
+	text-wrap: balance;
+}
+.sec-head {
+	text-wrap: pretty;
+}
+.hero-plate {
+	transform-origin: center;
+	animation: tt-hero-settle 850ms var(--ease) both;
+}
+@keyframes tt-hero-settle {
+	from {
+		opacity: 0.55;
+		transform: translateY(12px) scale(0.985);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+/* Research reader: keep the article as the visual anchor */
+.reader-wrap,
+.reader {
+	min-width: 0;
+}
+.prose {
+	text-wrap: pretty;
+}
+.prose img,
+.prose figure,
+.viz svg {
+	max-width: 100%;
+}
+.prose pre,
+.pre pre {
+	overscroll-behavior-x: contain;
+	scrollbar-width: thin;
+}
+.math-block {
+	scrollbar-width: thin;
+}
+/* Code workspace: clearer pane boundaries and more comfortable controls */
+.workspace,
+.workbench,
+.problem-layout {
+	min-width: 0;
+}
+.editor,
+.editor-wrap,
+.code-pane {
+	min-width: 0;
+}
+textarea,
+input,
+select {
+	accent-color: var(--ultra);
+}
+/* Interactive elements */
+/* Existing data-r reveal hooks are driven by the site's current observer. */
+[data-r] {
+	transition:
+		opacity 620ms var(--ease),
+		transform 620ms var(--ease);
+}
+/* Responsive polish */
+@media (max-width: 900px) {
+	html {
+		scroll-padding-top: 72px;
+	}
+	.reader-wrap,
+	.reader {
+		max-width: 100%;
+	}
+}
+@media (max-width: 640px) {
+	.doc-head {
+		padding-bottom: 22px;
+	}
+	.prose {
+		font-size: 16px;
+		line-height: 1.68;
+	}
+	.viz-head,
+	.viz-ctl {
+		padding-left: 14px;
+		padding-right: 14px;
+	}
+	.viz-stage {
+		padding-left: 10px;
+		padding-right: 10px;
+	}
+	.math-block {
+		padding: 15px;
+		max-width: 100%;
+	}
+	.pre pre {
+		padding: 16px 14px;
+		font-size: 12.5px;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	html {
+		scroll-behavior: auto;
+	}
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		scroll-behavior: auto !important;
+		transition-duration: 0.01ms !important;
+	}
+	[data-r] {
+		opacity: 1 !important;
+		transform: none !important;
+	}
+}

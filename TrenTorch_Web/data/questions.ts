@@ -36,6 +36,7 @@ export interface Track {
 // changes); `sections` is the same Tracks grouped for display.
 export interface Section {
 	name: string;
+	description?: string;
 	tracks: Track[];
 	questions: Question[];
 }
@@ -67,7 +68,7 @@ interface Catalogue {
 	parts: {
 		id: string;
 		title: string;
-		sections: { name: string; tracks: CatalogueTrack[] }[];
+		sections: { name: string; description?: string; tracks: CatalogueTrack[] }[];
 	}[];
 }
 
@@ -85,7 +86,12 @@ function toTrack({ name, topics, companies, questions }: CatalogueTrack): Track 
 export const curriculum: Part[] = (compiledCatalogue as Catalogue).parts.map((part) => {
 	const sections = part.sections.map((section) => {
 		const tracks = section.tracks.map(toTrack);
-		return { name: section.name, tracks, questions: tracks.flatMap((track) => track.questions) };
+		return {
+			name: section.name,
+			...(section.description ? { description: section.description } : {}),
+			tracks,
+			questions: tracks.flatMap((track) => track.questions)
+		};
 	});
 	return {
 		id: part.id,

@@ -62,7 +62,7 @@
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
-<main class="container mx-auto max-w-3xl space-y-4 p-6">
+<main id="main" class="container mx-auto max-w-3xl space-y-4 p-6">
 	<h1 class="text-2xl font-semibold">CUDA spike (Gpubox {GPUBOX_VERSION})</h1>
 	<p data-testid="status">Status: {status}</p>
 	{#if error}<p class="text-red-500" data-testid="error">{error}</p>{/if}

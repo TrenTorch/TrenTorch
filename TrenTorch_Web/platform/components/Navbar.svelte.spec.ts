@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import Navbar from './Navbar.svelte';
 
-vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/') } }));
+vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/modules/aisys') } }));
 vi.mock('$app/paths', () => ({
 	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
 }));
@@ -17,40 +17,42 @@ describe('Navbar', () => {
 		vi.unstubAllGlobals();
 	});
 
-	const menu = (name: string) => {
-		const button = screen.getByRole('button', { name });
-		return within(button.parentElement as HTMLElement);
-	};
+	const primary = () => screen.getByRole('navigation', { name: 'Primary' });
 
-	it('lists Problem of the day and Problemset under Practice', () => {
-		const practice = menu('Practice');
-		expect(practice.getByRole('menuitem', { name: /Problem of the day/ })).toHaveAttribute(
-			'href',
-			'/potd'
+	it('lists Curriculum, Problemset and Research in the primary nav', () => {
+		const links = [...primary().querySelectorAll('a')].map((a) => [a.textContent, a.href]);
+		expect(links).toEqual([
+			['Curriculum', 'http://localhost:3000/modules'],
+			['Problemset', 'http://localhost:3000/problemset'],
+			['Research', 'http://localhost:3000/papers']
+		]);
+	});
+
+	it('marks the section of the current page with aria-current', () => {
+		expect(within(primary()).getByRole('link', { name: 'Curriculum' })).toHaveAttribute(
+			'aria-current',
+			'page'
 		);
-		expect(practice.getByRole('menuitem', { name: /Problemset/ })).toHaveAttribute(
-			'href',
-			'/problemset'
+		expect(within(primary()).getByRole('link', { name: 'Problemset' })).not.toHaveAttribute(
+			'aria-current'
 		);
 	});
 
-	it('lists Roadmap, Papers and Blogs under Learn, in that order', () => {
-		const learn = menu('Learn');
-		const items = screen
-			.getByRole('button', { name: 'Learn' })
-			.parentElement!.querySelectorAll('li');
-		const labels = [...items].map((item) => item.textContent?.trim().split(/\s+/)[0]);
-		expect(labels).toEqual(['Roadmap', 'Papers', 'Blogs']);
-		expect(learn.getByRole('menuitem', { name: /Papers/ })).toHaveAttribute('href', '/papers');
+	it('shows breadcrumbs on inner pages', () => {
+		const crumbs = screen.getByLabelText('Breadcrumb');
+		expect(within(crumbs).getByRole('link', { name: 'TrenTorch' })).toHaveAttribute('href', '/');
+		expect(within(crumbs).getByRole('link', { name: 'Curriculum' })).toHaveAttribute(
+			'href',
+			'/modules'
+		);
+		expect(within(crumbs).getByText('AI Systems')).toBeInTheDocument();
 	});
 
-	it('marks the pages that do not exist yet as soon', () => {
-		const learn = menu('Learn');
-		expect(learn.getAllByText('soon')).toHaveLength(2);
-		expect(learn.queryByRole('menuitem', { name: /Roadmap|Blogs/ })).toBeNull();
-	});
-
-	it('no longer links Research paper from the top level', () => {
-		expect(screen.queryByRole('link', { name: 'Research paper' })).toBeNull();
+	it('has a theme toggle and a GitHub stars link', () => {
+		expect(screen.getByRole('button', { name: /Switch to dark mode/ })).toBeInTheDocument();
+		expect(screen.getByRole('link', { name: /TrenTorch on GitHub/ })).toHaveAttribute(
+			'href',
+			'https://github.com/TrenTorch/TrenTorch'
+		);
 	});
 });

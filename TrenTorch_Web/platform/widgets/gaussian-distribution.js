@@ -5,7 +5,7 @@
 // README (a `[data-widget="gaussian-distribution"]` root containing
 // #gcanvas, #muSlider, #sigmaSlider, #drawBtn, #resetBtn, and the
 // #roMu/#roSigma/#roN/#roMean/#roStd readout spans).
-import { observeCanvasResize, bindRange, fmt } from './widget-base.js';
+import { observeCanvasResize, bindRange, fmt, getWidgetTheme } from './widget-base.js';
 
 /**
  * @param {number} x
@@ -58,6 +58,7 @@ export function mount(root) {
 	const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
 
 	function draw() {
+		const T = getWidgetTheme(canvas);
 		const w = canvas.clientWidth;
 		const h = canvas.clientHeight;
 		ctx.clearRect(0, 0, w, h);
@@ -73,7 +74,7 @@ export function mount(root) {
 		/** @param {number} y */
 		const Y = (y) => h - (y / yMax) * (h - 20) - 10;
 
-		ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+		ctx.strokeStyle = T.grid;
 		ctx.lineWidth = 1;
 		for (let gx = xMin; gx <= xMax; gx += 2) {
 			ctx.beginPath();
@@ -92,7 +93,7 @@ export function mount(root) {
 			const binWidth = (xMax - xMin) / bins;
 			const maxDensity = Math.max(...counts.map((c) => c / (samples.length * binWidth)));
 			const scale = maxDensity > yMax ? (yMax / maxDensity) * 0.95 : 1;
-			ctx.fillStyle = 'rgba(239,68,68,0.28)';
+			ctx.fillStyle = T.accentSoft;
 			counts.forEach((c, i) => {
 				const density = (c / (samples.length * binWidth)) * scale;
 				const x0 = X(xMin + i * binWidth);
@@ -101,7 +102,7 @@ export function mount(root) {
 			});
 		}
 
-		ctx.strokeStyle = '#ef4444';
+		ctx.strokeStyle = T.accent;
 		ctx.lineWidth = 2;
 		ctx.beginPath();
 		for (let px = 0; px <= w; px++) {
@@ -113,7 +114,7 @@ export function mount(root) {
 		}
 		ctx.stroke();
 
-		ctx.strokeStyle = 'rgba(240,180,41,0.7)';
+		ctx.strokeStyle = T.orange;
 		ctx.setLineDash([4, 4]);
 		ctx.beginPath();
 		ctx.moveTo(X(mu), 0);

@@ -133,11 +133,9 @@
 	];
 </script>
 
-<div class="rounded-2xl border border-border p-6">
-	<h2 class="mb-1 font-mono font-semibold">Profile</h2>
-	<p class="mb-5 text-sm text-muted-foreground">
-		Tell us a bit about you. Everything here is optional and only visible to you unless you make
-		your profile public.
+<div>
+	<p class="mb-5 text-sm text-[var(--ink-2)]">
+		Everything here is optional and only visible to you unless you make your profile public.
 	</p>
 
 	{#if !userId}
@@ -145,8 +143,10 @@
 			<button
 				type="button"
 				class="underline hover:text-foreground"
-				onclick={() => signInPrompt.open()}>Sign in</button
-			> to set up your profile.
+				onclick={() => signInPrompt.open()}
+			>
+				Sign in
+			</button> to set up your profile.
 		</p>
 	{:else if status === 'unavailable'}
 		<p class="text-sm text-muted-foreground">
@@ -162,14 +162,16 @@
 			<div class="grid gap-4 sm:grid-cols-2">
 				{#each fields as field (field.key)}
 					<label class="block space-y-1.5 {field.wide ? 'sm:col-span-2' : ''}">
-						<span class="text-xs font-medium text-muted-foreground">{field.label}</span>
+						<span class="font-mono text-[11px] tracking-[.08em] text-[var(--ink-3)] uppercase">
+							{field.label}
+						</span>
 						<Input
 							bind:value={form[field.key]}
 							placeholder={field.placeholder}
 							disabled={locked}
 							autocomplete="off"
 							aria-invalid={errors[field.key] ? true : undefined}
-							class="rounded-lg"
+							class="rounded-md"
 						/>
 						{#if errors[field.key]}
 							<span class="block text-xs text-destructive">{errors[field.key]}</span>
@@ -187,7 +189,7 @@
 						maxlength={LIMITS.bio}
 						disabled={locked}
 						placeholder="What are you learning or building?"
-						class="rounded-lg"
+						class="rounded-md"
 					/>
 					{#if errors.bio}
 						<span class="block text-xs text-destructive">{errors.bio}</span>
@@ -213,7 +215,13 @@
 						{shareLabel}
 					</a>
 					<!-- eslint-enable svelte/no-navigation-without-resolve -->
-					<Button type="button" variant="outline" size="sm" class="rounded-xl!" onclick={copyLink}>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						class="rounded-full!"
+						onclick={copyLink}
+					>
 						{copied ? 'Copied' : 'Copy link'}
 					</Button>
 				</div>
@@ -221,7 +229,7 @@
 
 			<div class="flex items-center gap-3">
 				{#if editing}
-					<Button type="submit" size="sm" class="rounded-xl!" disabled={status !== 'ready'}>
+					<Button type="submit" size="sm" class="rounded-full!" disabled={status !== 'ready'}>
 						{status === 'saving' ? 'Saving...' : 'Save profile'}
 					</Button>
 					{#if saved}
@@ -229,7 +237,7 @@
 							type="button"
 							variant="outline"
 							size="sm"
-							class="rounded-xl!"
+							class="rounded-full!"
 							onclick={cancelEditing}
 							disabled={status === 'saving'}
 						>
@@ -241,7 +249,7 @@
 						type="button"
 						variant="outline"
 						size="sm"
-						class="rounded-xl!"
+						class="rounded-full!"
 						onclick={startEditing}
 						disabled={status !== 'ready'}
 					>
@@ -251,8 +259,10 @@
 				{#if message}
 					<span
 						class="text-sm {message.kind === 'ok' ? 'text-foreground' : 'text-destructive'}"
-						role="status">{message.text}</span
+						role="status"
 					>
+						{message.text}
+					</span>
 				{/if}
 			</div>
 		</form>

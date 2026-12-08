@@ -50,6 +50,88 @@ export type IdeTheme = {
 
 export const IDE_THEMES: IdeTheme[] = [
 	{
+		id: 'porcelain',
+		name: 'Porcelain',
+		blurb: 'Editorial ivory. The default light.',
+		mode: 'light',
+		ui: {
+			gutter: '#ECECE7',
+			panel: '#FFFFFF',
+			head: '#F6F6F3',
+			line: '#DFDFD9',
+			chip: '#ECECE7',
+			text: '#121211',
+			text2: '#4A4A46',
+			code: '#F6F6F3',
+			accent: '#D92B2B',
+			accentFg: '#FFFFFF',
+			ok: '#1F7A4D',
+			okFg: '#FFFFFF',
+			bad: '#B41E1E',
+			warn: '#B86B1A'
+		},
+		editor: {
+			bg: '#F6F6F3',
+			fg: '#121211',
+			caret: '#D92B2B',
+			selection: '#D92B2B26',
+			activeLine: '#00000007',
+			gutter: '#7A7A73',
+			comment: '#7A7A73',
+			keyword: '#B41E1E',
+			operator: '#4A4A46',
+			fn: '#335EEA',
+			cls: '#B86B1A',
+			string: '#1E6B47',
+			number: '#B41E1E',
+			property: '#1D4ED8',
+			variable: '#121211',
+			meta: '#7C3AED',
+			invalid: '#B41E1E'
+		}
+	},
+	{
+		id: 'charcoal',
+		name: 'Charcoal',
+		blurb: 'Flat obsidian. The default dark.',
+		mode: 'dark',
+		ui: {
+			gutter: '#111111',
+			panel: '#181818',
+			head: '#141414',
+			line: '#2A2A2A',
+			chip: '#222222',
+			text: '#F2F2EE',
+			text2: '#B0B0AA',
+			code: '#141414',
+			accent: '#E04848',
+			accentFg: '#111111',
+			ok: '#5FD39A',
+			okFg: '#06180d',
+			bad: '#FF8A8A',
+			warn: '#F5B83D'
+		},
+		editor: {
+			bg: '#141414',
+			fg: '#F2F2EE',
+			caret: '#E04848',
+			selection: '#E0484833',
+			activeLine: '#FFFFFF08',
+			gutter: '#787872',
+			comment: '#787872',
+			keyword: '#FF8A8A',
+			operator: '#B0B0AA',
+			fn: '#93C5FD',
+			cls: '#F5B83D',
+			string: '#7FD8A8',
+			number: '#F5B83D',
+			property: '#7DD3FC',
+			variable: '#F2F2EE',
+			meta: '#C4B5FD',
+			invalid: '#FF8A8A'
+		}
+	},
+	{
 		id: 'ember',
 		name: 'Ember',
 		blurb: 'Warm dark. The default.',
@@ -256,8 +338,8 @@ export const IDE_THEMES: IdeTheme[] = [
 	}
 ];
 
-export const DEFAULT_DARK_THEME = 'ember';
-export const DEFAULT_LIGHT_THEME = 'paper';
+export const DEFAULT_DARK_THEME = 'charcoal';
+export const DEFAULT_LIGHT_THEME = 'porcelain';
 
 export function getTheme(id: string | null | undefined): IdeTheme | undefined {
 	return IDE_THEMES.find((theme) => theme.id === id);

@@ -6,6 +6,7 @@ import { cudaListEntries } from '$processes/cuda/cuda-course-index';
 import { listCudaChapters } from '$processes/cuda/read-course';
 import { buildHomePreviews } from '$processes/potd/home-preview';
 import { istDateString } from '$processes/potd/ist-date-string';
+import { loadPotdSummaries } from '$processes/potd/load-potd-summaries';
 import type { PageServerLoad } from './$types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -35,6 +36,7 @@ export const load: PageServerLoad = () => {
 			potdEntries,
 			(id) => questionsById.get(id),
 			istDateString(new Date(now.getTime() - 2 * DAY_MS))
-		)
+		),
+		potdSummaries: loadPotdSummaries()
 	};
 };

@@ -42,8 +42,10 @@
 			stop();
 			index = 0;
 		}}
-		aria-label="Reset to the first step">⏮</button
+		aria-label="Reset to the first step"
 	>
+		⏮
+	</button>
 	<button
 		type="button"
 		onclick={() => {
@@ -51,14 +53,16 @@
 			index = Math.max(0, index - 1);
 		}}
 		disabled={index === 0}
-		aria-label="Previous step">◀</button
+		aria-label="Previous step"
 	>
+		◀
+	</button>
 	{#if reduced}
 		<span class="hint">Reduced motion: use the step buttons</span>
 	{:else}
-		<button type="button" onclick={() => (playing ? stop() : play())} aria-pressed={playing}
-			>{playing ? '⏸ Pause' : '▶ Play'}</button
-		>
+		<button type="button" onclick={() => (playing ? stop() : play())} aria-pressed={playing}>
+			{playing ? '⏸ Pause' : '▶ Play'}
+		</button>
 	{/if}
 	<button
 		type="button"
@@ -67,12 +71,14 @@
 			index = Math.min(count - 1, index + 1);
 		}}
 		disabled={index >= count - 1}
-		aria-label="Next step">▶|</button
+		aria-label="Next step"
 	>
+		▶|
+	</button>
 	<span class="pos" aria-hidden="true">step {index + 1} / {count}</span>
 	{#if !reduced}
-		<label class="speed"
-			>Speed
+		<label class="speed">
+			Speed
 			<input type="range" min="0.25" max="4" step="0.25" bind:value={speed} aria-label="Speed" />
 		</label>
 	{/if}

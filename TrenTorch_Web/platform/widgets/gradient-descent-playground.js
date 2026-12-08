@@ -5,7 +5,7 @@
 // root containing `#gdcanvas`, `#lrSlider`, `#lrVal`, `#stepBtn`,
 // `#playBtn`, `#resetBtn`, `#roPosition`, `#roLoss`, `#roGradient`,
 // `#roIteration`.
-import { observeCanvasResize, bindRange, fmt } from './widget-base.js';
+import { observeCanvasResize, bindRange, fmt, getWidgetTheme } from './widget-base.js';
 
 const START_X = 2.2;
 
@@ -56,11 +56,12 @@ export function mount(root) {
 	}
 
 	function draw() {
+		const T = getWidgetTheme(canvas);
 		const w = canvas.clientWidth;
 		const h = canvas.clientHeight;
 		ctx.clearRect(0, 0, w, h);
 
-		ctx.strokeStyle = '#e4e4e7';
+		ctx.strokeStyle = T.ink;
 		ctx.lineWidth = 2;
 		ctx.beginPath();
 		for (let p = 0; p <= w; p++) {
@@ -71,7 +72,7 @@ export function mount(root) {
 		}
 		ctx.stroke();
 
-		ctx.strokeStyle = 'rgba(240,180,41,0.6)';
+		ctx.strokeStyle = T.orange;
 		ctx.lineWidth = 1.5;
 		ctx.beginPath();
 		trail.forEach((tx, i) => {
@@ -82,7 +83,7 @@ export function mount(root) {
 		ctx.stroke();
 
 		const [cx, cy] = toScreen(x, loss(x), w, h);
-		ctx.fillStyle = '#ef4444';
+		ctx.fillStyle = T.accent;
 		ctx.beginPath();
 		ctx.arc(cx, cy, 6, 0, Math.PI * 2);
 		ctx.fill();

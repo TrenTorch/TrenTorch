@@ -1,5 +1,6 @@
 import { createActionButton } from '../components/visualizers/ActionButton.js';
 import { createCanvasPlot } from '../components/visualizers/CanvasPlot.js';
+import { getWidgetTheme } from './widget-base.js';
 import { createDiagramSvg, svgElement } from '../components/visualizers/DiagramSvg.js';
 import { createSlider } from '../components/visualizers/Slider.js';
 import { createStatsPanel } from '../components/visualizers/StatsPanel.js';
@@ -286,8 +287,8 @@ function makeVectorSvg(state, fixedB = false) {
 	const a = { x: state.primary, y: state.secondary };
 	const b = fixedB ? FIXED_B : { x: state.secondary, y: 1 };
 	const vectors = [
-		{ ...a, color: '#ef4444', label: 'a' },
-		{ ...b, color: '#60a5fa', label: fixedB ? 'b (fixed)' : 'b' }
+		{ ...a, color: 'var(--ultra, #D92B2B)', label: 'a' },
+		{ ...b, color: '#2563eb', label: fixedB ? 'b (fixed)' : 'b' }
 	];
 	svg.append(
 		svgElement('line', { x1: origin.x, y1: 16, x2: origin.x, y2: 264, class: 'viz-axis' }),
@@ -303,7 +304,7 @@ function makeVectorSvg(state, fixedB = false) {
 				y1: origin.y - a.y * scale,
 				x2: foot.x,
 				y2: foot.y,
-				stroke: '#94a3b8',
+				stroke: 'var(--ink-3, #7A7A73)',
 				'stroke-width': 2,
 				'stroke-dasharray': '5 4'
 			}),
@@ -312,7 +313,7 @@ function makeVectorSvg(state, fixedB = false) {
 				y1: origin.y,
 				x2: foot.x,
 				y2: foot.y,
-				stroke: '#22c55e',
+				stroke: '#16a34a',
 				'stroke-width': 6,
 				'stroke-opacity': 0.55
 			})
@@ -1321,10 +1322,11 @@ export function mount(root) {
 
 	/** @param {CanvasRenderingContext2D} context @param {number} width @param {number} height */
 	function draw(context, width, height) {
+		const T = getWidgetTheme(context.canvas);
 		context.clearRect(0, 0, width, height);
-		context.fillStyle = '#0a0a0b';
+		context.fillStyle = T.bg;
 		context.fillRect(0, 0, width, height);
-		context.strokeStyle = 'rgba(255,255,255,0.08)';
+		context.strokeStyle = T.grid;
 		context.lineWidth = 1;
 		for (let index = 1; index < 5; index++) {
 			const y = (height * index) / 5;
@@ -1432,10 +1434,10 @@ export function mount(root) {
 					Math.max(barWidth - 8, 1),
 					barHeight
 				);
-				context.fillStyle = '#a1a1aa';
+				context.fillStyle = T.muted;
 				context.font = '11px ui-monospace, monospace';
 				context.fillText(String(index + 1), index * barWidth + 5, height - 6);
-				context.fillStyle = '#ef4444';
+				context.fillStyle = T.accent;
 			});
 			if (kind === 'series' && cumulative.length) {
 				const cumulativeMax = Math.max(...cumulative, 1);
@@ -1466,9 +1468,9 @@ export function mount(root) {
 			const barWidth = width / counts.length;
 			counts.forEach((value, index) => {
 				const barHeight = (value / peak) * (height - 40);
-				context.fillStyle = '#ef4444';
+				context.fillStyle = T.accent;
 				context.fillRect(index * barWidth + 4, height - barHeight - 24, barWidth - 8, barHeight);
-				context.fillStyle = '#d4d4d8';
+				context.fillStyle = T.ink;
 				context.font = '12px ui-monospace, monospace';
 				context.fillText(String(index + 1), index * barWidth + barWidth / 2, height - 7);
 			});
@@ -1545,7 +1547,7 @@ export function mount(root) {
 					Math.max(barWidth - 16, 1),
 					barHeight
 				);
-				context.fillStyle = '#d4d4d8';
+				context.fillStyle = T.ink;
 				context.font = '12px ui-monospace, monospace';
 				context.fillText(`p${index + 1}`, index * barWidth + 12, height - 7);
 			});

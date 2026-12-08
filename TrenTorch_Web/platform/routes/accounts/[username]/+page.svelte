@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import ProfileSidebar from '$components/ProfileSidebar.svelte';
-	import StatTile from '$components/StatTile.svelte';
+	import AccountHeader from '$components/AccountHeader.svelte';
 	import PartsChart from '$components/PartsChart.svelte';
 	import DifficultyChart from '$components/DifficultyChart.svelte';
 	import RatingHistory from '$components/RatingHistory.svelte';
@@ -71,70 +70,116 @@
 	noindex={state.status !== 'ready'}
 />
 
-<div class="container max-w-5xl px-4 py-12 md:px-6">
+<main id="main" class="mx-auto max-w-[880px] px-4 py-10 md:px-6 md:py-14">
 	{#if state.status === 'ready' && stats}
-		<div class="grid gap-6 lg:grid-cols-[1fr_320px] lg:items-start">
-			<div class="lg:col-start-2 lg:row-start-1 lg:self-stretch">
-				<ProfileSidebar solvedCount={stats.completed} total={stats.total} viewed={state.viewed} />
-			</div>
+		<p class="label mb-6">Profile</p>
+		<AccountHeader viewed={state.viewed} />
 
-			<div class="space-y-8 lg:col-start-1 lg:row-start-1">
-				<div class="grid grid-cols-2 gap-4">
-					<StatTile label="Solved" value={stats.completed} tone="positive" />
-					<StatTile label="Total questions" value={stats.total} />
-				</div>
-
-				{#if problemsetStats}
-					<section class="rounded-md border border-border p-6">
-						<div class="mb-4 flex items-baseline justify-between gap-3">
-							<h2 class="font-mono font-semibold">Problemset progress</h2>
-							<p class="font-mono text-sm text-muted-foreground">
-								<span class="text-foreground">{problemsetStats.solved}</span> /
-								{problemsetStats.total} solved
-							</p>
-						</div>
-						<div class="grid grid-cols-3 gap-3">
-							{#each problemsetStats.byDifficulty as progress (progress.difficulty)}
-								<div class="rounded-sm border border-border bg-secondary/40 p-3">
-									<p class="mb-1 text-xs text-muted-foreground">{progress.difficulty}</p>
-									<p class="font-mono text-lg font-semibold">
-										{progress.solved}<span class="text-sm text-muted-foreground">
-											/ {progress.total}
-										</span>
-									</p>
-								</div>
-							{/each}
-						</div>
-					</section>
-				{:else}
-					<p class="text-sm text-muted-foreground">
-						Problemset progress is temporarily unavailable.
-					</p>
+		<section class="mt-10" aria-label="Progress at a glance">
+			<div class="stats">
+				<div class="stat"><b>{stats.completed}</b><span>of {stats.total} solved</span></div>
+				{#if state.viewed.rating !== null}
+					<div class="stat"><b>{state.viewed.rating}</b><span>POTD rating</span></div>
 				{/if}
-
-				<RatingHistory userId={state.viewed.id} />
-				<ContributionGraph userId={state.viewed.id} />
-
-				<div class="rounded-md border border-border p-6">
-					<h2 class="mb-4 font-mono font-semibold">Progress by difficulty</h2>
-					<DifficultyChart slugs={state.slugs} />
-				</div>
-
-				<div class="rounded-md border border-border p-6">
-					<h2 class="mb-4 font-mono font-semibold">Progress by Part</h2>
-					<PartsChart slugs={state.slugs} />
-				</div>
+				{#if problemsetStats}
+					<div class="stat">
+						<b>{problemsetStats.solved}</b><span>of {problemsetStats.total} problemset</span>
+					</div>
+				{/if}
 			</div>
-		</div>
+			{#if !problemsetStats}
+				<p class="mt-3 text-sm text-[var(--ink-3)]">
+					Problemset progress is temporarily unavailable.
+				</p>
+			{/if}
+			<div class="mt-8">
+				<h2 class="h">By level</h2>
+				<DifficultyChart slugs={state.slugs} />
+			</div>
+			<div class="mt-8">
+				<h2 class="h">By part</h2>
+				<PartsChart slugs={state.slugs} />
+			</div>
+		</section>
+
+		<section class="mt-10">
+			<details class="more" style="border-top: 1px solid var(--rule)">
+				<summary>Activity and rating history</summary>
+				<div class="body">
+					<ContributionGraph userId={state.viewed.id} />
+					<RatingHistory userId={state.viewed.id} />
+				</div>
+			</details>
+		</section>
 	{:else if state.status === 'loading'}
-		<p class="text-sm text-muted-foreground">Loading profile...</p>
+		<p class="text-sm text-[var(--ink-3)]">Loading profile...</p>
 	{:else if state.status === 'missing'}
-		<h1 class="font-mono text-xl font-semibold">Profile not found</h1>
-		<p class="mt-2 text-sm text-muted-foreground">This profile does not exist or is private.</p>
+		<h1 class="font-serif text-3xl">Profile not found</h1>
+		<p class="mt-2 text-sm text-[var(--ink-3)]">This profile does not exist or is private.</p>
 	{:else}
-		<h1 class="font-mono text-xl font-semibold">Profile unavailable</h1>
-		<p class="mt-2 text-sm text-muted-foreground">
-			Could not load this profile. Try again shortly.
-		</p>
+		<h1 class="font-serif text-3xl">Profile unavailable</h1>
+		<p class="mt-2 text-sm text-[var(--ink-3)]">Could not load this profile. Try again shortly.</p>
 	{/if}
-</div>
+</main>
+
+<style>
+	.stats {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+		border-block: 1px solid var(--rule);
+	}
+	.stat {
+		padding: 20px 0;
+		padding-right: 16px;
+	}
+	.stat b {
+		display: block;
+		font: 400 38px/1 var(--serif);
+		letter-spacing: -0.02em;
+		font-variant-numeric: tabular-nums;
+	}
+	.stat span {
+		display: block;
+		margin-top: 8px;
+		font: 500 11.5px/1.3 var(--mono);
+		letter-spacing: 0.1em;
+		text-transform: uppercase;
+		color: var(--ink-3);
+	}
+	.h {
+		margin: 0 0 12px;
+		font: 500 11.5px/1.3 var(--mono);
+		letter-spacing: 0.1em;
+		text-transform: uppercase;
+		color: var(--ink-3);
+	}
+	.more {
+		border-bottom: 1px solid var(--rule);
+	}
+	.more > summary {
+		cursor: pointer;
+		padding: 16px 0;
+		font-size: 15px;
+		font-weight: 500;
+		list-style: none;
+	}
+	.more > summary::-webkit-details-marker {
+		display: none;
+	}
+	.more > summary::after {
+		content: '+';
+		float: right;
+		font-family: var(--mono);
+		color: var(--ink-3);
+	}
+	.more[open] > summary::after {
+		content: '\2212';
+	}
+	.more > summary:focus-visible {
+		outline: 2px solid var(--ultra);
+		outline-offset: 2px;
+	}
+	.more > .body {
+		padding-bottom: 24px;
+	}
+</style>
