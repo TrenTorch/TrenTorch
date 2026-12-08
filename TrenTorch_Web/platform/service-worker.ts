@@ -40,7 +40,13 @@ const PRECACHE = [
 	...assets.map(({ path }) => toUrl(path)).filter(shouldPrecache)
 ];
 
+const isLocalhost = sw.location.hostname === 'localhost' || sw.location.hostname === '127.0.0.1';
+
 sw.addEventListener('install', (event) => {
+	if (isLocalhost) {
+		event.waitUntil(sw.skipWaiting());
+		return;
+	}
 	event.waitUntil(
 		caches
 			.open(APP_CACHE)
@@ -53,12 +59,15 @@ sw.addEventListener('activate', (event) => {
 	event.waitUntil(
 		(async () => {
 			for (const key of await caches.keys()) {
-				// Drop previous app-shell builds and superseded Pyodide pins.
-				if (key.startsWith('app-') && key !== APP_CACHE) await caches.delete(key);
+				// On localhost, wipe all app-* caches so stale HTML/chunks never linger across rebuilds.
+				if (key.startsWith('app-') && (isLocalhost || key !== APP_CACHE)) {
+					await caches.delete(key);
+				}
 				if (key.startsWith('pyodide-') && key !== PYODIDE_CACHE) await caches.delete(key);
 				if (key.startsWith('wheels-') && key !== WHEELS_CACHE) await caches.delete(key);
 			}
 			await sw.clients.claim();
+			if (isLocalhost) await sw.registration.unregister();
 		})()
 	);
 });
@@ -67,6 +76,10 @@ sw.addEventListener('fetch', (event) => {
 	const req = event.request;
 	if (req.method !== 'GET') return;
 	const url = new URL(req.url);
+
+	// Never intercept or serve stale caches on local dev/preview hosts (`localhost`, `127.0.0.1`):
+	// rebuilding `build/` changes every hashed chunk, so serving a cached HTML shell crashes hydration.
+	if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') return;
 
 	// 1a. Pyodide CDN -> cache-first in its own pinned cache.
 	if (url.origin === PYODIDE_ORIGIN && url.pathname.startsWith(PYODIDE_PATH)) {
@@ -114,18 +127,20 @@ sw.addEventListener('fetch', (event) => {
 		return;
 	}
 
-	// 1c. Navigations / prerendered HTML -> stale-while-revalidate.
+	// 1c. Navigations / prerendered HTML -> network-first so a fresh deploy is seen
+	// immediately and its HTML always matches the live hashed chunks, falling back to cache offline.
 	if (req.mode === 'navigate' || req.destination === 'document') {
 		event.respondWith(
 			caches.open(APP_CACHE).then(async (cache) => {
-				const hit = await cache.match(req);
-				const network = fetch(req)
-					.then((res) => {
-						if (res.ok) cache.put(req, res.clone());
-						return res;
-					})
-					.catch(() => hit);
-				return hit || network;
+				try {
+					const res = await fetch(req);
+					if (res.ok) cache.put(req, res.clone());
+					return res;
+				} catch {
+					const hit = await cache.match(req);
+					if (hit) return hit;
+					throw new Error('Network error and no cached page available');
+				}
 			})
 		);
 	}

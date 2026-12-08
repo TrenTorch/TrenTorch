@@ -40,7 +40,17 @@
 		</a>
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	</nav>
-	<span class="credit">Designed by <b>Aadityansha</b><i aria-hidden="true"></i></span>
+	<span class="credit">
+		Designed by
+		<a
+			class="credit-link"
+			href="https://x.com/aadityansha_06"
+			target="_blank"
+			rel="noopener noreferrer"
+		>
+			<b>Aadityansha</b>
+		</a><i aria-hidden="true"></i>
+	</span>
 	<!-- Disclaimer for the "Learners signing up from" strip on the landing page -->
 	<p class="foot-note">
 		"Learners signing up from" is based on the email domains people used to sign up, counted in
@@ -68,5 +78,16 @@
 		font-size: 12px;
 		line-height: 1.5;
 		max-width: 80ch;
+	}
+	.credit-link {
+		color: inherit;
+		text-decoration: none;
+	}
+	.credit-link:hover {
+		color: var(--ultra-ink);
+	}
+	.credit-link:focus-visible {
+		outline: 2px solid var(--ultra);
+		outline-offset: 3px;
 	}
 </style>

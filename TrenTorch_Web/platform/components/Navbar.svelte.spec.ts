@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import Navbar from './Navbar.svelte';
 
@@ -9,11 +9,19 @@ vi.mock('$app/paths', () => ({
 
 describe('Navbar', () => {
 	beforeEach(() => {
+		document.documentElement.classList.remove('dark');
+		delete document.documentElement.dataset.theme;
+		document.documentElement.style.colorScheme = '';
+		localStorage.clear();
 		vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
 		render(Navbar);
 	});
 	afterEach(() => {
 		cleanup();
+		document.documentElement.classList.remove('dark');
+		delete document.documentElement.dataset.theme;
+		document.documentElement.style.colorScheme = '';
+		localStorage.clear();
 		vi.unstubAllGlobals();
 	});
 
@@ -54,5 +62,38 @@ describe('Navbar', () => {
 			'href',
 			'https://github.com/TrenTorch/TrenTorch'
 		);
+	});
+
+	it('switches cleanly between light and dark mode on repeated clicks', async () => {
+		const btn = screen.getByRole('button', { name: /Switch to dark mode/ });
+		await fireEvent.click(btn);
+		expect(document.documentElement.classList.contains('dark')).toBe(true);
+		expect(document.documentElement.dataset.theme).toBe('dark');
+		expect(localStorage.getItem('theme')).toBe('dark');
+		expect(btn).toHaveAttribute('aria-pressed', 'true');
+		expect(btn).toHaveAttribute('aria-label', 'Switch to light mode');
+
+		await fireEvent.click(btn);
+		expect(document.documentElement.classList.contains('dark')).toBe(false);
+		expect(document.documentElement.dataset.theme).toBe('light');
+		expect(localStorage.getItem('theme')).toBe('light');
+		expect(btn).toHaveAttribute('aria-pressed', 'false');
+		expect(btn).toHaveAttribute('aria-label', 'Switch to dark mode');
+	});
+
+	it('recovers to light mode when mounted with only data-theme="dark" set', async () => {
+		cleanup();
+		document.documentElement.classList.remove('dark');
+		document.documentElement.dataset.theme = 'dark';
+		render(Navbar);
+
+		const btn = screen.getByRole('button', { name: /Switch to light mode/ });
+		expect(btn).toHaveAttribute('aria-pressed', 'true');
+		expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+		await fireEvent.click(btn);
+		expect(document.documentElement.classList.contains('dark')).toBe(false);
+		expect(document.documentElement.dataset.theme).toBe('light');
+		expect(localStorage.getItem('theme')).toBe('light');
 	});
 });

@@ -3,19 +3,46 @@
 
 	let dark = $state(false);
 
+	function applyTheme(nextDark: boolean) {
+		dark = nextDark;
+		const root = document.documentElement;
+		root.classList.toggle('dark', nextDark);
+		root.dataset.theme = nextDark ? 'dark' : 'light';
+		root.style.colorScheme = nextDark ? 'dark' : 'light';
+	}
+
+	function readTheme(): boolean {
+		const root = document.documentElement;
+		if (root.dataset.theme === 'dark' || root.classList.contains('dark')) return true;
+		try {
+			return localStorage.getItem('theme') === 'dark';
+		} catch {
+			return false;
+		}
+	}
+
 	// app.html sets the theme before first paint; read it back on mount so
 	// aria-pressed matches. Production keys the theme on the `dark` class and
 	// localStorage `theme`; the design CSS keys on html[data-theme], so both
 	// are always set together.
 	onMount(() => {
-		dark = document.documentElement.classList.contains('dark');
+		applyTheme(readTheme());
+		const onStorage = (event: StorageEvent) => {
+			if (event.key !== 'theme') return;
+			applyTheme(event.newValue === 'dark');
+		};
+		window.addEventListener('storage', onStorage);
+		return () => window.removeEventListener('storage', onStorage);
 	});
 
 	function toggle() {
-		dark = document.documentElement.classList.toggle('dark');
-		document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+		const nextDark = !(
+			document.documentElement.dataset.theme === 'dark' ||
+			document.documentElement.classList.contains('dark')
+		);
+		applyTheme(nextDark);
 		try {
-			localStorage.setItem('theme', dark ? 'dark' : 'light');
+			localStorage.setItem('theme', nextDark ? 'dark' : 'light');
 		} catch {
 			// localStorage unavailable: theme just won't persist across visits.
 		}

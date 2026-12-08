@@ -150,6 +150,7 @@ html[data-theme='dark'] .f-cover {
 	cursor: pointer;
 	display: inline-grid;
 	place-items: center;
+	flex: none;
 	width: 34px;
 	height: 34px;
 	border-radius: 999px;
@@ -169,6 +170,7 @@ html[data-theme='dark'] .f-cover {
 .theme-t svg {
 	width: 17px;
 	height: 17px;
+	pointer-events: none;
 }
 .theme-t .moon,
 html[data-theme='dark'] .theme-t .sun {

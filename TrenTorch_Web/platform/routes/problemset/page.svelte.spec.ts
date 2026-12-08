@@ -61,4 +61,17 @@ describe('Problemset page', () => {
 			'returnTo=/problemset?q=stable-softmax-logits'
 		);
 	});
+
+	it('handles an animation frame timestamp earlier than start time without crashing', () => {
+		let rafCb: FrameRequestCallback | undefined;
+		vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+			if (!rafCb) rafCb = cb;
+			return 1;
+		});
+		const perfSpy = vi.spyOn(performance, 'now').mockReturnValue(1000);
+		render(ProblemsetPage, props);
+		expect(() => rafCb?.(950)).not.toThrow();
+		perfSpy.mockRestore();
+		vi.restoreAllMocks();
+	});
 });

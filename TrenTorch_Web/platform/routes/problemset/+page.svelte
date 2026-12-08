@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { browser } from '$app/env';
 	import { page } from '$app/state';
@@ -39,12 +39,11 @@
 
 	// Domains the Problemset has its own questions for, plus every other curriculum domain (other AI Systems
 	// subjects, Inference, GPU, DSA Sheet) with its questions, all counted from the data.
-	const extra = buildCurriculumDomains(
-		new Set(problemsetModules.map((m) => m.id)),
-		data.cuda ?? []
+	const extra = $derived(
+		buildCurriculumDomains(new Set(problemsetModules.map((m) => m.id)), data.cuda ?? [])
 	);
-	const allModules = [...problemsetModules, ...extra.modules];
-	const corePool = [...problemsetProblems, ...extra.problems];
+	const allModules = $derived([...problemsetModules, ...extra.modules]);
+	const corePool = $derived([...problemsetProblems, ...extra.problems]);
 	const GENERIC_ICON =
 		'<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="13" height="13" rx="2"/><path d="M7 8h6M7 12h4"/></svg>';
 
@@ -69,14 +68,14 @@
 			'<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="10" height="10" rx="1.5"/><path d="M8 2.5V5M12 2.5V5M8 15v2.5M12 15v2.5M2.5 8H5M2.5 12H5M15 8h2.5M15 12h2.5"/></svg>'
 	};
 
-	const DOMAIN_PLATES: Record<ProblemsetModuleId, string> = {
+	const DOMAIN_PLATES: Record<ProblemsetModuleId, string> = $derived({
 		...extra.plates,
 		'part-mathematics': 'mod-math',
 		'part-data-science': 'mod-data',
 		'part-classical-ml': 'mod-classic',
 		'part-deep-learning': 'mod-deep',
 		'part-language-modelling-attention-llms': 'mod-llm'
-	};
+	});
 
 	const DIFFICULTY_OPTIONS: {
 		value: ProblemsetDifficulty;
@@ -102,9 +101,10 @@
 		if (!INITIAL_SEARCH) return '';
 		const raw = INITIAL_SEARCH.get('module') ?? INITIAL_SEARCH.get('m') ?? '';
 		if (raw === '') return '';
+		const mods = untrack(() => allModules);
 		const byIdx = Number(raw);
-		if (!Number.isNaN(byIdx) && allModules[byIdx]) return allModules[byIdx].id;
-		return allModules.some((m) => m.id === raw) ? (raw as ProblemsetModuleId) : '';
+		if (!Number.isNaN(byIdx) && mods[byIdx]) return mods[byIdx].id;
+		return mods.some((m) => m.id === raw) ? (raw as ProblemsetModuleId) : '';
 	}
 
 	function parseInitialDifficulty(): ProblemsetDifficulty | '' {
@@ -168,27 +168,29 @@
 
 	const potdExtras = $derived(buildPotdProblems(data.potdSummaries));
 	const allProblems = $derived([...corePool, ...potdExtras]);
-	const indexMap = new Map(corePool.map((p, idx) => [p.slug, idx + 1]));
+	const indexMap = $derived(new Map(corePool.map((p, idx) => [p.slug, idx + 1])));
 
 	const totalSolved = $derived(corePool.filter((p) => solved.isSolved(p.slug)).length);
 
 	// Topic and company facet lists built from core problemset
-	const allTopics = [...new Set(corePool.map((p) => p.topic))]
-		.sort((a, b) => topicLabel(a).localeCompare(topicLabel(b)))
-		.map((t) => ({
-			value: t,
-			label: topicLabel(t),
-			count: corePool.filter((p) => p.topic === t).length
-		}));
+	const allTopics = $derived(
+		[...new Set(corePool.map((p) => p.topic))]
+			.sort((a, b) => topicLabel(a).localeCompare(topicLabel(b)))
+			.map((t) => ({
+				value: t,
+				label: topicLabel(t),
+				count: corePool.filter((p) => p.topic === t).length
+			}))
+	);
 
-	const allCompanies = [
-		...new Set(corePool.map((p) => p.caseCompany).filter((c): c is string => Boolean(c)))
-	]
-		.sort((a, b) => a.localeCompare(b))
-		.map((c) => ({
-			value: c,
-			count: corePool.filter((p) => p.caseCompany === c).length
-		}));
+	const allCompanies = $derived(
+		[...new Set(corePool.map((p) => p.caseCompany).filter((c): c is string => Boolean(c)))]
+			.sort((a, b) => a.localeCompare(b))
+			.map((c) => ({
+				value: c,
+				count: corePool.filter((p) => p.caseCompany === c).length
+			}))
+	);
 
 	const visibleTopicChoices = $derived(
 		topicFilterText.trim()
@@ -518,7 +520,8 @@
 						raf = requestAnimationFrame(frame);
 						if (!visible || document.hidden) return;
 						const dur = 420;
-						const i = Math.floor((now - t0) / dur);
+						const elapsed = Math.max(0, now - t0);
+						const i = Math.floor(elapsed / dur);
 						if (i >= path.length + 4) {
 							const a = Math.random() * Math.PI * 2;
 							startBall(0.95 * Math.cos(a), 0.95 * Math.sin(a));
@@ -526,7 +529,7 @@
 						}
 						const j = Math.min(i, path.length - 1);
 						const nx = Math.min(j + 1, path.length - 1);
-						const f = Math.min(1, ((now - t0) % dur) / dur);
+						const f = Math.min(1, (elapsed % dur) / dur);
 						const e = f * f * (3 - 2 * f);
 						const u = path[j][0] + (path[nx][0] - path[j][0]) * e;
 						const v = path[j][1] + (path[nx][1] - path[j][1]) * e;

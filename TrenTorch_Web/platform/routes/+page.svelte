@@ -2159,8 +2159,19 @@
 				<div>
 					<span class="label">TrenTorch</span>
 					<p style="color:var(--ink-2);max-width:32ch;font-size:14.5px">
-						An open learning institution for machine learning, GPUs and inference. Built by Shashank
-						Tripathi, Shivtej Gaikwad, Maanas Tyagi and Aadityansha Verma.
+						An open learning institution for machine learning, GPUs and inference. Built by
+						<a href="https://x.com/rockyt07" target="_blank" rel="noopener noreferrer">
+							Shashank Tripathi
+						</a>,
+						<a href="https://x.com/aadityansha_06" target="_blank" rel="noopener noreferrer">
+							Aadityansha Verma
+						</a>,
+						<a href="https://x.com/ShivtejG236" target="_blank" rel="noopener noreferrer">
+							Shivtej Gaikwad
+						</a>, and
+						<a href="https://x.com/maanas_tyagi" target="_blank" rel="noopener noreferrer">
+							Maanas Tyagi
+						</a>.
 					</p>
 				</div>
 				<div>
@@ -2210,7 +2221,12 @@
 			<div class="bigmark" id="bigmark" aria-hidden="true" bind:this={bigmarkEl}>
 				{@html dotMarkSvg}
 			</div>
-			<p class="credit">Designed by <b>Aadityansha</b><i aria-hidden="true"></i></p>
+			<p class="credit">
+				Designed by
+				<a href="https://x.com/aadityansha_06" target="_blank" rel="noopener noreferrer">
+					<b>Aadityansha</b>
+				</a><i aria-hidden="true"></i>
+			</p>
 			<div class="fine">
 				<span>
 					TrenTorch · free forever · PolyForm Noncommercial 1.0.0 ·
