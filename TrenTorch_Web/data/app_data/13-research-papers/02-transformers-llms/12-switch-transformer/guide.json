@@ -1,0 +1,877 @@
+{
+	"readMinutes": 26,
+	"level": "Advanced",
+	"summary": "Fedus, Zoph and Shazeer simplify the Mixture-of-Experts layer by routing each token to a single expert, which lets the parameter count grow while the compute per token stays fixed.",
+	"problem": "Dense models get better by adding compute per token, which is expensive. Earlier Mixture-of-Experts models were powerful but hard to train, with routing that needed at least two experts and was unstable in low precision.",
+	"idea": "Route each token to one expert chosen by a learned router, add an auxiliary loss that keeps the load balanced, and add training fixes for stability: selective float32 in the router, a smaller initialisation, and expert dropout during fine-tuning.",
+	"result": "Switch Transformers reach the quality of a dense T5 model several times faster in pre-training, and models with up to 1.6 trillion parameters train stably. The paper reports a 7.5 times step speedup for one comparison and 4 times over T5-XXL at large scale.",
+	"prerequisites": [
+		{
+			"id": "moe",
+			"title": "Mixture of Experts",
+			"revision": "A Mixture of Experts layer routes each input to a few sub-networks, so only part of the model runs for each input. The paper's Switch layer is a simplified version.",
+			"context": null,
+			"sectionId": "routing"
+		},
+		{
+			"id": "scaling",
+			"title": "Scaling laws",
+			"revision": "A scaling law predicts loss from model size, data and compute. The paper uses the Kaplan result to argue that parameter count is a separate axis to scale.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "transformer",
+			"title": "Transformer",
+			"revision": "A Transformer stacks attention and feed-forward blocks. The Switch layer replaces the feed-forward block with a sparse one.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "router",
+			"title": "Router",
+			"revision": "A router is a learned layer that gives each expert a probability for a token. In the Switch layer it picks one expert per token.",
+			"context": null,
+			"sectionId": "routing"
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Softmax turns a list of scores into positive weights that add to one. The router uses it to produce gate values over the experts.",
+			"context": null,
+			"sectionId": "routing"
+		}
+	],
+	"glossary": {
+		"moe": {
+			"term": "Mixture of Experts",
+			"abbr": "MoE",
+			"definition": "A layer with several sub-networks, called experts, where a router sends each input to a chosen subset.",
+			"why": "The family the paper simplifies."
+		},
+		"expert": {
+			"term": "Expert",
+			"abbr": null,
+			"definition": "One of the sub-networks in a sparse layer. Each token is processed by only the experts it is routed to.",
+			"why": "Each Switch layer has many."
+		},
+		"router": {
+			"term": "Router",
+			"abbr": null,
+			"definition": "A learned layer that produces a probability for each expert, given a token.",
+			"why": "Decides where each token goes."
+		},
+		"capacity": {
+			"term": "Expert capacity",
+			"abbr": null,
+			"definition": "The number of tokens an expert can process in one batch, set by the tokens per expert times a capacity factor.",
+			"why": "Fixed in size so that tensor shapes are static on TPUs."
+		},
+		"dropped": {
+			"term": "Dropped token",
+			"abbr": null,
+			"definition": "A token sent to an expert that is already full. It skips the expert and passes through the residual connection.",
+			"why": "The paper says these are typically under one percent."
+		},
+		"load_balance": {
+			"term": "Load balancing loss",
+			"abbr": null,
+			"definition": "An auxiliary loss that pushes tokens to spread evenly across experts.",
+			"why": "Keeps the experts equally busy."
+		},
+		"sparse": {
+			"term": "Sparse activation",
+			"abbr": null,
+			"definition": "Using only part of a model's weights for each input, so the cost per input is less than the total parameter count.",
+			"why": "The source of the efficiency."
+		},
+		"bfloat16": {
+			"term": "bfloat16",
+			"abbr": null,
+			"definition": "A 16-bit floating-point format with the range of float32 but less precision, used for speed.",
+			"why": "The format the paper tries to use more often."
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "A regularisation method that randomly zeroes some activations during training.",
+			"why": "Used to fight overfitting in fine-tuning."
+		},
+		"c4": {
+			"term": "C4",
+			"abbr": null,
+			"definition": "The Colossal Clean Crawled Corpus, a large cleaned web text dataset.",
+			"why": "The pre-training data."
+		},
+		"mlm": {
+			"term": "Masked language modelling",
+			"abbr": null,
+			"definition": "A pre-training task where tokens are hidden and the model predicts them.",
+			"why": "The paper uses the T5 variant with 15 percent of tokens dropped."
+		},
+		"nats": {
+			"term": "Nat",
+			"abbr": null,
+			"definition": "A unit of information from the natural logarithm, used for the negative log perplexity.",
+			"why": "The units of the paper's quality metric."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "A function that turns a list of scores into positive weights that add to one.",
+			"why": "The router's gate values are a softmax over the experts."
+		},
+		"top_k": {
+			"term": "Top-k routing",
+			"abbr": null,
+			"definition": "Sending each token to the k experts with the highest scores.",
+			"why": "Standard Mixture of Experts uses k of two or more, while Switch uses k equal to one."
+		},
+		"gate": {
+			"term": "Gate value",
+			"abbr": null,
+			"definition": "The probability the router assigns to one expert for one token.",
+			"why": "It weights each expert's output and keeps the router differentiable."
+		},
+		"flops": {
+			"term": "FLOP",
+			"abbr": null,
+			"definition": "One floating-point operation, a single addition or multiplication on decimal numbers.",
+			"why": "The design keeps FLOPs per token fixed while adding parameters."
+		},
+		"tpu": {
+			"term": "TPU",
+			"abbr": null,
+			"definition": "Google's tensor processing unit, a chip built for dense matrix arithmetic.",
+			"why": "The static tensor shapes come from TPU requirements."
+		},
+		"residual": {
+			"term": "Residual connection",
+			"abbr": null,
+			"definition": "A path that adds a layer's input to its output, so information can skip the layer.",
+			"why": "A token that is dropped passes through this path unchanged."
+		},
+		"parallelism": {
+			"term": "Expert parallelism",
+			"abbr": null,
+			"definition": "Spreading different experts across different devices.",
+			"why": "It is how the trillion-parameter Switch-C model is built."
+		},
+		"fine_tuning": {
+			"term": "Fine-tuning",
+			"abbr": null,
+			"definition": "Continuing to train a pretrained model on a smaller task-specific dataset.",
+			"why": "The paper reports fine-tuning results alongside pre-training."
+		},
+		"t5": {
+			"term": "T5",
+			"abbr": null,
+			"definition": "A dense Transformer from Google trained on C4, the baseline the paper compares against.",
+			"why": "Every speedup in the paper is measured against T5."
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": null,
+			"definition": "The exponential of the average negative log-likelihood per token, a measure of how surprised a model is.",
+			"why": "The paper's quality metric is negative log perplexity."
+		},
+		"pretraining": {
+			"term": "Pre-training",
+			"abbr": null,
+			"definition": "Training a model on a large general dataset before any task-specific step.",
+			"why": "The first test of the Switch Transformer is pre-training on C4."
+		}
+	},
+	"symbols": {
+		"XX": {
+			"name": "x: token representation",
+			"tex": "x",
+			"meaning": "The representation of one token.",
+			"shape": "vector",
+			"analogy": "The token as the router sees it."
+		},
+		"NE": {
+			"name": "N: number of experts",
+			"tex": "N",
+			"meaning": "The number of experts in a layer.",
+			"shape": "scalar",
+			"analogy": "How many options the router has."
+		},
+		"PI": {
+			"name": "p_i: gate value",
+			"tex": "p_i",
+			"meaning": "The router's probability for expert i.",
+			"shape": "scalar",
+			"analogy": "How much the router likes expert i."
+		},
+		"YY": {
+			"name": "y: layer output",
+			"tex": "y",
+			"meaning": "The output of the layer for one token.",
+			"shape": "vector",
+			"analogy": "The token after the expert step."
+		},
+		"FI": {
+			"name": "f_i: dispatched fraction",
+			"tex": "f_i",
+			"meaning": "The fraction of tokens sent to expert i.",
+			"shape": "scalar",
+			"analogy": "The share of work an expert got."
+		},
+		"PB": {
+			"name": "P_i: router fraction",
+			"tex": "P_i",
+			"meaning": "The mean router probability for expert i over the batch.",
+			"shape": "scalar",
+			"analogy": "The average preference for expert i."
+		},
+		"AL": {
+			"name": "alpha: loss weight",
+			"tex": "\\alpha",
+			"meaning": "The weight of the auxiliary loss, 10 to the minus 2 in the paper.",
+			"shape": "scalar",
+			"analogy": "How strongly balance is enforced."
+		},
+		"TK": {
+			"name": "T: tokens",
+			"tex": "T",
+			"meaning": "The number of tokens in the batch.",
+			"shape": "scalar",
+			"analogy": "The batch size in tokens."
+		},
+		"CF": {
+			"name": "capacity factor",
+			"tex": "\\mathrm{cf}",
+			"meaning": "The buffer multiplier on the expert capacity.",
+			"shape": "scalar",
+			"analogy": "The slack given to each expert."
+		}
+	},
+	"equations": {
+		"gate": {
+			"number": 1,
+			"caption": "Router gate value",
+			"tex": "\\htmlClass{s-PI}{p_i}(\\htmlClass{s-XX}{x}) = \\frac{e^{h(\\htmlClass{s-XX}{x})_i}}{\\sum_{j}^{\\htmlClass{s-NE}{N}} e^{h(\\htmlClass{s-XX}{x})_j}}",
+			"plain": "The {{router|router}} turns scores into probabilities over the N {{expert|experts}}.",
+			"symbols": ["PI", "XX", "NE"],
+			"inPaper": "The {{gate|gate value}} from the {{moe|Mixture of Experts}} literature. The router produces logits h, which are normalised with a {{softmax|softmax}}."
+		},
+		"layer": {
+			"number": 2,
+			"caption": "Output of a routed layer",
+			"tex": "\\htmlClass{s-YY}{y} = \\sum_{i \\in \\mathcal{T}} \\htmlClass{s-PI}{p_i}(\\htmlClass{s-XX}{x})\\, E_i(\\htmlClass{s-XX}{x})",
+			"plain": "The output is the expert's result weighted by the gate value. In the Switch layer the sum has one term.",
+			"symbols": ["YY", "PI", "XX"],
+			"inPaper": "The MoE output with {{top_k|top-k}} routing. The Switch layer sets k to 1, so this reduces to a single expert's output scaled by its gate."
+		},
+		"capacity": {
+			"number": 3,
+			"caption": "Expert capacity",
+			"tex": "\\text{expert capacity} = \\left(\\frac{\\htmlClass{s-TK}{T}}{\\htmlClass{s-NE}{N}}\\right) \\times \\htmlClass{s-CF}{\\mathrm{cf}}",
+			"plain": "Each expert gets its even share of the batch, times a buffer.",
+			"symbols": ["TK", "NE", "CF"],
+			"inPaper": "The paper's formula. A capacity factor above one gives room for uneven routing, and too large a value wastes computation and memory."
+		},
+		"loss": {
+			"number": 4,
+			"caption": "Auxiliary load balancing loss",
+			"tex": "\\text{loss} = \\htmlClass{s-AL}{\\alpha} \\cdot \\htmlClass{s-NE}{N} \\cdot \\sum_{i=1}^{\\htmlClass{s-NE}{N}} \\htmlClass{s-FI}{f_i} \\cdot \\htmlClass{s-PB}{P_i}",
+			"plain": "A scaled dot product between how many tokens each expert got and how much probability it received.",
+			"symbols": ["AL", "NE", "FI", "PB"],
+			"inPaper": "The paper's {{load_balance|load balancing loss}}. Multiplying by N keeps the loss size steady as the number of experts changes."
+		},
+		"fi": {
+			"number": 5,
+			"caption": "Dispatched fraction",
+			"tex": "\\htmlClass{s-FI}{f_i} = \\frac{1}{\\htmlClass{s-TK}{T}}\\sum_{x \\in \\mathcal{B}} \\mathbb{1}\\{\\operatorname{argmax}\\, p(x) = i\\}",
+			"plain": "The fraction of tokens whose top choice is expert i. It is not differentiable.",
+			"symbols": ["FI", "TK"],
+			"inPaper": "The paper's count of hard routing decisions. Because it is a count, gradients do not flow through it."
+		},
+		"pbar": {
+			"number": 6,
+			"caption": "Mean router probability",
+			"tex": "\\htmlClass{s-PB}{P_i} = \\frac{1}{\\htmlClass{s-TK}{T}}\\sum_{x \\in \\mathcal{B}} \\htmlClass{s-PI}{p_i}(x)",
+			"plain": "The average router probability for expert i over the batch. It is differentiable.",
+			"symbols": ["PB", "TK", "PI"],
+			"inPaper": "The paper's soft version. Together with f_i, it makes the loss differentiable through the router."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The claim in one paragraph: more parameters at fixed compute per token, via single-expert routing.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes the Switch Transformer, a {{sparse|sparsely activated}} model that routes each token to one {{expert|expert}}. Parameter count grows with the number of experts, while the floating point operations per token stay close to those of a dense model."
+				},
+				{
+					"type": "p",
+					"text": "The claim is that this gives faster {{pretraining|pre-training}} than a tuned dense baseline at the same compute, and that the design scales to models with about 1.6 trillion parameters. The paper also covers training stability and {{fine_tuning|fine-tuning}} fixes."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: a fourth axis of scale",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Why the paper adds parameter count as a separate axis, and what it contributes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Large scale has driven recent progress in language models. Scaling laws show that bigger models trained on more data do better, and that compute is the main constraint. A common route is to make a dense Transformer larger, which is effective but very expensive."
+				},
+				{
+					"type": "p",
+					"text": "The paper asks whether parameter count can be scaled independently of computation. Its hypothesis is that parameter count is a separately important axis. It keeps the floating point operations per example constant and increases the number of parameters by using {{sparse|sparse activation}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper's contributions are the Switch architecture, a scaling study against a tuned {{t5|T5}} baseline with 7 times or more {{pretraining|pre-training}} speedup at the same compute, distillation of sparse models into dense ones, training fixes, multilingual results across 101 languages, and models up to a trillion parameters."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of a library with many shelves. A reader only pulls one book per question, so the library can hold far more books without slowing each visit. The Switch layer is a library where each token only walks to one shelf."
+				},
+				{
+					"type": "p",
+					"text": "The paper focuses on {{tpu|TPU}} hardware, though it notes that the approach could also be trained on GPU clusters. Its sparse layers split unique weights across devices, so the total weight count grows with the number of devices, while memory and compute per device stay manageable."
+				}
+			]
+		},
+		{
+			"id": "background",
+			"title": "Background: Mixture of Experts",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The earlier Mixture of Experts work the paper builds on, and the problems that held it back.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{moe|Mixture of Experts}} layers were proposed for language, and had notable successes in machine translation. Adoption was held back by complexity, communication costs and training instabilities. The paper addresses these issues and then tests the approach beyond translation, on natural language more broadly."
+				},
+				{
+					"type": "p",
+					"text": "The paper says Mixture of Experts models have had notable successes in machine translation, in work by Shazeer and colleagues and by GShard. Its aim is to keep those gains while simplifying the design enough to train reliably."
+				},
+				{
+					"type": "p",
+					"text": "The paper measures scaling on pre-training, {{fine_tuning|fine-tuning}} and multi-task training. It also shows that the Switch architecture helps when only a few computational cores are available, which is relevant to readers without a large cluster."
+				}
+			]
+		},
+		{
+			"id": "routing",
+			"title": "Simplifying sparse routing",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The standard top-k router, and the paper's single-expert simplification.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A Mixture of Experts layer takes a token representation and routes it to the best top-k experts out of N. The {{router|router}} produces logits, which are normalised by a {{softmax|softmax}} over the experts. Equation 1 gives the {{gate|gate value}} for expert i."
+				},
+				{
+					"type": "eq",
+					"id": "gate"
+				},
+				{
+					"type": "p",
+					"text": "The layer output is then a weighted combination of the chosen experts' outputs, with the gate values as weights, as equation 2 shows. The gate value keeps the router differentiable."
+				},
+				{
+					"type": "eq",
+					"id": "layer"
+				},
+				{
+					"type": "p",
+					"text": "A further earlier study found that higher k values in lower layers were important for models with many routing layers. The paper's position is that the single-expert choice can work even so, and the stated benefits below are what it argues for."
+				},
+				{
+					"type": "p",
+					"text": "Earlier work expected that routing to at least two experts was needed to get useful gradients to the router. The Switch paper instead routes to a single expert. It argues that this preserves quality, reduces routing computation and performs better."
+				},
+				{
+					"type": "p",
+					"text": "The Switch layer has three stated benefits. The router computation is smaller. The capacity of each expert can be at least halved, because each token goes to one expert. And the routing implementation is simpler, with lower communication costs."
+				}
+			]
+		},
+		{
+			"id": "capacity",
+			"title": "Distributed implementation and expert capacity",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "The static shapes needed on TPUs, and how the {{capacity|expert capacity}} sets the number of {{dropped|dropped tokens}}.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses Mesh-TensorFlow, which maps physical cores to a logical mesh so that tensors can be sharded by named dimension. TPUs need statically declared sizes, but routing decisions are dynamic. So the design fixes the size each expert can process."
+				},
+				{
+					"type": "p",
+					"text": "The {{capacity|expert capacity}} is the tokens per batch divided by the number of experts, times a capacity factor, as equation 3 gives. A capacity factor above one creates a buffer for uneven routing. A token that arrives at a full expert is dropped: it skips the computation and passes through the {{residual|residual connection}}."
+				},
+				{
+					"type": "eq",
+					"id": "capacity"
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that high capacity factors waste computation and memory, and that its experiments found dropped tokens below about one percent, with no dependence on the number of experts that it could detect."
+				},
+				{
+					"type": "example",
+					"title": "A worked capacity",
+					"steps": [
+						"Take 1024 tokens in a batch and 64 experts. Each expert's even share is 16 tokens.",
+						"With a capacity factor of 1.25, each expert can process 16 times 1.25, which is 20 tokens.",
+						"With a capacity factor of 1.0, the limit is exactly 16, so any imbalance drops tokens sooner."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The capacity factor is the main knob for trading memory against dropped tokens. In the paper's Table 1, lower capacity factors gave Switch-Base better speed, so the choice is a real trade-off rather than a free improvement."
+				}
+			]
+		},
+		{
+			"id": "balance",
+			"title": "The load balancing loss",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "The auxiliary loss that keeps tokens spread evenly, and the two vectors it multiplies.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To encourage balanced load, the paper adds an auxiliary loss for each Switch layer to the total training loss. It replaces the original design, which had separate load balancing and importance losses, with one term."
+				},
+				{
+					"type": "p",
+					"text": "The loss in equation 4 multiplies the weight alpha, the number of experts N, and the dot product of two vectors. The vector f holds the fraction of tokens sent to each expert, as equation 5 defines. The vector P holds the mean router probability for each expert, as equation 6 defines."
+				},
+				{
+					"type": "eq",
+					"id": "loss"
+				},
+				{
+					"type": "eq",
+					"id": "fi"
+				},
+				{
+					"type": "eq",
+					"id": "pbar"
+				},
+				{
+					"type": "p",
+					"text": "Under uniform routing both vectors are one over N, so the loss is minimised there. The factor N keeps the loss scale constant as the number of experts changes. The paper uses alpha equal to 10 to the minus 2, which it found large enough for balance and small enough not to overwhelm the main objective."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The vector f is a hard count and has no gradient. Only P is differentiable, so the loss pushes the router through P while f measures what actually happened. Keep that asymmetry in mind if you reimplement the loss."
+				},
+				{
+					"type": "p",
+					"text": "The paper swept alpha from 10 to the minus 1 down to 10 to the minus 5, in powers of ten. It reports that 10 to the minus 2 balanced load quickly without interfering with the training loss."
+				}
+			]
+		},
+		{
+			"id": "pretrain",
+			"title": "Pre-training against T5 on C4",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "The first test: {{mlm|masked language modelling}} on {{c4|C4}}, with negative log {{perplexity|perplexity}} as the measure.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first test pre-trains on the Colossal Clean Crawled Corpus, {{c4|C4}}, with a {{mlm|masked language modelling}} objective. Following the {{t5|T5}} choice, the paper drops 15 percent of tokens and replaces each masked span with a sentinel token. The quality metric is negative log {{perplexity|perplexity}}, in {{nats|nats}}."
+				},
+				{
+					"type": "p",
+					"text": "Table 1 compares Switch-Base with MoE-Base and dense T5-Base and T5-Large. T5-Large reaches time to quality of 131.1 hours, while Switch-Base at capacity factor 1.0 reaches the threshold in 62.8 hours, about 2.1 times faster on that measure."
+				},
+				{
+					"type": "p",
+					"text": "The paper's central result from this table is that Switch Transformers beat both tuned dense models and MoE Transformers on a speed-quality basis. Its Switch-Base is {{flops|FLOP}} matched to T5-Base, while the MoE model uses top-2 routing and so does more computation per token."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The MoE model going from capacity factor 2.0 to 1.25 gets slower in the paper's setup, which the paper calls unexpected. The paper adds a footnote about how speed was measured, so readers should weigh the speed column with that caveat."
+				}
+			]
+		},
+		{
+			"id": "speed",
+			"title": "Speed and quality as training runs",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "The paper's three findings from the head-to-head table.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper highlights three findings. First, Switch Transformers achieve the best result for a fixed amount of computation and wall clock time. Second, the Switch model has a smaller computational footprint than its MoE counterpart, and if it is enlarged to match the MoE training speed, it outperforms all MoE and dense models per step as well."
+				},
+				{
+					"type": "p",
+					"text": "Third, Switch Transformers perform better at lower capacity factors, 1.0 and 1.25. The paper says small expert capacities matter when model memory is scarce, since the capacity factor then needs to be as small as possible."
+				},
+				{
+					"type": "p",
+					"text": "The best quality after 100 thousand steps is -1.534 for Switch-Base+, which is an enlarged variant, and the best time to quality threshold is 62.8 hours for Switch-Base at capacity factor 1.0. These two bests come from different variants, so the table should not be read as one model winning everything."
+				}
+			]
+		},
+		{
+			"id": "precision",
+			"title": "Selective precision for stability",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Why the router runs in float32 while the rest of the model stays in {{bfloat16|bfloat16}}.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Sparse models can be unstable because of the hard routing decisions, and low precision formats can make the router's softmax worse. The paper notes that an earlier MoE work trained in float32 throughout to avoid this."
+				},
+				{
+					"type": "p",
+					"text": "The paper instead casts only the router input to float32, inside the router function on each device. The dispatch and combine tensors are cast back to {{bfloat16|bfloat16}} at the end, so no float32 tensors are sent through the all-to-all communication."
+				},
+				{
+					"type": "p",
+					"text": "In the paper's table, a float32 Switch-Base trains at 1160 examples per second with quality -1.718. The bfloat16 version runs at 1390 examples per second but diverges, reaching -3.780. Selective precision matches the stable quality at 1390 examples per second, about 1.2 times the float32 speed."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "If you try this on your own model, cast only the parts where the softmax or routing decisions are computed. Casting the whole model back to float32 removes the speed you were trying to keep."
+				}
+			]
+		},
+		{
+			"id": "initialisation",
+			"title": "Smaller initialisation and expert dropout",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "A tenfold smaller initialisation scale, and a higher {{dropout|dropout}} inside experts during fine-tuning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper draws weights from a truncated normal with standard deviation sqrt of s over n, where n is the number of input units. It recommends reducing the default scale s of 1.0 by a factor of ten. In the paper's experiments this improves quality and lowers the chance of unstable training."
+				},
+				{
+					"type": "p",
+					"text": "In the table, the 0.1 times initialisation gives average quality -2.72 with standard deviation 0.01, against -3.60 with standard deviation 0.68 for the default. The paper says the scheme is effective for models from the 223 million parameter baseline to models above one trillion parameters."
+				},
+				{
+					"type": "p",
+					"text": "Fine-tuning is the other stability issue. Switch models have many more parameters than the dense baseline, so they can overfit on small fine-tuning sets. Standard {{dropout|dropout}} is applied at every layer in T5, so the paper tests a sweep of rates and then a separate expert dropout."
+				},
+				{
+					"type": "p",
+					"text": "Expert dropout raises the dropout only in the feed-forward computation inside each expert, and keeps the non-expert dropout lower. The paper's table reports GLUE 85.2 for Switch-Base with expert dropout 0.4, against 82.9 for T5-Base, which is a gain of 2.3 points."
+				},
+				{
+					"type": "p",
+					"text": "The full dropout sweep is informative. Switch-Base at standard dropout 0.1 gives GLUE 84.7, CNNDM 19.1, SQuAD 83.7 and SuperGLUE 73.0, against T5-Base's 82.9, 19.6, 83.5 and 72.4. Raising the standard dropout to 0.3 lowers SuperGLUE to 70.7, so more dropout is not automatically better."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "These fine-tuning tables are small-sample results on several benchmarks. A single 2.3 point GLUE gain should be checked with several seeds before it is treated as a settled effect."
+				}
+			]
+		},
+		{
+			"id": "scaling",
+			"title": "Scaling properties on a step basis",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "How quality improves as the number of experts grows, with {{flops|FLOPs}} per token held fixed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The scaling study pre-trains on C4 with over 180 billion target tokens, training until diminishing returns. It keeps the compute per token fixed while increasing the number of experts. The router's cost grows only with the number of experts, which is lightweight."
+				},
+				{
+					"type": "p",
+					"text": "On a step basis, more experts consistently improve test loss at fixed FLOPs per token. The paper's Switch-Base 64 expert model reaches the T5-Base quality at step 60 thousand at step 450 thousand, which is a 7.5 times speedup in steps. The paper also notes that larger models are more sample efficient."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Holding FLOPs per token fixed means each example costs the same to process. More experts then give more knobs to fit the data, and the model learns faster per example without paying more arithmetic per example."
+				}
+			]
+		},
+		{
+			"id": "time-basis",
+			"title": "Scaling on a time basis",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "Why step speedups do not automatically become wall clock speedups, and the speed-quality comparison.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Switch Transformers add communication across devices and the extra work of routing, so a step-based gain does not automatically translate to wall clock gain. The paper therefore asks whether one should train a dense or a sparse model for a fixed duration and budget."
+				},
+				{
+					"type": "p",
+					"text": "On this comparison the paper reports that for a fixed amount of computation and training time, Switch Transformers significantly outperform the dense Transformer baseline. The Switch-Base 64 expert model matches the quality of the dense baseline in a fraction of the time, when all models are trained on the same 32 TPUv3 cores."
+				},
+				{
+					"type": "p",
+					"text": "The paper then compares a larger T5-Large with Switch-Base. T5-Large applies about 3.5 times more FLOPs per token, and the paper says Switch-Base is still more sample efficient and yields a 2.5 times speedup against it."
+				}
+			]
+		},
+		{
+			"id": "overflow",
+			"title": "Handling overflow with No-Token-Left-Behind",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "What happens to tokens that arrive at a full expert, and the paper's rerouting variant.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "TPUs need static tensor sizes, so each expert has a fixed capacity. If fewer tokens arrive than the capacity, the computation is padded, which wastes hardware but is mathematically correct. If more arrive, the overflow must be handled."
+				},
+				{
+					"type": "p",
+					"text": "The standard protocol, which an earlier MoE work also uses, passes overflowing tokens to the next layer through the {{residual|residual connection}} without processing them. The paper suspected this is wasteful, since an overflowing expert means another expert has spare capacity."
+				},
+				{
+					"type": "p",
+					"text": "The paper's variant, No-Token-Left-Behind, iteratively reroutes overflowing tokens. Stage one is ordinary Switch routing. In stage two, tokens that overflowed are sent to the expert with the second highest probability, and the process can repeat."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Rerouting costs a second routing pass for the overflowing tokens. It is worth testing against plain dropping on your own load profile, since the saving depends on how often overflow actually happens."
+				}
+			]
+		},
+		{
+			"id": "exploration",
+			"title": "Encouraging the router to explore",
+			"ref": "§3.5",
+			"depth": 2,
+			"simple": "Why a router that always takes the top expert can get stuck, and the noise choice the paper settles on.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "At each expert layer the router makes a discrete choice, and it gets no information about how well an alternative expert would have done. The paper notes that this is an exploration-exploitation problem, close to a contextual bandit."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares four strategies. Taking the argmax is purely exploitative. Sampling from the softmax, input dropout and multiplicative jitter noise on the input add exploration. In the paper's table, argmax gives -1.471, sampling from the softmax gives -1.570, input dropout gives -1.480 and input jitter gives -1.468."
+				},
+				{
+					"type": "p",
+					"text": "Input jitter is the best of the four in quality, by a small margin over argmax, and the paper uses it throughout. The paper says there is no material speed difference between the variants."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The margin between argmax and input jitter is about 0.003 nats in this table. That is a small effect from single runs, so it should not be taken as a strong result on its own."
+				}
+			]
+		},
+		{
+			"id": "attention-variant",
+			"title": "Switch layers inside attention",
+			"ref": "§A.1",
+			"depth": 2,
+			"simple": "An alternative design the paper tried, where the query, key and value projections are replaced by experts.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper also tries a variant that places Switch layers in the self-attention block. The trainable matrices that produce queries, keys and values are replaced by Switch layers, rather than the feed-forward block."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports improvements, but the attention variant was more unstable with bfloat16 precision, so it was not included in the final model. The table shows the experts in the feed-forward block alone at -1.548 with float32, the attention variant at -1.524, and both together at -1.513, though the combined model is slower."
+				},
+				{
+					"type": "p",
+					"text": "The paper treats these as preliminary positive results that suggest a future direction, once stable training is available in lower precision."
+				}
+			]
+		},
+		{
+			"id": "small-regimes",
+			"title": "Switch models with only a few experts",
+			"ref": "§A.2",
+			"depth": 2,
+			"simple": "The paper's evidence that the design helps on small hardware, with two, four or eight experts.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper argues that the Switch Transformer is effective at small scale as well as at very large scale. Many earlier experiments were at 10 billion parameters or more, so it checks what happens with few experts."
+				},
+				{
+					"type": "p",
+					"text": "The paper's figure shows that as few as two experts give compelling gains over a FLOP matched counterpart. It recommends two, four or eight experts when a supercomputer is not available, which is the practical advice for readers without a large cluster."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "If you only have a few GPUs, start with two or four experts. The paper's evidence for that range is a scaling plot, so measure your own gain against your dense baseline before committing."
+				}
+			]
+		},
+		{
+			"id": "upstream-downstream",
+			"title": "Upstream quality and downstream results",
+			"ref": "§A.3",
+			"depth": 2,
+			"simple": "Why a better pre-training loss does not guarantee better task results, and the two downstream measures the paper checks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes that there is no guarantee that quality on the pre-training objective will translate into downstream results. It checks this by correlating upstream quality on C4 with two downstream measures: average SuperGLUE performance, which probes reasoning, and TriviaQA, which probes factual knowledge."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses both dense and Switch models for this check. Reading the correlation for each measure separately is the point: a model can improve on the pre-training loss without improving on one of the two downstream tasks."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A single correlation plot does not prove that a pre-training gain will carry over to your task. The paper's fine-tuning tables are the place to check the actual transfer."
+				}
+			]
+		},
+		{
+			"id": "distill",
+			"title": "Distilling sparse models into dense ones",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "How a large sparse teacher can be compressed into a small dense model that keeps part of the gain.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Large sparse models are inconvenient to deploy, so the paper tests distillation into small dense models. It reports that the distilled models can be reduced in size by up to 99 percent while keeping about 30 percent of the quality gain of the sparse teacher."
+				},
+				{
+					"type": "p",
+					"text": "In the pre-training table, a 223 million parameter T5-Base is distilled from a sparse teacher. Distillation alone gives a small gain, and initialising the non-expert weights from the teacher gives more. A mix of hard and soft losses gives the largest gain in that table, at about 29 percent of the teacher's gain."
+				},
+				{
+					"type": "p",
+					"text": "The paper also distils fine-tuned SuperGLUE models. A 7.4 billion Switch-Base fine-tuned on SuperGLUE is distilled into the 223 million T5-Base, reaching 76.6 against 74.6 for the dense baseline, which the paper labels as a 30 percent retention of the gain."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Distillation retains only part of the gain. The paper's own numbers show the dense student is still well behind the sparse teacher, so the trade is size against quality, not a free lunch."
+				}
+			]
+		},
+		{
+			"id": "multilingual",
+			"title": "Multilingual pre-training on 101 languages",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Per-language speedups over mT5, with the paper's summary numbers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper pre-trains on a multilingual corpus covering 101 languages, and reports the step speedup of Switch Transformers over the FLOP matched dense baseline to reach the same quality. Its histogram is taken per language."
+				},
+				{
+					"type": "p",
+					"text": "Against mT5-Base the paper reports a mean step speedup of 5 times, and that 91 percent of the languages reach at least a 4 times speedup. The improvement is universal across all 101 languages, which the paper highlights as one of its contributions."
+				},
+				{
+					"type": "p",
+					"text": "The comparison baseline is mT5-Base, the multilingual version of T5 that the paper cites for its reference point. The paper's per-language view matters because a dense baseline can be strong in some languages and weak in others, and the speedup measure captures that difference."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you read a per-language histogram, check the tail. A mean can hide a few languages with very large or very small speedups, so look at the minimum as well as the average."
+				}
+			]
+		},
+		{
+			"id": "scale",
+			"title": "Scaling to a trillion parameters",
+			"ref": "§8",
+			"depth": 1,
+			"simple": "The largest models: Switch-XXL with 395 billion parameters and Switch-C with 1.6 trillion.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper combines expert, model and data parallelism to train two large models. Switch-XXL has 395 billion parameters and is FLOP matched to T5-XXL. Switch-C has 1571 billion parameters, about 1.6 trillion, with 2048 experts, and uses only {{parallelism|expert parallelism}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that Switch-XXL improves the pre-training speed of a T5-XXL baseline by 4 times. It says the gap continues to grow with more training, with Switch-XXL out-performing T5-XXL by 0.087 by 500 thousand steps."
+				},
+				{
+					"type": "p",
+					"text": "The paper says Switch-C, with 1.6 trillion parameters, shows no training instability at all. That claim is about stability of this run rather than a general result for all trillion parameter models."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The trillion parameter runs are single training runs at very large scale. The paper's stability claim describes what happened in those runs, and the paper does not report many repeats."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limits and what the paper leaves open",
+			"ref": "§9",
+			"depth": 1,
+			"simple": "The paper's own future-work list and the boundaries of its claims.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's future work section names several open directions, including better routing and more study of how sparse models behave at fine-tuning. The paper treats these as directions rather than results."
+				},
+				{
+					"type": "p",
+					"text": "The paper's claims rest on T5 comparisons, mostly under matched FLOPs per token. Many of the reported speedups depend on the hardware setup, and the paper notes that the wall clock numbers are sensitive to communication and routing overhead."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: the core idea in four steps",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "A short recipe for what the Switch layer does and why it works.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Route each token to one expert, chosen by the router's highest probability.",
+						"Keep each expert's batch fixed in size with a capacity factor, and drop overflow tokens.",
+						"Add a {{load_balance|load balancing loss}} that pushes tokens to spread evenly across experts.",
+						"Stabilise training with float32 in the router, a smaller initialisation, and expert dropout during fine-tuning."
+					]
+				},
+				{
+					"type": "p",
+					"text": "If you read the paper in order, the sections build up in a clear sequence: the routing rule, the capacity and loss that make it trainable, the stability fixes, the scaling and speed results, distillation, multilingual results, and the trillion-parameter runs. The appendices hold the variants that were tried and set aside."
+				},
+				{
+					"type": "p",
+					"text": "The paper's lesson is that parameter count can be scaled separately from compute per token, and that a simple single-expert router is enough to make this work. The stability fixes are what make it practical at scale."
+				}
+			]
+		}
+	]
+}

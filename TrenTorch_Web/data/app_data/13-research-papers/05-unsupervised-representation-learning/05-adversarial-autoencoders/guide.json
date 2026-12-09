@@ -1,0 +1,1037 @@
+{
+	"readMinutes": 29,
+	"level": "Advanced",
+	"summary": "The adversarial autoencoder is an autoencoder whose hidden codes are pushed, by a GAN-style discriminator, to match a chosen prior, so that the decoder becomes a generative model.",
+	"problem": "A plain autoencoder learns codes with no fixed shape, so sampling random codes from a simple prior gives meaningless images, and VAEs need the exact prior density to train.",
+	"idea": "Add a discriminator on top of the code that learns to tell prior samples from encoder outputs, and train the encoder to fool it, alongside the usual reconstruction loss.",
+	"result": "The paper reports a Parzen-window log likelihood of 340 plus or minus 2 on real-valued MNIST with 10,000 samples, above the 225 of the GAN and 214 of Deep GSN, and it reports 0.85 percent error for supervised classification with all MNIST labels.",
+	"prerequisites": [
+		{
+			"id": "gan",
+			"title": "Generative adversarial networks",
+			"revision": "A GAN trains a generator and a discriminator against each other. The discriminator learns to spot fake samples, and the generator learns to fool it.",
+			"context": null,
+			"sectionId": "intro-gan"
+		},
+		{
+			"id": "kl",
+			"title": "KL divergence and the VAE bound",
+			"revision": "The KL divergence measures how far one distribution is from another. A VAE trains a bound that combines a reconstruction term with a KL penalty on the code.",
+			"context": null,
+			"sectionId": "aae-vae"
+		},
+		{
+			"id": "prior",
+			"title": "Priors and aggregated distributions",
+			"revision": "A prior is the distribution you want a hidden code to follow. The aggregated posterior is the distribution of codes that the encoder actually produces over the data.",
+			"context": null,
+			"sectionId": "aae"
+		},
+		{
+			"id": "categorical",
+			"title": "Categorical and one-hot labels",
+			"revision": "A categorical distribution gives a probability to each class, and a one-hot vector marks one class with a 1. The paper uses them for class labels.",
+			"context": null,
+			"sectionId": "aae-labels"
+		}
+	],
+	"glossary": {
+		"aae": {
+			"term": "Adversarial autoencoder",
+			"abbr": "AAE",
+			"definition": "An autoencoder whose code distribution is trained to match a prior with a GAN-style discriminator.",
+			"why": "The model this paper introduces."
+		},
+		"aggregated": {
+			"term": "Aggregated posterior",
+			"abbr": null,
+			"definition": "The average of the encoder's code distributions over the whole data distribution. It is what the code looks like across the dataset.",
+			"why": "The distribution the discriminator matches to the prior."
+		},
+		"prior": {
+			"term": "Prior distribution",
+			"abbr": null,
+			"definition": "The distribution a model assumes for a hidden code before seeing data.",
+			"why": "The paper matches the code to a chosen prior, such as a Gaussian or a mixture."
+		},
+		"encoder": {
+			"term": "Encoder",
+			"abbr": null,
+			"definition": "The network that maps an input to a code.",
+			"why": "In an AAE the encoder is also the generator of the adversarial game."
+		},
+		"decoder": {
+			"term": "Decoder",
+			"abbr": null,
+			"definition": "The network that maps a code back to data.",
+			"why": "Trained for reconstruction, and used as the generative model after training."
+		},
+		"gan": {
+			"term": "Generative adversarial network",
+			"abbr": "GAN",
+			"definition": "A generator and a discriminator trained against each other.",
+			"why": "The adversarial training the paper borrows."
+		},
+		"minimax": {
+			"term": "Minimax game",
+			"abbr": null,
+			"definition": "A two-player game where one player maximises and the other minimises the same value.",
+			"why": "The game between the discriminator and the encoder."
+		},
+		"vae": {
+			"term": "Variational autoencoder",
+			"abbr": "VAE",
+			"definition": "An autoencoder trained with a bound on the data likelihood that includes a KL penalty on the code.",
+			"why": "The model the paper compares with."
+		},
+		"kl": {
+			"term": "KL divergence",
+			"abbr": "Kullback-Leibler divergence",
+			"definition": "A measure of how far one distribution is from another. It is never negative and zero only when they match.",
+			"why": "The penalty term in the VAE bound."
+		},
+		"entropy": {
+			"term": "Entropy",
+			"abbr": null,
+			"definition": "The average surprise of a distribution, which is larger for wider distributions.",
+			"why": "The second VAE term rewards encoder variance through entropy."
+		},
+		"crossent": {
+			"term": "Cross-entropy",
+			"abbr": null,
+			"definition": "The expected negative log probability of one distribution under another.",
+			"why": "The third VAE term compares the aggregated posterior with the prior this way."
+		},
+		"mnist": {
+			"term": "MNIST",
+			"abbr": null,
+			"definition": "A dataset of 28 by 28 pixel images of handwritten digits.",
+			"why": "The main image dataset in the paper."
+		},
+		"tfd": {
+			"term": "Toronto Face Database",
+			"abbr": "TFD",
+			"definition": "A dataset of face images used for generative modelling benchmarks.",
+			"why": "The paper's second likelihood dataset."
+		},
+		"svhn": {
+			"term": "Street View House Numbers",
+			"abbr": "SVHN",
+			"definition": "A dataset of cropped photos of house numbers, with digits from street signs.",
+			"why": "Used for disentangling and semi-supervised experiments."
+		},
+		"onehot": {
+			"term": "One-hot vector",
+			"abbr": null,
+			"definition": "A vector with a single 1 at the chosen class and zeros elsewhere.",
+			"why": "Used to tell the discriminator and decoder which class is active."
+		},
+		"categorical": {
+			"term": "Categorical distribution",
+			"abbr": null,
+			"definition": "A distribution over a finite set of classes, described by one probability per class.",
+			"why": "The prior imposed on the label code."
+		},
+		"gaussian": {
+			"term": "Gaussian distribution",
+			"abbr": "Normal",
+			"definition": "A bell-shaped distribution with a mean and a variance.",
+			"why": "The prior imposed on the style code and the usual choice for the encoder output."
+		},
+		"gmmn": {
+			"term": "Generative moment matching network",
+			"abbr": "GMMN",
+			"definition": "A model that trains its output distribution to match the moments of the data with a kernel distance.",
+			"why": "A related method the paper compares with."
+		},
+		"mmd": {
+			"term": "Maximum mean discrepancy",
+			"abbr": "MMD",
+			"definition": "A distance between two distributions measured by comparing their kernel embeddings.",
+			"why": "The objective GMMNs use."
+		},
+		"parzen": {
+			"term": "Parzen window estimate",
+			"abbr": "Parzen window",
+			"definition": "A density estimate made by placing a Gaussian of fixed width on every sample and averaging.",
+			"why": "The paper's approximate likelihood measure."
+		},
+		"mcmc": {
+			"term": "Markov chain Monte Carlo",
+			"abbr": "MCMC",
+			"definition": "Sampling methods that move through states by a random walk.",
+			"why": "The older training approach the paper avoids."
+		},
+		"reparam": {
+			"term": "Reparameterisation trick",
+			"abbr": null,
+			"definition": "Writing a random sample as a deterministic function of the parameters and fixed noise, so gradients can flow through it.",
+			"why": "Used to backpropagate through the Gaussian encoder."
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "A training method that randomly switches off units during training.",
+			"why": "Used on the input layer in some experiments."
+		},
+		"relu": {
+			"term": "Rectified linear unit",
+			"abbr": "ReLU",
+			"definition": "An activation that is zero for negative inputs and passes positive inputs through.",
+			"why": "The hidden activation in the experiment details."
+		},
+		"batchnorm": {
+			"term": "Batch normalisation",
+			"abbr": null,
+			"definition": "A method that normalises each layer's activations across a minibatch.",
+			"why": "The paper found it crucial for SVHN and clustering."
+		},
+		"tsne": {
+			"term": "t-SNE",
+			"abbr": "t-SNE",
+			"definition": "A nonparametric method for embedding high-dimensional data in two or three dimensions.",
+			"why": "The embedding method the paper compares with."
+		},
+		"fracture": {
+			"term": "Manifold fracturing",
+			"abbr": null,
+			"definition": "The tendency of an unregularised autoencoder to split a smooth data manifold into separate regions with very different codes.",
+			"why": "The problem the adversarial term is said to prevent."
+		},
+		"swiss": {
+			"term": "Swiss roll distribution",
+			"abbr": null,
+			"definition": "A two-dimensional spiral-shaped distribution used here as a non-Gaussian prior.",
+			"why": "The paper shows the AAE can match it without its explicit density."
+		},
+		"adgm": {
+			"term": "Auxiliary deep generative model",
+			"abbr": "ADGM",
+			"definition": "A semi-supervised generative model that adds an auxiliary latent variable.",
+			"why": "A strong baseline in the semi-supervised table."
+		},
+		"vat": {
+			"term": "Virtual adversarial training",
+			"abbr": "VAT",
+			"definition": "A regulariser that makes the classifier's output smooth around each input.",
+			"why": "A baseline in the semi-supervised table."
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "x: input",
+			"tex": "\\mathbf{x}",
+			"meaning": "One input image.",
+			"shape": "vector",
+			"analogy": "One photograph."
+		},
+		"z": {
+			"name": "z: code",
+			"tex": "\\mathbf{z}",
+			"meaning": "The hidden code of an input.",
+			"shape": "vector",
+			"analogy": "A short summary of the photograph."
+		},
+		"y": {
+			"name": "y: class label code",
+			"tex": "\\mathbf{y}",
+			"meaning": "A one-hot code for the class, in the supervised and semi-supervised models.",
+			"shape": "one-hot vector",
+			"analogy": "A tick in a box."
+		},
+		"q": {
+			"name": "q: encoder distribution",
+			"tex": "q",
+			"meaning": "The encoder's distribution over codes, given an input, or its aggregate over the data.",
+			"shape": "distribution",
+			"analogy": "The encoder's guess at the code."
+		},
+		"pd": {
+			"name": "p_d: data distribution",
+			"tex": "p_d",
+			"meaning": "The distribution of the training data.",
+			"shape": "distribution",
+			"analogy": "All real photographs."
+		},
+		"pz": {
+			"name": "p: prior",
+			"tex": "p(\\mathbf{z})",
+			"meaning": "The chosen prior that the code should match.",
+			"shape": "distribution",
+			"analogy": "The shape you want the codes to fill."
+		},
+		"py": {
+			"name": "p(y): label prior",
+			"tex": "p(\\mathbf{y})",
+			"meaning": "The categorical prior on the class label code.",
+			"shape": "distribution",
+			"analogy": "The share of each class."
+		},
+		"pxz": {
+			"name": "p(x|z): decoder",
+			"tex": "p(\\mathbf{x}|\\mathbf{z})",
+			"meaning": "The decoding distribution of an input given its code.",
+			"shape": "distribution",
+			"analogy": "The painter who draws from the code."
+		},
+		"pe": {
+			"name": "p_eta: noise",
+			"tex": "p_\\eta",
+			"meaning": "The fixed distribution of the input noise to the universal encoder.",
+			"shape": "distribution",
+			"analogy": "The coin flip."
+		},
+		"eta": {
+			"name": "eta: noise sample",
+			"tex": "\\eta",
+			"meaning": "A random noise input to the universal approximator encoder.",
+			"shape": "vector",
+			"analogy": "One coin flip."
+		},
+		"G": {
+			"name": "G: generator",
+			"tex": "G",
+			"meaning": "The generator of the game, which is also the encoder in an AAE.",
+			"shape": "function",
+			"analogy": "The counterfeiter, which is the encoder here."
+		},
+		"D": {
+			"name": "D: discriminator",
+			"tex": "D",
+			"meaning": "The discriminator on the code or on the data.",
+			"shape": "function",
+			"analogy": "The police."
+		},
+		"V": {
+			"name": "V: value",
+			"tex": "V",
+			"meaning": "The value of the two-player game.",
+			"shape": "scalar",
+			"analogy": "The score the two players fight over."
+		},
+		"H": {
+			"name": "H: entropy",
+			"tex": "H",
+			"meaning": "The entropy of the encoder distribution.",
+			"shape": "scalar",
+			"analogy": "How spread out the encoder's guesses are."
+		}
+	},
+	"equations": {
+		"gan": {
+			"number": 1,
+			"caption": "The GAN minimax game, as the paper recalls it",
+			"tex": "\\min_{\\htmlClass{s-G}{G}}\\max_{\\htmlClass{s-D}{D}} \\htmlClass{s-V}{V}(\\htmlClass{s-D}{D},\\htmlClass{s-G}{G}) = \\mathbb{E}_{\\htmlClass{s-x}{\\mathbf{x}}\\sim \\htmlClass{s-pd}{p_d}}[\\log \\htmlClass{s-D}{D}(\\htmlClass{s-x}{\\mathbf{x}})] + \\mathbb{E}_{\\htmlClass{s-z}{\\mathbf{z}}\\sim \\htmlClass{s-pz}{p(\\mathbf{z})}}[\\log(1-\\htmlClass{s-D}{D}(\\htmlClass{s-G}{G}(\\htmlClass{s-z}{\\mathbf{z}})))]",
+			"plain": "The discriminator tries to score real samples high and generated samples low, and the generator tries to fool it.",
+			"symbols": ["G", "D", "V", "x", "pd", "z", "pz"],
+			"inPaper": "The starting point of the paper. The adversarial autoencoder reuses this game with the encoder as the generator and the code distribution in place of the data."
+		},
+		"qz": {
+			"number": 2,
+			"caption": "The aggregated posterior",
+			"tex": "\\htmlClass{s-q}{q}(\\htmlClass{s-z}{\\mathbf{z}}) = \\int_{\\htmlClass{s-x}{\\mathbf{x}}} \\htmlClass{s-q}{q}(\\htmlClass{s-z}{\\mathbf{z}}\\mid \\htmlClass{s-x}{\\mathbf{x}})\\, \\htmlClass{s-pd}{p_d}(\\htmlClass{s-x}{\\mathbf{x}})\\, d\\mathbf{x}",
+			"plain": "The distribution of codes over the whole dataset is the encoder averaged over the data.",
+			"symbols": ["q", "z", "x", "pd"],
+			"inPaper": "Defines the distribution the adversarial game matches to the prior. Only the encoder and the data are needed, so the code distribution can be sampled."
+		},
+		"univ": {
+			"number": 3,
+			"caption": "The universal approximator encoder",
+			"tex": "\\htmlClass{s-q}{q}(\\htmlClass{s-z}{\\mathbf{z}}\\mid \\htmlClass{s-x}{\\mathbf{x}}) = \\int_{\\htmlClass{s-eta}{\\eta}} \\htmlClass{s-q}{q}(\\mathbf{z}\\mid \\mathbf{x},\\htmlClass{s-eta}{\\eta})\\, \\htmlClass{s-pe}{p_\\eta}(\\htmlClass{s-eta}{\\eta})\\, d\\eta",
+			"plain": "The encoder's distribution can be made any shape, by feeding noise into a deterministic network.",
+			"symbols": ["q", "z", "x", "eta", "pe"],
+			"inPaper": "The third encoder choice in the paper. Its posterior is not forced to be Gaussian, and the paper says it can be trained by backpropagating through the encoder network."
+		},
+		"vae_ub": {
+			"number": 4,
+			"caption": "The VAE bound as an upper bound on the negative log likelihood",
+			"tex": "\\mathbb{E}_{\\htmlClass{s-x}{\\mathbf{x}}}[-\\log \\htmlClass{s-pd}{p_d}] \\le \\mathbb{E}_{\\htmlClass{s-x}{\\mathbf{x}}}\\big[\\mathbb{E}_{\\htmlClass{s-q}{q}(\\htmlClass{s-z}{\\mathbf{z}}\\mid \\htmlClass{s-x}{\\mathbf{x}})}[-\\log \\htmlClass{s-pxz}{p}(\\htmlClass{s-x}{\\mathbf{x}}\\mid \\htmlClass{s-z}{\\mathbf{z}})]\\big] + \\mathbb{E}_{\\htmlClass{s-x}{\\mathbf{x}}}\\big[\\mathrm{KL}(\\htmlClass{s-q}{q}(\\htmlClass{s-z}{\\mathbf{z}}\\mid \\htmlClass{s-x}{\\mathbf{x}}) \\,\\|\\, \\htmlClass{s-pz}{p}(\\htmlClass{s-z}{\\mathbf{z}}))\\big]",
+			"plain": "The negative log likelihood of the data is bounded by a reconstruction term plus a KL penalty on the code.",
+			"symbols": ["x", "pd", "q", "z", "pxz", "pz"],
+			"inPaper": "The VAE objective as the paper writes it. The paper writes the first relation with a less-than sign, which we show as the usual less-or-equal."
+		},
+		"vae_dec": {
+			"number": 5,
+			"caption": "The VAE bound rewritten as reconstruction, entropy and cross-entropy",
+			"tex": "\\mathbb{E}_{\\htmlClass{s-x}{\\mathbf{x}}}\\big[\\mathbb{E}_{\\htmlClass{s-q}{q}}[-\\log \\htmlClass{s-pxz}{p}(\\htmlClass{s-x}{\\mathbf{x}}\\mid \\htmlClass{s-z}{\\mathbf{z}})]\\big] - \\mathbb{E}_{\\htmlClass{s-x}{\\mathbf{x}}}[\\htmlClass{s-H}{H}(\\htmlClass{s-q}{q}(\\htmlClass{s-z}{\\mathbf{z}}\\mid \\htmlClass{s-x}{\\mathbf{x}}))] + \\mathbb{E}_{\\htmlClass{s-q}{q}(\\htmlClass{s-z}{\\mathbf{z}})}[-\\log \\htmlClass{s-pz}{p}(\\htmlClass{s-z}{\\mathbf{z}})] + \\text{const.}",
+			"plain": "The bound splits into a reconstruction term, an entropy term and a cross-entropy between the aggregated code and the prior.",
+			"symbols": ["x", "q", "pxz", "z", "H", "pz"],
+			"inPaper": "The form the paper uses to explain the VAE. The paper says the entropy term encourages wide posteriors and the cross-entropy term matches the aggregated posterior to the prior."
+		},
+		"priors": {
+			"number": 6,
+			"caption": "Priors for the label and the style codes",
+			"tex": "\\htmlClass{s-py}{p(\\htmlClass{s-y}{\\mathbf{y}})} = \\mathrm{Cat}(\\htmlClass{s-y}{\\mathbf{y}}), \\qquad \\htmlClass{s-pz}{p(\\htmlClass{s-z}{\\mathbf{z}})} = \\mathcal{N}(\\htmlClass{s-z}{\\mathbf{z}}\\mid 0, \\mathbf{I})",
+			"plain": "The label code is categorical, and the style code is a standard normal.",
+			"symbols": ["py", "y", "pz", "z"],
+			"inPaper": "The two priors of the semi-supervised model. Each gets its own adversarial network, one for the label and one for the style."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper turns an autoencoder into a generative model by matching its code distribution to a prior with an adversarial network, and shows applications from classification to visualisation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes the {{aae|adversarial autoencoder}}, a probabilistic autoencoder that uses a {{gan|GAN}} to do variational inference by matching the {{aggregated|aggregated posterior}} of the hidden code with an arbitrary {{prior|prior}}. Matching the two makes every part of the prior's space produce meaningful samples."
+				},
+				{
+					"type": "p",
+					"text": "The paper claims that the {{decoder|decoder}} then learns a deep generative model that maps the imposed prior to the data distribution. It shows applications in semi-supervised classification, disentangling style and content, unsupervised clustering, dimensionality reduction and visualisation."
+				},
+				{
+					"type": "p",
+					"text": "The experiments use {{mnist|MNIST}}, {{svhn|Street View House Numbers}} and the {{tfd|Toronto Face}} dataset, and the paper says the results are competitive in generative modelling and semi-supervised classification."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A simple picture (ours): a normal auto{{encoder|encoder}} can put its codes anywhere, so random codes decode to noise. The adversarial term forces the codes into the shape of the prior, so any random draw from the prior is a plausible code."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction: autoencoders and the matching idea",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Modern generative models avoid MCMC training, and the paper proposes a general approach that adds an adversarial term to an autoencoder.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Generative models such as RBMs, DBNs and DBMs were trained mainly with {{mcmc|MCMC}} methods. Their gradient estimates become less accurate as training progresses, because the chains cannot mix between modes fast enough."
+				},
+				{
+					"type": "p",
+					"text": "Newer models avoid {{mcmc|MCMC}} and train by backpropagation. {{vae|VAE}}s use a recognition network for the posterior, {{gan|GAN}}s shape the output with an adversarial procedure, and {{gmmn|GMMN}}s use a moment-matching cost."
+				},
+				{
+					"type": "p",
+					"text": "The paper proposes a general approach, the {{aae|adversarial autoencoder}}, which turns an autoencoder into a generative model. The autoencoder has two objectives: a reconstruction error, and an adversarial criterion that matches the {{aggregated|aggregated posterior}} of the code to an arbitrary {{prior|prior}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper says this criterion has a strong connection to {{vae|VAE}} training. The {{encoder|encoder}} learns to convert the data distribution into the prior, and the {{decoder|decoder}} learns to map the prior to the data."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep two roles apart: the {{encoder|encoder}} does double duty. It is the encoder for reconstruction, and it is also the generator that fools the discriminator on codes."
+				}
+			]
+		},
+		{
+			"id": "intro-gan",
+			"title": "Generative adversarial networks",
+			"ref": "1.1",
+			"depth": 2,
+			"simple": "A GAN is a minimax game between a generator and a discriminator, and the paper recalls the standard value function.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The discriminator D outputs the probability that a point is a sample from the data rather than from the model. The generator G maps noise samples from the {{prior|prior}} to data space. G is trained to confuse the discriminator, using the gradient of D with respect to its input."
+				},
+				{
+					"type": "p",
+					"text": "The solution of this game is written as a {{minimax|minimax}} problem over the value function. The paper recalls it in the display below."
+				},
+				{
+					"type": "eq",
+					"id": "gan"
+				},
+				{
+					"type": "p",
+					"text": "In practice the generator and discriminator are found by alternating stochastic gradient steps: first train the discriminator to separate true samples from fakes, then train the generator to fool it."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper writes its generator loss in the minimax form. The original {{gan|GAN}} paper's practical version uses a non-saturating form, which this paper does not spell out."
+				}
+			]
+		},
+		{
+			"id": "aae",
+			"title": "Adversarial autoencoders: the architecture",
+			"ref": "2",
+			"depth": 1,
+			"simple": "The encoder output feeds an adversarial network that pushes the aggregated code toward the prior, while the autoencoder keeps minimising reconstruction error.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Let x be the input and z the code of an auto{{encoder|encoder}} with a deep encoder and {{decoder|decoder}}. The encoder defines q(z|x), the {{decoder|decoder}} is p(x|z), and the {{prior|prior}} p(z) is the distribution the paper wants the codes to follow."
+				},
+				{
+					"type": "p",
+					"text": "The encoding function defines an {{aggregated|aggregated posterior}} over the code. Averaging the encoder over the data distribution gives the distribution of codes that the autoencoder actually produces."
+				},
+				{
+					"type": "eq",
+					"id": "qz"
+				},
+				{
+					"type": "p",
+					"text": "The {{aae|adversarial autoencoder}} regularises the autoencoder by matching this {{aggregated|aggregated posterior}} to the prior. An adversarial network is attached on top of the code, as Figure 1 of the paper shows. The top row is an autoencoder and the bottom row is the discriminator that predicts whether a code came from the encoder or from the prior."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (caption paraphrased): architecture of an adversarial autoencoder",
+					"text": "The top row is a standard autoencoder that reconstructs an image from its code. The bottom row is a second network that predicts whether a sample arises from the autoencoder's code or from a distribution the user specifies."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the generator of the adversarial network is also the encoder q(z|x). The encoder therefore has to make the code fool the discriminator as well as help reconstruction."
+				}
+			]
+		},
+		{
+			"id": "aae-training",
+			"title": "Two training phases on each minibatch",
+			"ref": "2",
+			"depth": 2,
+			"simple": "Each minibatch runs a reconstruction phase and a regularisation phase, and the decoder is the generative model after training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The auto{{encoder|encoder}} and the adversarial network are trained jointly with SGD, in two phases run on each minibatch. In the reconstruction phase, the encoder and {{decoder|decoder}} minimise the reconstruction error of the inputs."
+				},
+				{
+					"type": "p",
+					"text": "In the regularisation phase, the adversarial network first updates its discriminator to separate true samples, drawn from the {{prior|prior}}, from generated samples, which are the codes the autoencoder computes. The adversarial network then updates its generator, which is the encoder, to confuse the discriminator."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Reconstruction phase: update encoder and decoder to reduce the reconstruction error on the minibatch.",
+						"Regularisation phase, step one: update the discriminator to tell prior samples from codes.",
+						"Regularisation phase, step two: update the encoder to fool the discriminator."
+					]
+				},
+				{
+					"type": "p",
+					"text": "After training, the decoder defines the generative model. Sampling from the prior and decoding gives new images."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you implement this, the prior samples and the codes must be fed to the discriminator in equal numbers, or the discriminator learns the class frequencies instead of the shape."
+				}
+			]
+		},
+		{
+			"id": "aae-encoders",
+			"title": "Choices for the encoder",
+			"ref": "2",
+			"depth": 2,
+			"simple": "The paper considers three encoders: deterministic, Gaussian and a universal approximator. It reports that the three give similar test likelihood, so it uses the deterministic one.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Deterministic {{encoder|encoder}}: q(z|x) is a deterministic function of x. The only randomness in the {{aggregated|aggregated posterior}} then comes from the data distribution, which is fixed by the training set. This may give a code distribution that is not very smooth."
+				},
+				{
+					"type": "p",
+					"text": "{{gaussian|Gaussian}} encoder: the encoder outputs a mean and a standard deviation for each dimension, and samples the code from that Gaussian with the {{reparam|reparameterisation trick}}. The randomness then comes from the data and from the Gaussian noise."
+				},
+				{
+					"type": "p",
+					"text": "Universal approximator encoder: the encoder is a function f(x, eta) of the input and a fixed noise eta. Sampling different eta gives different codes for the same input, and the posterior is not limited to a Gaussian."
+				},
+				{
+					"type": "eq",
+					"id": "univ"
+				},
+				{
+					"type": "p",
+					"text": "The paper says that with the universal approximator the posterior can be any shape, and that the adversarial training can match the aggregated posterior to the {{prior|prior}} by backpropagation through the encoder network."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that the extra noise can smooth the code distribution. Yet after extensive hyperparameter search it found similar test likelihood for all three, so the rest of the paper uses the deterministic encoder only."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Read the paper's claim about the three encoders as a practical finding, not as a theorem. The paper only reports that the test likelihood was similar in its own search."
+				}
+			]
+		},
+		{
+			"id": "aae-vae",
+			"title": "Relationship to variational autoencoders",
+			"ref": "2.1",
+			"depth": 2,
+			"simple": "A VAE imposes the prior with a KL penalty, while the AAE does it with an adversarial game over the whole distribution, so the AAE can match shapes a KL penalty cannot.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says its work is similar in spirit to variational auto{{encoder|encoder}}s. A {{vae|VAE}} uses a {{kl|KL divergence}} penalty to impose a {{prior|prior}} on the code, while an {{aae|AAE}} matches the {{aggregated|aggregated posterior}} to the prior with an adversarial procedure."
+				},
+				{
+					"type": "p",
+					"text": "A VAE minimises an upper bound on the negative log likelihood of x. The bound is written in two forms in the paper."
+				},
+				{
+					"type": "eq",
+					"id": "vae_ub"
+				},
+				{
+					"type": "eq",
+					"id": "vae_dec"
+				},
+				{
+					"type": "p",
+					"text": "The paper reads the bound as a reconstruction term and two regularisation terms. Without the regularisers the model is a standard autoencoder. The {{entropy|entropy}} term encourages wide posteriors, and the {{crossent|cross-entropy}} term reduces the gap between the aggregated posterior and the prior."
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that the KL-based term encourages the aggregated posterior to pick the modes of the prior. In an AAE the two regularisation terms are replaced by the adversarial procedure, which is meant to match the whole {{prior|prior distribution}}."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3 (caption paraphrased): AAE and VAE codes on MNIST",
+					"text": "Panels a and b show hold-out codes from an AAE fitted to a 2-D Gaussian and to a mixture of ten 2-D Gaussians. Panels c and d show the same for a VAE. Panel e shows images from uniformly sampled Gaussian percentiles. Each colour is a label."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the AAE fills the 2-D {{gaussian|Gaussian}} with no holes, and that the VAE roughly matches the shape of a Gaussian but leaves some regions without data. For the ten-component mixture the paper says the AAE matches the prior and the VAE shows systematic differences, which it attributes to matching the modes."
+				},
+				{
+					"type": "p",
+					"text": "A practical difference is that a VAE needs the exact functional form of the prior to back-propagate through its KL term. An AAE only needs to sample from the prior, which lets it impose complicated shapes such as the {{swiss|swiss roll}}."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "This is why AAEs are easier to use with unusual priors. You only need a way to draw samples, not a formula for the density."
+				}
+			]
+		},
+		{
+			"id": "aae-gmmn",
+			"title": "Relationship to GANs and GMMNs",
+			"ref": "2.2",
+			"depth": 2,
+			"simple": "The AAE asks the autoencoder to model the data, while the GAN in the original paper shaped the output pixels, so the adversary works on a simpler, lower-dimensional distribution.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In the original {{gan|GAN}} paper, the adversarial objective shaped the output distribution at the pixel level. In an AAE the auto{{encoder|encoder}} captures the data distribution, and the adversary only shapes a simpler distribution in a much lower-dimensional space. The paper gives the example of a {{gaussian|Gaussian}} in 20 dimensions instead of data in 1000."
+				},
+				{
+					"type": "p",
+					"text": "Generative moment matching networks use an {{mmd|MMD}} objective to shape the output layer. The paper says {{mmd|MMD}} can be read as matching all moments of the two distributions. {{gmmn|GMMN}} plus an autoencoder first trains a {{dropout|dropout}} autoencoder and then fits a distribution in its code space."
+				},
+				{
+					"type": "p",
+					"text": "The paper's main difference from {{gmmn|GMMN}} plus autoencoder is that the adversarial term acts as a regulariser that shapes the code while the autoencoder trains from scratch. The paper says this joint training gives higher test likelihood than GMMN and GMMN plus autoencoder on {{mnist|MNIST}} and {{tfd|TFD}}."
+				}
+			]
+		},
+		{
+			"id": "aae-labels",
+			"title": "Incorporating label information",
+			"ref": "2.3",
+			"depth": 2,
+			"simple": "A one-hot label is given to the discriminator, so that each mixture component of the prior corresponds to one digit class, with an extra class for unlabelled points.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "When data are labelled, the label information can be used in the adversarial stage to shape the code more strongly. The paper's example forces each mode of a ten-component {{gaussian|Gaussian}} mixture to represent one {{mnist|MNIST}} digit."
+				},
+				{
+					"type": "p",
+					"text": "A {{onehot|one-hot}} vector is added to the input of the discriminator, and it selects the matching decision boundary for the mode. The vector has an extra class for unlabelled examples. In the positive phase the discriminator gets the label of the mixture component the sample came from. In the negative phase it gets the label of the training image."
+				},
+				{
+					"type": "example",
+					"title": "The one-hot vector size (ours)",
+					"steps": [
+						"The mixture has 10 components, one per digit.",
+						"The {{onehot|one-hot vector}} therefore has 10 entries for the labelled classes, plus 1 extra entry for unlabelled points.",
+						"So the vector has 11 entries, and an unlabelled point turns on the extra entry to use the decision boundary for the whole mixture."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper trains on 10,000 labelled and 40,000 unlabelled {{mnist|MNIST}} examples and reports that the i-th mixture component ends up assigned to the i-th class. It says the style is consistent within each component, for example upright and tilted writing."
+				},
+				{
+					"type": "p",
+					"text": "The paper extends this to a {{swiss|swiss roll}} {{prior|prior}}, which is a conditional Gaussian whose mean is spread along the roll. Its figure shows the codes and images from walking along the roll's axis."
+				},
+				{
+					"type": "p",
+					"text": "Equations for the two priors used in the semi-supervised model are below. The label code follows a {{categorical|categorical}} prior and the style code a standard normal."
+				},
+				{
+					"type": "eq",
+					"id": "priors"
+				}
+			]
+		},
+		{
+			"id": "likelihood",
+			"title": "Likelihood analysis",
+			"ref": "3",
+			"depth": 1,
+			"simple": "The paper estimates a lower bound on the test likelihood with Parzen windows, and reports that its AAE beats GANs, GMMNs and other baselines on MNIST and TFD.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The qualitative results so far are followed by a quantitative test. The paper evaluates the likelihood of hold-out images on {{mnist|MNIST}} and TFD, using the procedure of the {{gan|GAN}} paper. It imposes a high-dimensional {{gaussian|Gaussian}} on the hidden code."
+				},
+				{
+					"type": "p",
+					"text": "Because the likelihood of an image cannot be computed directly, the paper uses a lower bound. It fits a Gaussian {{parzen|Parzen window}} to 10,000 samples from the model and computes the likelihood of the test data under that window. The window width is chosen by cross-validation."
+				},
+				{
+					"type": "table",
+					"caption": "Log-likelihood of test data on MNIST and Toronto Face (higher is better)",
+					"head": ["Model", "MNIST (10K)", "MNIST (10M)", "TFD (10K)", "TFD (10M)"],
+					"rows": [
+						["DBN", "138 ± 2", "–", "1909 ± 66", "–"],
+						["Stacked CAE", "121 ± 1.6", "–", "2110 ± 50", "–"],
+						["Deep GSN", "214 ± 1.1", "–", "1890 ± 29", "–"],
+						["GAN", "225 ± 2", "386", "2057 ± 26", "–"],
+						["GMMN plus AE", "282 ± 2", "–", "2204 ± 20", "–"],
+						["Adversarial autoencoder", "340 ± 2", "427", "2252 ± 16", "2522"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says that in every comparison the AAE achieves superior log likelihood, and that the 10 million sample estimates give a tighter lower bound than the 10,000 sample ones."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper itself warns that metrics for likelihood of {{gan|GAN}}-like models are deeply flawed, and cites work on the problems with Parzen estimates. Use this table as evidence of relative sample quality, not as a true likelihood."
+				}
+			]
+		},
+		{
+			"id": "likelihood-samples",
+			"title": "Samples and nearest training images",
+			"ref": "3",
+			"depth": 2,
+			"simple": "The paper shows samples from MNIST and TFD models and the nearest training images, to check that the model has not copied the data.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper shows samples from an AAE on {{mnist|MNIST}} with an 8-dimensional {{gaussian|Gaussian}} code, and on TFD with a 15-dimensional Gaussian code. The last column shows the closest training image in pixel-wise Euclidean distance to each sample, to check for copying."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 4 (caption paraphrased): samples from MNIST and TFD AAEs",
+					"text": "Panel a is MNIST with an 8-dimensional Gaussian code, and panel b is TFD with a 15-dimensional code. The last column of each shows the closest training image to the sample in the second-to-last column."
+				},
+				{
+					"type": "p",
+					"text": "The paper also links a video of the learnt TFD manifold. That video is not part of the source text and is not checked here."
+				}
+			]
+		},
+		{
+			"id": "supervised",
+			"title": "Supervised adversarial autoencoders",
+			"ref": "4",
+			"depth": 1,
+			"simple": "A one-hot label is fed to the decoder, so the hidden code is forced to carry only the style of the image, and the label is kept separate.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The supervised version alters the architecture so that a {{onehot|one-hot}} encoding of the label is given to the {{decoder|decoder}}. The decoder uses the label and the hidden code to reconstruct the image."
+				},
+				{
+					"type": "p",
+					"text": "This forces the network to keep all information that is independent of the label in the hidden code. With a 15-dimensional {{gaussian|Gaussian}} code on {{mnist|MNIST}}, each row of the paper's figure fixes a code and varies the label, and the style stays consistent across the row."
+				},
+				{
+					"type": "p",
+					"text": "The paper applies the same idea to {{svhn|Street View House Numbers}}, where the one-hot vector gives the label of the central digit. The style in each row then carries information about the neighbouring digits, which were not given as labels."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 5 (caption paraphrased): disentangling content and style",
+					"text": "Panel a shows MNIST and panel b shows SVHN with a 15-dimensional Gaussian code. Each row holds the code fixed while the label is varied."
+				}
+			]
+		},
+		{
+			"id": "semi",
+			"title": "Semi-supervised adversarial autoencoders",
+			"ref": "5",
+			"depth": 1,
+			"simple": "Two adversarial networks shape a categorical label code and a Gaussian style code, and the AAE reaches error rates close to the best published on MNIST and SVHN.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The semi-supervised model assumes that the data are generated by a latent class variable y from a {{categorical|categorical}} distribution, together with a continuous style variable z from a {{gaussian|Gaussian}}. The {{encoder|encoder}} predicts both the class and the style."
+				},
+				{
+					"type": "p",
+					"text": "Two adversarial networks regularise the hidden representation. One imposes a {{categorical|categorical distribution}} on the label, which keeps style out of the label code. The other imposes a Gaussian on the style."
+				},
+				{
+					"type": "p",
+					"text": "Training runs in three phases on each minibatch: reconstruction on an unlabelled minibatch, regularisation with the two adversaries, and a semi-supervised classification step on a labelled minibatch that minimises cross-{{entropy|entropy}} for q(y|x)."
+				},
+				{
+					"type": "table",
+					"caption": "Semi-supervised classification error rates (percent)",
+					"head": ["Model", "MNIST (100)", "MNIST (1000)", "MNIST (All)", "SVHN (1000)"],
+					"rows": [
+						["NN baseline", "25.80", "8.73", "1.25", "47.50"],
+						["VAE (M1) plus TSVM", "11.82 (±0.25)", "4.24 (±0.07)", "–", "55.33 (±0.11)"],
+						["VAE (M2)", "11.97 (±1.71)", "3.60 (±0.56)", "–", "–"],
+						["VAE (M1 plus M2)", "3.33 (±0.14)", "2.40 (±0.02)", "0.96", "36.02 (±0.10)"],
+						["VAT", "2.33", "1.36", "0.64 (±0.04)", "24.63"],
+						["CatGAN", "1.91 (±0.1)", "1.73 (±0.18)", "0.91", "–"],
+						["Ladder networks", "1.06 (±0.37)", "0.84 (±0.08)", "0.57 (±0.02)", "–"],
+						["ADGM", "0.96 (±0.02)", "–", "–", "16.61 (±0.24)"],
+						[
+							"Adversarial Autoencoders",
+							"1.90 (±0.10)",
+							"1.60 (±0.08)",
+							"0.85 (±0.02)",
+							"17.70 (±0.30)"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says that on {{mnist|MNIST}} with 100 and 1000 labels, the AAE is significantly better than {{vae|VAE}}s, on par with {{vat|VAT}} and Cat{{gan|GAN}}, and outperformed by Ladder networks and {{adgm|ADGM}}. On {{svhn|SVHN}} with 1000 labels it almost matches {{adgm|ADGM}}."
+				},
+				{
+					"type": "p",
+					"text": "A supervised AAE on all MNIST labels reaches 0.85 percent error, while a {{dropout|dropout}} network with the same architecture gets 1.25 percent. The paper takes this as evidence of the regularising effect of adversarial training."
+				},
+				{
+					"type": "example",
+					"title": "Relative error reduction (ours, from the paper's numbers)",
+					"steps": [
+						"With all labels, the AAE error of 0.85 against the 1.25 of the {{dropout|dropout}} network is a drop of 0.40 points.",
+						"0.40 divided by 1.25 is about 0.32, so the AAE makes about 32 percent fewer errors.",
+						"With 100 labels, the AAE error of 1.90 against 3.33 for VAE (M1 plus M2) is about 43 percent fewer errors."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that the AAE models are trained end to end, whereas semi-supervised VAEs were trained one layer at a time."
+				}
+			]
+		},
+		{
+			"id": "cluster",
+			"title": "Unsupervised clustering",
+			"ref": "6",
+			"depth": 1,
+			"simple": "With a categorical code and no labels, the AAE finds digit-like clusters, and the paper's error rates depend on labelled validation examples used to name clusters.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper asks whether an AAE can learn representations from unlabelled data without any supervision. The architecture is the semi-supervised one with the classification step removed, and the label code predicts a {{onehot|one-hot}} vector of the chosen number of clusters."
+				},
+				{
+					"type": "p",
+					"text": "Figure 6 uses 16 clusters on {{mnist|MNIST}}. Each row is one cluster, with its cluster head first. The head is a digit generated by fixing the style to zero and setting the label to one of the 16 one-hot vectors. The paper says the AAE picks up discrete styles as classes, for example tilted and straight ones, and it separates some twos by whether they have a loop."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 6 (caption paraphrased): unsupervised clustering of MNIST",
+					"text": "Sixteen rows, one per cluster. Each row starts with a cluster head image and shows test images assigned to that cluster by the label code."
+				},
+				{
+					"type": "p",
+					"text": "The evaluation protocol matters. After training, for each cluster the paper finds the validation example that maximises q(y_i|x) and gives its label to every point in the cluster. The test error is then computed from those assigned labels."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "This protocol uses labelled validation examples to name the clusters, so the error rates are not strictly unsupervised. The model itself is unsupervised, but the labelling step is not."
+				},
+				{
+					"type": "table",
+					"caption": "Unsupervised clustering error on MNIST (percent)",
+					"head": ["Model", "MNIST (unsupervised)"],
+					"rows": [
+						["CatGAN (20 clusters)", "9.70"],
+						["Adversarial Autoencoder (16 clusters)", "9.55 (±2.05)"],
+						["Adversarial Autoencoder (30 clusters)", "4.10 (±1.13)"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that the error falls as the number of clusters grows, from 9.55 percent with 16 clusters to 4.10 percent with 30."
+				}
+			]
+		},
+		{
+			"id": "dimred",
+			"title": "Dimensionality reduction and visualisation",
+			"ref": "7",
+			"depth": 1,
+			"simple": "The AAE gives a parametric two-dimensional embedding that keeps similar images together, avoiding the fractured manifolds of plain autoencoders.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Visualising high-dimensional data often uses non-parametric methods such as {{tsne|t-SNE}}, which have no {{encoder|encoder}} for new points. Parametric {{tsne|t-SNE}} addresses this. Autoencoders give a non-linear mapping, but unregularised ones {{fracture|fracture}} the manifold into domains with very different codes for similar images."
+				},
+				{
+					"type": "p",
+					"text": "The paper's architecture adds the cluster head of the label to a style code. The label is mapped to an n-dimensional cluster head by a matrix, and an extra cost pushes the cluster heads apart when they are closer than a threshold."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 7 (caption paraphrased): dimensionality reduction with two adversaries",
+					"text": "Two adversarial networks impose a categorical and a Gaussian distribution on the latent representation. The final n-dimensional code is the cluster head plus the style code. The cluster heads are learned with an extra distance penalty."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports two-dimensional embeddings of {{mnist|MNIST}} with semi-supervised and unsupervised training. With 1000 labels the classification error is 4.20 percent, with 100 labels it is 6.08 percent, and the unsupervised embedding with 20 clusters has 13.95 percent error. The 2-D constraint is said to explain why these are worse than the high-dimensional results."
+				},
+				{
+					"type": "p",
+					"text": "With ten dimensions and 100 labels the paper reports 3.90 percent error when the result is projected to 2-D. It fixes the cluster-head matrix to ten times the identity, so the heads sit at the corners of a simplex, and it finds that the style code is {{gaussian|Gaussian}} with standard deviation one. This is worse than 1.90 percent for the concatenated model."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "8",
+			"depth": 1,
+			"simple": "The paper uses a GAN as a variational inference method for discrete and continuous codes, and shows competitive likelihoods and semi-supervised classification.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes the {{aae|adversarial autoencoder}}, which uses the {{gan|GAN}} framework as a variational inference algorithm for both discrete and continuous latent variables. The paper says it gives competitive test likelihoods on real-valued {{mnist|MNIST}} and TFD."
+				},
+				{
+					"type": "p",
+					"text": "It extends the method to semi-supervised classification on MNIST and SVHN, and shows applications to style and content, unsupervised clustering, dimensionality reduction and visualisation."
+				}
+			]
+		},
+		{
+			"id": "app-a",
+			"title": "Appendix A: experiment details",
+			"ref": "Appendix A",
+			"depth": 1,
+			"simple": "The appendix gives the networks, code sizes, priors and learning rates used in each experiment.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix lists the architecture and training settings for the likelihood, semi-supervised and clustering experiments. Most networks have two hidden layers of {{relu|ReLU}} units, the weights are initialised from a {{gaussian|Gaussian}} with standard deviation 0.01, and the minibatch size is 100 for the likelihood experiments."
+				}
+			]
+		},
+		{
+			"id": "app-a1",
+			"title": "Likelihood experiments",
+			"ref": "Appendix A.1",
+			"depth": 2,
+			"simple": "Two hidden layers of 1000 ReLU units, code sizes of 8 and 15, and prior standard deviations of 5 and 10.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{encoder|encoder}}, {{decoder|decoder}} and discriminator each have two layers of 1000 hidden units with {{relu|ReLU}} activation. The last encoder layer is linear. The autoencoder uses a Euclidean reconstruction cost, with a sigmoid output on {{mnist|MNIST}} and a linear output on TFD."
+				},
+				{
+					"type": "p",
+					"text": "The code has 8 dimensions for MNIST and 15 for TFD, and the {{gaussian|Gaussian}} {{prior|prior}} has standard deviation 5 for MNIST and 10 for TFD. For TFD the data are standardised per dimension, and the samples are rescaled back to pixel intensities between 0 and 1 for a fair comparison."
+				},
+				{
+					"type": "example",
+					"title": "How big the prior samples are (ours)",
+					"steps": [
+						"A sample from a d-dimensional Gaussian with standard deviation s has squared length averaging d times s squared.",
+						"For MNIST, d = 8 and s = 5, so the typical length is about sqrt(8) times 5, which is 14.14.",
+						"For TFD, d = 15 and s = 10, so the typical length is about sqrt(15) times 10, which is 38.73."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that in the deterministic encoder case the code dimension should match the data's intrinsic dimension. It suggests 5 to 8 for MNIST, and 10 to 20 for TFD and SVHN."
+				}
+			]
+		},
+		{
+			"id": "app-a2",
+			"title": "Semi-supervised experiments",
+			"ref": "Appendix A.2",
+			"depth": 2,
+			"simple": "The MNIST and SVHN settings use 1000-unit layers, label codes of 10 dimensions, Gaussian styles of 10 or 20 dimensions, and momentum-based learning rate schedules.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For {{mnist|MNIST}} the networks have two layers of 1000 {{relu|ReLU}} units. The style and label codes are both 10-dimensional. The style {{prior|prior}} is a {{gaussian|Gaussian}} with standard deviation 1, and the label prior is {{categorical|categorical}}. Input Gaussian noise with standard deviation 0.3 is added to the input layer during training only, and no {{dropout|dropout}} or weight decay is used elsewhere."
+				},
+				{
+					"type": "p",
+					"text": "For MNIST with 100 labels, the paper reports test error of 16.50 percent after one epoch, 3.40 percent after 50, 2.21 percent after 500 and 1.80 percent after 5000 epochs. {{batchnorm|Batch normalisation}} did not help on MNIST."
+				},
+				{
+					"type": "p",
+					"text": "For SVHN the label code is 10-dimensional and the style code is 20-dimensional. The paper uses dropout of 20 percent at the input layer. It reports that {{batchnorm|batch normalisation}} was crucial in the SVHN auto{{encoder|encoder}} and the adversarial networks, and gives test error of 17.66 percent after 1000 epochs with 1000 labels."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The learning-rate schedules are stated in the appendix as drops after 50, 250 or 1000 epochs. If you reproduce the models, follow the schedule for each cost separately, since the paper uses different rates for the reconstruction and adversarial costs."
+				}
+			]
+		},
+		{
+			"id": "app-a3",
+			"title": "Unsupervised clustering experiments",
+			"ref": "Appendix A.3",
+			"depth": 2,
+			"simple": "Two layers of 3000 ReLU units, a 5-dimensional style code, and a 30-way label code for the largest clustering run.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The clustering experiments use two layers of 3000 hidden units with {{relu|ReLU}}, and a sigmoid output on the auto{{encoder|encoder}}. The style code is 5-dimensional and the label code has one entry per cluster, 30 in the largest run. The style {{prior|prior}} is a {{gaussian|Gaussian}} with standard deviation 1 and the label prior is {{categorical|categorical}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper trains for 1500 epochs with {{dropout|dropout}} of 20 percent at the input, and says batch normalisation was crucial in the encoder layers for clustering."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one AAE training step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One minibatch of the AAE, as the paper describes its two phases, with the sizes used on MNIST.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{mnist|MNIST}} likelihood model uses an 8-dimensional code and a {{gaussian|Gaussian}} {{prior|prior}} with standard deviation 5. The steps below follow the paper's two phases."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Take a minibatch of 100 images and encode them with the deterministic {{encoder|encoder}}, giving 8-dimensional codes.",
+						"Reconstruction phase: decode the codes and reduce the Euclidean reconstruction error with respect to the encoder and {{decoder|decoder}}.",
+						"Regularisation phase, discriminator step: sample 100 codes from the Gaussian prior, and update the discriminator to tell them apart from the encoder's codes.",
+						"Regularisation phase, generator step: update the encoder so that its codes fool the discriminator.",
+						"Repeat. After training, sample from the prior and decode to generate images."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The two phases do different jobs. Reconstruction keeps the code informative, and the adversarial step keeps the code in the shape of the prior. Neither works alone."
+				}
+			]
+		}
+	]
+}

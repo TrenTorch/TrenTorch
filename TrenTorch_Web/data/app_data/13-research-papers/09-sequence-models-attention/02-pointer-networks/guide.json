@@ -1,0 +1,882 @@
+{
+	"readMinutes": 28,
+	"level": "Advanced",
+	"summary": "Pointer Networks use attention to point at positions in the input, so the output vocabulary can change size with every input, and they learn approximate solutions to geometry and routing problems from examples alone.",
+	"problem": "Standard sequence-to-sequence models need a fixed output vocabulary, which fails when the answer is a list of positions whose count depends on the input length.",
+	"idea": "Reuse the attention weights of the decoder as a pointer: the softmax over the input positions is the output distribution, so each output token is an index into the input.",
+	"result": "On planar convex hulls at n = 50, a Ptr-Net trained on 50-point inputs reaches 72.6 percent accuracy (69.6 percent for one model trained on lengths 5 to 50), where the LSTM with attention reaches 38.9 percent.",
+	"prerequisites": [
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Softmax turns a list of scores into positive numbers that add up to one. A larger score gets a larger share.",
+			"context": null,
+			"sectionId": "seq2seq"
+		},
+		{
+			"id": "lstm",
+			"title": "Long short-term memory",
+			"revision": "An LSTM is a recurrent unit with gates that control what it stores and forgets. It is the unit used for every network in the paper.",
+			"context": null,
+			"sectionId": "seq2seq"
+		},
+		{
+			"id": "attention",
+			"title": "Attention",
+			"revision": "Attention scores each input position by relevance and blends the inputs with those scores. The paper turns this blend into a pointer.",
+			"context": null,
+			"sectionId": "attention"
+		},
+		{
+			"id": "np-hard",
+			"title": "NP-hard problems",
+			"revision": "An NP-hard problem has no known method that solves every case quickly. The paper's geometry and routing tasks are of this kind.",
+			"context": null,
+			"sectionId": "datasets"
+		}
+	],
+	"glossary": {
+		"seq2seq": {
+			"term": "Sequence-to-sequence model",
+			"abbr": "seq2seq",
+			"definition": "A model with one recurrent network that reads an input sequence and another that writes an output sequence.",
+			"why": "The baseline the paper starts from."
+		},
+		"rnn": {
+			"term": "Recurrent neural network",
+			"abbr": "RNN",
+			"definition": "A network that reads a sequence one element at a time and keeps a state that carries information forward.",
+			"why": "Both the encoder and the decoder in the paper are RNNs."
+		},
+		"lstm": {
+			"term": "Long short-term memory",
+			"abbr": "LSTM",
+			"definition": "A recurrent unit with gates that help it remember information for many steps.",
+			"why": "The paper uses a single-layer LSTM for every experiment."
+		},
+		"attention": {
+			"term": "Attention",
+			"abbr": null,
+			"definition": "A way for a network to weight each input position by how relevant it is, then use a weighted combination of the inputs.",
+			"why": "The mechanism the paper repurposes to make pointers."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "Turns a list of scores into positive numbers that sum to 1, by exponentiating and dividing by the total.",
+			"why": "Turns the pointer scores into a probability over input positions."
+		},
+		"pointer": {
+			"term": "Pointer",
+			"abbr": null,
+			"definition": "An output that is a position in the input rather than a word from a fixed list.",
+			"why": "The paper's core idea: each output token is a position in the input sequence."
+		},
+		"ptrnet": {
+			"term": "Pointer network",
+			"abbr": "Ptr-Net",
+			"definition": "A sequence model whose output softmax ranges over the input positions, so its size follows the input size.",
+			"why": "Called Ptr-Net in the paper."
+		},
+		"dictionary": {
+			"term": "Output dictionary",
+			"abbr": null,
+			"definition": "The set of symbols a model can output at a step.",
+			"why": "In seq2seq it is fixed; in Ptr-Nets it has one entry per input element."
+		},
+		"combinatorial": {
+			"term": "Combinatorial problem",
+			"abbr": null,
+			"definition": "A problem whose answer is a choice among many discrete arrangements, such as an order or a set of links.",
+			"why": "The paper's three target problems are of this kind."
+		},
+		"convex_hull": {
+			"term": "Convex hull",
+			"abbr": null,
+			"definition": "The smallest convex shape that contains a set of points, like a rubber band stretched around the outside.",
+			"why": "The first and guiding task of the paper."
+		},
+		"delaunay": {
+			"term": "Delaunay triangulation",
+			"abbr": null,
+			"definition": "A way of joining points into triangles so that no point lies inside any triangle's circumcircle.",
+			"why": "The second task. The paper's sentence is a set of triangles."
+		},
+		"tsp": {
+			"term": "Travelling Salesman Problem",
+			"abbr": "TSP",
+			"definition": "Find the shortest route that visits every city once and returns to the start. It is NP-hard, so no fast exact method is known.",
+			"why": "The third task, in the planar symmetric version."
+		},
+		"beam_search": {
+			"term": "Beam search",
+			"abbr": null,
+			"definition": "Keeping a few best partial outputs at each step instead of only the single best one.",
+			"why": "Used at decoding time, and constrained to valid tours for the TSP."
+		},
+		"held_karp": {
+			"term": "Held-Karp",
+			"abbr": null,
+			"definition": "An exact dynamic programming method for the TSP whose cost grows very fast with the number of cities.",
+			"why": "The paper uses it to generate optimal training data up to 20 cities."
+		},
+		"nphard": {
+			"term": "NP-hard",
+			"abbr": null,
+			"definition": "At least as hard as the hardest problems in NP. No known method solves all of them quickly.",
+			"why": "The reason the paper's TSP results are approximate."
+		},
+		"accuracy": {
+			"term": "Accuracy",
+			"abbr": null,
+			"definition": "The share of test inputs for which the output is the same polygon or triangulation as the exact answer.",
+			"why": "Reported next to area coverage in the tables."
+		}
+	},
+	"symbols": {
+		"P": {
+			"name": "P: input sequence",
+			"tex": "\\mathcal{P}",
+			"meaning": "The input: a set of n points, written as a sequence.",
+			"shape": "sequence of n vectors",
+			"analogy": "The list of cities or points you are given."
+		},
+		"Cc": {
+			"name": "C: output sequence",
+			"tex": "\\mathcal{C}^{\\mathcal{P}}",
+			"meaning": "The target output for input P, a sequence of positions and special tokens.",
+			"shape": "sequence of m tokens",
+			"analogy": "The answer you write down, one position at a time."
+		},
+		"ci": {
+			"name": "C_i: output token",
+			"tex": "C_i",
+			"meaning": "The i-th output token, a position between 1 and n, or a start or end token.",
+			"shape": "integer or token",
+			"analogy": "One entry in your answer list."
+		},
+		"mm": {
+			"name": "m(P): output length",
+			"tex": "m(\\mathcal{P})",
+			"meaning": "How many output tokens the answer for P has.",
+			"shape": "scalar",
+			"analogy": "How long your answer list is."
+		},
+		"th": {
+			"name": "theta: parameters",
+			"tex": "\\theta",
+			"meaning": "All learned weights of the model.",
+			"shape": "a set of matrices and vectors",
+			"analogy": "The knobs the training adjusts."
+		},
+		"ee": {
+			"name": "e_j: encoder state",
+			"tex": "e_j",
+			"meaning": "The encoder's hidden state at input position j.",
+			"shape": "vector, n",
+			"analogy": "A note the reader left about the j-th point."
+		},
+		"dd": {
+			"name": "d_i: decoder state",
+			"tex": "d_i",
+			"meaning": "The decoder's hidden state at output step i.",
+			"shape": "vector",
+			"analogy": "The writer's current train of thought."
+		},
+		"uu": {
+			"name": "u: attention score",
+			"tex": "u^i_j",
+			"meaning": "The raw score for input j at output step i.",
+			"shape": "scalar per (i, j)",
+			"analogy": "How much the writer likes the j-th point right now."
+		},
+		"aa": {
+			"name": "a: attention weight",
+			"tex": "a^i_j",
+			"meaning": "Softmax of the scores at step i; the weights sum to 1 over j.",
+			"shape": "scalar per (i, j)",
+			"analogy": "The share of attention given to point j."
+		},
+		"dp": {
+			"name": "d': glimpse vector",
+			"tex": "d'_i",
+			"meaning": "The weighted sum of encoder states at step i.",
+			"shape": "vector",
+			"analogy": "A blended summary of the points you looked at."
+		},
+		"vv": {
+			"name": "v: scoring vector",
+			"tex": "v",
+			"meaning": "A learned vector that turns the tanh hidden layer into one number per position.",
+			"shape": "vector",
+			"analogy": "A judge that scores each candidate."
+		},
+		"Wone": {
+			"name": "W_1: encoder weights",
+			"tex": "W_1",
+			"meaning": "Learned matrix applied to the encoder states.",
+			"shape": "matrix",
+			"analogy": "A lens for the input points."
+		},
+		"Wtwo": {
+			"name": "W_2: decoder weights",
+			"tex": "W_2",
+			"meaning": "Learned matrix applied to the decoder state.",
+			"shape": "matrix",
+			"analogy": "A lens for the current question."
+		},
+		"nn": {
+			"name": "n: input length",
+			"tex": "n",
+			"meaning": "The number of input positions.",
+			"shape": "scalar",
+			"analogy": "How many points you were given."
+		}
+	},
+	"equations": {
+		"chain": {
+			"number": 1,
+			"caption": "Chain rule over the output sequence",
+			"tex": "p(\\htmlClass{s-Cc}{\\mathcal{C}}^{\\htmlClass{s-P}{\\mathcal{P}}} \\mid \\htmlClass{s-P}{\\mathcal{P}};\\htmlClass{s-th}{\\theta}) = \\prod_{i=1}^{\\htmlClass{s-mm}{m(\\mathcal{P})}} p_{\\htmlClass{s-th}{\\theta}}\\big(\\htmlClass{s-ci}{C_i} \\mid C_1,\\dots,C_{i-1},\\htmlClass{s-P}{\\mathcal{P}}\\big)",
+			"plain": "The probability of a whole answer is the product of the probability of each token given the earlier tokens and the input.",
+			"symbols": ["Cc", "P", "mm", "th", "ci"],
+			"inPaper": "Equation 1 of the paper. It states the sequence-to-sequence model that the paper uses as a baseline, and it is the form that the pointer model keeps."
+		},
+		"train": {
+			"number": 2,
+			"caption": "Training objective",
+			"tex": "\\htmlClass{s-th}{\\theta}^{*} = \\arg\\max_{\\htmlClass{s-th}{\\theta}} \\sum_{\\htmlClass{s-P}{\\mathcal{P}},\\,\\htmlClass{s-Cc}{\\mathcal{C}}^{\\htmlClass{s-P}{\\mathcal{P}}}} \\log p\\big(\\htmlClass{s-Cc}{\\mathcal{C}}^{\\htmlClass{s-P}{\\mathcal{P}}} \\mid \\htmlClass{s-P}{\\mathcal{P}};\\htmlClass{s-th}{\\theta}\\big)",
+			"plain": "Training picks the weights that make the correct answers as likely as possible, summed over the training pairs.",
+			"symbols": ["th", "P", "Cc"],
+			"inPaper": "This is maximum likelihood on example pairs. The paper learns only from inputs and desired outputs, with no hand-written rules for the geometry."
+		},
+		"infer": {
+			"number": 3,
+			"caption": "Inference: the most probable output",
+			"tex": "\\htmlClass{s-Cc}{\\hat{\\mathcal{C}}}^{\\htmlClass{s-P}{\\mathcal{P}}} = \\arg\\max_{\\htmlClass{s-Cc}{\\mathcal{C}}^{\\htmlClass{s-P}{\\mathcal{P}}}} p\\big(\\htmlClass{s-Cc}{\\mathcal{C}}^{\\htmlClass{s-P}{\\mathcal{P}}} \\mid \\htmlClass{s-P}{\\mathcal{P}};\\htmlClass{s-th}{\\theta}^{*}\\big)",
+			"plain": "At test time the model returns the output sequence that it rates as most probable.",
+			"symbols": ["Cc", "P", "th"],
+			"inPaper": "The paper says the exact argmax is impractical because there are too many candidate sequences. It uses beam search, with a fixed beam size, as an approximation."
+		},
+		"attn": {
+			"number": 4,
+			"caption": "Content-based attention over encoder states",
+			"tex": "\\begin{aligned} \\htmlClass{s-uu}{u}^{i}_{j} &= \\htmlClass{s-vv}{v}^{\\top}\\tanh\\big(\\htmlClass{s-Wone}{W_1}\\htmlClass{s-ee}{e_j} + \\htmlClass{s-Wtwo}{W_2}\\htmlClass{s-dd}{d_i}\\big) \\\\ \\htmlClass{s-aa}{a}^{i}_{j} &= \\mathrm{softmax}(\\htmlClass{s-uu}{u}^{i})_j \\\\ \\htmlClass{s-dp}{d'_i} &= \\sum_{j=1}^{\\htmlClass{s-nn}{n}} \\htmlClass{s-aa}{a}^{i}_{j}\\,\\htmlClass{s-ee}{e_j} \\end{aligned}",
+			"plain": "Each input position gets a score, the scores become weights, and the weights blend the encoder states into one vector.",
+			"symbols": ["uu", "vv", "Wone", "ee", "Wtwo", "dd", "aa", "dp", "nn"],
+			"inPaper": "This is the attention model of the paper's baseline, which blends the inputs into a context vector. The paper keeps it as a starting point and then changes what the output is."
+		},
+		"ptr": {
+			"number": 5,
+			"caption": "Pointer network output distribution",
+			"tex": "p\\big(\\htmlClass{s-ci}{C_i} \\mid C_1,\\dots,C_{i-1},\\htmlClass{s-P}{\\mathcal{P}}\\big) = \\mathrm{softmax}\\big(\\htmlClass{s-uu}{u}^{i}\\big), \\qquad \\htmlClass{s-uu}{u}^{i}_{j} = \\htmlClass{s-vv}{v}^{\\top}\\tanh\\big(\\htmlClass{s-Wone}{W_1}\\htmlClass{s-ee}{e_j} + \\htmlClass{s-Wtwo}{W_2}\\htmlClass{s-dd}{d_i}\\big)",
+			"plain": "The next output token is chosen from the input positions, using the attention scores directly as the distribution.",
+			"symbols": ["ci", "P", "uu", "vv", "Wone", "ee", "Wtwo", "dd"],
+			"inPaper": "The key change of the paper. The weighted blend d' is dropped, and the softmax over the scores is the output distribution. Its size is the input length n, so the output dictionary changes size with each input."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "A new network points at input items instead of choosing from a fixed list, which lets it output answers whose length and symbols depend on the input.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper introduces a neural architecture for learning the conditional probability of an output sequence. Each output element is a discrete token that corresponds to a position in the input."
+				},
+				{
+					"type": "p",
+					"text": "Standard sequence-to-sequence models and Neural Turing Machines cannot handle this, because the number of possible output classes changes with the input length. Sorting variable-length sequences and many combinatorial optimisation problems belong to this class."
+				},
+				{
+					"type": "p",
+					"text": "The model uses {{attention|attention}} in a new way. Instead of blending encoder states into a context vector, it uses the attention distribution as a {{pointer|pointer}} that selects one member of the input as the output. The authors call this a Pointer Net, or {{ptrnet|Ptr-Net}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper makes three claims:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Ptr-Nets learn approximate solutions to three geometric problems (planar convex hulls, Delaunay triangulations and the planar {{tsp|Travelling Salesman Problem}}) from training examples alone.",
+						"Ptr-Nets improve over sequence-to-sequence models with input attention, and they can handle output dictionaries whose size changes with the input.",
+						"The learned models generalise beyond the input lengths they were trained on."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our one-line version: a Ptr-Net does not write a new label for each answer. It points at one of the things it was given."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: fixed dictionaries and combinatorial problems",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Sequence models had been used for decades, but they assumed a fixed set of output symbols. Combinatorial problems break that assumption.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Recurrent networks have learned functions over sequences for more than thirty years. Their early form needed inputs and outputs at a fixed frame rate. The sequence-to-sequence idea removed this limit by using one {{rnn|RNN}} to map the input to an embedding and another RNN to map the embedding to an output sequence."
+				},
+				{
+					"type": "p",
+					"text": "Attention extended the decoder by giving it access to context from the input through a content-based mechanism. These developments produced good results in translation, parsing, captioning and even learning to execute small programs."
+				},
+				{
+					"type": "p",
+					"text": "Still, all these methods need the size of the {{dictionary|output dictionary}} to be fixed in advance. A {{combinatorial|combinatorial problem}} can have an output whose size depends on the length of the input, so such methods cannot be applied directly."
+				},
+				{
+					"type": "p",
+					"text": "The paper's answer is to repurpose the attention mechanism to create pointers to input elements. The resulting Pointer Networks are trained to output approximate solutions to three problems: planar convex hulls, Delaunay triangulations and the symmetric planar Travelling Salesman Problem. They work in a purely data-driven way: the training data are only input and desired output pairs."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (paper): sequence-to-sequence against Ptr-Net",
+					"text": "The caption describes two diagrams. Panel (a) is a sequence-to-sequence model whose output size is fixed by the problem. Panel (b) is a Ptr-Net, where an encoding RNN makes a code, and at each step the decoder's vector modulates a content-based attention over the inputs. The attention output is a softmax with one entry per input."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's introduction states that the attention output in its figure has a dictionary size equal to the length of the input. This is the paper's own claim about its figure, and it matches the formulas in section 2."
+				},
+				{
+					"type": "p",
+					"text": "The paper lists three main contributions. The first is the architecture itself, which uses a {{softmax|softmax}} as a pointer to deal with variable-length dictionaries. The second is applying it to three geometry problems and showing that a model trained on small inputs generalises to larger ones. The third is a competitive small-scale TSP solver for up to 50 cities."
+				}
+			]
+		},
+		{
+			"id": "models",
+			"title": "Models: the baselines and the pointer",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The section explains the two baselines, sequence-to-sequence and input attention, and then the one change that gives Ptr-Net its name.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reviews the {{seq2seq|sequence-to-sequence model}} and the input attention model. Both are the baselines. Then it describes the Ptr-Net, which is a small change to the attention model."
+				},
+				{
+					"type": "p",
+					"text": "The notation is simple. The input is a set of n vectors P, and the target output is a sequence C of m(P) indices, each between 1 and n, plus the start and end tokens."
+				}
+			]
+		},
+		{
+			"id": "seq2seq",
+			"title": "Sequence-to-sequence model",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "An encoder reads the input, and a decoder writes the output one token at a time, using a probability chain rule over the tokens.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The sequence-to-sequence model computes the conditional probability of an output given an input. It uses a parametric model, an RNN with parameters theta, to estimate each term of the probability chain rule."
+				},
+				{
+					"type": "eq",
+					"id": "chain"
+				},
+				{
+					"type": "p",
+					"text": "The parameters are learned by maximising the conditional probabilities of the training set. Equation 2 is this objective, summed over the training examples."
+				},
+				{
+					"type": "eq",
+					"id": "train"
+				},
+				{
+					"type": "p",
+					"text": "The paper uses an {{lstm|LSTM}}. The RNN reads one input vector at each time step until the input ends, then the start-of-output symbol is fed in and the model switches to generation mode. Generation stops when the end-of-output symbol appears. The paper states that the model makes no statistical independence assumptions among the output tokens."
+				},
+				{
+					"type": "p",
+					"text": "Two RNNs are used, one to encode the input and one to decode the output. The first is called the encoder and the second the decoder, or generative RNN."
+				},
+				{
+					"type": "p",
+					"text": "At test time the paper wants the sequence with the highest probability. Equation 3 writes this, and the authors say it is impractical because the number of output sequences is combinatorial. They use a {{beam_search|beam search}} with a fixed beam size instead."
+				},
+				{
+					"type": "eq",
+					"id": "infer"
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Beam search only approximates Equation 3. A larger beam gets closer to the true maximum but costs more time. This is an important caveat when reading the TSP results."
+				},
+				{
+					"type": "p",
+					"text": "The key limit of this model is the output dictionary. For each output symbol the size of the dictionary is fixed and equal to n, the number of inputs in the training problem. A separate model is needed for each n, and that prevents the model from learning problems whose dictionary size depends on the input."
+				},
+				{
+					"type": "example",
+					"title": "Why one model per n?",
+					"steps": [
+						"Suppose the sequence-to-sequence decoder was trained with n = 10. Its softmax has 10 + 2 entries, one for each input position and the two special tokens.",
+						"Give it an input of length 20 and the softmax still has the same 10 + 2 entries, so it cannot point at positions 11 to 20. The model would need a new output layer for each n."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes the computational cost. Under the assumption that the output length is order n, the model costs order n. The exact {{convex_hull|convex hull}} algorithm costs order n log n, which is more than this, so the comparison is not simple."
+				}
+			]
+		},
+		{
+			"id": "attention",
+			"title": "Content-based input attention",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Attention lets the decoder look at all encoder states at each step, and it greatly improves on the plain sequence-to-sequence model on convex hulls.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The plain sequence-to-sequence model produces the whole output from the fixed state of the encoder at the end of the input. This limits the information and computation that flow to the generator. The attention model of the baseline fixes this by letting the decoder look at the whole sequence of encoder states."
+				},
+				{
+					"type": "p",
+					"text": "Let the encoder states be e_1 to e_n and the decoder states be d_1 to d_m. The paper uses the state after the output gate has been multiplied by the cell activations. At each output step i the attention computes a score for every input position, then a softmax over those scores, then a weighted sum of the encoder states."
+				},
+				{
+					"type": "eq",
+					"id": "attn"
+				},
+				{
+					"type": "p",
+					"text": "The vector v and the matrices W_1 and W_2 are learned. The paper uses the same hidden size for encoder and decoder, typically 512, so v is a vector and W_1 and W_2 are square matrices. The glimpse d' is joined to d_i and used for predictions and for the next step."
+				},
+				{
+					"type": "example",
+					"title": "A three-position attention step by hand",
+					"steps": [
+						"Suppose the scores over three input positions are u = [0.2, 1.0, -0.5] (ours, for illustration; the paper's scores come from the formula above).",
+						"Softmax gives the weights a = [0.2687, 0.5979, 0.1334]. They sum to 1.",
+						"With encoder states [1.0, 2.0, 4.0], the glimpse is the weighted sum 1.9982.",
+						"The position with the largest score gets the largest share, but the glimpse still mixes all three. This blending is what Ptr-Net will later remove."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that this model performs significantly better than the sequence-to-sequence model on convex hulls. It also notes that the model is not applicable when the output dictionary depends on the input, because the output still picks from a fixed set of outputs."
+				},
+				{
+					"type": "p",
+					"text": "The cost at inference grows quickly. For each output the model does n operations, so the total inference cost is order n squared. For n = 50 that is 50 times 50 = 2500 score evaluations (ours, following the paper's statement)."
+				}
+			]
+		},
+		{
+			"id": "ptrnet",
+			"title": "Pointer networks (Ptr-Net)",
+			"ref": "§2.3",
+			"depth": 2,
+			"simple": "Ptr-Net keeps the attention scores and throws away the blend: the softmax over the scores is the output, and each output is a pointer to an input position.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper makes a very simple modification of attention so that it works when the output dictionary size depends on the input. The sequence-to-sequence model uses a softmax over a fixed dictionary. Ptr-Net replaces that softmax with one over the input positions."
+				},
+				{
+					"type": "eq",
+					"id": "ptr"
+				},
+				{
+					"type": "p",
+					"text": "Here the softmax normalises the scores of length n into an output distribution over the inputs. The encoder state e_j is not blended into a context vector for the decoder. Instead, the score u^i_j is used as a pointer to input element j."
+				},
+				{
+					"type": "p",
+					"text": "To condition on the previous output C_(i-1), the model copies the input point that the previous pointer selected. This keeps the decoder's inputs in the space of the problem."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares its approach with related content-based attention work, which uses attention in similar ways. It also argues that the approach suits outputs that are discrete and correspond to positions in the input."
+				},
+				{
+					"type": "p",
+					"text": "The authors contrast Ptr-Net with an alternative in which an RNN directly outputs the coordinates of the target point. That alternative, they argue, does not respect the constraint that outputs map exactly back to inputs. Without the constraint the predictions can become blurry over longer sequences. The paper cites earlier video work for this blurring."
+				},
+				{
+					"type": "example",
+					"title": "Pointer distribution by hand",
+					"steps": [
+						"Take three input scores [2.0, 0.5, 1.0] (ours, for illustration).",
+						"The exponentials are [7.3891, 1.6487, 2.7183], their sum is 11.7561, and the softmax gives probabilities [0.6285, 0.1402, 0.2312]. They sum to 1.",
+						"The most probable pointer is position 1, which is 1-based as in the paper's notation. Exercise 2 (select-input) takes exactly this argmax and looks up the input at that position."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Exercise 1 (pointer-distribution) implements a numerically stable softmax over input positions, and Exercise 3 (pointer-sequence) takes the greedy argmax at each step. Read these after the worked example above."
+				}
+			]
+		},
+		{
+			"id": "datasets",
+			"title": "Motivation and datasets: the three problems",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Each problem is turned into input point sets and output sequences, and each output encoding has its own conventions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reviews the three problems and its data generation protocol. In the training data the inputs are planar point sets P, with n points each. Each point has Cartesian coordinates, and the points are sampled uniformly in the unit square."
+				},
+				{
+					"type": "p",
+					"text": "The outputs are sequences that represent the solution for each point set. Figure 2 in the paper illustrates an input and output pair for the convex hull and for the {{delaunay|Delaunay triangulation}}. The tokens for beginning and end of sequence mark the sequence boundaries."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2 (paper): input and output representation for convex hull and Delaunay triangulation",
+					"text": "The caption says panel (a) shows an input of 10 points and an output sequence for its convex hull, and panel (b) shows an input of 5 points and the sequence of triangles for its Delaunay triangulation. The two special tokens mark the beginning and end of the sequence."
+				},
+				{
+					"type": "p",
+					"text": "The convex hull and triangulation examples are the most important for reading the results, so each is covered in its own subsection."
+				}
+			]
+		},
+		{
+			"id": "convex-hull-data",
+			"title": "Convex hull",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The convex hull is the guiding task. Its output is a list of point indices around the outside, and the list order is fixed by a convention.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Finding the convex hull of a finite set of points is well understood, and several exact algorithms exist. In general the solution has complexity order n log n, where n is the number of points. The paper uses it as a baseline to develop models and to understand how hard combinatorial problems are for data-driven approaches."
+				},
+				{
+					"type": "p",
+					"text": "The output elements C_i are indices between 1 and n, or special tokens for the beginning and end of the sequence. To make the output a sequence, the paper starts from the point with the lowest index and goes counter-clockwise. The authors say this choice is arbitrary but helps reduce ambiguity during training."
+				},
+				{
+					"type": "example",
+					"title": "Reading an output sequence",
+					"steps": [
+						"The paper's example output for an input of 10 points is the sequence: start, 2, 4, 3, 5, 6, 7, 2, end.",
+						"Read the indices as positions in the input list. The hull walks through points 2, 4, 3, 5, 6, 7 and back to 2, which closes the polygon.",
+						"Two different sequences can describe the same polygon, so the paper counts {{accuracy|accuracy}} by polygon equality, not by exact sequence match."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Accuracy and area coverage are the two metrics for the convex hull. Accuracy is counted when the output represents the same polygon as the exact answer. Area coverage is measured for test examples whose output is a simple polygon, without self-intersections."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's example of the ordering uses 2 as a repeated index, which is how the closed polygon returns to its start. Students sometimes read this as an error; it is not one."
+				}
+			]
+		},
+		{
+			"id": "delaunay-data",
+			"title": "Delaunay triangulation",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "The Delaunay triangulation is a set of triangles. Its output is a set, so the order of the triangles and of their corners must be fixed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A Delaunay triangulation of a point set is a triangulation in which the circumcircle of every triangle is empty: no point of the set lies inside it. Exact solutions with order n log n cost exist. The output here is a sequence of triangles, where each triangle is a triple of integers."
+				},
+				{
+					"type": "p",
+					"text": "Any permutation of the triangles represents the same triangulation, and each triangle's three corners can also be permuted. The paper orders the triangles by their incentre coordinates in lexicographic order, and picks the increasing corner representation, such as (1, 2, 4) instead of (2, 4, 1)."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that without this ordering the learned models were not as good. Finding a better ordering that the Ptr-Net could exploit is left as future work."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A useful analogy (ours): choosing an order for the triangles is like sorting a list of names before comparing two address books. The content is the same, but without a fixed order the model has to learn many equivalent answers."
+				}
+			]
+		},
+		{
+			"id": "tsp-data",
+			"title": "Travelling Salesman Problem",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "The TSP asks for the shortest closed tour of the cities. Exact answers exist only for small inputs, so the paper also uses three approximate solvers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In the planar symmetric TSP, given a set of cities, the goal is the shortest route that visits each city once and returns to the start. The distance between two cities is the same in both directions. The problem is {{nphard|NP-hard}}, which makes it a good test of what the model can learn."
+				},
+				{
+					"type": "p",
+					"text": "The paper implements the {{held_karp|Held-Karp}} exact algorithm for training data, up to n = 20. Its cost is order 2 to the n times n squared, so larger inputs are impractical. For larger n the paper uses two order n squared heuristics, called A1 and A2, and an order n cubed Christofides algorithm, called A3."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that Christofides is guaranteed to find a tour within a factor of 1.5 of the optimal length. The authors report how each of the three performed on their test sets in Table 2."
+				},
+				{
+					"type": "example",
+					"title": "Held-Karp cost, counted by hand",
+					"steps": [
+						"For n = 20 the exact cost is about 2^20 × 20 × 20 = 419,430,400 basic steps (ours, from the paper's stated order).",
+						"Doubling n from 20 to 40 multiplies the 2^n part by 2^20, about a million times. This is why the paper stops the exact data at 20 cities."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper states that the TSP's output is a permutation of the integers from 1 to n. The training data use optimal tours for n up to 20 and heuristic tours beyond that, so the 'optimal' column in its table is only an exact reference for small n."
+				}
+			]
+		},
+		{
+			"id": "results",
+			"title": "Empirical results",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "One architecture and one set of hyperparameters are used for every problem, and the results are reported as accuracy, coverage and tour length.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports results on all three problems with virtually the same architecture and hyperparameters. The authors chose this on purpose, so that the main message is about the architecture and not about tuning."
+				}
+			]
+		},
+		{
+			"id": "hyperparameters",
+			"title": "Architecture and hyperparameters",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "A single-layer LSTM with 256 or 512 units, trained with plain stochastic gradient descent on one million generated pairs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "No extensive architecture or hyperparameter search was done. All models use a single-layer LSTM with either 256 or 512 hidden units. The optimiser is stochastic gradient descent with a learning rate of 1.0 and batches of 128. Weights are initialised uniformly between minus 0.08 and 0.08, and the gradient is clipped in L2 norm at 2.0."
+				},
+				{
+					"type": "p",
+					"text": "The authors generated 1 million training example pairs. They observed overfitting in some cases where the task was simpler, such as small n."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The paper's choice to avoid tuning is a stronger claim than it looks. It means the good numbers come from the architecture, not from a search that was tuned on the test sets."
+				}
+			]
+		},
+		{
+			"id": "convex-hull-results",
+			"title": "Convex hull results",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Ptr-Net keeps high accuracy and near-full area coverage up to n = 50, and it still gives useful answers at n = 500.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The convex hull is the guiding task. The paper states that the Ptr-Net's area coverage is close to 100 percent. The errors it makes mostly come from points that are aligned, which is a common error source for convex hull algorithms."
+				},
+				{
+					"type": "p",
+					"text": "The paper found that the order in which inputs are presented affects the answer. When points on the true hull arrive late in the input, accuracy is lower. The authors suspect the network does not have enough steps to update its hull estimate before the latest points arrive. Attention helps because the decoder can look at the whole input at any time."
+				},
+				{
+					"type": "table",
+					"caption": "Table 1 (paper): comparison of LSTM, LSTM with attention and Ptr-Net on convex hulls",
+					"head": ["Method", "Trained n", "Test n", "Accuracy", "Area"],
+					"rows": [
+						["LSTM", "50", "50", "1.9%", "FAIL"],
+						["LSTM with attention", "50", "50", "38.9%", "99.7%"],
+						["Ptr-Net", "50", "50", "72.6%", "99.9%"],
+						["LSTM", "5", "5", "87.7%", "99.6%"],
+						["Ptr-Net", "5-50", "5", "92.0%", "99.6%"],
+						["LSTM", "10", "10", "29.9%", "FAIL"],
+						["Ptr-Net", "5-50", "10", "87.0%", "99.8%"],
+						["Ptr-Net", "5-50", "50", "69.6%", "99.9%"],
+						["Ptr-Net", "5-50", "100", "50.3%", "99.9%"],
+						["Ptr-Net", "5-50", "200", "22.1%", "99.9%"],
+						["Ptr-Net", "5-50", "500", "1.3%", "99.2%"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The top block is a fair comparison at n = 50, where the Ptr-Net trained only on 50-point inputs reaches 72.6 percent. The baselines must be trained on the same n as they are tested on. The second block shows the generalisation: a single Ptr-Net trained on lengths 5 to 50 does well on each of those lengths."
+				},
+				{
+					"type": "p",
+					"text": "The paper also says the Ptr-Net extrapolates to lengths it never saw. At n = 500 the accuracy falls to 1.3 percent, but the area coverage is still 99.2 percent. The authors call this satisfactory and read it as evidence that the model learned more than a lookup."
+				},
+				{
+					"type": "example",
+					"title": "Accuracy and area, read side by side",
+					"steps": [
+						"At n = 50, the Ptr-Net scores 72.6 percent accuracy against 38.9 percent for the LSTM with attention. The gap is 33.7 points (ours).",
+						"At n = 500, accuracy is only 1.3 percent, but the area is 99.2 percent. A near-correct polygon can still cover almost the whole hull, even when the exact sequence is wrong. This is why the paper reports both metrics."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper reports 'FAIL' for the LSTM's area at n = 50 and at n = 10, meaning the output was not a simple polygon in more than 1 percent of cases. The table therefore cannot show an area number for those rows."
+				}
+			]
+		},
+		{
+			"id": "delaunay-results",
+			"title": "Delaunay triangulation results",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "On Delaunay triangulations, the Ptr-Net is accurate for 5 points, partly right for 10 points and only covers half the triangles at 50 points.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The Delaunay case is connected to convex hulls, since a Delaunay triangulation triangulates the convex hull of the points. The paper reports two metrics: accuracy, and triangle coverage, which is the share of triangles predicted correctly."
+				},
+				{
+					"type": "p",
+					"text": "For n = 5 the Ptr-Net reaches 80.7 percent accuracy and 93.0 percent triangle coverage. For n = 10 the accuracy falls to 22.6 percent and coverage to 81.3 percent. For n = 50 the model produced no fully correct triangulation, but it reached 52.8 percent coverage."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that for a point set the output is really a set, so any permutation of its elements is the same answer. This is why accuracy is harder to judge here than for the convex hull."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: triangle coverage is a gentler measure than exact accuracy. A model can get most triangles right and still fail the exact match, so the two numbers tell different stories."
+				}
+			]
+		},
+		{
+			"id": "tsp-results",
+			"title": "Travelling Salesman Problem results",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "Ptr-Nets trained on exact tours match the best heuristics for small cities and generalise to about 30 cities, and training on a weaker heuristic can beat that heuristic.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Unlike the convex hull and triangulation cases, the TSP decoder is constrained. The paper's beam search only considers valid tours, because without the constraint the model sometimes repeated a city or skipped one. This mattered for n above 20, where at least 10 percent of instances produced no valid tour."
+				},
+				{
+					"type": "p",
+					"text": "The first group of rows in the paper's TSP table shows Ptr-Nets trained on optimal data, except for n = 50, which was not feasible to solve exactly. The paper trained a separate model for each n. For n = 50 the model trained on A1 data scores 6.42 against 6.46 for the A1 heuristic it imitates, a small win; it is still behind A2 and A3."
+				},
+				{
+					"type": "table",
+					"caption": "Table 2 (paper): tour length on a small-scale TSP problem",
+					"head": ["n", "Optimal", "A1", "A2", "A3", "Ptr-Net"],
+					"rows": [
+						["5", "2.12", "2.18", "2.12", "2.12", "2.12"],
+						["10", "2.87", "3.07", "2.87", "2.87", "2.88"],
+						["50 (A1 trained)", "–", "6.46", "5.84", "5.79", "6.42"],
+						["50 (A3 trained)", "–", "6.46", "5.84", "5.79", "6.09"],
+						["5 (5-20 trained)", "2.12", "2.18", "2.12", "2.12", "2.12"],
+						["10 (5-20 trained)", "2.87", "3.07", "2.87", "2.87", "2.87"],
+						["20 (5-20 trained)", "3.83", "4.24", "3.86", "3.85", "3.88"],
+						["25 (5-20 trained)", "–", "4.71", "4.27", "4.24", "4.30"],
+						["30 (5-20 trained)", "–", "5.11", "4.63", "4.60", "4.72"],
+						["40 (5-20 trained)", "–", "5.82", "5.27", "5.23", "5.91"],
+						["50 (5-20 trained)", "–", "6.46", "5.84", "5.79", "7.66"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The second group shows how a Ptr-Net trained on 5 to 20 cities generalises. The paper says the results are virtually perfect at n = 25 and good at n = 30. It breaks for 40 and beyond, though the results are still far better than chance."
+				},
+				{
+					"type": "example",
+					"title": "How close is the Ptr-Net to the optimum? (ours)",
+					"steps": [
+						"At n = 5 the Ptr-Net tour is 2.12, the same as the optimal 2.12: a gap of 0.0 percent.",
+						"At n = 10 the tour is 2.88 against 2.87, a gap of 0.35 percent.",
+						"At n = 20 the tour is 3.88 against 3.83, a gap of 1.31 percent.",
+						"At n = 25 the Ptr-Net is 4.30 against 4.24 for A3, a gap of 1.42 percent. The paper's words 'virtually perfect' refer to this closeness, and the gap is small but not zero."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper calls the n = 25 result 'virtually perfect'. The table shows a gap of about 1.4 percent against A3, and the n = 25 row has no exact optimum to compare with. Treat 'virtually perfect' as the authors' judgement, not as an exact match."
+				},
+				{
+					"type": "p",
+					"text": "The paper explains why generalisation is weaker here than for convex hulls. The underlying TSP algorithms are much more complex than order n log n, and the authors suggest this may explain the difference."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The beam search constraint is a design choice of the TSP experiment. A reader who wants to compare models should check whether the beam search was constrained, because that changes the result."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Ptr-Net opens up a class of combinatorial problems to neural networks without fixed-size assumptions, and the authors plan sorting and more problems as future work.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper describes Ptr-Net as a way to learn a conditional probability of one sequence given another, where the output tokens are positions in the input. It shows that Ptr-Nets can learn solutions to three combinatorial problems."
+				},
+				{
+					"type": "p",
+					"text": "The authors note that Ptr-Nets work on variable-sized inputs, which the baselines cannot do directly. They also say the Ptr-Nets outperform the baselines on fixed-size problems, where both can be applied."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares its work with RNNSearch, Memory Networks and Neural Turing Machines, which all use attention over inputs. The authors say those methods do not directly address variable output dictionaries, and that attention could be applied to the output in the same way."
+				},
+				{
+					"type": "p",
+					"text": "Future work includes sorting, where outputs are chosen from the inputs, and other combinatorial problems."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one Ptr-Net decoding step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "A Ptr-Net encodes the input once and then, at each output step, points at one input position.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For one input of n points and one output step i:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Encode the input once with an LSTM, giving states e_1 to e_n.",
+						"Run the decoder for step i to get its state d_i. Its input is the input point picked at the previous step, or the start token at step 1.",
+						"For every input position j, compute the score u^i_j = v^T tanh(W_1 e_j + W_2 d_i). This gives n scores.",
+						"Apply a softmax over the n scores. The result is the distribution over input positions that the model samples or maximises.",
+						"Pick the most probable position (or use beam search, constrained for the TSP), output it, and move to step i + 1 until the end token."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "If you can say why step 3 gives n scores and step 4 turns them into a distribution over positions, you have the paper. Exercises 1 to 3 implement steps 3, 4 and 5 in code."
+				}
+			]
+		}
+	]
+}

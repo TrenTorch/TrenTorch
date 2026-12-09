@@ -1,0 +1,1013 @@
+{
+	"readMinutes": 32,
+	"level": "Intermediate",
+	"summary": "An LSTM encoder reads a source sentence into one fixed-size vector and an LSTM decoder writes the translation from it; reversing the source words made training much easier and reached BLEU 34.81 on English-to-French.",
+	"problem": "A neural network needs inputs and outputs of fixed size, but translation maps a sentence of one length to a sentence of another length, with no known alignment between them.",
+	"idea": "Use one LSTM to read the whole input into a vector and a second LSTM, a language model conditioned on that vector, to write the output word by word. Reverse the source words so that early source words sit close to early target words.",
+	"result": "On WMT 2014 English-to-French, an ensemble of five reversed LSTMs with beam size 12 reaches 34.81 BLEU, above the 33.30 of a phrase-based baseline on the same test set.",
+	"prerequisites": [
+		{
+			"id": "rnn",
+			"title": "Recurrent neural networks",
+			"revision": "A recurrent network reads a sequence one element at a time and updates a hidden vector at each step. That hidden vector is the network's memory of what it has read so far.",
+			"context": null,
+			"sectionId": "model-rnn"
+		},
+		{
+			"id": "lm",
+			"title": "Language models and the chain rule",
+			"revision": "A language model gives a probability to a sequence by multiplying the probability of each word given the words before it. This chain rule is what lets a decoder write one word at a time.",
+			"context": null,
+			"sectionId": "model-conditional"
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Softmax turns a list of scores into positive numbers that add up to 1. A larger score gets a larger share of the total.",
+			"context": null,
+			"sectionId": "model-conditional"
+		},
+		{
+			"id": "loglik",
+			"title": "Log-likelihood training",
+			"revision": "Training a probability model means making the probability of the correct answer as large as possible. Taking a logarithm turns the product of many probabilities into a sum that is easier to work with.",
+			"context": null,
+			"sectionId": "decoding"
+		},
+		{
+			"id": "grad",
+			"title": "Exploding and vanishing gradients",
+			"revision": "When a gradient is passed back through many steps it can grow very large or shrink toward zero. Both make training of long sequences hard.",
+			"context": null,
+			"sectionId": "training"
+		}
+	],
+	"glossary": {
+		"nmt": {
+			"term": "Neural machine translation",
+			"abbr": null,
+			"definition": "Translating with one neural network trained as a whole, instead of many separately tuned parts.",
+			"why": "The paper's setting."
+		},
+		"encdec": {
+			"term": "Encoder-decoder",
+			"abbr": null,
+			"definition": "A two-part model. The encoder reads the input and the decoder writes the output from what the encoder produced.",
+			"why": "The shape of the whole model in this paper."
+		},
+		"rnn": {
+			"term": "Recurrent neural network",
+			"abbr": "RNN",
+			"definition": "A network that reads a sequence one step at a time and keeps a hidden vector from step to step.",
+			"why": "The paper starts its model from this idea."
+		},
+		"lstm": {
+			"term": "LSTM",
+			"abbr": "Long Short-Term Memory",
+			"definition": "A recurrent unit with gates and a memory cell that help it keep information over long gaps.",
+			"why": "Every network in the paper is built from LSTM layers."
+		},
+		"hidden_state": {
+			"term": "Hidden state",
+			"abbr": null,
+			"definition": "The vector an RNN keeps between steps, summarising what it has read so far.",
+			"why": "The fixed vector v is the final hidden state of the encoder."
+		},
+		"fixed_vector": {
+			"term": "Fixed-length vector",
+			"abbr": null,
+			"definition": "A vector of the same size no matter how long the sentence is.",
+			"why": "The bottleneck that the paper encodes every sentence into."
+		},
+		"loglik": {
+			"term": "Log-likelihood",
+			"abbr": null,
+			"definition": "The logarithm of the probability a model gives to the correct answer. Training maximises it.",
+			"why": "The paper's training objective is built from it."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "Turns a list of scores into positive numbers that add up to 1, by exponentiating and dividing by the total.",
+			"why": "Used to get a probability over the whole vocabulary."
+		},
+		"vocab": {
+			"term": "Vocabulary",
+			"abbr": null,
+			"definition": "The fixed list of words a model knows. Any other word is replaced by a placeholder.",
+			"why": "80,000 target words and 160,000 source words here."
+		},
+		"embedding": {
+			"term": "Word embedding",
+			"abbr": null,
+			"definition": "A learned vector that stands for one word.",
+			"why": "Each word is looked up in an embedding table with 1000 dimensions."
+		},
+		"bleu": {
+			"term": "BLEU",
+			"abbr": "Bilingual Evaluation Understudy",
+			"definition": "A score that rewards a translation for sharing word sequences with human reference translations. Higher is better.",
+			"why": "The paper's only quality measure."
+		},
+		"beam_search": {
+			"term": "Beam search",
+			"abbr": null,
+			"definition": "Keeping only the few most probable partial outputs at each step, instead of one.",
+			"why": "How the paper turns the model into a translation at test time."
+		},
+		"ensemble": {
+			"term": "Ensemble",
+			"abbr": null,
+			"definition": "Several separately trained models whose predictions are combined.",
+			"why": "The best result uses five LSTMs in an ensemble."
+		},
+		"sgd": {
+			"term": "Stochastic gradient descent",
+			"abbr": "SGD",
+			"definition": "Updating the weights a small step at a time, using the gradient from a small batch of examples.",
+			"why": "The only optimiser the paper uses."
+		},
+		"minibatch": {
+			"term": "Minibatch",
+			"abbr": null,
+			"definition": "A small group of training examples whose gradients are averaged for one update.",
+			"why": "The paper uses batches of 128 sentences."
+		},
+		"exploding": {
+			"term": "Exploding gradient",
+			"abbr": null,
+			"definition": "A gradient that grows very large during training, making updates unstable.",
+			"why": "The problem the paper's clipping rule addresses."
+		},
+		"vanishing": {
+			"term": "Vanishing gradient",
+			"abbr": null,
+			"definition": "A gradient that shrinks toward zero when passed back through many steps, so early steps learn very little.",
+			"why": "Why long sentences are hard for plain RNNs."
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": null,
+			"definition": "The exponential of the average negative log-likelihood per word. Lower is better.",
+			"why": "The paper reports it for the reversed and non-reversed models."
+		},
+		"epoch": {
+			"term": "Epoch",
+			"abbr": null,
+			"definition": "One full pass through the training data.",
+			"why": "The paper trains for 7.5 epochs."
+		},
+		"deep_lstm": {
+			"term": "Deep LSTM",
+			"abbr": null,
+			"definition": "An LSTM with several layers stacked one above the other.",
+			"why": "The paper uses four layers."
+		}
+	},
+	"symbols": {
+		"xs": {
+			"name": "x: source sentence",
+			"tex": "\\mathbf{x}",
+			"meaning": "The input sentence as a sequence of words x_1 to x_T.",
+			"shape": "sequence of T words",
+			"analogy": "The sentence you want translated."
+		},
+		"xt": {
+			"name": "x_t: source word at step t",
+			"tex": "x_t",
+			"meaning": "The t-th input word, given as its embedding.",
+			"shape": "vector, 1000",
+			"analogy": "One word read off the page."
+		},
+		"yy": {
+			"name": "y: output words",
+			"tex": "y",
+			"meaning": "The output words y_1 to y_T', one per step.",
+			"shape": "sequence of T' words",
+			"analogy": "The sentence you are writing."
+		},
+		"tgt": {
+			"name": "T: target sentence",
+			"tex": "T",
+			"meaning": "A candidate translation, read as a whole sentence.",
+			"shape": "sequence of words",
+			"analogy": "One complete candidate translation."
+		},
+		"srcS": {
+			"name": "S: source sentence",
+			"tex": "S",
+			"meaning": "The source sentence, the input to the model.",
+			"shape": "sequence of words",
+			"analogy": "The sentence in the other language."
+		},
+		"trainset": {
+			"name": "S: training set",
+			"tex": "\\mathcal{S}",
+			"meaning": "The set of sentence pairs used for training.",
+			"shape": "set of pairs",
+			"analogy": "The big bilingual pile of examples."
+		},
+		"Tin": {
+			"name": "T: input length",
+			"tex": "T",
+			"meaning": "The number of input words.",
+			"shape": "scalar",
+			"analogy": "How long the source sentence is."
+		},
+		"Tout": {
+			"name": "T': output length",
+			"tex": "T'",
+			"meaning": "The number of output words, which may differ from T.",
+			"shape": "scalar",
+			"analogy": "How long the written translation is."
+		},
+		"vv": {
+			"name": "v: fixed vector",
+			"tex": "v",
+			"meaning": "The fixed-length summary of the input sentence, given by the encoder's last hidden state.",
+			"shape": "vector, 8000 numbers",
+			"analogy": "One summary card for the whole sentence."
+		},
+		"hh": {
+			"name": "h: hidden state",
+			"tex": "h",
+			"meaning": "The hidden state of a recurrent layer at one step.",
+			"shape": "vector, 1000 per layer",
+			"analogy": "The network's notes after one more word."
+		},
+		"Whx": {
+			"name": "W^hx: input weights",
+			"tex": "W^{\\mathrm{hx}}",
+			"meaning": "Weights that map the input word into the hidden state.",
+			"shape": "matrix",
+			"analogy": "A lens that reads the input."
+		},
+		"Whh": {
+			"name": "W^hh: recurrent weights",
+			"tex": "W^{\\mathrm{hh}}",
+			"meaning": "Weights that carry the previous hidden state forward.",
+			"shape": "matrix",
+			"analogy": "A lens that reads the notes so far."
+		},
+		"Wyh": {
+			"name": "W^yh: output weights",
+			"tex": "W^{\\mathrm{yh}}",
+			"meaning": "Weights that map a hidden state to output scores.",
+			"shape": "matrix",
+			"analogy": "A lens that writes the output."
+		},
+		"gg": {
+			"name": "g: gradient",
+			"tex": "g",
+			"meaning": "The gradient of the loss with respect to the parameters.",
+			"shape": "vector, one entry per parameter",
+			"analogy": "The direction to nudge the weights."
+		},
+		"snorm": {
+			"name": "s: gradient norm",
+			"tex": "s",
+			"meaning": "The length of the gradient vector.",
+			"shape": "scalar",
+			"analogy": "How long the arrow is."
+		}
+	},
+	"equations": {
+		"rnn": {
+			"number": 1,
+			"caption": "The recurrent update in the basic RNN",
+			"tex": "\\htmlClass{s-hh}{h_t} = \\mathrm{sigm}\\!\\left(\\htmlClass{s-Whx}{W^{\\mathrm{hx}}}\\,\\htmlClass{s-xt}{x_t} + \\htmlClass{s-Whh}{W^{\\mathrm{hh}}}\\,\\htmlClass{s-hh}{h_{t-1}}\\right), \\qquad \\htmlClass{s-yy}{y_t} = \\htmlClass{s-Wyh}{W^{\\mathrm{yh}}}\\,\\htmlClass{s-hh}{h_t}",
+			"plain": "Each new {{hidden_state|hidden state}} mixes the current input with the previous state, and the output is a linear function of the state.",
+			"symbols": ["hh", "Whx", "xt", "Whh", "yy", "Wyh"],
+			"inPaper": "Introduces the {{rnn|recurrent}} network that the paper starts from. The paper notes that such a network maps sequences to sequences only when the alignment is known in advance."
+		},
+		"keyeq": {
+			"number": 2,
+			"caption": "Conditional probability of the output sequence",
+			"tex": "p\\big(\\htmlClass{s-yy}{y_1,\\ldots,y_{\\htmlClass{s-Tout}{T'}}} \\mid \\htmlClass{s-xs}{x_1,\\ldots,x_{\\htmlClass{s-Tin}{T}}}\\big) = \\prod_{t=1}^{\\htmlClass{s-Tout}{T'}} p\\big(\\htmlClass{s-yy}{y_t} \\mid \\htmlClass{s-vv}{v},\\, \\htmlClass{s-yy}{y_1,\\ldots,y_{t-1}}\\big)",
+			"plain": "The probability of the whole output is the product of the probability of each word given the summary and the earlier words.",
+			"symbols": ["yy", "Tout", "xs", "Tin", "vv"],
+			"inPaper": "The key formula of the paper. The {{encdec|encoder}} supplies v, and the decoder is a language model conditioned on v, so the output length T' is free to differ from T."
+		},
+		"objective": {
+			"number": 3,
+			"caption": "Training objective",
+			"tex": "\\frac{1}{|\\htmlClass{s-trainset}{\\mathcal{S}}|}\\sum_{(\\htmlClass{s-tgt}{T},\\,\\htmlClass{s-srcS}{S})\\in\\htmlClass{s-trainset}{\\mathcal{S}}} \\log p\\big(\\htmlClass{s-tgt}{T} \\mid \\htmlClass{s-srcS}{S}\\big)",
+			"plain": "Average, over all training pairs, the log of the probability the model gives to the correct translation.",
+			"symbols": ["trainset", "tgt", "srcS"],
+			"inPaper": "The paper maximises this quantity. It is written in the experiments section as a sum over pairs divided by the number of pairs."
+		},
+		"decode": {
+			"number": 4,
+			"caption": "Translation as the most probable output",
+			"tex": "\\htmlClass{s-tgt}{\\hat{T}} = \\arg\\max_{\\htmlClass{s-tgt}{T}}\\; p\\big(\\htmlClass{s-tgt}{T} \\mid \\htmlClass{s-srcS}{S}\\big)",
+			"plain": "Pick the candidate translation the model rates as most probable.",
+			"symbols": ["tgt", "srcS"],
+			"inPaper": "The paper states that this is the translation it searches for. Exact search is impossible, so the paper uses {{beam_search|beam search}} instead."
+		},
+		"clip": {
+			"number": 5,
+			"caption": "Gradient norm clipping rule",
+			"tex": "\\htmlClass{s-snorm}{s} = \\left\\|\\htmlClass{s-gg}{g}\\right\\|_2, \\qquad \\text{if } \\htmlClass{s-snorm}{s} > 5 \\text{ then } \\htmlClass{s-gg}{g} \\leftarrow \\frac{5\\,\\htmlClass{s-gg}{g}}{\\htmlClass{s-snorm}{s}}",
+			"plain": "If the gradient is longer than 5, shrink it so that its length is exactly 5.",
+			"symbols": ["snorm", "gg"],
+			"inPaper": "The paper's hard constraint on {{exploding|exploding}} gradients. The gradient used here is already divided by the batch size of 128."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "A {{deep_lstm|deep LSTM}} can map an input sequence to a fixed vector and then to an output sequence, and reversing the input words makes it work well on translation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper starts from the observation that deep neural networks need inputs and outputs of a known, fixed size. Many important tasks, such as translation, do not have that property. The authors propose a general end-to-end method for mapping one sequence to another."
+				},
+				{
+					"type": "p",
+					"text": "The method uses a multilayered {{lstm|LSTM}} to read the input sentence and turn it into a {{fixed_vector|vector of fixed size}}. A second deep {{lstm|LSTM}} then decodes the target sentence from that vector."
+				},
+				{
+					"type": "p",
+					"text": "The abstract makes four claims:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"On the WMT 2014 English-to-French task, the translations reach a {{bleu|BLEU}} score of 34.8 on the whole test set, where the score was penalised for out-of-{{vocab|vocabulary}} words.",
+						"A phrase-based system on the same data reaches 33.3 {{bleu|BLEU}} in the paper's comparison.",
+						"Reranking the 1000 best hypotheses from that phrase-based system with the LSTM raises its score to 36.5.",
+						"The LSTM learns sentence representations that are sensitive to word order and fairly invariant to active and passive voice."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The last claim is the most practical. Reversing the words of every source sentence, but not the target sentences, improved the LSTM markedly. The abstract says this is because it creates many short-term dependencies between source and target, which makes the optimisation problem easier."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A simple way to hold the whole idea (ours, not the paper's wording): one network listens to the whole sentence and writes down one summary card, and a second network reads that card and writes the answer."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: why sequences are hard for deep networks",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Deep networks need fixed-size inputs and outputs, so the paper proposes two LSTMs, one to read and one to write, and reports strong translation results.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Deep neural networks had by then achieved strong results on speech recognition and visual object recognition. The paper notes that they can perform a lot of parallel computation in a modest number of steps, and that large networks trained with backpropagation can find good parameters whenever the labelled training data carries enough information."
+				},
+				{
+					"type": "p",
+					"text": "The limitation is the input and output shape. A network can only be applied when inputs and targets can be encoded as vectors of a fixed size. Speech recognition, {{nmt|machine translation}} and question answering all map sequences whose lengths are not known in advance. The paper argues that a domain-independent method for sequence-to-sequence mapping would therefore be useful."
+				},
+				{
+					"type": "p",
+					"text": "The proposal is a straightforward use of the LSTM. One LSTM reads the input one step at a time and produces a large fixed-dimensional vector. A second LSTM extracts the output sequence from that vector. The paper's Figure 1 shows the pattern: the model reads the input sentence ABC and produces WXYZ, and it stops after the end-of-sentence token."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (the paper's caption, in words)",
+					"text": "The model reads the input sentence ABC and produces the output WXYZ. It stops making predictions after it outputs the end-of-sentence token. The input is read in reverse, which the paper says introduces many short-term dependencies that make the optimisation problem much easier."
+				},
+				{
+					"type": "p",
+					"text": "The second LSTM is essentially a {{rnn|recurrent neural network}} language model, except that it is conditioned on the input. The LSTM is chosen because it handles long-range dependencies, which matter when there is a large time lag between inputs and their outputs."
+				},
+				{
+					"type": "p",
+					"text": "The introduction then lists the three results that the rest of the paper supports:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The main result: a BLEU score of 34.81 on WMT 2014 English-to-French, from an {{ensemble|ensemble}} of five deep LSTMs with a beam-search decoder. The paper says this is the best result of direct translation with large neural networks at that time.",
+						"A rescoring result: the LSTM re-ranks the 1000-best lists of a phrase-based baseline and reaches 36.5 BLEU, against 33.30 for the baseline.",
+						"A long-sentence result: the LSTM did not suffer on very long sentences. The paper says this is because the source words were reversed."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The introduction also states an interpretation that the authors do not fully prove. Because the translation objective encourages paraphrases to be close together, the model's sentence vectors should capture meaning. The qualitative plots in Section 3.8 support this claim."
+				},
+				{
+					"type": "table",
+					"caption": "Results quoted in the introduction",
+					"head": ["Setting", "BLEU", "Comparison"],
+					"rows": [
+						["Ensemble of 5 LSTMs, beam search", "34.81", "Phrase-based baseline 33.30"],
+						[
+							"Baseline 1000-best reranked by the LSTM",
+							"36.5",
+							"Best published result 37.0 in the paper's note"
+						]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper reports BLEU on tokenised text with its own multi-bleu script. Its authors note that re-running the best WMT system with the same script gives 37.0, while the official figure is 35.8. Treat the absolute numbers with care, and compare within this paper."
+				}
+			]
+		},
+		{
+			"id": "model-rnn",
+			"title": "The model: the recurrent network the paper starts from",
+			"ref": "§2",
+			"depth": 2,
+			"simple": "A recurrent network updates a hidden state one word at a time. The paper writes this as one short formula.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The section opens with the recurrent neural network, described as a natural extension of feedforward networks to sequences. Given inputs x_1 to x_T, a standard RNN computes outputs by repeating one update."
+				},
+				{
+					"type": "p",
+					"text": "Each new {{hidden_state|hidden state}} depends on the current input and the previous hidden state. The output is then a linear function of the hidden state. This is equation 1."
+				},
+				{
+					"type": "eq",
+					"id": "rnn"
+				},
+				{
+					"type": "p",
+					"text": "The paper's point is that this model lines inputs up with outputs step by step. That works when the alignment is known ahead of time. It is not clear how to use the same model when the input and output lengths differ and the relationship is complicated and non-monotonic."
+				},
+				{
+					"type": "p",
+					"text": "The paper's answer is to split the job. A first network reads the whole input and produces one fixed-size vector. A second network turns that vector into the output. The paper notes that this idea was also taken by Cho and colleagues, and that it could work in principle, but that training would be hard because of long-term dependencies."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Why do long dependencies hurt plain RNNs? Each step multiplies the learning signal by a factor, so after many steps the signal can shrink toward zero or blow up. The LSTM was designed to keep the signal stable over many steps, which is why the paper picks it."
+				}
+			]
+		},
+		{
+			"id": "model-conditional",
+			"title": "The model: two LSTMs and the conditional probability",
+			"ref": "§2",
+			"depth": 2,
+			"simple": "The model estimates the probability of an output sentence given an input sentence, using a summary vector from one LSTM and a word-by-word language model from the other.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The goal is to estimate $p(y_1,\\ldots,y_{T'} \\mid x_1,\\ldots,x_T)$. The input has T words, and the output has T' words, where T' may differ from T."
+				},
+				{
+					"type": "p",
+					"text": "The model first computes a fixed-dimensional vector $v$ for the input. That vector is the last hidden state of the input LSTM. It then computes the probability of the output with a standard LSTM language model whose starting state is set to $v$."
+				},
+				{
+					"type": "eq",
+					"id": "keyeq"
+				},
+				{
+					"type": "p",
+					"text": "Each factor in the product is a {{softmax|softmax}} over all the words in the {{vocab|vocabulary}}. The end-of-sentence symbol matters here: because every sentence ends with EOS, the model defines a distribution over sentences of every possible length."
+				},
+				{
+					"type": "p",
+					"text": "The paper says its real models differ from this description in three ways. The first is that it uses two different LSTMs, one for the input and one for the output. This adds parameters at little computational cost and makes it natural to train on several language pairs. The second is that it uses four layers, because deep LSTMs did much better than shallow ones. The third is the reversal of the input words, described below."
+				},
+				{
+					"type": "example",
+					"title": "A toy chain-rule calculation (ours, using the paper's formula)",
+					"steps": [
+						"Suppose a three-word translation has per-step probabilities 0.5, 0.25 and 0.8.",
+						"The probability of the whole output is the product: 0.5 times 0.25 times 0.8 equals 0.10.",
+						"The negative {{loglik|log-likelihood}} is the sum of the negative logs: 2.303, which equals the natural log of 10.",
+						"The average per word is 0.768, and its exponential, the {{perplexity|perplexity}} of this toy output, is 2.154."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you implement this, remember that the probability of the whole output is a product of many small numbers. Work with the sum of negative logs instead, or the product underflows to zero for long sentences."
+				}
+			]
+		},
+		{
+			"id": "model-reversal",
+			"title": "The model: reversing the source sentence",
+			"ref": "§2",
+			"depth": 2,
+			"simple": "The input words are fed in backwards. Early source words then sit close to early target words, which shortens the path that learning has to travel.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's third change is to reverse the order of the words in the input sentence. Instead of mapping a, b, c to the translation alpha, beta, gamma, the LSTM is asked to map c, b, a to alpha, beta, gamma."
+				},
+				{
+					"type": "p",
+					"text": "The paper's explanation is that a is now close to alpha, b is fairly close to beta, and so on. This makes it easy for {{sgd|stochastic gradient}} descent to establish communication between input and output. The paper calls this simple data transformation a large improvement."
+				},
+				{
+					"type": "p",
+					"text": "Only the source is reversed. The target sentences keep their normal order. The measurements that support this choice are in Section 3.3."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper does not show why reversal helps in full. It says it does not have a complete explanation, and offers the short-time-lag argument. Later readers should treat that argument as the authors' best account, not a proof."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments: setup and the English-to-French task",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The experiments use the WMT 2014 English-to-French task and two ways of using the LSTM: direct translation and rescoring a baseline's candidate list.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper applies the method to the WMT 2014 English-to-French machine translation task in two ways. It translates the input directly with no reference system. It also uses the LSTM to rescore the n-best lists of a statistical baseline."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports the accuracy of these methods, shows sample translations and visualises the sentence representations. The next sections take these in order: data, decoding, rescoring, reversal, training, parallelism, results, long sentences and the model analysis."
+				}
+			]
+		},
+		{
+			"id": "dataset",
+			"title": "Dataset details",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The training data is a selected subset of 12 million sentence pairs, with fixed vocabularies of 160,000 source words and 80,000 target words.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The models are trained on a subset of 12 million sentences. The subset has 348 million French words and 304 million English words. It is a clean selected subset of the WMT data."
+				},
+				{
+					"type": "p",
+					"text": "The paper chose this task and subset because a tokenised training set, a test set and the 1000-best lists of the baseline were publicly available together."
+				},
+				{
+					"type": "p",
+					"text": "Neural language models rely on a vector for each word, so the paper uses a fixed vocabulary. It keeps the 160,000 most frequent source words and the 80,000 most frequent target words. Every out-of-vocabulary word is replaced by the special UNK token."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A fixed vocabulary is a trade-off. A big vocabulary covers more words but makes the {{softmax|softmax}} and the {{embedding|embedding}} tables bigger. The paper pays that cost and then penalises itself for every word it had to replace with UNK."
+				}
+			]
+		},
+		{
+			"id": "decoding",
+			"title": "Decoding: finding a translation with beam search",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Training maximises the log-probability of correct translations. At test time the paper keeps a small beam of partial translations and extends them one word at a time.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Training maximises the average log-probability of a correct translation T given the source sentence S. The objective is written over the whole training set, as equation 3."
+				},
+				{
+					"type": "eq",
+					"id": "objective"
+				},
+				{
+					"type": "p",
+					"text": "After training, the paper produces a translation by searching for the candidate with the highest probability, as equation 4 says. Exact search over all sentences is not possible, so the paper uses a simple left-to-right {{beam_search|beam search}}."
+				},
+				{
+					"type": "eq",
+					"id": "decode"
+				},
+				{
+					"type": "p",
+					"text": "The beam search keeps a small number B of partial hypotheses, where each is a prefix of some translation. At each step it extends every hypothesis in the beam with every word in the vocabulary. It then keeps only the B most likely by model log-probability. A hypothesis that gets the EOS symbol leaves the beam and joins the list of complete hypotheses."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that the decoder is approximate but simple to implement. It also says the system performs well even with beam size 1, and that a beam of size 2 gives most of the benefit of beam search."
+				},
+				{
+					"type": "example",
+					"title": "Beam search versus greedy search (toy numbers, ours)",
+					"steps": [
+						"Step 1 probabilities: A 0.5, B 0.4, C 0.1. Step 2 given A: A 0.34, B 0.33, C 0.33. Step 2 given B: A 0.05, B 0.9, C 0.05.",
+						"Greedy search takes the best first word A, then the best second word A. Its total probability is 0.5 times 0.34, which equals 0.17.",
+						"A beam of size 2 keeps A and B after step 1. It then keeps the two best of the six extensions, and the best one is BB with probability 0.4 times 0.9, which equals 0.36.",
+						"So the beam finds a much better whole output, even though its first word is the weaker one."
+					]
+				}
+			]
+		},
+		{
+			"id": "rescoring",
+			"title": "Rescoring the baseline's 1000-best list",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "The LSTM can also score the candidate translations from a phrase-based system and re-rank them, which gives a clear improvement.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To rescore an n-best list, the paper computes the log-probability of every hypothesis with the LSTM. It then takes an even average of the baseline's score and the LSTM's score, and ranks by that average. The baseline here is a phrase-based system whose 1000-best lists are public."
+				},
+				{
+					"type": "example",
+					"title": "A rescoring example with toy numbers (ours)",
+					"steps": [
+						"A candidate has baseline score -10 and LSTM score -8.",
+						"The even average is (-10 + -8) divided by 2, which equals -9.00.",
+						"A second candidate with baseline -9 and LSTM -11 averages to -10, so the first candidate ranks higher."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper does not say whether the two scores are log-probabilities or some other scale when averaged. The even average is easy to misread, so check the scale before you copy the method."
+				}
+			]
+		},
+		{
+			"id": "reversal",
+			"title": "Reversing the source sentences: the measured effect",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Reversing the source lowered perplexity from 5.8 to 4.7 and raised test BLEU by several points, which the paper attributes to shorter time lags.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper found that the LSTM learns much better when the source sentences are reversed and the target sentences are not. By reversing, the test {{perplexity|perplexity}} dropped from 5.8 to 4.7. The text says the test BLEU of decoded translations rose from 25.9 to 30.6."
+				},
+				{
+					"type": "p",
+					"text": "The paper does not have a complete explanation. It believes the reason is the introduction of many short-term dependencies. Normally every source word is far from its matching target word, which gives a large minimal time lag. Reversal keeps the average distance the same, but makes the first source words very close to the first target words. The time lag of the first few words is therefore much smaller, and backpropagation finds it easier to establish communication."
+				},
+				{
+					"type": "p",
+					"text": "The authors first expected reversal to give only more confident predictions early in the target sentence and less confident ones later. Instead, the reversed models did much better on long sentences than the raw-order models. The paper reads this as better use of memory."
+				},
+				{
+					"type": "example",
+					"title": "The size of the improvement (computed from the paper's numbers)",
+					"steps": [
+						"Perplexity: from 5.8 to 4.7 is a drop of 19.0 percent of the starting value.",
+						"BLEU: from 25.9 to 30.6 is a gain of 4.7 points.",
+						"Table 1 gives a similar gap: a single forward LSTM with beam 12 scores 26.17 and a single reversed LSTM scores 30.59, a gain of 4.42 points."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The text says BLEU rose from 25.9 to 30.6, but Table 1 gives 26.17 for the forward model. The two figures probably come from different runs or rounding, and the paper does not say which. This guide quotes both and does not pick one."
+				}
+			]
+		},
+		{
+			"id": "training",
+			"title": "Training details",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "The LSTMs start from small random weights and are trained by stochastic gradient descent with a fixed learning rate that is later halved, a clipped gradient and length-grouped batches.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper found the LSTM models fairly easy to train. The {{deep_lstm|deep LSTM}} used four layers with 1000 cells in each layer and 1000-dimensional word embeddings. It had an input vocabulary of 160,000 words and an output vocabulary of 80,000 words."
+				},
+				{
+					"type": "p",
+					"text": "The paper says each sentence is represented by 8000 real numbers. Our reading (ours, the paper does not spell it out): that is 4 layers times 1000 cells times 2, counting a memory cell and a hidden state per cell. The paper found deep LSTMs significantly better than shallow ones: each additional layer reduced perplexity by nearly 10 percent, possibly due to their much larger hidden state."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives the following training setup:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"All parameters start from a uniform distribution between -0.08 and 0.08.",
+						"{{sgd|Stochastic gradient descent}} without momentum, with a fixed learning rate of 0.7. After 5 epochs the rate is halved every half {{epoch|epoch}}. Training runs for 7.5 epochs in total.",
+						"Batches of 128 sequences. The gradient is divided by the batch size of 128.",
+						"The gradient norm is clipped to a threshold of 5, using the rule in equation 5.",
+						"Sentences in a {{minibatch|minibatch}} are roughly the same length. The paper reports that this gives about a 2 times speedup."
+					]
+				},
+				{
+					"type": "p",
+					"text": "LSTMs do not usually suffer from {{vanishing|vanishing}} gradients, but they can have exploding gradients. The clipping rule stops a single large gradient from ruining a step."
+				},
+				{
+					"type": "eq",
+					"id": "clip"
+				},
+				{
+					"type": "p",
+					"text": "The paper cites earlier work for the clipping rule. For each batch it computes s as the norm of g, where g is the gradient divided by 128. If s is larger than 5, the gradient is rescaled so that its norm becomes 5."
+				},
+				{
+					"type": "example",
+					"title": "A clipping example (ours, with a small vector)",
+					"steps": [
+						"Take a gradient g = (6, 8). Its norm is the square root of 36 plus 64, which is 10.",
+						"Since 10 is larger than 5, the gradient is multiplied by 5 divided by 10, which is 0.5.",
+						"The clipped gradient is (3, 4), with norm 5 as required."
+					]
+				},
+				{
+					"type": "example",
+					"title": "The learning-rate schedule, read from the paper (ours)",
+					"steps": [
+						"Start at 0.7 for the first 5 epochs.",
+						"From {{epoch|epoch}} 5 to epoch 7.5 there are five half-epochs, so the rate is halved five times.",
+						"The final rate is 0.7 times one half to the power 5, which equals 0.022.",
+						"The paper does not say exactly when the last halving happens, so this count is our reading."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's objective in Section 3.2 is an average over training pairs. The exercises in this course sum the negative log-probabilities over a sentence instead. Both are valid, but they differ by a constant factor, so check which one you use when you compare losses."
+				}
+			]
+		},
+		{
+			"id": "parallel",
+			"title": "Parallelization on eight GPUs",
+			"ref": "§3.5",
+			"depth": 2,
+			"simple": "One GPU was too slow, so each LSTM layer was placed on its own GPU and the softmax was split across the others. Training took about ten days.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A C++ implementation of the deep LSTM on a single GPU processes about 1700 words per second. That was too slow for the paper's purposes, so the authors parallelised the model on an 8-GPU machine."
+				},
+				{
+					"type": "p",
+					"text": "Each of the four LSTM layers ran on a separate GPU and sent its activations to the next layer as soon as they were computed. The remaining four GPUs parallelised the softmax, so each one multiplied by a 1000 by 20000 matrix."
+				},
+				{
+					"type": "p",
+					"text": "The result processes about 6300 words per second, both English and French, with minibatches of 128. Training took about ten days."
+				},
+				{
+					"type": "example",
+					"title": "The speed-up in numbers (computed from the paper's figures)",
+					"steps": [
+						"The eight-GPU speed is 6300 words per second and the single-GPU speed is 1700.",
+						"The ratio is 6300 divided by 1700, which is 3.7 times faster, on eight GPUs rather than one.",
+						"The paper's own speed figures are measured for its implementation, so this is a reading of the reported numbers, not a benchmark."
+					]
+				}
+			]
+		},
+		{
+			"id": "results",
+			"title": "Experimental results: BLEU on the test set",
+			"ref": "§3.6",
+			"depth": 2,
+			"simple": "The ensemble of five reversed LSTMs with beam size 12 reaches 34.81 BLEU. Rescoring the baseline's list with the same ensemble reaches 36.5.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses cased BLEU, computed with a multi-bleu script on tokenised predictions and references. The authors say this matches earlier work by Cho and colleagues and by Bahdanau and colleagues, and that it reproduces the baseline's 33.3."
+				},
+				{
+					"type": "p",
+					"text": "The best results come from an {{ensemble|ensemble}} of LSTMs that differ in their random initialisation and in the order of minibatches. The paper says that the decoded translations of the ensemble do not beat the best WMT 2014 system, but that this is the first time a pure neural system beats a phrase-based baseline by a sizeable margin on a large task, despite not handling out-of-vocabulary words."
+				},
+				{
+					"type": "table",
+					"caption": "Table 1: performance of the LSTM on the WMT 2014 English-to-French test set (ntst14)",
+					"head": ["Method", "Test BLEU"],
+					"rows": [
+						["Bahdanau et al. (cited)", "28.45"],
+						["Baseline system (phrase-based)", "33.30"],
+						["Single forward LSTM, beam 12", "26.17"],
+						["Single reversed LSTM, beam 12", "30.59"],
+						["Ensemble of 5 reversed LSTMs, beam 1", "33.00"],
+						["Ensemble of 2 reversed LSTMs, beam 12", "33.27"],
+						["Ensemble of 5 reversed LSTMs, beam 2", "34.50"],
+						["Ensemble of 5 reversed LSTMs, beam 12", "34.81"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Table 1 shows the paper's ordering. Reversal alone adds several points. Ensembling adds more. The beam size matters less: going from beam 2 to beam 12 adds 0.31 BLEU for the five-model ensemble. The paper notes that an ensemble of five with beam 2 is cheaper than a single LSTM with beam 12."
+				},
+				{
+					"type": "example",
+					"title": "Gaps read from Table 1 (computed)",
+					"steps": [
+						"Reversed single model minus forward single model, beam 12: 4.42 BLEU.",
+						"Five-model ensemble minus single reversed model, beam 12: 4.22 BLEU.",
+						"Five-model ensemble at beam 12 minus the baseline: 1.51 BLEU."
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Table 2: methods that use neural networks together with an SMT system (WMT 2014 test set)",
+					"head": ["Method", "Test BLEU"],
+					"rows": [
+						["Baseline system (phrase-based)", "33.30"],
+						["Cho et al. (cited)", "34.54"],
+						["Best WMT 2014 result (cited)", "37.0"],
+						["Rescoring the baseline 1000-best with a single forward LSTM", "35.61"],
+						["Rescoring the baseline 1000-best with a single reversed LSTM", "35.85"],
+						["Rescoring the baseline 1000-best with an ensemble of 5 reversed LSTMs", "36.5"],
+						["Oracle rescoring of the baseline 1000-best lists", "about 45"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Rescoring with the ensemble gives 36.5, which is 3.2 points above the baseline and within 0.5 points of the best WMT system's 37.0. The oracle row, about 45, is the best score that any choice from the 1000-best lists could reach, so it is a ceiling, not a method."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says that re-evaluating the best WMT system with the authors' script gives 37.0, while the official figure for that system is 35.8. Because the authors use tokenised BLEU, compare these numbers within the paper and not against published leaderboards."
+				}
+			]
+		},
+		{
+			"id": "long",
+			"title": "Performance on long sentences",
+			"ref": "§3.7",
+			"depth": 2,
+			"simple": "Quality stays almost flat up to sentences of 35 words. The paper also shows example long translations next to references and a commercial system.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors were surprised that the LSTM did well on long sentences. The left panel of the paper's Figure 3 plots performance against sentence length. The caption says there is no degradation on sentences with fewer than 35 words, and only a minor degradation on the longest ones. The right panel plots performance against the average frequency rank of the words in each sentence."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3 (the paper's caption, in words)",
+					"text": "Left: performance of the system as a function of sentence length, with test sentences sorted by length. Right: performance on sentences with progressively rarer words, with test sentences sorted by average word frequency rank. The caption gives no numbers for either plot."
+				},
+				{
+					"type": "p",
+					"text": "The paper's table of long-sentence examples lists three source sentences, each with the LSTM output and a reference translation. The outputs contain UNK where a name or rare word is out of vocabulary. In the second example the reference uses a different phrase for a word than the model does, but both express the same idea. The caption says readers can check the sense of each example with a web translator."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Figure descriptions in this guide come from the captions and the paper's text only. The figures themselves were not checked, so use the paper's figure for the exact curves."
+				}
+			]
+		},
+		{
+			"id": "analysis",
+			"title": "Model analysis: what the sentence vectors look like",
+			"ref": "§3.8",
+			"depth": 2,
+			"simple": "A two-dimensional picture of the sentence vectors shows that they cluster by meaning, and that word order is what separates the clusters.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "One attractive feature of the model is that it turns a sequence of words into a vector of fixed size. The paper visualises some of these vectors with principal component analysis, which projects them onto two directions with the most spread."
+				},
+				{
+					"type": "p",
+					"text": "The caption of the first figure says the phrases cluster by meaning, which in these examples depends mainly on word order. A bag-of-words model would have difficulty with this, because it ignores order. The caption of the second figure notes that both clusters have similar internal structure."
+				},
+				{
+					"type": "p",
+					"text": "The paper concludes from the picture that the representations are sensitive to word order and fairly insensitive to changing an active voice to a passive one."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A two-dimensional projection can hide much of the structure. The paper shows two examples, which is a small qualitative check and not a measurement of meaning."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Earlier work used neural networks to rescore translation lists, to feed source information into language models, or to map sentences to vectors with weaker models. This paper is closest to Cho and colleagues and to the direct-translation attempts.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper groups related work into three kinds. The simplest and most effective use of a neural language model in translation is to rescore the n-best lists of a strong baseline. Other work adds source information to a neural language model, by combining it with a topic model or by feeding it into a decoder."
+				},
+				{
+					"type": "p",
+					"text": "Kalchbrenner and Blunsom were the first to map an input sentence into a vector and back, but they used convolutional networks, which lose the order of the words. Cho and colleagues used an LSTM-like network to map sentences into vectors and back, but focused on integrating it into a phrase-based system."
+				},
+				{
+					"type": "p",
+					"text": "Bahdanau and colleagues also tried direct translation with an attention mechanism, to fix the weakness on long sentences that Cho and colleagues had met. The paper says that other authors could likely get similar gains by training on reversed source sentences."
+				},
+				{
+					"type": "p",
+					"text": "The paper also mentions a model that maps sentences to similar points in a space, which cannot produce translations directly without a lookup step."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "A large deep LSTM with a limited vocabulary outperforms a statistical system with an unlimited one, and the reversal trick is the main technical contribution.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that a large deep LSTM, with a limited vocabulary and few assumptions about the problem, can outperform a standard statistical system on a large-scale translation task. The authors expect the approach to do well on other sequence problems that have enough training data."
+				},
+				{
+					"type": "p",
+					"text": "They were surprised by the improvement from reversing the source words. Their conclusion is that a good problem encoding has many short-term dependencies, because these make learning much simpler. They believe a standard RNN should be trainable on the reversed data, but say they did not test that."
+				},
+				{
+					"type": "p",
+					"text": "They were also surprised that the LSTM translated very long sentences well, since other researchers had reported poor results on long sentences with similar models."
+				}
+			]
+		},
+		{
+			"id": "exercises",
+			"title": "Course exercises: what each one implements",
+			"ref": "Exercises",
+			"depth": 1,
+			"simple": "Three small exercises cover the input reversal, the shifted decoder input and the sequence negative log-likelihood. Each one maps to one idea in the paper.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Exercise 1, reverse source, asks you to write reverse_source(tokens). It returns the source words in reverse order as a new list. This is the paper's reversal step, which changes only the source side and leaves the target alone."
+				},
+				{
+					"type": "p",
+					"text": "Exercise 2, teacher-forced decoder inputs, asks you to write decoder_inputs(targets, bos). It returns the begin-of-sentence token followed by all the targets except the last one. The decoder therefore sees the correct previous word at every step during training."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper does not use the term teacher forcing. The exercise calls this shift teacher forcing. The idea matches the paper's training objective, which conditions each target word on the correct earlier words, but the term is a later name, not the paper's."
+				},
+				{
+					"type": "p",
+					"text": "Exercise 3, sequence NLL, asks you to write sequence_nll(probs, targets). It returns the sum of the negative log-probability of the correct token at each step. Its input has one probability distribution per step."
+				},
+				{
+					"type": "example",
+					"title": "Checking exercise 3 by hand (ours)",
+					"steps": [
+						"Take the three-word toy from Section 2, with probabilities 0.5, 0.25 and 0.8 for the correct words.",
+						"Each step gives a negative log: 0.693, 1.386 and 0.223.",
+						"Their sum is 2.303, which is the negative log of 0.1. The function should return this value."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The exercise README calls the sum the sequence negative {{loglik|log-likelihood}}. It notes that a framework cross-entropy with a sum reduction computes the same total. The paper's objective averages over pairs, so the exercise's value is the paper's per-sentence term, not the averaged objective."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: the translation pipeline, step by step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Read the source, reverse it, encode it, then decode word by word with beam search, using the sizes the paper reports.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is one full pass through the model for one sentence, with the paper's sizes."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Reverse the source words. Then embed each word as a vector of 1000 numbers, using the source embedding table with 160,000 entries.",
+						"Run the first LSTM stack over the reversed words, one step at a time. Its last hidden state gives the fixed summary v. The paper says a sentence is represented by 8000 real numbers in total.",
+						"Start the second LSTM stack from the state set by v. The paper does not describe its first input, so any start symbol here is our choice. The output is a softmax over the 80,000 target words.",
+						"Choose the next word. In training, use the correct previous word. At test time, keep a beam of B partial translations and extend each one with every word.",
+						"Keep the B most likely partial translations after each step, and move any hypothesis that writes EOS to the list of complete translations.",
+						"When the search ends, return the most probable complete translation. If a reranking list is available, average the baseline score with the LSTM score and sort by that average."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The whole paper is one idea and one trick. The idea is a summary vector between two LSTMs. The trick is reversing the source, which gives gradient descent short paths between each source word and its matching target word."
+				},
+				{
+					"type": "p",
+					"text": "Read the figures in Section 3.7 and the tables in Section 3.6 together with the Recap. Then the numbers in the paper will make sense without the PDF."
+				}
+			]
+		}
+	]
+}

@@ -1,0 +1,659 @@
+{
+	"readMinutes": 21,
+	"level": "Advanced",
+	"summary": "A3C runs many copies of an actor-learner on CPU threads, each with its own exploration, and applies their gradients asynchronously to one shared network, which stabilises learning without a replay memory.",
+	"problem": "Deep reinforcement learning needed large machines with GPUs or replay memory to train reliably, and online updates from one agent are highly correlated in time.",
+	"idea": "Run several actor-learners in parallel with different exploration policies, apply their updates asynchronously to shared parameters with no locking, and use n-step returns with an advantage actor-critic.",
+	"result": "On 57 Atari games, A3C with an LSTM after four days on 16 CPU cores gets a mean human-normalised score of 623 percent, above the 464 percent of prioritised DQN after eight days on a GPU.",
+	"prerequisites": [
+		{
+			"id": "mdp",
+			"title": "Return and value",
+			"revision": "The return is the discounted sum of future rewards from a timestep. The value of a state is the expected return from that state under the policy.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "qlearn",
+			"title": "Q-learning",
+			"revision": "Q-learning learns the action values of the best policy by moving each estimate towards a one-step target. A target network that changes slowly is often used to keep the target steady.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "pg",
+			"title": "Policy gradient",
+			"revision": "Policy gradient methods adjust the policy parameters in the direction that increases the expected return. A baseline subtracted from the return reduces the variance of the estimate.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "dqn",
+			"title": "Experience replay",
+			"revision": "Experience replay stores past transitions and samples them for training, which breaks the correlation between consecutive updates. The A3C paper argues that parallel actors can do this job instead.",
+			"context": null,
+			"sectionId": "framework"
+		}
+	],
+	"glossary": {
+		"a3c": {
+			"term": "Asynchronous advantage actor-critic",
+			"abbr": "A3C",
+			"definition": "An actor-critic method that runs several asynchronous actor-learners and updates a shared network with their gradients.",
+			"why": "The method this paper proposes."
+		},
+		"actorlearner": {
+			"term": "Actor-learner",
+			"abbr": null,
+			"definition": "A thread that interacts with its own copy of the environment and computes gradients from its own experience.",
+			"why": "Many of these run in parallel."
+		},
+		"hogwild": {
+			"term": "Hogwild updates",
+			"abbr": null,
+			"definition": "Parallel updates to shared parameters without locking. Occasional overwrites are tolerated.",
+			"why": "Used to apply gradients from all threads."
+		},
+		"nstep": {
+			"term": "n-step return",
+			"abbr": null,
+			"definition": "A return that sums n rewards and then bootstraps with a value estimate.",
+			"why": "Spreads a reward back over several states at once."
+		},
+		"advantage": {
+			"term": "Advantage",
+			"abbr": null,
+			"definition": "The return from an action minus the value of the state, which says how much better the action was than average.",
+			"why": "The quantity scaling the policy gradient."
+		},
+		"baseline": {
+			"term": "Baseline",
+			"abbr": null,
+			"definition": "A function of the state subtracted from the return to reduce variance without changing the expected gradient.",
+			"why": "The value function serves as the baseline here."
+		},
+		"entropy": {
+			"term": "Entropy regularisation",
+			"abbr": null,
+			"definition": "A bonus proportional to the entropy of the policy that discourages it from becoming deterministic too early.",
+			"why": "Added with weight beta."
+		},
+		"rmsprop": {
+			"term": "RMSProp",
+			"abbr": "RMSProp",
+			"definition": "An optimiser that divides each gradient by a running average of its recent squared size.",
+			"why": "The optimiser the paper uses."
+		},
+		"lstm": {
+			"term": "LSTM",
+			"abbr": "LSTM",
+			"definition": "A recurrent network cell with gates that control memory across time steps.",
+			"why": "Added after the last hidden layer in one variant."
+		},
+		"sarsa": {
+			"term": "Sarsa",
+			"abbr": "Sarsa",
+			"definition": "An on-policy temporal-difference method whose target uses the action actually taken next.",
+			"why": "One of the four algorithms."
+		},
+		"gorila": {
+			"term": "Gorila",
+			"abbr": "Gorila",
+			"definition": "A distributed DQN system that uses many machines and a parameter server.",
+			"why": "The main prior distributed method compared against."
+		},
+		"ale": {
+			"term": "Arcade Learning Environment",
+			"abbr": "ALE",
+			"definition": "An emulator for Atari 2600 games that gives image observations and scores.",
+			"why": "The main benchmark."
+		},
+		"hns": {
+			"term": "Human-normalised score",
+			"abbr": "HNS",
+			"definition": "A score scaled so that random play gives 0 percent and average human play 100 percent.",
+			"why": "The metric the table reports."
+		},
+		"torcs": {
+			"term": "TORCS",
+			"abbr": null,
+			"definition": "An open-source car racing simulator with realistic graphics.",
+			"why": "Used for a driving experiment."
+		},
+		"labyrinth": {
+			"term": "Labyrinth",
+			"abbr": null,
+			"definition": "A 3D environment with randomly generated mazes, where rewards come from apples and portals.",
+			"why": "The new task introduced by the paper."
+		}
+	},
+	"symbols": {
+		"theta": {
+			"name": "θ: policy parameters",
+			"tex": "\\theta",
+			"meaning": "Parameters of the shared network that outputs the policy.",
+			"shape": "vector",
+			"analogy": "The policy's settings."
+		},
+		"thetav": {
+			"name": "θ_v: value parameters",
+			"tex": "\\theta_v",
+			"meaning": "Parameters of the value function.",
+			"shape": "vector",
+			"analogy": "The critic's settings."
+		},
+		"gamma": {
+			"name": "γ: discount",
+			"tex": "\\gamma",
+			"meaning": "The discount on future rewards, between zero and one.",
+			"shape": "scalar",
+			"analogy": "How much later rewards count."
+		},
+		"Ret": {
+			"name": "R_t: return",
+			"tex": "R_t",
+			"meaning": "The discounted sum of future rewards from time t.",
+			"shape": "scalar",
+			"analogy": "The total reward you actually collect."
+		},
+		"beta": {
+			"name": "β: entropy weight",
+			"tex": "\\beta",
+			"meaning": "The strength of the entropy regularisation term.",
+			"shape": "scalar",
+			"analogy": "How hard to reward spread-out behaviour."
+		},
+		"eta": {
+			"name": "η: learning rate",
+			"tex": "\\eta",
+			"meaning": "The step size in the RMSProp update.",
+			"shape": "scalar",
+			"analogy": "How big each step is."
+		},
+		"alpha": {
+			"name": "α: decay",
+			"tex": "\\alpha",
+			"meaning": "The decay rate of the running average of squared gradients.",
+			"shape": "scalar in (0, 1)",
+			"analogy": "How quickly old gradients are forgotten."
+		}
+	},
+	"equations": {
+		"ret": {
+			"number": 1,
+			"caption": "Discounted return",
+			"tex": "\\htmlClass{s-Ret}{R_t} = \\sum_{k=0}^{\\infty} \\htmlClass{s-gamma}{\\gamma}^{k}\\, r_{t+k}",
+			"plain": "The return is the sum of future rewards, each one discounted by a further factor of gamma.",
+			"symbols": ["Ret", "gamma"],
+			"inPaper": "The paper's definition in the background section. The discount factor gamma is in the range (0, 1]."
+		},
+		"nstep": {
+			"number": 2,
+			"caption": "n-step target for Q-learning",
+			"tex": "r_t + \\htmlClass{s-gamma}{\\gamma} r_{t+1} + \\cdots + \\htmlClass{s-gamma}{\\gamma}^{n-1} r_{t+n-1} + \\max_a \\htmlClass{s-gamma}{\\gamma}^{n} Q(s_{t+n}, a)",
+			"plain": "Sum n rewards, then add the best action value at the state reached after n steps.",
+			"symbols": ["gamma"],
+			"inPaper": "The paper says this spreads one reward back over n earlier state-action pairs at once, which makes propagation of rewards faster than one-step updates."
+		},
+		"qloss": {
+			"number": 3,
+			"caption": "One-step Q-learning loss",
+			"tex": "L_i(\\htmlClass{s-theta}{\\theta_i}) = \\mathbb{E}\\Big(r + \\htmlClass{s-gamma}{\\gamma}\\max_{a'} Q(s', a'; \\htmlClass{s-theta}{\\theta_{i-1}}) - Q(s, a; \\htmlClass{s-theta}{\\theta_i})\\Big)^2",
+			"plain": "The squared gap between the current estimate and a target built from the previous parameters.",
+			"symbols": ["theta", "gamma"],
+			"inPaper": "The one-step loss that the paper's asynchronous Q-learning variant minimises, with a slowly changing target network."
+		},
+		"adv": {
+			"number": 4,
+			"caption": "k-step advantage estimate for A3C",
+			"tex": "A(s_t,a_t;\\htmlClass{s-theta}{\\theta},\\htmlClass{s-thetav}{\\theta_v}) = \\sum_{i=0}^{k-1} \\htmlClass{s-gamma}{\\gamma}^i r_{t+i} + \\htmlClass{s-gamma}{\\gamma}^k V(s_{t+k};\\htmlClass{s-thetav}{\\theta_v}) - V(s_t;\\htmlClass{s-thetav}{\\theta_v})",
+			"plain": "The advantage is the discounted rewards over k steps, plus a bootstrapped value at the end, minus the value at the start.",
+			"symbols": ["gamma", "theta", "thetav"],
+			"inPaper": "The paper says k can vary from state to state, and the estimate is used in the policy update of equation 5."
+		},
+		"pg": {
+			"number": 5,
+			"caption": "A3C policy update with entropy regularisation",
+			"tex": "\\nabla_{\\htmlClass{s-theta}{\\theta'}} \\log \\pi(a_t \\mid s_t; \\htmlClass{s-theta}{\\theta'})\\,\\big(\\htmlClass{s-Ret}{R_t} - V(s_t;\\htmlClass{s-thetav}{\\theta_v})\\big) + \\htmlClass{s-beta}{\\beta}\\,\\nabla_{\\htmlClass{s-theta}{\\theta'}} H(\\pi(s_t;\\htmlClass{s-theta}{\\theta'}))",
+			"plain": "The policy gradient with the value baseline, plus a multiple of the gradient of the policy's entropy.",
+			"symbols": ["theta", "thetav", "Ret", "beta"],
+			"inPaper": "The paper says the entropy term was found to improve exploration, which was originally proposed by Williams and Peng in 1991."
+		},
+		"rms": {
+			"number": 6,
+			"caption": "Shared RMSProp update",
+			"tex": "g = \\htmlClass{s-alpha}{\\alpha}\\, g + (1-\\htmlClass{s-alpha}{\\alpha})\\, \\Delta\\theta^2, \\qquad \\htmlClass{s-theta}{\\theta} \\leftarrow \\htmlClass{s-theta}{\\theta} - \\htmlClass{s-eta}{\\eta}\\,\\frac{\\Delta\\theta}{\\sqrt{g+\\epsilon}}",
+			"plain": "Keep a running average of squared gradients, then step each parameter by the gradient divided by the root of that average.",
+			"symbols": ["alpha", "theta", "eta"],
+			"inPaper": "The paper found that sharing the statistics g across threads was more robust than per-thread statistics, and with less memory."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "A3C shows that asynchronous updates from parallel actor-learners on CPU threads can train deep policies, with a stabilising effect that makes replay unnecessary.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The paper introduces a lightweight framework that uses asynchronous gradient descent to optimise deep neural network controllers.",
+						"It presents asynchronous variants of four standard reinforcement learning algorithms, and shows that parallel actor-learners stabilise training for all four.",
+						"The best method is the asynchronous actor-critic, which surpasses the state of the art on Atari after half the training time, on a multi-core CPU rather than a GPU.",
+						"It also succeeds on continuous motor control and on a new task of navigating random 3D mazes from visual input."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The abstract says {{a3c|A3C}} trains for half the time of the other methods. The paper's comparison is against published numbers that used different hardware, so read the time comparison as indicative."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "1. Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "The paper aims to train deep policies reliably without large resources, by replacing the replay memory with several actors that explore differently.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's goal is reinforcement learning methods that train deep neural network policies reliably, with modest resources. It starts from the observation that deep methods had relied on experience replay, which is memory-hungry and limits the methods to off-policy algorithms."
+				},
+				{
+					"type": "p",
+					"text": "The two main ideas are asynchronous actor-learners and diversity of exploration. Several actor-learners run in parallel as CPU threads on one machine, following the {{gorila|Gorila}} framework but without separate machines or a parameter server. Each thread uses its own exploration policy, so their updates are less correlated in time than one agent's would be."
+				},
+				{
+					"type": "p",
+					"text": "Because the parallel actors stabilise learning, the paper can use on-policy methods such as {{sarsa|Sarsa}} and actor-critic, which replay would normally rule out. Training time falls roughly linearly with the number of actor-learners, according to the paper."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The two ideas are separate. The parallel threads remove the need for replay, and the different exploration policies make that removal safe."
+				}
+			]
+		},
+		{
+			"id": "background",
+			"title": "3. Reinforcement learning background",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The background defines the return, the action and state values, and one-step and n-step Q-learning and policy gradient with a baseline.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "An agent takes actions in an environment and receives rewards. The return is the discounted sum of future rewards, equation 1, where the discount factor lies in the interval from zero to one, and the agent aims to maximise the expected return."
+				},
+				{
+					"type": "eq",
+					"id": "ret"
+				},
+				{
+					"type": "p",
+					"text": "One-step Q-learning minimises the squared gap between the current action value and a target built from the next reward. Because a reward directly affects only the pair that led to it, propagating rewards back can be slow. The paper describes n-step returns as a way to speed this up, equation 2."
+				},
+				{
+					"type": "eq",
+					"id": "nstep"
+				},
+				{
+					"type": "p",
+					"text": "The one-step loss is given by equation 3, where the target uses the parameters from the previous iteration. This is the loss that the Q-learning variant in the paper minimises, with a target network that changes slowly."
+				},
+				{
+					"type": "eq",
+					"id": "qloss"
+				},
+				{
+					"type": "p",
+					"text": "Policy-based methods parameterise the policy directly and climb the expected return. A learned {{baseline|baseline}} reduces the variance of the REINFORCE estimate without changing its expectation. With the value function as the baseline, the scaled quantity becomes an estimate of the {{advantage|advantage}}."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of the baseline as a fair comparison. The advantage tells the policy whether an action did better than what the critic expected in that state."
+				}
+			]
+		},
+		{
+			"id": "framework",
+			"title": "4. Asynchronous framework",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The framework runs many actor-learners on CPU threads, each computing gradients on its own environment copy and applying them to shared parameters.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Each thread holds its own copy of the environment and computes gradients locally. Gradients are applied to a shared model with Hogwild-style updates, without locking. Keeping the learners on one machine is what makes this practical, according to the paper."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives an algorithm for asynchronous one-step Q-learning. Each thread takes actions with an epsilon-greedy policy, accumulates gradients over several timesteps, and periodically refreshes a shared target network. The paper says accumulating gradients before applying them is similar to using minibatches and reduces the chance of threads overwriting each other."
+				},
+				{
+					"type": "p",
+					"text": "Each thread uses its own exploration epsilon, sampled from a distribution. The paper says this diversity improves robustness and exploration."
+				},
+				{
+					"type": "p",
+					"text": "Asynchronous one-step Sarsa uses the same algorithm with a different target, namely the value of the action actually taken next. It also uses a target network and accumulated updates."
+				},
+				{
+					"type": "p",
+					"text": "Asynchronous n-step Q-learning works in the forward view. It explicitly computes n-step returns and applies the longest possible return for each state-action pair since the last update, giving one-step updates for the last state, two-step for the one before, and so on up to t_max. The paper says the forward view is easier to combine with momentum-based methods and backpropagation through time."
+				},
+				{
+					"type": "p",
+					"text": "The asynchronous advantage actor-critic, A3C, keeps a policy and a value estimate with most of the network shared. It updates after every t_max actions or at a terminal state, using the k-step advantage estimate of equation 4 and the policy update of equation 5."
+				},
+				{
+					"type": "eq",
+					"id": "adv"
+				},
+				{
+					"type": "eq",
+					"id": "pg"
+				},
+				{
+					"type": "p",
+					"text": "The {{entropy|entropy}} term in equation 5 was found to discourage premature convergence to deterministic policies. The paper says this was originally proposed by Williams and Peng, who found it especially helpful on tasks that need hierarchical behaviour."
+				}
+			]
+		},
+		{
+			"id": "optimisation",
+			"title": "Optimisation",
+			"ref": "§4 and supplement",
+			"depth": 2,
+			"simple": "The paper compares momentum SGD and two RMSProp variants, and finds that RMSProp with statistics shared across threads is the most robust.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Three optimisers were tried in the asynchronous setting: SGD with momentum, {{rmsprop|RMSProp}} with per-thread statistics, and RMSProp with statistics shared across threads. The standard non-centred RMSProp update is equation 6."
+				},
+				{
+					"type": "eq",
+					"id": "rms"
+				},
+				{
+					"type": "p",
+					"text": "The supplementary material compares the three methods by how sensitive they are to learning rate and random initialisation. For each, 50 experiments used different random learning rates and initialisations. The paper reports that shared RMSProp is more robust than per-thread RMSProp, which in turn is more robust than momentum SGD. Sharing the statistics also saves one copy of the parameter vector per thread."
+				},
+				{
+					"type": "example",
+					"title": "One RMSProp step by hand (ours)",
+					"steps": [
+						"Take alpha 0.99, learning rate 0.001, and a gradient of 0.5 on a parameter whose running average starts at zero.",
+						"The running average becomes 0.99 times 0 plus 0.01 times 0.25, which is 0.0025.",
+						"The square root of 0.0025 is 0.05, so the step is 0.001 times 0.5 divided by 0.05, which is about 0.01."
+					]
+				}
+			]
+		},
+		{
+			"id": "variants",
+			"title": "Optimiser variants",
+			"ref": "§4 and supplement",
+			"depth": 2,
+			"simple": "Three asynchronous optimisers were compared without locks, and shared RMSProp statistics were the most robust to learning rate and random seed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares momentum SGD and two {{rmsprop|RMSProp}} variants in the asynchronous setting. {{hogwild|Each thread applies its update without locks.}} In momentum SGD {{actorlearner|each thread}} keeps its own gradient and momentum vectors. In RMSProp each thread keeps its own moving average of squared gradients, and in shared RMSProp that average is shared among threads and updated without locking."
+				},
+				{
+					"type": "p",
+					"text": "Sharing the statistics also reduces memory, because there is one fewer copy of the parameter vector per thread."
+				},
+				{
+					"type": "p",
+					"text": "To compare them, the paper ran 50 experiments per method with 50 random learning rates and initialisations, on four Atari games and two algorithms. It sorted the scores and plotted them against rank, so a robust method has a curve that stays flat and high for longer."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A flat curve means that most random learning rates work. A steep drop means only a few settings work, which makes a method fragile."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that shared RMSProp tends to be more robust than per-thread RMSProp, which is in turn more robust than momentum SGD."
+				}
+			]
+		},
+		{
+			"id": "nstep",
+			"title": "Asynchronous n-step Q-learning",
+			"ref": "Supplement",
+			"depth": 2,
+			"simple": "The paper also applies the asynchronous framework to n-step Q-learning, with an epsilon-greedy policy and a target network copied every fixed number of steps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The supplementary pseudocode gives the asynchronous n-step Q-learning thread. Each thread copies the shared parameters, takes actions with an epsilon-greedy policy based on its own copy, and accumulates gradients until it reaches a terminal state or a fixed number of steps t_max. It then applies the accumulated update to the shared parameters."
+				},
+				{
+					"type": "p",
+					"text": "The n-step target is built from the rewards along the segment and a bootstrap value from the target network. The target network parameters are copied from the shared parameters every I_target steps, so the target changes slowly, as in DQN."
+				},
+				{
+					"type": "example",
+					"title": "Shape of one n-step target (ours)",
+					"steps": [
+						"Take n equal to 3, rewards of 1, 0 and 2, and a bootstrap value of 5 at the end of the segment, with discount 0.9.",
+						"The {{nstep|n-step return}} is 1 plus 0.9 times 0, plus 0.81 times 2, plus 0.729 times 5, which is 1 plus 0 plus 1.62 plus 3.645, giving 6.265.",
+						"The example is ours; it shows how one target mixes real rewards with a single bootstrapped value."
+					]
+				}
+			]
+		},
+		{
+			"id": "atari",
+			"title": "5.1 Atari experiments",
+			"ref": "§5.1",
+			"depth": 1,
+			"simple": "On 57 Atari games A3C reaches a mean {{hns|human-normalised score}} of 623 percent with an LSTM after four days on 16 CPU cores, beating the GPU-trained baselines in the table.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments use the {{ale|Arcade Learning Environment}}. Hyperparameters, namely learning rate and gradient-norm clipping, were tuned on six games, Beamrider, Breakout, Pong, Q*bert, Seaquest and Space Invaders. Those settings were then fixed for all 57 games, following the evaluation protocol of Double DQN."
+				},
+				{
+					"type": "p",
+					"text": "The feedforward agent has the same architecture as the DQN line of work. The recurrent agent has an extra 256 {{lstm|LSTM}} cells after the final hidden layer. The paper says the agents were trained for four days on 16 CPU cores, while the baselines were trained for 8 to 10 days on Nvidia K40 GPUs."
+				},
+				{
+					"type": "table",
+					"caption": "Human-normalised scores on 57 Atari games (paper, human starts)",
+					"head": ["Method", "Training time", "Mean (%)", "Median (%)"],
+					"rows": [
+						["DQN", "8 days on GPU", "121.9", "47.5"],
+						["Gorila", "4 days, 100 machines", "215.2", "71.3"],
+						["Double DQN", "8 days on GPU", "332.9", "110.9"],
+						["Dueling Double DQN", "8 days on GPU", "343.8", "117.1"],
+						["Prioritised DQN", "8 days on GPU", "463.6", "127.6"],
+						["A3C, feedforward", "1 day on CPU", "344.1", "68.2"],
+						["A3C, feedforward", "4 days on CPU", "496.8", "116.6"],
+						["A3C, LSTM", "4 days on CPU", "623.0", "112.6"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Reading the table (ours)",
+					"steps": [
+						"A3C LSTM mean 623.0 against prioritised DQN mean 463.6 is a gap of about 159 points.",
+						"After one day, A3C feedforward reaches a mean of 344.1, close to Dueling Double DQN's 343.8, which matches the paper's claim.",
+						"On the median, A3C LSTM at 112.6 is below prioritised DQN at 127.6, so the lead is in the mean rather than the median."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table compares training on CPU threads with training on GPUs, so the training-time column is not a like-for-like cost comparison. The median is also below the best published median."
+				},
+				{
+					"type": "figure",
+					"caption": "Learning speed on five Atari games (caption)",
+					"text": "DQN trained on a single Nvidia K40 GPU, against the asynchronous methods trained on 16 CPU cores. The asynchronous methods tend to learn faster, and n-step methods learn faster than one-step methods on some games."
+				}
+			]
+		},
+		{
+			"id": "scaling",
+			"title": "5.5 and 5.6 Scalability and robustness",
+			"ref": "§5.5 and §5.6",
+			"depth": 2,
+			"simple": "Speedup with threads is near-linear for A3C, and one-step methods show superlinear speedups, while all methods tolerate a wide range of learning rates.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper measures speedup as the time for one thread to reach a reference score, divided by the time for n threads to reach it, averaged over seven Atari games. At 16 threads, A3C reaches 12.5, and one-step Q-learning reaches 24.1."
+				},
+				{
+					"type": "table",
+					"caption": "Training speedup averaged over seven Atari games (paper)",
+					"head": ["Method", "1", "2", "4", "8", "16"],
+					"rows": [
+						["1-step Q", "1.0", "3.0", "6.3", "13.3", "24.1"],
+						["1-step SARSA", "1.0", "2.8", "5.9", "13.1", "22.1"],
+						["n-step Q", "1.0", "2.7", "5.9", "10.7", "17.2"],
+						["A3C", "1.0", "2.1", "3.7", "6.9", "12.5"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Checking the speedups (ours)",
+					"steps": [
+						"A3C at 16 threads gives 12.5, so the efficiency is 12.5 divided by 16, about 78 percent.",
+						"1-step Q at 16 threads gives 24.1, more than 16, which is the superlinear case the paper reports.",
+						"The paper says 16 threads give at least an order of magnitude speedup for all four methods, which matches the smallest entry, 12.5."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says one-step methods often need less data with more actor-learners, which it attributes to a reduction in bias from the multiple threads. The paper also plots data efficiency against frames, and training speed against time, for different numbers of actor-learners."
+				},
+				{
+					"type": "p",
+					"text": "To test stability, the paper trained each algorithm on five games with 50 random learning rates and initialisations. There is usually a range of learning rates that gives good scores, and there are almost no zero scores in good regions, which the paper reads as the methods not collapsing once they learn."
+				}
+			]
+		},
+		{
+			"id": "mujoco",
+			"title": "5.3 Continuous control with MuJoCo",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "A3C learns continuous control tasks from physical state with a Gaussian policy whose mean and variance come from the network.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The MuJoCo setup is close to the discrete case, with differences in the policy head. The policy outputs a mean vector and a scalar variance for a spherical Gaussian. The mean comes from a linear layer, and the variance from a softplus. The policy and value networks share no parameters."
+				},
+				{
+					"type": "p",
+					"text": "For low-dimensional physical state the input passes through one hidden layer of 200 ReLU units, then a single layer of 128 LSTM cells. For three tasks, pendulum, point mass and gripper, the paper also trains from pixels using two spatial convolutional layers without nonlinearity or pooling."
+				},
+				{
+					"type": "p",
+					"text": "Episodes are at most a few hundred steps, so the paper does not bootstrap in the policy or value updates and batches each episode whole. The paper notes that the rewards are not comparable with the earlier Lillicrap et al. results because the MuJoCo developers changed the contact model."
+				}
+			]
+		},
+		{
+			"id": "labyrinth",
+			"title": "5.2 and 5.4 TORCS and Labyrinth",
+			"ref": "§5.2 and §5.4",
+			"depth": 2,
+			"simple": "A3C learns to find rewards in random 3D mazes from visual input and reaches 75 to 90 percent of human scores on a car racing game.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In {{labyrinth|Labyrinth}}, each episode places the agent in a new random maze of rooms and corridors. Apples give a reward of 1, and portals give 10 and respawn the agent elsewhere, regenerating apples. The agent sees 84 by 84 RGB images, and the final average score of about 50 indicates a reasonable exploration strategy."
+				},
+				{
+					"type": "p",
+					"text": "On {{torcs|TORCS}}, the agent sees only RGB frames and gets a reward proportional to its velocity along the centre of the track. The best agent reaches between roughly 75 and 90 percent of human tester scores across four configurations of speed and opponent presence, after about 12 hours of training. The paper says it found good solutions on all problems in less than 24 hours, and typically in a few hours."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Labyrinth is harder than Atari because every episode has a new maze. The agent must learn a general strategy for exploring, not a memorised route."
+				}
+			]
+		},
+		{
+			"id": "hyper",
+			"title": "Hyperparameters and the 57-game protocol",
+			"ref": "§5.1 and supplement",
+			"depth": 2,
+			"simple": "Learning rate and gradient clipping were tuned on six Atari games and then fixed for all 57, with a feedforward and a recurrent agent.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tuned the learning rate and the amount of gradient norm clipping with a search on six Atari games: Beamrider, Breakout, Pong, Q*bert, Seaquest and Space Invaders. It then fixed all hyperparameters for all 57 games, so the results do not depend on per-game tuning."
+				},
+				{
+					"type": "p",
+					"text": "Two agents were trained. The feedforward agent uses the same architecture as the earlier DQN, Gorila and Double DQN work that the paper cites, and the recurrent agent adds 256 LSTM cells after the final hidden layer. Evaluation uses the final network weights, to make the results comparable with the original Arcade Learning Environment results."
+				},
+				{
+					"type": "p",
+					"text": "The asynchronous agents were trained for four days on 16 CPU cores. The paper notes that the other agents it compares with were trained for 8 to 10 days on Nvidia K40 GPUs, so the comparison is about wall-clock resources as well as the method."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The four-day, 16-core setup is one of several resource settings in the paper. Compare the training times with care, since the hardware and the amount of compute differ across methods."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "6. Conclusion",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper concludes that asynchronous actor-learners make several standard methods stable, with A3C the strongest of the four.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says the asynchronous framework stabilises training for all four algorithms, and that the advantage actor-critic is the best of them. It reaches the state of the art on Atari in less than half the training time, with CPU threads and no GPU."
+				},
+				{
+					"type": "p",
+					"text": "The paper's supplementary material includes the full Atari table, the optimisation comparisons, the n-step and actor-critic pseudocode, and the {{torcs|TORCS}} comparison."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one A3C worker",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Each worker copies the shared parameters, runs t_max steps, computes advantage-weighted gradients, and applies them to the shared network without locks.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Copy the shared parameters into the local network.",
+						"Run the policy for up to t_max steps or until the episode ends.",
+						"Compute the k-step advantage for each step and the gradient of equation 5.",
+						"Apply the accumulated gradient to the shared parameters with shared RMSProp.",
+						"Repeat until the global step count passes the limit."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Many workers, each slightly different, push the shared network in many directions at once. Their differences are what keep the updates from becoming correlated."
+				}
+			]
+		}
+	]
+}

@@ -1,0 +1,653 @@
+{
+	"readMinutes": 19,
+	"level": "Advanced",
+	"summary": "DPO fine-tunes a language model directly on preference pairs with a simple classification-style loss, skipping the reward model and the reinforcement learning loop used in RLHF, while optimising the same KL-constrained objective.",
+	"problem": "RLHF fits a reward model and then runs reinforcement learning with a KL penalty, which is complicated and can be unstable.",
+	"idea": "Change variables so that the reward is written in terms of the policy and the reference policy, which turns the preference likelihood into a loss over the policy itself.",
+	"result": "On TL;DR summarisation DPO is preferred over the reference summaries by humans 58 percent of the time, against 17 percent for PPO at temperature zero, and it stays more robust to sampling temperature than PPO.",
+	"prerequisites": [
+		{
+			"id": "bt",
+			"title": "Bradley-Terry preference model",
+			"revision": "The Bradley-Terry model gives the chance that one item beats another from a difference in scores. It is the standard way to turn pairwise preference labels into a probability.",
+			"context": null,
+			"sectionId": "prelim"
+		},
+		{
+			"id": "rlhf",
+			"title": "RLHF",
+			"revision": "Reinforcement learning from human feedback fits a reward model to preferences and then optimises a policy against it with RL. A KL penalty keeps the policy near a reference model.",
+			"context": null,
+			"sectionId": "prelim"
+		},
+		{
+			"id": "kl",
+			"title": "KL divergence",
+			"revision": "The KL divergence measures how far one distribution is from another. It is used as a penalty to keep a fine-tuned model close to its starting point.",
+			"context": null,
+			"sectionId": "prelim"
+		},
+		{
+			"id": "partition",
+			"title": "Partition function",
+			"revision": "The partition function normalises an unnormalised distribution so that it sums to one. In DPO it depends only on the prompt, so it cancels in preference comparisons.",
+			"context": null,
+			"sectionId": "dpo"
+		}
+	],
+	"glossary": {
+		"bt": {
+			"term": "Bradley-Terry model",
+			"abbr": null,
+			"definition": "A model that gives the chance one item beats another from a difference in their scores.",
+			"why": "The preference model DPO relies on."
+		},
+		"kl": {
+			"term": "KL divergence",
+			"abbr": null,
+			"definition": "A measure of how far one distribution is from another.",
+			"why": "The penalty that keeps the policy near the reference."
+		},
+		"partition": {
+			"term": "Partition function",
+			"abbr": null,
+			"definition": "The normaliser that makes an unnormalised distribution sum to one.",
+			"why": "In DPO it depends only on the prompt."
+		},
+		"dpo": {
+			"term": "Direct preference optimisation",
+			"abbr": "DPO",
+			"definition": "A method that trains a policy on preference pairs with a binary cross-entropy style loss, without fitting a reward model or running RL.",
+			"why": "The method this paper proposes."
+		},
+		"rlhf": {
+			"term": "Reinforcement learning from human feedback",
+			"abbr": "RLHF",
+			"definition": "The pipeline of fitting a reward model to preferences and then optimising a policy with RL.",
+			"why": "The baseline pipeline DPO replaces."
+		},
+		"implicit": {
+			"term": "Implicit reward",
+			"abbr": null,
+			"definition": "The reward that a language model defines through its ratio to the reference model, beta times the log ratio.",
+			"why": "The reward DPO learns without a separate model."
+		},
+		"reference": {
+			"term": "Reference policy",
+			"abbr": null,
+			"definition": "The frozen model the policy is kept close to, usually the supervised fine-tuned model.",
+			"why": "Denoted pi_ref in the paper."
+		},
+		"chosen": {
+			"term": "Chosen completion",
+			"abbr": "y_w",
+			"definition": "The completion a human preferred for a prompt.",
+			"why": "The y_w term in the loss."
+		},
+		"rejected": {
+			"term": "Rejected completion",
+			"abbr": "y_l",
+			"definition": "The completion a human did not prefer for a prompt.",
+			"why": "The y_l term in the loss."
+		},
+		"ppo": {
+			"term": "Proximal policy optimisation",
+			"abbr": "PPO",
+			"definition": "A policy gradient method with clipped updates, the RL algorithm used in RLHF.",
+			"why": "The main baseline."
+		},
+		"gpt4": {
+			"term": "GPT-4 as judge",
+			"abbr": "GPT-4",
+			"definition": "Using a large model to pick the better of two responses, validated against human judgements.",
+			"why": "The paper's automatic win-rate evaluator."
+		},
+		"tldr": {
+			"term": "TL;DR dataset",
+			"abbr": "TL;DR",
+			"definition": "Reddit posts with author-written summaries.",
+			"why": "The summarisation benchmark."
+		},
+		"hh": {
+			"term": "Anthropic HH dataset",
+			"abbr": "HH",
+			"definition": "A dialogue dataset with preferred and dispreferred responses for helpfulness and harmlessness.",
+			"why": "The dialogue benchmark."
+		},
+		"rmsprop": {
+			"term": "RMSprop",
+			"abbr": "RMSprop",
+			"definition": "An optimiser that scales each gradient by a running average of its squared size.",
+			"why": "The optimiser in the paper's default settings."
+		},
+		"plackett": {
+			"term": "Plackett-Luce model",
+			"abbr": "PL",
+			"definition": "A model of rankings that generalises Bradley-Terry to more than two items.",
+			"why": "The paper extends DPO to this model in an appendix."
+		}
+	},
+	"symbols": {
+		"beta": {
+			"name": "β: KL strength",
+			"tex": "\\beta",
+			"meaning": "Controls how far the policy may move from the reference.",
+			"shape": "scalar",
+			"analogy": "How hard to keep the policy near the start."
+		},
+		"sigma": {
+			"name": "σ: logistic",
+			"tex": "\\sigma",
+			"meaning": "The logistic function.",
+			"shape": "function",
+			"analogy": "The squash that turns a margin into a chance."
+		},
+		"piref": {
+			"name": "π_ref: reference policy",
+			"tex": "\\pi_{\\mathrm{ref}}",
+			"meaning": "The frozen starting model.",
+			"shape": "distribution",
+			"analogy": "The model the policy must not stray far from."
+		}
+	},
+	"equations": {
+		"bt": {
+			"number": 1,
+			"caption": "Bradley-Terry preference probability",
+			"tex": "p^{*}(y_1 \\succ y_2 \\mid x) = \\htmlClass{s-sigma}{\\sigma}\\big(r^{*}(x, y_1) - r^{*}(x, y_2)\\big)",
+			"plain": "The chance that y1 is preferred to y2 is the logistic of the difference in their rewards.",
+			"symbols": ["sigma"],
+			"inPaper": "The preference model that the reward model in RLHF uses. DPO shows that the same model can be written with the policy in place of the reward."
+		},
+		"rl": {
+			"number": 2,
+			"caption": "KL-constrained reward maximisation",
+			"tex": "\\max_{\\pi_\\theta}\\; \\mathbb{E}_{x, y \\sim \\pi_\\theta}\\big[r_\\phi(x, y)\\big] - \\htmlClass{s-beta}{\\beta}\\, \\mathbb{D}_{\\mathrm{KL}}\\big[\\pi_\\theta(y \\mid x)\\,\\|\\,\\htmlClass{s-piref}{\\pi_{\\mathrm{ref}}}(y \\mid x)\\big]",
+			"plain": "Maximise the expected reward, minus beta times the KL from the reference policy.",
+			"symbols": ["beta", "piref"],
+			"inPaper": "The objective that RLHF optimises with RL. The paper's key result is that its optimum has a closed form in terms of the reward."
+		},
+		"dpo": {
+			"number": 3,
+			"caption": "DPO loss",
+			"tex": "\\mathcal{L}_{\\mathrm{DPO}}(\\pi_\\theta; \\htmlClass{s-piref}{\\pi_{\\mathrm{ref}}}) = -\\,\\mathbb{E}_{(x, y_w, y_l)}\\Big[\\log \\htmlClass{s-sigma}{\\sigma}\\Big(\\htmlClass{s-beta}{\\beta}\\log \\frac{\\pi_\\theta(y_w \\mid x)}{\\htmlClass{s-piref}{\\pi_{\\mathrm{ref}}}(y_w \\mid x)} - \\htmlClass{s-beta}{\\beta}\\log \\frac{\\pi_\\theta(y_l \\mid x)}{\\htmlClass{s-piref}{\\pi_{\\mathrm{ref}}}(y_l \\mid x)}\\Big)\\Big]",
+			"plain": "The loss rewards the policy for raising the chosen completion's implicit reward above the rejected completion's, by a clear margin.",
+			"symbols": ["beta", "sigma", "piref"],
+			"inPaper": "The paper's final loss. It is a logistic loss on the difference of implicit rewards, and it needs no sampling from the policy during training."
+		},
+		"grad": {
+			"number": 4,
+			"caption": "Gradient of the DPO loss",
+			"tex": "\\nabla_\\theta \\mathcal{L}_{\\mathrm{DPO}} = -\\htmlClass{s-beta}{\\beta}\\,\\mathbb{E}\\Big[\\htmlClass{s-sigma}{\\sigma}(\\hat{r}_\\theta(x, y_l) - \\hat{r}_\\theta(x, y_w))\\big(\\nabla_\\theta \\log \\pi_\\theta(y_w \\mid x) - \\nabla_\\theta \\log \\pi_\\theta(y_l \\mid x)\\big)\\Big]",
+			"plain": "The update raises the likelihood of the chosen completion and lowers the likelihood of the rejected one, and each pair is weighted by how wrong the implicit reward is.",
+			"symbols": ["beta", "sigma"],
+			"inPaper": "The paper's mechanistic reading of the loss. The weight is largest when the implicit reward ranks the rejected completion above the chosen one."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "DPO trains language models on preference pairs with a simple loss, matching or beating PPO-based RLHF without sampling or reward fitting during training.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"{{rlhf|RLHF}} fits a reward model to preferences and then optimises the policy with RL under a KL constraint, which is complicated and can be unstable.",
+						"The paper shows that the same KL-constrained objective can be optimised by a simple loss over preference pairs, with the policy acting as its own {{implicit|implicit reward}}.",
+						"On sentiment, summarisation and dialogue, {{dpo|DPO}} matches or exceeds {{ppo|PPO}}-based RLHF on the paper's measures."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The strongest comparisons use {{gpt4|GPT-4 as judge}}, with a human check on summaries. The paper reports both, and the human check is on a smaller set."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "1. Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "RLHF works but is complicated, and DPO removes the reward model and the RL loop by reparameterising the reward in terms of the policy.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Large unsupervised language models acquire capabilities that are hard to control, and fine-tuning on human preferences is one way to steer them. The usual pipeline, RLHF, first fits a reward model to preference data and then optimises a policy against it with reinforcement learning."
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that RLHF is complicated and often unstable, and that it needs many samples from the policy during training. DPO is a simpler alternative that trains the language model directly on preference pairs."
+				},
+				{
+					"type": "p",
+					"text": "The key insight is an analytical mapping from reward functions to optimal policies. Using it, the paper turns a loss over reward functions into a loss over policies, so the policy network represents both the language model and an implicit reward."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "DPO still optimises the same KL-constrained objective as RLHF. What changes is how the optimum is reached, not what is optimised."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "2. Related work",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The paper positions DPO against learning from preferences in bandits and RL, and against RLHF pipelines for language models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Learning policies from preferences has been studied in bandit and RL settings, and several approaches have been proposed. The paper's focus is on language models, where RLHF is the standard approach and PPO is the usual RL algorithm."
+				}
+			]
+		},
+		{
+			"id": "prelim",
+			"title": "3. Preliminaries",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The preliminaries recall the {{bt|Bradley-Terry}} model, the reward modelling loss, and the KL-constrained RL objective used by RLHF.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "RLHF first fits a reward model to a dataset of preference pairs, with the {{bt|Bradley-Terry model}} giving the probability that one completion beats another, as in equation 1."
+				},
+				{
+					"type": "eq",
+					"id": "bt"
+				},
+				{
+					"type": "p",
+					"text": "The RL stage then maximises the expected reward minus beta times the {{kl|KL divergence}} from the {{reference|reference policy}}, equation 2. The added constraint is important, because it stops the model from deviating too far from the data the reward model has seen."
+				},
+				{
+					"type": "eq",
+					"id": "rl"
+				},
+				{
+					"type": "p",
+					"text": "In practice the reference policy is the supervised fine-tuned model, and the policy is also initialised from it. The paper notes that beta controls the deviation from the reference."
+				}
+			]
+		},
+		{
+			"id": "pipeline",
+			"title": "3.1 The RLHF pipeline in brief",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "RLHF has a reward modelling phase in which labelers express pairwise preferences over SFT samples, and an RL phase that fine-tunes the policy against the fitted reward.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In the reward modelling phase, the SFT model is prompted to produce pairs of answers. Human labelers express a preference for one, written as the preferred completion {{chosen|y_w}} over the dispreferred {{rejected|y_l}}. The preferences are assumed to come from a latent reward model that is not directly available."
+				},
+				{
+					"type": "p",
+					"text": "The Bradley-Terry form of that assumption, equation 1, gives the probability that one answer is preferred from the exponentials of the two rewards. The reward model is then fitted to those labels, and the RL phase optimises the policy against the fitted reward under the KL constraint."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "DPO keeps the same preference model and the same KL-constrained target as RLHF. The change is that the reward model is never fitted separately."
+				}
+			]
+		},
+		{
+			"id": "offline",
+			"title": "4.6 The offline pipeline",
+			"ref": "§4.6",
+			"depth": 2,
+			"simple": "DPO is run offline: completions are sampled and labelled once, and the policy is trained on that fixed dataset, with the reference set to the SFT model whenever it is available.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The general DPO pipeline has two steps. First, sample two completions from the reference model for each prompt, and label them with human preferences to build the offline dataset of preference triples. Second, optimise the language model to minimise the DPO loss for the given reference and dataset, at the chosen beta."
+				},
+				{
+					"type": "p",
+					"text": "In practice, the paper says one would like to reuse publicly available preference datasets rather than collect new ones. Because those datasets are sampled from the SFT model, the reference is set to the SFT model whenever it is available."
+				},
+				{
+					"type": "p",
+					"text": "When no SFT model is available, the paper initialises the reference by maximising the likelihood of the preferred completions, which is the same fitting step used for supervised models."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The offline setup is what makes DPO cheap to run. No new samples are drawn from the policy during training, which is the expensive part of PPO-based RLHF."
+				}
+			]
+		},
+		{
+			"id": "dpo",
+			"title": "4. Direct preference optimisation",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "DPO substitutes a reparameterised reward into the Bradley-Terry likelihood, which gives a loss over the policy alone, equation 3.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The optimal policy of the KL-constrained objective has a closed form in terms of the reward and the reference policy. Rearranging that relation expresses the reward as beta times the log ratio of the policy to the reference, plus a term that depends only on the prompt."
+				},
+				{
+					"type": "p",
+					"text": "Because the Bradley-Terry model depends only on reward differences, the prompt term cancels. The preference probability can then be written with the policy in place of the reward, and the paper writes a maximum likelihood objective for the policy, equation 3."
+				},
+				{
+					"type": "eq",
+					"id": "dpo"
+				},
+				{
+					"type": "p",
+					"text": "The paper says this procedure is equivalent to fitting a reparameterised Bradley-Terry model, and that it bypasses both the reward modelling step and the RL optimisation."
+				},
+				{
+					"type": "example",
+					"title": "The DPO loss by hand (ours)",
+					"steps": [
+						"Take beta equal to 0.1. The chosen completion goes from reference probability 0.01 to policy probability 0.02, so its implicit reward is 0.1 times the log of 2, about 0.069.",
+						"The rejected completion goes from 0.02 to 0.01, so its implicit reward is minus 0.069.",
+						"The margin is 0.139, and the loss is minus the log of the logistic of 0.139, about 0.63.",
+						"At initialisation the policy equals the reference, the margin is zero, and the loss is the log of 2, about 0.69."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The margin is the only thing the loss sees. Training pushes the chosen completion up and the rejected one down relative to the reference, and nothing else."
+				},
+				{
+					"type": "p",
+					"text": "Default settings in the paper's appendix are beta equal to 0.1, a batch size of 64, the {{rmsprop|RMSprop}} optimiser, and a learning rate of 1e-6 with a linear warmup. The paper also gives a derivation for the more general {{plackett|Plackett-Luce model}} in an appendix."
+				}
+			]
+		},
+		{
+			"id": "theory",
+			"title": "4.1 Why it works",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "The paper's analysis shows that the reward class under the Bradley-Terry model is equivalent to the class of reparameterised rewards, so DPO loses nothing in expressivity.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper argues that under mild assumptions, all reward classes consistent with the Plackett-Luce models, and Bradley-Terry in particular, can be represented with the reparameterisation. This is why fitting the implicit reward loses nothing that an explicit reward model would capture."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "This equivalence holds under the paper's assumptions and the Bradley-Terry model. It is a statement about the model class, not a guarantee about how well it fits real human judgements."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "5. Experiments",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The experiments test DPO on controlled sentiment, TL;DR summarisation and dialogue, with GPT-4 and human judgements.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses three tasks: controlled sentiment generation on IMDb prefixes, {{tldr|TL;DR}} summarisation, and single-turn dialogue on the {{hh|Anthropic HH dataset}}. The HH dataset contains 170 thousand dialogues, each ending with a preferred and a dispreferred response."
+				},
+				{
+					"type": "p",
+					"text": "For the sentiment task the paper can compute the true frontier of reward against {{kl|KL divergence}}, and DPO gives the highest expected reward for every KL value. This shows that DPO optimises the constrained objective well."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The sentiment frontier is the cleanest test in the paper, because the reward is known. The summarisation and dialogue results rely on GPT-4 judgements."
+				}
+			]
+		},
+		{
+			"id": "summarisation",
+			"title": "5.1 Summarisation and dialogue",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "On TL;DR summarisation DPO exceeds the best PPO summaries and is more robust to sampling temperature, and on dialogue it is the only method that improves over the chosen responses.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "On TL;DR, DPO exceeds PPO's best case, and it stays more robust to changes in the sampling temperature. On dialogue, the paper says DPO is the only method that improves over the chosen responses in the test set, judged by GPT-4."
+				},
+				{
+					"type": "table",
+					"caption": "Human and GPT-4 win rates against PPO at temperature zero (paper table, TL;DR)",
+					"head": ["Judge", "DPO", "SFT", "PPO-1"],
+					"rows": [
+						["GPT-4 (simple prompt) win %", "47", "27", "13"],
+						["GPT-4 (concise prompt) win %", "54", "32", "12"],
+						["Human win %", "58", "43", "17"],
+						["GPT-4 (simple) agreement with humans %", "70", "77", "86"],
+						["GPT-4 (concise) agreement with humans %", "67", "79", "85"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Reading the human study (ours)",
+					"steps": [
+						"DPO is preferred by humans 58 percent of the time, against 17 percent for PPO-1, a gap of 41 points.",
+						"GPT-4 agrees with humans 67 to 86 percent of the time, which the paper says is about as often as humans agree with each other.",
+						"The win rates are against PPO at temperature zero, so a 58 percent figure means DPO beat that PPO sample more often than not."
+					]
+				},
+				{
+					"type": "p",
+					"text": "On CNN/DailyMail, which the policies were not trained on, DPO's GPT-4 win rates against ground-truth summaries are 0.36 and 0.31 at two sampling temperatures, against 0.26 and 0.23 for PPO. The paper uses the best temperatures from TL;DR, which are zero and 0.25."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Win rates depend on the judge. The paper validates GPT-4 against humans on TL;DR only, and the dialogue results have no human check in the body."
+				}
+			]
+		},
+		{
+			"id": "underspec",
+			"title": "4.4 Why the reward is under-specified",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "Preference data determines the reward only up to a shift that depends on the prompt, so the paper uses that freedom to pick a reparameterisation that needs no separate reward model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's lemma is a well-known under-specification issue with the Plackett-Luce family. Two reward functions that differ only by a term depending on the prompt alone induce the same preference distribution, so preferences cannot identify the reward up to that shift."
+				},
+				{
+					"type": "p",
+					"text": "The key insight of DPO is to impose constraints on this under-constrained family, so that a single policy can stand in for the reward. The paper says that under mild assumptions, all reward classes consistent with the Plackett-Luce family, and so with Bradley-Terry, can be written in the DPO form."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Preferences only tell you about differences between completions for the same prompt. The prompt-dependent term is invisible to them, so it can be dropped without losing anything the data can say."
+				}
+			]
+		},
+		{
+			"id": "settings",
+			"title": "5.2 Experimental settings",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "The default settings are a beta of 0.1, a batch size of 64, RMSprop with a learning rate of 1e-6, and a linear warmup, and the summarisation comparisons use GPT-4 judges with two prompts.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Unless noted otherwise, the paper uses beta equal to 0.1, a batch size of 64, the RMSprop optimiser and a learning rate of 1e-6 by default, with the learning rate warmed up linearly from zero."
+				},
+				{
+					"type": "p",
+					"text": "For the summarisation win rates, the paper uses two GPT-4 prompts. The simple prompt asks which summary better summarises the important information in the post. The concise prompt also asks which summary is more concise. Both are compared against greedily sampled PPO."
+				},
+				{
+					"type": "p",
+					"text": "For the dialogue task, the paper uses Pythia-2.8B with two-shot prompting as a baseline, because there is no standard supervised model for that task. Samples are compared against the preferred completions in the test set."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's settings are for its own models and datasets. The learning rate and beta are not tuned for other tasks, and the guide does not recommend them outside this setting."
+				}
+			]
+		},
+		{
+			"id": "actorcritic",
+			"title": "4.5 Why actor-critic RLHF is unstable",
+			"ref": "§4.5",
+			"depth": 2,
+			"simple": "The paper rewrites the PPO-style RLHF objective and finds a normalising term that is a soft value function, whose variance makes actor-critic learning unstable.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper also uses its framework to diagnose instability in actor-critic RLHF, such as PPO. It starts from the RL fine-tuning step and minimises the KL divergence between the policy and the optimal policy induced by the reward. After algebra, this gives an objective with a normalisation term and a KL term."
+				},
+				{
+					"type": "p",
+					"text": "The paper says this is the same objective that earlier work optimised using the DPO-equivalent reward. It reads the normalisation term as the soft value function of the reference policy. That term does not change the optimal solution, but without it the policy gradient can have high variance, which makes learning unstable."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that a learned value function can account for the normalisation term, but that is also hard to optimise. Prior work has used a human completion baseline instead, which is a single-sample Monte Carlo estimate."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper uses this analysis to explain why PPO is fragile, but it does not run a controlled comparison of the two variance claims. Treat the diagnosis as a reasoned argument from the derivation."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "6. Discussion",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "DPO is a simple and stable alternative to RLHF, with open questions about out-of-distribution generalisation and the choice of judge.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that learning from preferences is a scalable framework for training aligned language models, and that DPO trains them without RL or a separate reward model."
+				},
+				{
+					"type": "p",
+					"text": "The paper's limitations include open questions about how the DPO policy generalises out of distribution compared with an explicit reward model,."
+				}
+			]
+		},
+		{
+			"id": "gradient",
+			"title": "4.2 What the update does",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "The gradient raises the likelihood of preferred completions, lowers the likelihood of dispreferred ones, and weights each pair by how wrong the implicit reward is.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The normalising term in the DPO derivation is the {{partition|partition function}}, which depends only on the prompt, so it cancels when the two completions of a pair are compared."
+				},
+				{
+					"type": "p",
+					"text": "The paper analyses the gradient of the DPO loss to show what the update does. Equation 4 has two parts: the bracket increases the likelihood of the chosen completion and decreases the likelihood of the rejected one, and a weight multiplies the bracket."
+				},
+				{
+					"type": "eq",
+					"id": "grad"
+				},
+				{
+					"type": "p",
+					"text": "The weight is the logistic of the difference between the rejected and chosen implicit rewards, so examples are weighted by how much higher the implicit reward rates the dispreferred completion. The paper's annotation reads this as a higher weight when the reward estimate is wrong."
+				},
+				{
+					"type": "example",
+					"title": "Two weights by hand (ours)",
+					"steps": [
+						"Case one: the implicit reward for the chosen completion is 0.2 and for the rejected one is 0.5. The rejected one is rated higher, so the weight is the logistic of 0.3, about 0.57.",
+						"Case two: the chosen completion is rated 2.0 and the rejected one 0.0. The weight is the logistic of minus 2.0, about 0.12.",
+						"So the first pair receives roughly five times the weight of the second, because the model is still wrong about it."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Pairs the model already ranks correctly contribute little, and pairs it ranks backwards dominate. This is why the loss does not simply push every chosen completion up without limit."
+				}
+			]
+		},
+		{
+			"id": "plackett",
+			"title": "4.3 The Plackett-Luce extension",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "The paper extends the derivation from pairs to rankings with the Plackett-Luce model, which reduces to Bradley-Terry when there are two items.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The Plackett-Luce model is a generalisation of the Bradley-Terry model over rankings rather than only pairwise comparisons. The paper uses it to derive DPO-style objectives for ranked lists, and notes that when there are two items the model reduces to Bradley-Terry."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the reparameterisation used for the pairwise case can also be used in the general case, so the same implicit reward applies. The full derivation is in an appendix."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The main experiments use pairwise data only. The Plackett-Luce derivation is a theoretical extension in this paper, not an evaluated result."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "6.1 Limitations and open questions",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "The paper lists open questions on out-of-distribution generalisation, self-labelling from the DPO policy, and whether reward over-optimisation appears in DPO.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's open questions include how the DPO policy generalises out of distribution, compared with learning from an explicit reward function. Its initial results suggest DPO policies generalise similarly to PPO-based models, but the paper says more study is needed."
+				},
+				{
+					"type": "p",
+					"text": "It also asks whether training with self-labelling from the DPO policy can make effective use of unlabelled prompts, and how reward over-optimisation shows up in the direct preference setting. Over-optimisation is the failure seen with explicit reward models when they are pushed too hard, which the paper's sentiment frontier was designed to measure."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "These are the paper's own open questions. The guide does not claim they are answered."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one DPO update",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One DPO update computes implicit rewards for a preference pair, takes the logistic loss on their margin, and steps the policy.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Take a batch of preference pairs with a prompt, a chosen completion and a rejected completion.",
+						"Compute the policy and reference log probabilities for both completions.",
+						"Form the implicit rewards, beta times each log ratio.",
+						"Take the logistic loss on the difference, equation 3, and step the policy."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "DPO does not learn a reward and then optimise it. It learns the policy in which the reward is already built in."
+				}
+			]
+		}
+	]
+}

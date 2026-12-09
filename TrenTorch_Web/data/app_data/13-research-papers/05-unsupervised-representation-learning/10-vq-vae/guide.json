@@ -1,0 +1,844 @@
+{
+	"readMinutes": 22,
+	"level": "Advanced",
+	"summary": "VQ-VAE replaces the Gaussian latent of a VAE with a discrete code chosen from a learned codebook, and trains a powerful prior over those codes afterwards.",
+	"problem": "VAEs with continuous latents can suffer posterior collapse with powerful decoders, and discrete latents were hard to train well.",
+	"idea": "Choose the nearest codebook vector for each encoder output, copy gradients through the choice with a straight-through trick, and update the codebook with a separate loss term.",
+	"result": "On CIFAR-10 the paper reports 4.67 bits per dimension for VQ-VAE against 4.51 for a continuous VAE, and it generates 128 by 128 ImageNet images with a PixelCNN prior over the codes.",
+	"prerequisites": [
+		{
+			"id": "vae",
+			"title": "Variational autoencoders",
+			"revision": "A VAE encodes an input to a latent, decodes it back, and is trained with a bound on the likelihood. Its latent is usually continuous and Gaussian.",
+			"context": null,
+			"sectionId": "intro"
+		},
+		{
+			"id": "argmin",
+			"title": "Argmin and nearest neighbour",
+			"revision": "The argmin of a list is the index of its smallest value. Choosing the nearest vector means picking the index with the smallest distance.",
+			"context": null,
+			"sectionId": "discrete"
+		},
+		{
+			"id": "gradients",
+			"title": "Gradients through a choice",
+			"revision": "A hard choice, such as picking an index, has zero gradient almost everywhere. A straight-through trick copies a gradient past the choice.",
+			"context": null,
+			"sectionId": "learning"
+		},
+		{
+			"id": "kmeans",
+			"title": "K-means clustering",
+			"revision": "K-means moves each centre to the average of the points assigned to it. This paper borrows that idea for the codebook.",
+			"context": null,
+			"sectionId": "ema-section"
+		}
+	],
+	"glossary": {
+		"vqvae": {
+			"term": "VQ-VAE",
+			"abbr": null,
+			"definition": "Vector quantised variational autoencoder. A VAE whose latent is a discrete code picked from a learned codebook.",
+			"why": "The model this paper proposes."
+		},
+		"vae": {
+			"term": "Variational autoencoder",
+			"abbr": null,
+			"definition": "A model with an encoder, a decoder and a prior over a latent code, trained with a bound on the likelihood.",
+			"why": "A compress-and-redraw machine."
+		},
+		"codebook": {
+			"term": "Codebook",
+			"abbr": null,
+			"definition": "The learned table of K embedding vectors that the discrete latents index.",
+			"why": "A dictionary of stamps that each patch is matched to."
+		},
+		"quant": {
+			"term": "Vector quantisation",
+			"abbr": null,
+			"definition": "Replacing a vector by its nearest entry in a codebook.",
+			"why": "Rounding a colour to the nearest colour on a fixed palette."
+		},
+		"posterior": {
+			"term": "Posterior collapse",
+			"abbr": null,
+			"definition": "A failure where a VAE's latents are ignored because the decoder can model the data alone.",
+			"why": "A student who stops listening to the teacher."
+		},
+		"straight": {
+			"term": "Straight-through estimator",
+			"abbr": null,
+			"definition": "A trick that copies the gradient from the quantised value to the encoder output, skipping the non-differentiable choice.",
+			"why": "Passing a note around a broken door without stopping."
+		},
+		"stopgrad": {
+			"term": "Stop gradient",
+			"abbr": null,
+			"definition": "An operator that is the identity in the forward pass and has zero gradient in the backward pass.",
+			"why": "A one-way valve."
+		},
+		"prior": {
+			"term": "Prior",
+			"abbr": null,
+			"definition": "A distribution over the latent code before seeing data. Here it is categorical and later learnt with a PixelCNN or WaveNet.",
+			"why": "The default expectation before reading the evidence."
+		},
+		"pixelcnn": {
+			"term": "PixelCNN",
+			"abbr": null,
+			"definition": "An autoregressive model over pixels or latent grids. Here it models the discrete codes.",
+			"why": "Predicting each square of a grid from the ones before it."
+		},
+		"wavenet": {
+			"term": "WaveNet",
+			"abbr": null,
+			"definition": "A dilated convolutional autoregressive model for raw audio.",
+			"why": "A model that listens with a long memory of sound."
+		},
+		"elbo": {
+			"term": "Evidence lower bound",
+			"abbr": null,
+			"definition": "A bound on the log likelihood, which is the quantity a VAE maximises.",
+			"why": "A floor under the true score."
+		},
+		"kmeans": {
+			"term": "K-means",
+			"abbr": null,
+			"definition": "A clustering method that alternates assigning points to centres and moving centres to their means.",
+			"why": "Sorting marbles into the nearest bowl and moving each bowl to the average marble."
+		},
+		"bpd": {
+			"term": "Bits per dimension",
+			"abbr": null,
+			"definition": "The average negative log likelihood in bits for each input value. Lower is better.",
+			"why": "How many bits each pixel costs to describe."
+		},
+		"cifar": {
+			"term": "CIFAR-10",
+			"abbr": null,
+			"definition": "A dataset of 60,000 small colour images in ten classes.",
+			"why": "A small photo album with ten categories."
+		},
+		"ema": {
+			"term": "Exponential moving average",
+			"abbr": null,
+			"definition": "A running average where new values get a fixed weight and old values decay.",
+			"why": "A rolling average of recent scores."
+		},
+		"commit": {
+			"term": "Commitment loss",
+			"abbr": null,
+			"definition": "A term that keeps encoder outputs close to their chosen codes.",
+			"why": "A promise that stops the encoder drifting."
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "x: input",
+			"tex": "\\mathbf{x}",
+			"meaning": "An input image, audio clip or video frame.",
+			"shape": "vector",
+			"analogy": "One photo."
+		},
+		"ze": {
+			"name": "z e: encoder output",
+			"tex": "z_e(x)",
+			"meaning": "The continuous encoder output for an input.",
+			"shape": "vector",
+			"analogy": "The raw sketch before rounding."
+		},
+		"zq": {
+			"name": "z q: quantised latent",
+			"tex": "z_q(x)",
+			"meaning": "The codebook vector chosen for an input.",
+			"shape": "vector",
+			"analogy": "The nearest stamp."
+		},
+		"e": {
+			"name": "e: codebook vectors",
+			"tex": "e_j",
+			"meaning": "The K embedding vectors in the codebook.",
+			"shape": "vector",
+			"analogy": "The stamps in the box."
+		},
+		"k": {
+			"name": "k: chosen index",
+			"tex": "k",
+			"meaning": "The index of the nearest codebook vector.",
+			"shape": "integer",
+			"analogy": "Which stamp was picked."
+		},
+		"Ltot": {
+			"name": "L: total loss",
+			"tex": "L",
+			"meaning": "The total training objective.",
+			"shape": "scalar",
+			"analogy": "The overall score."
+		},
+		"beta": {
+			"name": "beta: commitment weight",
+			"tex": "\\beta",
+			"meaning": "The weight of the commitment term, set to 0.25 in the paper's experiments.",
+			"shape": "scalar",
+			"analogy": "How hard the encoder is held to its stamp."
+		},
+		"sg": {
+			"name": "sg: stop gradient",
+			"tex": "\\mathrm{sg}",
+			"meaning": "The stop-gradient operator.",
+			"shape": "operator",
+			"analogy": "The one-way valve."
+		},
+		"Ni": {
+			"name": "N i: count",
+			"tex": "N_i",
+			"meaning": "The moving average count of encoder outputs assigned to code i.",
+			"shape": "scalar",
+			"analogy": "How many inputs picked this stamp."
+		},
+		"mi": {
+			"name": "m i: sum",
+			"tex": "m_i",
+			"meaning": "The moving average sum of encoder outputs assigned to code i.",
+			"shape": "vector",
+			"analogy": "The running total for this stamp."
+		},
+		"ei": {
+			"name": "e i: update",
+			"tex": "e_i",
+			"meaning": "The updated codebook vector i from the moving averages.",
+			"shape": "vector",
+			"analogy": "The new stamp."
+		},
+		"qz": {
+			"name": "q: posterior",
+			"tex": "q",
+			"meaning": "The one-hot posterior over the codes.",
+			"shape": "distribution",
+			"analogy": "The choice of stamp."
+		}
+	},
+	"equations": {
+		"post": {
+			"number": 1,
+			"caption": "One-hot posterior over the codes",
+			"tex": "\\htmlClass{s-qz}{q}(z = k \\mid \\htmlClass{s-x}{x}) = \\begin{cases} 1 & \\text{for } k = \\operatorname{argmin}_j \\lVert \\htmlClass{s-ze}{z_e(x)} - \\htmlClass{s-e}{e_j}\\rVert_2 \\\\ 0 & \\text{otherwise} \\end{cases}",
+			"plain": "The posterior is one for the nearest codebook entry and zero for every other entry.",
+			"symbols": ["qz", "x", "ze", "e"],
+			"inPaper": "The paper's Eq. 1. Because the posterior is deterministic, the KL term to a uniform prior is a constant log K."
+		},
+		"quant": {
+			"number": 2,
+			"caption": "Quantised latent",
+			"tex": "\\htmlClass{s-zq}{z_q(x)} = \\htmlClass{s-e}{e_k}, \\quad \\text{where} \\quad \\htmlClass{s-k}{k} = \\operatorname{argmin}_j \\lVert \\htmlClass{s-ze}{z_e(x)} - \\htmlClass{s-e}{e_j}\\rVert_2",
+			"plain": "The latent is the codebook vector nearest to the encoder output.",
+			"symbols": ["zq", "e", "k", "ze"],
+			"inPaper": "The paper's Eq. 2. The decoder receives z_q(x), so only the index needs to be stored."
+		},
+		"loss": {
+			"number": 3,
+			"caption": "VQ-VAE training objective",
+			"tex": "\\htmlClass{s-Ltot}{L} = \\log p(\\htmlClass{s-x}{x} \\mid \\htmlClass{s-zq}{z_q(x)}) + \\lVert \\htmlClass{s-sg}{\\mathrm{sg}}[\\htmlClass{s-ze}{z_e(x)}] - \\htmlClass{s-e}{e}\\rVert_2^2 + \\htmlClass{s-beta}{\\beta} \\lVert \\htmlClass{s-ze}{z_e(x)} - \\htmlClass{s-sg}{\\mathrm{sg}}[\\htmlClass{s-e}{e}]\\rVert_2^2",
+			"plain": "A reconstruction term, a codebook term that moves codes to the encoder outputs, and a commitment term that holds the encoder to its codes.",
+			"symbols": ["Ltot", "zq", "x", "ze", "e", "sg", "beta"],
+			"inPaper": "The paper's Eq. 3 (the reconstruction is written as a log likelihood, so the sign is that of a score to maximise)."
+		},
+		"ema": {
+			"number": 4,
+			"caption": "Codebook update from moving averages",
+			"tex": "\\htmlClass{s-ei}{e_i^{(t)}} = \\frac{\\htmlClass{s-mi}{m_i^{(t)}}}{\\htmlClass{s-Ni}{N_i^{(t)}}}",
+			"plain": "Each codebook vector is the running sum of the outputs assigned to it, divided by their running count.",
+			"symbols": ["ei", "mi", "Ni"],
+			"inPaper": "The paper's appendix update. The running sums use the decay gamma, and the paper found gamma = 0.99 works well."
+		},
+		"lik": {
+			"number": 5,
+			"caption": "Likelihood approximation",
+			"tex": "\\log p(\\htmlClass{s-x}{x}) \\approx \\log p(\\htmlClass{s-x}{x} \\mid \\htmlClass{s-zq}{z_q(x)})\\, p(\\htmlClass{s-zq}{z_q(x)})",
+			"plain": "The log likelihood of the data is approximated by the likelihood at the chosen code, times the prior of that code.",
+			"symbols": ["x", "zq"],
+			"inPaper": "The paper's approximation for the complete model, which it checks empirically."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "VQ-VAE learns discrete codes, and a learnt prior over those codes lets the model generate images, video and speech.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes the Vector Quantised Variational Autoencoder, {{vqvae|VQ-VAE}}. It differs from a standard VAE in two ways. The encoder outputs discrete codes rather than continuous ones, and the {{prior|prior}} is learnt rather than static."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that using {{quant|vector quantisation}} avoids {{posterior|posterior collapse}}, where the latents are ignored when paired with a powerful autoregressive decoder. With an autoregressive prior over the codes, the model generates high quality images, video and speech. The experiments also show speaker conversion on raw audio."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The plain idea: each encoder output is snapped to the nearest entry in a small table. The model then stores only the index, and a second model learns which indices tend to follow which."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction: why discrete codes",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Discrete codes match language and many other domains, and they may keep the features that matter while dropping noise.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Generative models of images, audio and video have produced impressive samples. Maximum likelihood and reconstruction error are two common goals, but their usefulness depends on the application the features are used for."
+				},
+				{
+					"type": "p",
+					"text": "The paper wants a model that keeps the important features of the data in its latent space while still optimising for likelihood. It notes that continuous representations have been studied widely, but discrete representations may be a more natural fit for many modalities. Language is discrete, for example."
+				},
+				{
+					"type": "p",
+					"text": "The paper's argument is that a discrete latent lets the model spend its capacity on features that span many dimensions, such as objects in images or phonemes in speech, rather than on local noise. A {{prior|prior}} over the discrete codes then gives samples and applications."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's claim of natural fit is a motivation, not a result. Its evidence is the experiments in the later sections."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work and why it was not enough",
+			"ref": "2",
+			"depth": 1,
+			"simple": "Earlier discrete latent models did not close the gap with continuous VAEs, and the paper aims to do that.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reviews earlier discrete latent work. It says none of those methods close the performance gap with {{vae|VAE}}s that use continuous latents and the Gaussian reparameterisation trick, which gives much lower gradient variance."
+				},
+				{
+					"type": "p",
+					"text": "The paper's own answer is to keep the VAE framework, but change the posterior. The posterior becomes a deterministic choice of the nearest {{codebook|codebook}} entry, so no sampling of the discrete latent is needed."
+				}
+			]
+		},
+		{
+			"id": "vae-background",
+			"title": "The VAE background",
+			"ref": "3",
+			"depth": 1,
+			"simple": "A VAE uses a posterior, a prior and a decoder, and the paper keeps that structure but makes the latent discrete.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A {{vae|VAE}} has an encoder that gives a posterior q(z|x) over latent variables, a {{prior|prior}} p(z), and a decoder p(x|z). Usually the posteriors and priors are Gaussian with diagonal covariance, which allows the Gaussian reparameterisation trick."
+				},
+				{
+					"type": "p",
+					"text": "The paper introduces {{vqvae|VQ-VAE}} with discrete latent variables and a new way of training inspired by {{quant|vector quantisation}}. The posterior and prior are categorical, and samples index an embedding table. The embeddings are then fed to the decoder."
+				}
+			]
+		},
+		{
+			"id": "discrete",
+			"title": "Discrete latents and the codebook",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "The codebook has K vectors of dimension D, and each encoder output is replaced by the nearest one.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The latent embedding space is a table e of K vectors, each of dimension D. The encoder output z_e(x) is compared with every {{codebook|codebook}} vector, and the discrete latent is the index of the nearest one."
+				},
+				{
+					"type": "eq",
+					"id": "post"
+				},
+				{
+					"type": "p",
+					"text": "The posterior is one-hot, so the posterior is deterministic. The paper views the model as a {{vae|VAE}} with an {{elbo|ELBO}} bound. With a uniform {{prior|prior}} over the K codes, the KL term is a constant equal to log K."
+				},
+				{
+					"type": "eq",
+					"id": "quant"
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (caption paraphrased): the VQ-VAE and the embedding space",
+					"text": "The encoder output is mapped to its nearest embedding point. The gradient of the loss with respect to the quantised value pushes the encoder output to change, which can change the assignment in the next forward pass."
+				},
+				{
+					"type": "example",
+					"title": "Codebook size and bits (ours)",
+					"steps": [
+						"A codebook with K = 512 entries stores log2(512) bits per discrete latent.",
+						"log2(512) is 9, so each latent costs 9 bits.",
+						"Three latents cost 3 times 9, which is 27 bits, matching the paper's two-stage setup on DeepMind Lab."
+					]
+				}
+			]
+		},
+		{
+			"id": "learning",
+			"title": "Learning through the choice",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "The choice of nearest code has no gradient, so the paper copies the decoder gradient back to the encoder.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "There is no real gradient through the nearest-code choice. The paper approximates it with a {{straight|straight-through}} estimator: the forward pass uses the quantised value, and the backward pass copies the decoder's gradient to the encoder output unchanged."
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that this works because the encoder output and the decoder input share the same D dimensional space, so the gradient carries information about how the encoder should change to lower the reconstruction loss."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The straight-through trick is the reason the {{codebook|codebook}} needs its own loss. The reconstruction loss gives no gradient to the codebook vectors, so they must be trained separately."
+				}
+			]
+		},
+		{
+			"id": "nearest-example",
+			"title": "Worked nearest-code example (ours)",
+			"ref": "3.1 (example)",
+			"depth": 2,
+			"simple": "A two-dimensional toy example shows how the nearest code is chosen from two codebook vectors.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This example is our own. It uses a two-dimensional {{codebook|codebook}} with two entries, to show the arithmetic of the choice. The paper's codebooks are much larger."
+				},
+				{
+					"type": "example",
+					"title": "Choosing the nearest code (ours)",
+					"steps": [
+						"Take two codebook vectors e_1 = (0, 0) and e_2 = (1, 1).",
+						"Take an encoder output z_e(x) = (0.8, 0.6).",
+						"The distance to e_1 is the square root of 0.8 squared plus 0.6 squared, which is 1.0.",
+						"The distance to e_2 is the square root of 0.2 squared plus 0.4 squared, which is about 0.447.",
+						"The smaller distance is to e_2, so k = 2 and z_q(x) = e_2 = (1, 1)."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The decoder sees only the vector (1, 1), which is the code. Storing the index 2 is enough to reproduce it, which is the discrete bottleneck the paper uses."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Each encoder output is rounded to a point in a small table. Two inputs that round to the same entry look identical to the decoder."
+				}
+			]
+		},
+		{
+			"id": "st-example",
+			"title": "The straight-through step in a small case (ours)",
+			"ref": "3.2 (example)",
+			"depth": 2,
+			"simple": "A single-number example shows that the decoder gradient reaches the encoder output unchanged, even though the choice itself has no gradient.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This example is our own, to show the mechanics of the paper's {{straight|straight-through}} step. The paper's own description is in the learning section."
+				},
+				{
+					"type": "example",
+					"title": "One gradient through the choice (ours)",
+					"steps": [
+						"Suppose the encoder output is 0.8 and the chosen code is 1.0, and the decoder's gradient with respect to its input is 0.5.",
+						"The forward pass uses 1.0, the code, so the reconstruction is computed with the code.",
+						"The backward pass copies the decoder gradient 0.5 to the encoder output, so the encoder moves in the direction that the decoder wants.",
+						"Moving the encoder output changes the nearest code in the next forward pass, which is how the encoder can switch codes over training."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The straight-through estimate is an approximation. The paper says its subgradient alternative also exists, and that the simple estimator worked well in its experiments."
+				}
+			]
+		},
+		{
+			"id": "prior-role",
+			"title": "Why a learnt prior matters (ours)",
+			"ref": "3.3",
+			"depth": 2,
+			"simple": "The prior turns a compact code into a generator, so the codes must be predictable from one another.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is our reading. The paper's {{vqvae|VQ-VAE}} alone is an autoencoder with discrete codes. To generate new data, the model needs a distribution over the codes, and that is the job of the {{prior|prior}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper trains the prior after the VQ-{{vae|VAE}}. A {{pixelcnn|PixelCNN}} over the image codes or a {{wavenet|WaveNet}} over the audio codes learns which codes follow which, and sampling from it gives a new grid of codes that the decoder turns into pixels or sound."
+				},
+				{
+					"type": "example",
+					"title": "Cost of sampling (ours)",
+					"steps": [
+						"A 32 by 32 code grid has 1024 symbols to sample.",
+						"A 128 by 128 by 3 image has 49,152 values, so a pixel-level model would take about 48 times as many steps."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The 48 times figure counts sampling steps only. It ignores the cost of the decoder, which the paper does not compare in detail."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limits and open questions (ours)",
+			"ref": "Discussion",
+			"depth": 1,
+			"simple": "The paper's two-stage design, the uniform prior during training and the CIFAR comparison leave open questions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is our reading of the paper's limits. The paper itself names joint training of the {{prior|prior}} and the {{vqvae|VQ-VAE}} as future work."
+				},
+				{
+					"type": "p",
+					"text": "The prior is kept uniform during VQ-{{vae|VAE}} training, so the {{codebook|codebook}} is learnt without knowing which codes will be common. The paper's two-stage design then fits a prior after the fact."
+				},
+				{
+					"type": "p",
+					"text": "The image reconstructions are blurrier than the originals, and the paper names a perceptual loss as a possible fix. The {{cifar|CIFAR-10}} likelihoods are lower bounds, so they cannot be read as exact."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When comparing VQ-VAE with a continuous VAE, check whether both are measured as lower bounds on the same architecture and steps. The paper's CIFAR comparison uses the same architecture."
+				}
+			]
+		},
+		{
+			"id": "loss-section",
+			"title": "The three loss terms",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "The objective has a reconstruction term for the decoder, a codebook term that moves codes, and a commitment term that holds the encoder.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first term is the reconstruction loss, which trains the decoder and, through the {{straight|straight-through}} estimate, the encoder. The second term is a {{quant|vector quantisation}} term that moves the {{codebook|codebook}} vectors towards the encoder outputs. The third term is a {{commit|commitment loss}}."
+				},
+				{
+					"type": "eq",
+					"id": "loss"
+				},
+				{
+					"type": "p",
+					"text": "The {{stopgrad|stop-gradient}} operator is the identity in the forward pass and has zero gradient. The decoder optimises the first term only. The encoder optimises the first and the third terms. The codebook is optimised by the middle term."
+				},
+				{
+					"type": "p",
+					"text": "The commitment loss is needed because the volume of the embedding space is dimensionless. If the codebook does not train as fast as the encoder, the encoder outputs can grow without limit."
+				},
+				{
+					"type": "p",
+					"text": "The paper found the algorithm robust to beta. Results did not vary for beta from 0.1 to 2.0, and the paper uses beta = 0.25 in all experiments. The loss is averaged over the N discrete latents in each input."
+				},
+				{
+					"type": "example",
+					"title": "Commitment weight (ours)",
+					"steps": [
+						"The paper's default is beta = 0.25.",
+						"The paper reports stable results across beta from 0.1 to 2.0, so the weight is not sensitive in its setting."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The exercise notes for this paper describe a vq_loss that scales the squared distance by (1 + beta). That does not match Eq. 3, which has separate codebook and commitment terms. Use the paper's equation."
+				}
+			]
+		},
+		{
+			"id": "ema-section",
+			"title": "Codebook updates with moving averages",
+			"ref": "Appendix A",
+			"depth": 2,
+			"simple": "The codebook can also be updated with exponential moving averages, which is the K-means update made online.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix describes an alternative to the {{codebook|codebook}} loss term. For each code i, the optimal value of the codebook vector is the average of the encoder outputs assigned to it, which is the {{kmeans|K-means}} update."
+				},
+				{
+					"type": "p",
+					"text": "Minibatches do not give the full set, so the paper uses {{ema|exponential moving average}}s of the count and the sum of assigned outputs, and divides the two. The paper found decay gamma = 0.99 to work well in practice."
+				},
+				{
+					"type": "eq",
+					"id": "ema"
+				},
+				{
+					"type": "example",
+					"title": "Codebook update in words (ours)",
+					"steps": [
+						"Suppose a code has been chosen by about ten outputs per batch, all averaging near 2.0.",
+						"The running count and running sum both decay by 0.99 and then add the new batch.",
+						"After many batches the ratio of the sum to the count approaches the average of the outputs assigned to that code."
+					]
+				}
+			]
+		},
+		{
+			"id": "likelihood",
+			"title": "Likelihood and the prior",
+			"ref": "3.3",
+			"depth": 2,
+			"simple": "The model's likelihood is approximated at the chosen code, and a categorical prior is trained after the VQ-VAE.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper writes the likelihood of the complete model as a sum over codes. The decoder is trained only on the chosen codes, so it should put almost no mass on other codes once converged. The paper therefore approximates the likelihood at the chosen code."
+				},
+				{
+					"type": "eq",
+					"id": "lik"
+				},
+				{
+					"type": "p",
+					"text": "The paper says it evaluates this approximation empirically. It also notes that by Jensen's inequality the approximation is a lower bound."
+				},
+				{
+					"type": "p",
+					"text": "During {{vqvae|VQ-VAE}} training the {{prior|prior}} is kept constant and uniform. After training, the paper fits an autoregressive prior over the discrete latents, so that new samples can be generated by ancestral sampling. The paper uses a {{pixelcnn|PixelCNN}} over the latents for images and a {{wavenet|WaveNet}} for raw audio."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper leaves joint training of the prior and the VQ-{{vae|VAE}} as future work. The two-stage setup is a choice of this paper, not a limit of the method."
+				}
+			]
+		},
+		{
+			"id": "cifar",
+			"title": "Comparison with continuous variables on CIFAR-10",
+			"ref": "4.1",
+			"depth": 2,
+			"simple": "VQ-VAE reaches 4.67 bits per dimension on CIFAR-10, close to a continuous VAE at 4.51, and better than VIMCO at 5.14.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares {{vqvae|VQ-VAE}} with a standard VAE with continuous latents, and with VIMCO using independent Gaussian or categorical {{prior|prior}}s. All use the same VAE architecture on {{cifar|CIFAR-10}}, varying the latent capacity."
+				},
+				{
+					"type": "p",
+					"text": "The encoder uses two strided convolutions, two residual blocks of 3 by 3 convolutions, and 256 hidden units. The decoder mirrors it with transposed convolutions. The paper uses Adam with learning rate 2e-4, runs 250,000 steps at batch size 128, and reports likelihood lower bounds in {{bpd|bits per dimension}}."
+				},
+				{
+					"type": "table",
+					"caption": "CIFAR-10 likelihood (bits per dimension, lower is better; from the paper's text)",
+					"head": ["Model", "Bits per dimension"],
+					"rows": [
+						["VAE (continuous)", "4.51"],
+						["VQ-VAE", "4.67"],
+						["VIMCO", "5.14"],
+						["Deep convolutional VAE (cited)", "4.54"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gaps (ours)",
+					"steps": [
+						"VQ-VAE is 0.16 bits per dimension worse than the continuous VAE, since 4.67 minus 4.51 is 0.16.",
+						"VIMCO is 0.47 bits per dimension worse than VQ-VAE, since 5.14 minus 4.67 is 0.47."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "All reported likelihoods are lower bounds, so the bits per dimension values are bounds and not exact likelihoods. Do not treat a small gap as decisive."
+				}
+			]
+		},
+		{
+			"id": "images",
+			"title": "Images: 128 by 128 ImageNet and PixelCNN samples",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "A 128 by 128 image is compressed to a 32 by 32 grid of codes, and a PixelCNN prior generates new images.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper models 128 by 128 by 3 ImageNet images by compressing them to a 32 by 32 by 1 discrete space with K = 512, using a purely deconvolutional decoder."
+				},
+				{
+					"type": "p",
+					"text": "The paper writes the reduction in bits as a ratio of about 42.6. The bit count of the input is 128 times 128 times 3 times 8, and the code count is 32 times 32 times 9 bits."
+				},
+				{
+					"type": "example",
+					"title": "Compression ratio (ours)",
+					"steps": [
+						"The input has 128 times 128 times 3 times 8, which is 393,216 bits.",
+						"The discrete code has 32 times 32 times 9, which is 9,216 bits.",
+						"The ratio is 393,216 divided by 9,216, which is about 42.67. The paper writes about 42.6, a small rounding difference from the exact value."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The reconstructions from the 32 by 32 grid look only slightly blurrier than the originals. The paper says a perceptual loss, such as a GAN, could improve them, and leaves that as future work."
+				},
+				{
+					"type": "p",
+					"text": "A {{pixelcnn|PixelCNN}} with about the capacity of the original PixelCNN paper is trained on the discrete 32 by 32 grid, using spatial masking since the grid has one channel. Samples are decoded to pixels with the {{vqvae|VQ-VAE}} decoder."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The compression is done on codes, so the {{prior|prior}} works on a grid of 1024 symbols, not on 49,152 pixel values. That is why sampling is much faster than pixel-level modelling."
+				}
+			]
+		},
+		{
+			"id": "dmlab",
+			"title": "DeepMind Lab: a two-stage model",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "A second VQ-VAE with a PixelCNN decoder uses three codes to model a whole frame, and the latents are used, which avoids posterior collapse.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper also repeats the image experiment on 84 by 84 by 3 DeepMind Lab frames. The reconstructions look nearly identical to the originals, and the {{prior|prior}} is trained on a 21 by 21 by 1 latent grid."
+				},
+				{
+					"type": "p",
+					"text": "The paper then trains a second {{vqvae|VQ-VAE}} with a {{pixelcnn|PixelCNN}} decoder on top of the first 21 by 21 latent grid. It notes that this setup typically breaks a VAE through {{posterior|posterior collapse}}, but the latents are meaningfully used here. It uses only three latent variables at the second stage, each with K = 512."
+				},
+				{
+					"type": "example",
+					"title": "Bits in the second stage (ours)",
+					"steps": [
+						"Each of the three second-stage codes has 512 values, which is 9 bits.",
+						"Three codes give 27 bits, so the whole frame is described by 27 bits at this stage."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's reconstructions from the second stage are sampled, not exact, and the figures show that the model keeps the scene layout and textures but not every pixel value."
+				}
+			]
+		},
+		{
+			"id": "audio",
+			"title": "Speech: VCTK and LibriSpeech",
+			"ref": "4.3",
+			"depth": 2,
+			"simple": "On raw speech, the codes keep the content and drop the speaker, so the same content can be spoken by another voice.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For raw audio the paper trains a {{vqvae|VQ-VAE}} whose decoder is a dilated convolutional network like a {{wavenet|WaveNet}} decoder. On VCTK, which has 109 speakers, the encoder has six strided convolutions with stride 2, giving a latent 64 times smaller than the waveform."
+				},
+				{
+					"type": "p",
+					"text": "The decoder is conditioned on the latents and on a one-hot speaker identity. Reconstructing with the same speaker keeps the content, while reconstructing with a different speaker changes the voice and keeps the words. The paper calls this speaker conversion."
+				},
+				{
+					"type": "p",
+					"text": "For a longer {{prior|prior}}, the paper uses a larger dataset of 460 speakers from LibriSpeech and a VQ-{{vae|VAE}} whose discrete space is 128 times smaller than the waveform. It then trains a prior on top of the codes to capture long-term structure."
+				},
+				{
+					"type": "p",
+					"text": "The paper also compares the latents with ground-truth phonemes, which were not used in training. With a 128-dimensional discrete space at 25 Hz, its encoder downsamples by 640, and the paper maps each of the 128 codes to one of the 41 phoneme values."
+				},
+				{
+					"type": "example",
+					"title": "Audio rates (ours)",
+					"steps": [
+						"A downsampling factor of 640 at 16,000 samples per second gives 16,000 divided by 640, which is 25 codes per second, matching the paper's 25 Hz.",
+						"A discrete space of 128 values is log2(128) which is 7 bits per code."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The phoneme mapping is a post-hoc analysis. The paper notes that the encoder and decoder pair could make the meaning of each code depend on context, so one code does not always mean one phoneme."
+				}
+			]
+		},
+		{
+			"id": "video",
+			"title": "Video: action-conditioned frames",
+			"ref": "4.4",
+			"depth": 2,
+			"simple": "The model generates frames purely in the latent space, conditioned on an action such as moving forward or right.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses DeepMind Lab to train a generative model that is conditioned on an action sequence. It gives six input frames and then generates ten frames, once with all actions set to move forward and once with move right."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the video is generated purely in the latent space, without needing to decode every intermediate frame to pixels. The figure shows the two generated sequences."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's video results are shown only in figures, so the guide does not quote numbers for them. Check the paper's figures for the exact samples."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "5",
+			"depth": 1,
+			"simple": "VQ-VAE combines a VAE with vector quantisation and shows that discrete codes can support long-range modelling and generation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that {{vqvae|VQ-VAE}} combines the VAE framework with discrete codes. The discrete latent space lets the model capture long-term dependencies, which it shows with 128 by 128 colour images, action-conditioned video and speech."
+				},
+				{
+					"type": "p",
+					"text": "The paper leaves joint training of the {{prior|prior}} and the model as future work, and it notes that a perceptual loss could improve the image reconstructions."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one VQ-VAE forward pass",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The steps of one VQ-VAE forward and backward pass, from an input to updated encoder, decoder and codebook.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The steps below follow the paper's method for one input."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Run the encoder to get z_e(x).",
+						"Find the nearest {{codebook|codebook}} vector e_k and pass it to the decoder as z_q(x).",
+						"Compute the reconstruction loss at the decoder output.",
+						"Back-propagate with the {{straight|straight-through}} estimator, so the encoder receives the decoder gradient.",
+						"Update the codebook with its own term, or with the moving-average update, and the encoder with the commitment term."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Each step does one job. The decoder learns to read codes, the encoder learns to pick useful codes, and the codebook learns where the codes should sit."
+				}
+			]
+		}
+	]
+}

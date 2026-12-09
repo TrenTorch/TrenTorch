@@ -1,0 +1,947 @@
+{
+	"readMinutes": 28,
+	"level": "Advanced",
+	"summary": "Luong and colleagues compare simple attention designs for neural machine translation, including a global mode that reads all source words and a local mode that reads a small window, and they set new WMT English-to-German scores.",
+	"problem": "Attention helped neural translators, but the paper's authors found few studies on which attention designs work best, and global attention is slow on long texts.",
+	"idea": "Use a simple dot, general or concatenation score for global attention, add a local window that predicts where to look, and feed the attention output back into the next decoding step.",
+	"result": "An ensemble of eight models with unknown word replacement reaches 23.0 BLEU on WMT 2014 English-to-German, and the same family of models reaches 25.9 on WMT 2015.",
+	"prerequisites": [
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Softmax turns a list of scores into positive numbers that add up to one. A larger score gets a larger share.",
+			"context": null,
+			"sectionId": "nmt"
+		},
+		{
+			"id": "lstm",
+			"title": "LSTM",
+			"revision": "An LSTM is a recurrent unit with gates that control what it stores and forgets. The paper stacks four of them for its encoder and decoder.",
+			"context": null,
+			"sectionId": "nmt"
+		},
+		{
+			"id": "attention",
+			"title": "Attention",
+			"revision": "Attention scores each source position by relevance and uses the weighted average as context. The paper studies several designs of it.",
+			"context": null,
+			"sectionId": "attention-models"
+		},
+		{
+			"id": "bleu",
+			"title": "BLEU",
+			"revision": "BLEU counts how many word sequences a translation shares with human references. Higher BLEU means closer to the human translations.",
+			"context": null,
+			"sectionId": "experiments"
+		}
+	],
+	"glossary": {
+		"nmt": {
+			"term": "Neural machine translation",
+			"abbr": "NMT",
+			"definition": "Translation done by a single neural network that models the probability of a target sentence given a source sentence.",
+			"why": "The setting for the whole paper."
+		},
+		"lstm": {
+			"term": "Long short-term memory",
+			"abbr": "LSTM",
+			"definition": "A recurrent unit with gates that help it remember information for many steps.",
+			"why": "The unit used in the stacked encoder and decoder."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "Turns a list of scores into positive numbers that add up to one, by exponentiating and dividing by the total.",
+			"why": "Turns alignment scores into weights and word scores into probabilities."
+		},
+		"attention": {
+			"term": "Attention",
+			"abbr": null,
+			"definition": "Letting the decoder weight each source position by relevance, then use the weighted average as context.",
+			"why": "The mechanism the paper studies in several forms."
+		},
+		"global": {
+			"term": "Global attention",
+			"abbr": null,
+			"definition": "An attention mode that scores every source position for every target word.",
+			"why": "The paper's first family of models."
+		},
+		"local": {
+			"term": "Local attention",
+			"abbr": null,
+			"definition": "An attention mode that looks only at a window of source positions around an aligned point.",
+			"why": "Cheaper than global attention on long texts, and differentiable."
+		},
+		"alignment": {
+			"term": "Alignment",
+			"abbr": null,
+			"definition": "Which source word or position a target word is linked to in a translation.",
+			"why": "The paper measures alignment quality with an error rate."
+		},
+		"bleu": {
+			"term": "BLEU",
+			"abbr": "Bilingual Evaluation Understudy",
+			"definition": "A translation score that counts word sequences shared with human reference translations. Higher is better.",
+			"why": "The main quality measure in every table."
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": null,
+			"definition": "The exponential of the average loss per word. Lower is better.",
+			"why": "The paper reports it next to BLEU because it tracks translation quality."
+		},
+		"unk": {
+			"term": "Unknown word replacement",
+			"abbr": null,
+			"definition": "Replacing a target word the vocabulary lacks with the source word it aligns to, found from the attention weights.",
+			"why": "The paper measures its effect on BLEU in the results tables."
+		},
+		"wmt": {
+			"term": "WMT",
+			"abbr": "Workshop on Machine Translation",
+			"definition": "The yearly Workshop on Machine Translation. It publishes shared training data and test sets.",
+			"why": "The paper's benchmarks are the 2014 and 2015 WMT tasks."
+		},
+		"ensemble": {
+			"term": "Ensemble",
+			"abbr": null,
+			"definition": "Several separately trained models whose outputs are combined.",
+			"why": "The paper's best scores come from an ensemble of eight models."
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "Setting random activations to zero during training to reduce overfitting.",
+			"why": "Applied to LSTMs with probability 0.2, following earlier work."
+		},
+		"sgd": {
+			"term": "Stochastic gradient descent",
+			"abbr": "SGD",
+			"definition": "Updating weights a little at a time using gradients from small batches of data.",
+			"why": "The optimiser used for all NMT training."
+		},
+		"gaussian": {
+			"term": "Gaussian weight",
+			"abbr": null,
+			"definition": "A bell-shaped weight that is largest at the centre and falls off with distance.",
+			"why": "Used in predictive local attention to favour positions near the aligned point."
+		},
+		"aer": {
+			"term": "Alignment error rate",
+			"abbr": "AER",
+			"definition": "A score that compares a model's word links to a hand-made alignment. Lower is better.",
+			"why": "Used to check whether attention links words sensibly."
+		}
+	},
+	"symbols": {
+		"ht": {
+			"name": "h_t: target state",
+			"tex": "\\mathbf{h}_t",
+			"meaning": "The top-layer LSTM state at target step t.",
+			"shape": "vector, n",
+			"analogy": "What the writer currently has in mind."
+		},
+		"hs": {
+			"name": "h̄_s: source state",
+			"tex": "\\bar{\\mathbf{h}}_s",
+			"meaning": "The encoder's top-layer state at source position s.",
+			"shape": "vector, n",
+			"analogy": "A note left about the s-th source word."
+		},
+		"ctx": {
+			"name": "c_t: context vector",
+			"tex": "\\mathbf{c}_t",
+			"meaning": "The weighted average of source states for step t.",
+			"shape": "vector, n",
+			"analogy": "The notes you consult before writing the next word."
+		},
+		"at": {
+			"name": "a_t: alignment vector",
+			"tex": "\\mathbf{a}_t",
+			"meaning": "Weights over source positions at step t; they sum to 1.",
+			"shape": "vector over source positions",
+			"analogy": "How much you glance at each source word."
+		},
+		"ht2": {
+			"name": "h̃_t: attentional state",
+			"tex": "\\tilde{\\mathbf{h}}_t",
+			"meaning": "The attentional hidden state that combines the context and the target state.",
+			"shape": "vector, n",
+			"analogy": "Your notes after reading the source."
+		},
+		"ss": {
+			"name": "s: source position",
+			"tex": "s",
+			"meaning": "An index of a source word.",
+			"shape": "integer",
+			"analogy": "The position of a word in the source sentence."
+		},
+		"tt": {
+			"name": "t: target position",
+			"tex": "t",
+			"meaning": "An index of a target word.",
+			"shape": "integer",
+			"analogy": "The position of the word you are writing."
+		},
+		"Ww": {
+			"name": "W: learned matrices",
+			"tex": "\\mathbf{W}",
+			"meaning": "Learned weight matrices (for example W_a, W_c, W_s, W_p).",
+			"shape": "matrices",
+			"analogy": "Dials that the training adjusts."
+		},
+		"va": {
+			"name": "v_a: scoring vector",
+			"tex": "\\mathbf{v}_a",
+			"meaning": "A learned vector that collapses the concat hidden layer into one score.",
+			"shape": "vector",
+			"analogy": "A judge for candidate pairs."
+		},
+		"pt": {
+			"name": "p_t: aligned position",
+			"tex": "p_t",
+			"meaning": "The source position at which the local window is centred.",
+			"shape": "real number in [0, S]",
+			"analogy": "A spot on the source sentence to look near."
+		},
+		"SS": {
+			"name": "S: source length",
+			"tex": "S",
+			"meaning": "The number of words in the source sentence.",
+			"shape": "integer",
+			"analogy": "How long the sentence you are reading is."
+		},
+		"sig": {
+			"name": "σ: window width",
+			"tex": "\\sigma",
+			"meaning": "Standard deviation of the Gaussian, set to D divided by 2.",
+			"shape": "scalar",
+			"analogy": "How wide the spotlight is."
+		},
+		"DD": {
+			"name": "D: half window",
+			"tex": "D",
+			"meaning": "Half of the local window. The window has 2D + 1 positions.",
+			"shape": "integer",
+			"analogy": "How far to look on each side of the spot."
+		},
+		"yy": {
+			"name": "y_t: target word",
+			"tex": "y_t",
+			"meaning": "The target word at step t.",
+			"shape": "token",
+			"analogy": "The word you are writing now."
+		},
+		"xx": {
+			"name": "x: source sentence",
+			"tex": "\\mathbf{x}",
+			"meaning": "The source sentence.",
+			"shape": "sequence",
+			"analogy": "The sentence you are translating."
+		}
+	},
+	"equations": {
+		"decomp": {
+			"number": 1,
+			"caption": "Decomposing the sentence probability",
+			"tex": "\\log p(\\htmlClass{s-yy}{y}\\mid \\htmlClass{s-xx}{x}) = \\sum_{j=1}^{m} \\log p\\big(y_j \\mid y_{<j}, \\mathbf{s}\\big)",
+			"plain": "The log probability of a whole translation is the sum of the log probabilities of its words, each given the earlier words.",
+			"symbols": ["yy", "xx"],
+			"inPaper": "The paper's starting point, written for the encoder-decoder model. Each target word is predicted from the words before it and from a summary of the source."
+		},
+		"objective": {
+			"number": 2,
+			"caption": "Training objective",
+			"tex": "J_t = \\sum_{(\\htmlClass{s-xx}{x},\\,\\htmlClass{s-yy}{y}) \\in \\mathbb{D}} -\\log p\\big(\\htmlClass{s-yy}{y} \\mid \\htmlClass{s-xx}{x}\\big)",
+			"plain": "Training adds up the negative log probability of each correct translation in the parallel corpus.",
+			"symbols": ["xx", "yy"],
+			"inPaper": "This is the loss that all systems in the paper minimise. The sum is over the parallel corpus D."
+		},
+		"hs": {
+			"number": 3,
+			"caption": "Attentional hidden state",
+			"tex": "\\htmlClass{s-ht2}{\\tilde{\\mathbf{h}}_t} = \\tanh\\big(\\htmlClass{s-Ww}{\\mathbf{W}_c}[\\htmlClass{s-ctx}{\\mathbf{c}_t};\\htmlClass{s-ht}{\\mathbf{h}_t}]\\big)",
+			"plain": "The context and the target state are joined and squashed into the attentional state.",
+			"symbols": ["ht2", "Ww", "ctx", "ht"],
+			"inPaper": "The paper's way of combining the source summary with the decoder state. The attentional state is then used to predict the next word."
+		},
+		"predict": {
+			"number": 4,
+			"caption": "Word prediction from the attentional state",
+			"tex": "p\\big(\\htmlClass{s-yy}{y_t} \\mid y_{<t}, \\htmlClass{s-xx}{x}\\big) = \\mathrm{softmax}\\big(\\htmlClass{s-Ww}{\\mathbf{W}_s}\\htmlClass{s-ht2}{\\tilde{\\mathbf{h}}_t}\\big)",
+			"plain": "The next word is chosen from a softmax over the vocabulary, using the attentional state.",
+			"symbols": ["yy", "xx", "Ww", "ht2"],
+			"inPaper": "Predicts the target word from the attentional state. Equation 3 and equation 4 together give the whole decoder step."
+		},
+		"align": {
+			"number": 5,
+			"caption": "Global alignment weights",
+			"tex": "\\htmlClass{s-at}{a_t}(s) = \\frac{\\exp\\big(\\mathrm{score}(\\htmlClass{s-ht}{\\mathbf{h}_t}, \\htmlClass{s-hs}{\\bar{\\mathbf{h}}_s})\\big)}{\\sum_{s'} \\exp\\big(\\mathrm{score}(\\mathbf{h}_t, \\bar{\\mathbf{h}}_{s'})\\big)}",
+			"plain": "Each source position gets a score against the target state, and the scores are turned into weights that sum to one.",
+			"symbols": ["at", "ht", "hs"],
+			"inPaper": "This is a softmax over source positions. Its weights are used to build the context vector. The score function is chosen from three alternatives in equation 6."
+		},
+		"scores": {
+			"number": 6,
+			"caption": "Three score functions",
+			"tex": "\\mathrm{score}(\\htmlClass{s-ht}{\\mathbf{h}_t}, \\htmlClass{s-hs}{\\bar{\\mathbf{h}}_s}) = \\begin{cases} \\htmlClass{s-ht}{\\mathbf{h}_t}^{\\top}\\htmlClass{s-hs}{\\bar{\\mathbf{h}}_s} & \\text{dot} \\\\ \\htmlClass{s-ht}{\\mathbf{h}_t}^{\\top}\\htmlClass{s-Ww}{\\mathbf{W}_a}\\htmlClass{s-hs}{\\bar{\\mathbf{h}}_s} & \\text{general} \\\\ \\htmlClass{s-va}{\\mathbf{v}_a}^{\\top}\\tanh\\big(\\htmlClass{s-Ww}{\\mathbf{W}_a}[\\htmlClass{s-ht}{\\mathbf{h}_t}; \\htmlClass{s-hs}{\\bar{\\mathbf{h}}_s}]\\big) & \\text{concat} \\end{cases}",
+			"plain": "The dot score compares the two states directly. The general score adds a learned matrix. The concat score uses a small one-layer network.",
+			"symbols": ["ht", "hs", "Ww", "va"],
+			"inPaper": "The three content-based score functions the paper compares. Its results show that dot works best for global attention and general for local attention."
+		},
+		"pred_pos": {
+			"number": 7,
+			"caption": "Predictive aligned position for local attention",
+			"tex": "\\htmlClass{s-pt}{p_t} = \\htmlClass{s-SS}{S} \\cdot \\mathrm{sigmoid}\\big(\\htmlClass{s-va}{\\mathbf{v}_p}^{\\top}\\tanh(\\htmlClass{s-Ww}{\\mathbf{W}_p}\\htmlClass{s-ht}{\\mathbf{h}_t})\\big)",
+			"plain": "The model predicts a position on the source sentence, as a fraction of the source length.",
+			"symbols": ["pt", "SS", "va", "Ww", "ht"],
+			"inPaper": "Because the sigmoid is between 0 and 1, the predicted position lies between 0 and S. Its parameters are learned with the rest of the model."
+		},
+		"gauss": {
+			"number": 8,
+			"caption": "Predictive local weights with a Gaussian",
+			"tex": "\\htmlClass{s-at}{a_t}(s) = \\mathrm{align}(\\htmlClass{s-ht}{\\mathbf{h}_t}, \\htmlClass{s-hs}{\\bar{\\mathbf{h}}_s}) \\exp\\Big(-\\frac{(s - \\htmlClass{s-pt}{p_t})^2}{2\\htmlClass{s-sig}{\\sigma}^2}\\Big)",
+			"plain": "The alignment weights are multiplied by a bell curve that peaks at the predicted position.",
+			"symbols": ["at", "ht", "hs", "pt", "sig"],
+			"inPaper": "The paper sets sigma to D over 2 and uses the same align function as equation 5. The window is then truncated to the positions near p_t."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper compares simple attention designs for translation, and reports a local variant that gains about 5 BLEU over a non-attentional model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{attention|Attention}} had recently been used to focus translation on parts of the source sentence. The authors observe that there was little work on useful architectures for attention in {{nmt|neural machine translation}}."
+				},
+				{
+					"type": "p",
+					"text": "They examine two simple classes of attention. The global approach attends to all source words. The local approach looks at a subset of source words at a time."
+				},
+				{
+					"type": "p",
+					"text": "The claims are:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"{{local|Local attention}} gives a gain of 5.0 {{bleu|BLEU}} over non-attentional systems that already use {{dropout|dropout}}.",
+						"An {{ensemble|ensemble}} of models with different attention designs gives a new state of the art on {{wmt|WMT}} 2015 English-to-German, with 25.9 BLEU, which the authors describe as 1.0 BLEU above the best earlier system.",
+						"Both approaches are tested in both translation directions on the WMT tasks between English and German."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The abstract's 5.0 BLEU gain is local attention against the dropout baseline, not against the best earlier system. Check the tables before quoting it as a headline number."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: a simpler attention for NMT",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Neural machine translation was new and promising, and attention was a recent addition. This paper asks which attention designs are worth using.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Neural machine translation reads a source sentence and then writes the target one word at a time. It needs little domain knowledge and is conceptually simple. Standard phrase-based systems need large tables, but neural systems do not."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that attention was becoming popular for aligning inputs and outputs in many tasks, such as vision, speech and captioning. In translation, earlier work had used attention in one form, and the authors describe their own designs as simpler."
+				},
+				{
+					"type": "p",
+					"text": "The paper makes two new attention designs. The global one resembles the earlier design but is simpler architecturally. The local one is a blend of the hard and soft attention used in captioning. It is cheaper than {{global|global attention}} and, unlike hard attention, differentiable almost everywhere."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our one-sentence summary: global attention looks at everything, local attention looks at a window, and the paper measures which of these, and which score function, gives the best translations."
+				},
+				{
+					"type": "p",
+					"text": "The paper's approach is a set of design choices tested side by side. It does not propose a new training method. The novelty is in how the attention is built and fed back, and in measuring which choices matter."
+				},
+				{
+					"type": "p",
+					"text": "The introduction also says the paper examines {{alignment|alignment}} functions, and that it shows that attention models handle rare words and long sentences better than non-attentional ones in many cases."
+				}
+			]
+		},
+		{
+			"id": "nmt",
+			"title": "Neural machine translation background",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "A translation model is an encoder and a decoder. The paper uses a stacked LSTM for both, and the decoder predicts one word at a time.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A neural machine translation system models the conditional probability of translating a source sentence into a target sentence. A basic system has two parts: an encoder that makes a representation of the source, and a decoder that generates the target one word at a time."
+				},
+				{
+					"type": "eq",
+					"id": "decomp"
+				},
+				{
+					"type": "p",
+					"text": "Recurrent networks are the usual choice for the decoder. The paper notes that earlier work used a convolutional network for the source and a plain RNN for the decoder, while others used stacked LSTMs or gated units. The paper follows the stacked {{lstm|LSTM}} design of earlier work."
+				},
+				{
+					"type": "p",
+					"text": "In the basic design the source is used only once, to start the decoder. In the attention designs, the source is a set of hidden states consulted throughout translation. This is the idea behind attention, and it is why the authors call the source a set rather than a single vector."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses the LSTM unit from earlier work, and the training objective is the negative log probability summed over the parallel corpus."
+				},
+				{
+					"type": "eq",
+					"id": "objective"
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The objective is written as a sum of negative log probabilities. Minimising it is the same as maximising the probability of the training translations, so the two views are equivalent."
+				},
+				{
+					"type": "example",
+					"title": "A tiny decomposition (ours)",
+					"steps": [
+						"Take a target with three words, and suppose the model gives probabilities 0.5, 0.4 and 0.8 to the three words in turn. These numbers are ours, for illustration.",
+						"The sentence probability is 0.5 × 0.4 × 0.8 = 0.16, and its negative log is about 1.83 nats.",
+						"The objective adds such terms over all training pairs, so the training is a search for weights that make each reference translation more likely."
+					]
+				}
+			]
+		},
+		{
+			"id": "attention-models",
+			"title": "Attention-based models",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Both designs share the same steps after the context vector is formed. They differ only in which source positions they read.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "All of the attention models follow the same path. At each decoding step, the top-layer LSTM state h_t is used to build a context vector c_t that captures relevant source information. The context and the state are then combined, and the result predicts the next word."
+				},
+				{
+					"type": "eq",
+					"id": "hs"
+				},
+				{
+					"type": "p",
+					"text": "The attentional state is then fed through a {{softmax|softmax}} layer to give the predictive distribution."
+				},
+				{
+					"type": "eq",
+					"id": "predict"
+				},
+				{
+					"type": "p",
+					"text": "The two designs differ in how the context vector is built. The paper uses global and local attention for this, and an input-feeding variant that connects the attentional state to the next step."
+				}
+			]
+		},
+		{
+			"id": "global-attention",
+			"title": "Global attention",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "Global attention scores every source position, turns the scores into weights, and averages the source states with those weights.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The global idea is to consider all the encoder hidden states when building the context vector. An alignment vector a_t has one entry per source position. It is found by comparing the current target state with every source state."
+				},
+				{
+					"type": "eq",
+					"id": "align"
+				},
+				{
+					"type": "p",
+					"text": "The paper considers three score functions, dot, general and concat. Equation 6 gives them. The dot score needs no parameters. The general score adds a learned matrix. The concat score uses a one-layer network."
+				},
+				{
+					"type": "eq",
+					"id": "scores"
+				},
+				{
+					"type": "p",
+					"text": "The paper also tried a location-based function, where the weights come from the target state alone, with no look at the source. It was used early on and the authors describe it as less good at finding alignments. Given the weights, the context vector is the weighted average of all source states."
+				},
+				{
+					"type": "example",
+					"title": "Dot score by hand (ours)",
+					"steps": [
+						"Take a target state h_t = (1, 2) and three source states (0.5, 1), (2, 0) and (1, 1). These values are ours.",
+						"Dot scores are 1×0.5 + 2×1 = 2.5, 1×2 + 2×0 = 2.0 and 1×1 + 2×1 = 3.0.",
+						"Softmax weights are [0.3072, 0.1863, 0.5065], which sum to 1. The third source state gets the largest share, because its dot score is largest."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The authors compare their global approach with an earlier design. They use the top-layer states in both encoder and decoder, and a simpler computation path from target state to alignment to context to attentional state. The earlier design used a bidirectional encoder and a maxout output, and it tried only the concat score; this paper compares several scores."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's comparison with the earlier design is the authors' own description. It is not a head-to-head experiment that isolates each simplification."
+				}
+			]
+		},
+		{
+			"id": "local-attention",
+			"title": "Local attention",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Local attention reads a window of source positions around one aligned point, so its cost does not grow with the whole sentence.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Global attention has to look at all source words for each target word, which is expensive and can make long texts impractical. The local mechanism focuses on a small subset of source positions for each target word."
+				},
+				{
+					"type": "p",
+					"text": "The model first picks an aligned position p_t. The context is a weighted average over source states inside the window from p_t minus D to p_t plus D. D is chosen empirically. If the window crosses the sentence boundary, the outside part is ignored. The local alignment vector therefore has fixed length 2D + 1."
+				},
+				{
+					"type": "p",
+					"text": "Two variants are described. In monotonic alignment, called local-m, the position is set to p_t = t, which assumes that source and target are roughly monotonic. In predictive alignment, called local-p, the position is predicted by equation 7, and a {{gaussian|Gaussian weight}} in equation 8 favours positions near it."
+				},
+				{
+					"type": "eq",
+					"id": "pred_pos"
+				},
+				{
+					"type": "eq",
+					"id": "gauss"
+				},
+				{
+					"type": "p",
+					"text": "Because p_t is a real number while s is an integer, the Gaussian is evaluated at integer positions inside the window. The paper says local-p is differentiable almost everywhere, so gradients reach the parameters W_p and v_p."
+				},
+				{
+					"type": "example",
+					"title": "Window and predicted position (ours)",
+					"steps": [
+						"With D = 10 the window has 2 × 10 + 1 = 21 positions when it is not cut by the sentence edge.",
+						"For a target step t = 3 in a 12-word source, the window runs from 0 to 11, which is 12 positions after clipping to the sentence.",
+						"Predictive position with S = 20 and a sigmoid output of 0.5 gives p_t = 10.0. The width is sigma = D / 2 = 5.0. The Gaussian factor at s = 2 is 0.2780, so distant positions are down-weighted."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The monotonic variant makes one strong assumption. It assumes the source and target sentences line up roughly in order, so the window can simply follow the target step. Languages with long reorderings break that assumption, which is the reason the predictive variant exists. Our reading (not the paper's claim): English and German word order is fairly close, which may be why the monotonic variant is competitive."
+				},
+				{
+					"type": "p",
+					"text": "Local attention also has a cost advantage. The global model scores every source state at every step, which is order of the source length times the target length. The local model scores at most 2D + 1 states per step, so its cost does not grow with the whole sentence. The paper does not report run times for the local models in the text, so this is a cost argument rather than a measured speed-up."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares its local approach with a related selective attention for image generation. That work selects a patch with varying location and zoom. The authors keep the same zoom for all target positions, which simplifies the formulation."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The window size D is a hyperparameter. The paper sets D = 10 for its local models. Changing it changes both cost and what the model can see, so it is worth testing on a development set."
+				}
+			]
+		},
+		{
+			"id": "input-feeding",
+			"title": "Input-feeding approach",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Input feeding passes the previous attentional state back in as an input, so that past alignment decisions can influence the next ones.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In the global and local approaches the attention decisions are made independently at each step. In standard machine translation a coverage set tracks which source words are done. The authors argue that alignments should be made jointly with past alignment information."
+				},
+				{
+					"type": "p",
+					"text": "Their input-feeding approach concatenates the attentional vector from one step to the input of the next step. The input size of the first LSTM layer becomes twice the number of cells, and later layers keep the same size."
+				},
+				{
+					"type": "p",
+					"text": "The authors give two effects. The model becomes aware of previous alignment choices, and the network becomes very deep both across layers and across time."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3 (paper): input-feeding approach",
+					"text": "The caption says attentional vectors are fed as inputs to the next time steps, to inform the model about past alignment decisions. The figure shows this feed-back path on the stacked network."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that the earlier design uses context vectors in building later states, which can achieve a similar coverage effect, but that its analysis was missing. The authors also note that input feeding can be applied to any stacking recurrent architecture, not only attentional ones."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares its approach with a doubly attentional approach for captioning. That approach adds a constraint to the objective so that the model pays equal attention to every image region. The authors chose input feeding because it leaves the model free to choose its own constraints."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments: WMT English-German and German-English",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The paper tests on newstest 2014 and 2015 with a shared training recipe, and reports both tokenised and NIST BLEU.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The models are evaluated on the WMT translation tasks between English and German in both directions. The newstest 2013 set, with 3000 sentences, is used as a development set to select hyperparameters. Scores are reported on newstest 2014, with 2737 sentences, and newstest 2015, with 2169 sentences."
+				},
+				{
+					"type": "p",
+					"text": "Two types of BLEU are reported. Tokenised BLEU is comparable with earlier neural work. NIST BLEU, computed with the standard WMT script, is comparable with WMT results."
+				}
+			]
+		},
+		{
+			"id": "training",
+			"title": "Training details",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "The paper uses 4.5 million sentence pairs, a 50 thousand word vocabulary and a four-layer LSTM with 1000 cells, trained with plain SGD for 10 to 12 epochs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "All models are trained on the WMT 2014 data, with 4.5 million sentence pairs. The data have 116 million English words and 110 million German words. The vocabularies are the top 50 thousand most frequent words for each language. Other words are replaced by a universal unknown token."
+				},
+				{
+					"type": "p",
+					"text": "Sentence pairs with more than 50 words are filtered out, and mini-batches are shuffled as training proceeds. The stacking LSTM has 4 layers, each with 1000 cells, and 1000-dimensional embeddings."
+				},
+				{
+					"type": "p",
+					"text": "Parameters are initialised uniformly in the range minus 0.1 to 0.1. Training uses plain {{sgd|SGD}} for 10 epochs. The learning rate starts at 1 and is halved every epoch after the fifth. The mini-batch size is 128, and the normalised gradient is rescaled when its norm exceeds 5."
+				},
+				{
+					"type": "p",
+					"text": "Dropout with probability 0.2 is used for the LSTMs, as suggested by earlier work. Dropout models train for 12 epochs and start halving the learning rate after 8 epochs. The local window is D = 10."
+				},
+				{
+					"type": "p",
+					"text": "The code is in MATLAB. On one Tesla K40, the paper reports a speed of about 1000 target words per second, and says full training takes 7 to 10 days."
+				},
+				{
+					"type": "example",
+					"title": "Updates per epoch (ours)",
+					"steps": [
+						"The 4.5 million pairs with mini-batches of 128 give about 35,156 updates per epoch, our arithmetic from the stated numbers.",
+						"The learning-rate schedule, read literally, halves the rate at each epoch from the fifth to the last, so the final rates are small."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The text says 'after 5 epochs we begin to halve the learning rate every epoch', but the dropout models 'start halving after 8 epochs'. Both are stated, so a reader must use the right schedule for each model."
+				}
+			]
+		},
+		{
+			"id": "en-de",
+			"title": "English-to-German results",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Each step of the recipe adds BLEU, and the final ensemble of eight models sets a new WMT 2014 result of 23.0.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The English-to-German table below reports {{perplexity|perplexity}} and tokenised BLEU on newstest 2014. Each row adds one change to the row above it, and the gains are shown in brackets."
+				},
+				{
+					"type": "table",
+					"caption": "WMT 2014 English-to-German results on newstest 2014 (condensed from the paper)",
+					"head": ["System", "Perplexity", "BLEU"],
+					"rows": [
+						["Winning WMT 2014 system (phrase-based, large LM)", "–", "20.7"],
+						["RNNsearch (earlier NMT)", "–", "16.5"],
+						["RNNsearch with {{unk|unknown word replacement}}", "–", "19.0"],
+						[
+							"RNNsearch with unknown word replacement, large vocabulary, ensemble of 8",
+							"–",
+							"21.6"
+						],
+						["Base", "10.6", "11.3"],
+						["Base plus reverse source", "9.9", "12.6 (+1.3)"],
+						["Base plus reverse and dropout", "8.1", "14.0 (+1.4)"],
+						["Plus global attention (location)", "7.3", "16.8 (+2.8)"],
+						["Plus input feeding", "6.4", "18.1 (+1.3)"],
+						["Plus local-p attention (general) with input feeding", "5.9", "19.0 (+0.9)"],
+						["Plus unknown word replacement", "–", "20.9 (+1.9)"],
+						["Ensemble of 8 models plus unknown word replacement", "–", "23.0 (+2.1)"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The gains from the recipe are 1.3, 1.4, 2.8, 1.3, 0.9, 1.9 and 2.1 BLEU, in table order. The sum of the attention-related gains over the dropout baseline is 5.0 BLEU (ours, computed from the table)."
+				},
+				{
+					"type": "p",
+					"text": "The authors note that perplexity tracks translation quality in this table. The best single attention model has the lowest perplexity of the single models, 5.9."
+				},
+				{
+					"type": "p",
+					"text": "The ensemble of 8 models reaches 23.0, which the authors say is 1.4 BLEU above the best existing system of RNNsearch with unknown replacement and a large vocabulary, at 21.6. Our arithmetic gives the same 1.4 from the rounded table values."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text says the ensemble outperforms the existing best system by 1.4 BLEU. The difference between 23.0 and 21.6 is 1.4, which matches. Check the WMT 2014 table carefully when quoting, because the rows mix single models and ensembles."
+				}
+			]
+		},
+		{
+			"id": "latest-wmt15",
+			"title": "WMT 2015 results",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "On newstest 2015 the same ensemble reaches 25.9 NIST BLEU, one point above the best system with an NMT model and a 5-gram reranker.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Despite training on WMT 2014 data with slightly less of it, the models are tested on newstest 2015 to check that they generalise. The authors' best system reaches 25.9 BLEU and beats the best earlier system, a neural model with a 5-gram language model reranker, by 1.0 BLEU."
+				},
+				{
+					"type": "table",
+					"caption": "WMT 2015 English-to-German results (NIST BLEU, newstest 2015)",
+					"head": ["System", "BLEU"],
+					"rows": [
+						["Top system: NMT with 5-gram rerank (Montreal)", "24.9"],
+						["Ensemble of 8 models with unknown word replacement (this paper)", "25.9"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: a 1.0 BLEU gap on a 2015 test set is a modest but real margin. It is reported on one test set, so it is best taken as a direction rather than a firm ranking."
+				}
+			]
+		},
+		{
+			"id": "de-en",
+			"title": "German-to-English results",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "The same design choices help in the other direction, where attention adds about 2.2 BLEU and the dot score with dropout adds 2.7 more.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper runs a similar set of experiments for German to English. The systems do not reach the best phrase-based result, but the gains are large and progressive."
+				},
+				{
+					"type": "table",
+					"caption": "WMT 2015 German-to-English results (condensed from the paper)",
+					"head": ["System", "Perplexity", "BLEU"],
+					"rows": [
+						["SOTA phrase-based (Edinburgh)", "–", "29.2"],
+						["NMT with 5-gram rerank (MILA)", "–", "27.6"],
+						["Base (reverse)", "14.3", "16.9"],
+						["Plus global attention (location)", "12.7", "19.1 (+2.2)"],
+						["Plus input feeding", "10.9", "20.1 (+1.0)"],
+						["Plus global attention (dot), dropout and input feeding", "9.7", "22.8 (+2.7)"],
+						["Plus unknown word replacement", "–", "24.9 (+2.1)"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The attention gain is 2.2 BLEU, input feeding adds 1.0, the dot score with dropout and feeding adds 2.7, and {{unk|unknown word replacement}} adds 2.1. The authors say these gains show attention is useful for aligning rare words."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The best German-to-English system in the table is still the phrase-based Edinburgh system at 29.2 BLEU. The paper does not claim to beat it in this direction."
+				}
+			]
+		},
+		{
+			"id": "analysis",
+			"title": "Analysis: what the models learn",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The analysis looks at learning curves, long sentences, the choice of score function, alignment quality and sample outputs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The analysis section asks four questions: how learning proceeds, how the models handle long sentences, which attention architecture is best, and how well the attention matches human alignments. It also shows sample translations."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that perplexity correlates strongly with translation quality in its experiments, so learning curves are a reasonable guide to the final BLEU."
+				}
+			]
+		},
+		{
+			"id": "architectures",
+			"title": "Choices of attentional architecture",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "Dot works best for global attention, and general works best for local attention, while the location-based function learns poor alignments.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares the four alignment choices, location, dot, general and concat, for global and local attention. The location-based function does not learn good alignments, and the model gains little from unknown word replacement with it."
+				},
+				{
+					"type": "p",
+					"text": "The authors' concat implementation did not give good performance. For the content-based functions, dot works well for global attention and general is better for local attention. The best overall choice in the local family is local-p with the general score."
+				},
+				{
+					"type": "table",
+					"caption": "Effect of unknown word replacement by architecture (perplexity and BLEU on newstest 2014, condensed from the paper)",
+					"head": ["System", "Perplexity", "BLEU before", "BLEU after unk"],
+					"rows": [
+						["Global (location)", "6.4", "18.1", "19.3 (+1.2)"],
+						["Global (dot)", "6.1", "18.6", "20.5 (+1.9)"],
+						["Global (general)", "6.1", "17.3", "19.1 (+1.8)"],
+						["Local-m (dot)", "over 7.0", "–", "–"],
+						["Local-m (general)", "6.2", "18.6", "20.4 (+1.8)"],
+						["Local-p (dot)", "6.6", "18.0", "19.6 (+1.9)"],
+						["Local-p (general)", "5.9", "19.0", "20.9 (+1.9)"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: a location score uses only the target state, so it cannot compare a target word with a particular source word. That explains why it aligns poorly."
+				}
+			]
+		},
+		{
+			"id": "alignment",
+			"title": "Alignment quality",
+			"ref": "§5.4",
+			"depth": 2,
+			"simple": "Local models get lower alignment error rates than the global location model, which the authors take as a sign of better alignments.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors evaluate alignment quality with the {{aer|alignment error rate}} on the RWTH alignment data. The score compares the model's attention links with reference alignments."
+				},
+				{
+					"type": "table",
+					"caption": "Alignment error rate on the RWTH alignment data",
+					"head": ["Method", "AER"],
+					"rows": [
+						["Global (location)", "0.39"],
+						["Local-m (general)", "0.34"],
+						["Local-p (general)", "0.36"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Both local models have lower AER than the global location model. The gap between the global location model and local-m is 0.05. The authors note that the ensemble's AER, while good, is not better than local-m's, which suggests AER and translation score are not strongly correlated."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's own note is that AER and BLEU are not well correlated, so a better alignment score does not always mean a better translation. The reader should not treat AER as a direct measure of translation quality."
+				}
+			]
+		},
+		{
+			"id": "long-sentences",
+			"title": "Effects of translating long sentences",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "The attention models hold up better on long sentences, which the authors cite as a main advantage of attention.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper groups test sentences by length and computes a BLEU score per group. The text reports the comparison through its figure, and the authors summarise it as attention models doing better on long sentences in many cases."
+				},
+				{
+					"type": "p",
+					"text": "The paper's conclusion says attention models are superior to non-attentional ones in many cases, for example in translating names and handling long sentences. The text does not give the per-group numbers, so this section relies on the authors' summary."
+				}
+			]
+		},
+		{
+			"id": "samples",
+			"title": "Sample translations",
+			"ref": "§5.5",
+			"depth": 2,
+			"simple": "The sample translations show that attention helps with names and with rare words, though the authors present them as illustrations only.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper shows sample outputs from its models, and its conclusion highlights name translation as an area where attention helps. The authors present the samples as illustrations."
+				},
+				{
+					"type": "p",
+					"text": "The paper's sample examples include names, and the authors use them to show how the models handle rare words."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Sample translations are examples, not measurements. Use the BLEU tables to judge the models and the samples to see what kind of mistake a model makes."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "Two simple attention designs help translation, and the local one is cheaper and differentiable.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes global and local attention. The global approach always looks at all source positions, and the local approach attends to a subset at a time. Both are tested on the WMT English-German tasks in both directions."
+				},
+				{
+					"type": "p",
+					"text": "The local attention gives gains of up to 5.0 BLEU over non-attentional models with dropout. The ensemble sets new state-of-the-art results for English-to-German on WMT 2014 and 2015, by more than 1.0 BLEU."
+				},
+				{
+					"type": "p",
+					"text": "The paper also compares alignment functions and shows which fit each attention model best."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one decoder step with attention",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One step of the attention decoder, from the top-layer state to the next word, using the paper's equations in order.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For one target step t, with n = 1000 units as in the paper's models:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Take the top-layer decoder state h_t.",
+						"Score every source state h̄_s with the chosen score function (dot, general or concat), which is equation 6.",
+						"Apply a softmax over the source positions to get weights a_t, which is equation 5. For local attention, restrict the window and, for local-p, use the predicted position and Gaussian from equations 7 and 8.",
+						"Average the source states with the weights to get the context vector c_t.",
+						"Form the attentional state h̃_t = tanh(W_c [c_t; h_t]), which is equation 3.",
+						"Predict the next word with a softmax over W_s h̃_t, which is equation 4.",
+						"Feed h̃_t back as an input to the next step (input feeding) and repeat."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "If you can say why step 3 is a softmax and step 7 feeds the attentional state back, you have the paper's main design."
+				}
+			]
+		}
+	]
+}

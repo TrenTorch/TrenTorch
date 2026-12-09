@@ -1,0 +1,1030 @@
+{
+	"readMinutes": 26,
+	"level": "Intermediate",
+	"summary": "Negative sampling trains word vectors by asking a model to tell real neighbouring words from a few random words, which replaces the costly full softmax with a handful of cheap logistic checks.",
+	"problem": "The full softmax in Skip-gram scores every word in a vocabulary of hundreds of thousands for each training example, which is too slow for billions of words.",
+	"idea": "Train a logistic classifier that separates the true context word from k words drawn from a noise distribution, and subsample very frequent words so that training is spent on informative pairs.",
+	"result": "On the analogy task with 300-dimensional vectors, negative sampling with k = 15 and 10 to the minus 5 subsampling reaches 61 percent total accuracy in 36 minutes, against 47 for hierarchical softmax without subsampling and 55 for hierarchical softmax with subsampling.",
+	"prerequisites": [
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Softmax exponentiates a list of scores and divides by their sum, so every word gets a probability and the probabilities add up to 1. Its cost grows with the number of words, because every word's score is needed for the sum.",
+			"context": null,
+			"sectionId": "skip-model"
+		},
+		{
+			"id": "logistic",
+			"title": "Logistic function and logistic regression",
+			"revision": "The sigmoid squashes any number into the range 0 to 1, and logistic regression uses it to give the probability of one of two classes. Negative sampling turns each prediction into this two-way choice.",
+			"context": null,
+			"sectionId": "neg"
+		},
+		{
+			"id": "tree",
+			"title": "Binary trees",
+			"revision": "A binary tree has nodes with at most two children, and each leaf can be reached by a unique path from the root. The hierarchical softmax uses such a tree so that a word is found by a few binary decisions.",
+			"context": null,
+			"sectionId": "hs"
+		},
+		{
+			"id": "unigram",
+			"title": "Unigram frequencies",
+			"revision": "A unigram distribution is just the word frequencies in a corpus. Raising the frequencies to a power and dividing by the total changes how often rare and common words are picked.",
+			"context": null,
+			"sectionId": "neg"
+		}
+	],
+	"glossary": {
+		"skipgram": {
+			"term": "Skip-gram",
+			"abbr": "Skip-gram",
+			"definition": "A model that takes one word and learns vectors that predict the words around it.",
+			"why": "The model this paper extends."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "A function that turns scores into probabilities over all words, by exponentiating each and dividing by the total.",
+			"why": "The expensive step that negative sampling avoids."
+		},
+		"hsoftmax": {
+			"term": "Hierarchical softmax",
+			"abbr": "HS",
+			"definition": "A softmax computed along a binary tree, so a word needs only about log base 2 of W decisions.",
+			"why": "The paper's main alternative to negative sampling."
+		},
+		"huffman": {
+			"term": "Huffman tree",
+			"abbr": null,
+			"definition": "A binary tree built from word frequencies, so common words sit near the root.",
+			"why": "The tree the paper uses for its hierarchical softmax."
+		},
+		"binary_tree": {
+			"term": "Binary tree",
+			"abbr": null,
+			"definition": "A tree in which each node has at most two children, used here to organise output words.",
+			"why": "Every word is a leaf, so a path from the root reaches it."
+		},
+		"nce": {
+			"term": "Noise contrastive estimation",
+			"abbr": "NCE",
+			"definition": "A method that trains a model to separate real data from samples drawn from a noise distribution, using the probabilities of both.",
+			"why": "The method negative sampling simplifies."
+		},
+		"neg": {
+			"term": "Negative sampling",
+			"abbr": "NEG",
+			"definition": "A training objective that uses logistic regression to separate the true word from k random noise words.",
+			"why": "The paper's simplified replacement for the softmax."
+		},
+		"logistic": {
+			"term": "Logistic regression",
+			"abbr": null,
+			"definition": "A classifier that uses the sigmoid of a score to give the probability of one of two classes.",
+			"why": "The task negative sampling sets for each pair."
+		},
+		"sigmoid": {
+			"term": "Sigmoid",
+			"abbr": null,
+			"definition": "A function sigma(x) = 1 over (1 + exp(minus x)) that squashes any number into the range 0 to 1.",
+			"why": "Turns each dot product into a probability of being a real context word."
+		},
+		"unigram": {
+			"term": "Unigram distribution",
+			"abbr": null,
+			"definition": "The distribution of words given by their raw frequency in the corpus.",
+			"why": "The paper starts from it and raises it to the power 3/4 for negative sampling."
+		},
+		"noise": {
+			"term": "Noise distribution",
+			"abbr": null,
+			"definition": "The distribution from which negative words are drawn.",
+			"why": "The paper picks the unigram distribution to the power 3/4 for it."
+		},
+		"subsample": {
+			"term": "Subsampling of frequent words",
+			"abbr": null,
+			"definition": "Discarding some occurrences of very frequent words at random during training.",
+			"why": "Speeds up training and improves rare-word vectors in the paper."
+		},
+		"phrase": {
+			"term": "Phrase",
+			"abbr": null,
+			"definition": "Two or more words that act as one unit of meaning, such as New York Times.",
+			"why": "The paper learns one vector for each such phrase."
+		},
+		"compos": {
+			"term": "Compositionality",
+			"abbr": null,
+			"definition": "The idea that the meaning of a combination can be built from the meanings of its parts.",
+			"why": "The paper shows simple vector addition gives meaningful results."
+		},
+		"analogy": {
+			"term": "Analogy task",
+			"abbr": null,
+			"definition": "A question of the form a is to b as c is to what, answered by vector arithmetic.",
+			"why": "The paper's main test."
+		},
+		"cosine": {
+			"term": "Cosine distance",
+			"abbr": null,
+			"definition": "A measure of how far apart two vectors point, based on the angle between them.",
+			"why": "Used to find the nearest answer to an analogy."
+		},
+		"unk": {
+			"term": "Vocabulary cut-off",
+			"abbr": null,
+			"definition": "Dropping words that appear too rarely from the vocabulary.",
+			"why": "The paper keeps only words seen at least 5 times."
+		},
+		"nll": {
+			"term": "Log probability objective",
+			"abbr": null,
+			"definition": "A score that is the average of the log probabilities of the true context words. Training makes it larger.",
+			"why": "The objective the paper starts from before any approximation."
+		},
+		"gd": {
+			"term": "Gradient descent",
+			"abbr": null,
+			"definition": "A method that updates parameters by a small step against the gradient of the loss.",
+			"why": "How the Skip-gram vectors are trained, with a learning rate that falls over time."
+		}
+	},
+	"symbols": {
+		"T": {
+			"name": "T: training words",
+			"tex": "T",
+			"meaning": "The number of words in the training text.",
+			"shape": "scalar",
+			"analogy": "The length of the book."
+		},
+		"pos": {
+			"name": "t: position",
+			"tex": "t",
+			"meaning": "The position of a word in the training text.",
+			"shape": "integer",
+			"analogy": "Which word you are on."
+		},
+		"c": {
+			"name": "c: context size",
+			"tex": "c",
+			"meaning": "The size of the training window on each side of the centre word.",
+			"shape": "scalar",
+			"analogy": "How far you look left and right."
+		},
+		"j": {
+			"name": "j: offset",
+			"tex": "j",
+			"meaning": "The offset of a context word from the centre word, never zero.",
+			"shape": "integer",
+			"analogy": "How many steps away a neighbour is."
+		},
+		"wt": {
+			"name": "w_t: centre word",
+			"tex": "w_t",
+			"meaning": "The word at position t.",
+			"shape": "word",
+			"analogy": "The word you are standing on."
+		},
+		"wO": {
+			"name": "w_O: output word",
+			"tex": "w_O",
+			"meaning": "The observed context word the model must predict.",
+			"shape": "word",
+			"analogy": "The neighbour you want to predict."
+		},
+		"wI": {
+			"name": "w_I: input word",
+			"tex": "w_I",
+			"meaning": "The input word whose vector is used for prediction.",
+			"shape": "word",
+			"analogy": "The word you start from."
+		},
+		"vI": {
+			"name": "v_{w_I}: input vector",
+			"tex": "v_{w_I}",
+			"meaning": "The input vector of the input word.",
+			"shape": "vector, d",
+			"analogy": "The vector that represents the input word."
+		},
+		"vO": {
+			"name": "v'_{w_O}: output vector",
+			"tex": "v'_{w_O}",
+			"meaning": "The output vector of the context word, separate from its input vector.",
+			"shape": "vector, d",
+			"analogy": "The vector used when the word is a target."
+		},
+		"W": {
+			"name": "W: vocabulary size",
+			"tex": "W",
+			"meaning": "The number of distinct words in the vocabulary.",
+			"shape": "scalar",
+			"analogy": "The number of entries in the dictionary."
+		},
+		"wd": {
+			"name": "w: word",
+			"tex": "w",
+			"meaning": "A generic word in the vocabulary.",
+			"shape": "word",
+			"analogy": "Any entry in the dictionary."
+		},
+		"sigma": {
+			"name": "sigma: sigmoid",
+			"tex": "\\sigma",
+			"meaning": "The logistic sigmoid function.",
+			"shape": "function",
+			"analogy": "A squashing step."
+		},
+		"k": {
+			"name": "k: negative samples",
+			"tex": "k",
+			"meaning": "The number of negative samples for each real pair.",
+			"shape": "scalar",
+			"analogy": "How many wrong words you test against."
+		},
+		"wi": {
+			"name": "w_i: negative word",
+			"tex": "w_i",
+			"meaning": "A word drawn from the noise distribution as a negative sample.",
+			"shape": "word",
+			"analogy": "A random wrong answer."
+		},
+		"vN": {
+			"name": "v'_{w_i}: negative output vector",
+			"tex": "v'_{w_i}",
+			"meaning": "The output vector of a negative word.",
+			"shape": "vector, d",
+			"analogy": "The vector of a wrong answer."
+		},
+		"Pn": {
+			"name": "P_n: noise distribution",
+			"tex": "P_n",
+			"meaning": "The distribution from which negative words are drawn.",
+			"shape": "distribution over W",
+			"analogy": "The box you draw wrong answers from."
+		},
+		"Lw": {
+			"name": "L(w): path length",
+			"tex": "L(w)",
+			"meaning": "The number of nodes on the path from the root to word w.",
+			"shape": "integer",
+			"analogy": "How many turns to reach the leaf."
+		},
+		"nj": {
+			"name": "n(w,j): path node",
+			"tex": "n(w,j)",
+			"meaning": "The j-th node on the path from the root to word w.",
+			"shape": "node",
+			"analogy": "A stop on the way down the tree."
+		},
+		"f": {
+			"name": "f: frequency",
+			"tex": "f(w)",
+			"meaning": "The relative frequency of a word in the training text.",
+			"shape": "scalar in 0 to 1",
+			"analogy": "How often the word shows up."
+		},
+		"tau": {
+			"name": "tau: subsampling threshold",
+			"tex": "t",
+			"meaning": "The threshold below which words are not subsampled. The paper calls it t, and the guide writes tau to avoid a clash with the position index.",
+			"shape": "scalar",
+			"analogy": "The line below which words are always kept."
+		},
+		"wj": {
+			"name": "w_j: second word of a bigram",
+			"tex": "w_j",
+			"meaning": "The second word of a candidate bigram.",
+			"shape": "word",
+			"analogy": "The word that follows."
+		},
+		"delta": {
+			"name": "delta: discount",
+			"tex": "\\delta",
+			"meaning": "A discounting coefficient that stops rare word pairs from forming phrases.",
+			"shape": "scalar",
+			"analogy": "A penalty for rare pairs."
+		}
+	},
+	"equations": {
+		"objective": {
+			"number": 1,
+			"caption": "The Skip-gram objective",
+			"tex": "\\frac{1}{\\htmlClass{s-T}{T}}\\sum_{\\htmlClass{s-pos}{t}=1}^{\\htmlClass{s-T}{T}}\\;\\sum_{-\\htmlClass{s-c}{c}\\le \\htmlClass{s-j}{j}\\le \\htmlClass{s-c}{c},\\; \\htmlClass{s-j}{j}\\ne 0} \\log p(w_{\\htmlClass{s-pos}{t}+\\htmlClass{s-j}{j}}\\mid \\htmlClass{s-wt}{w_t})",
+			"plain": "Average, over all positions, the log probability of each neighbour of the centre word.",
+			"symbols": ["T", "pos", "c", "j", "wt"],
+			"inPaper": "The objective the Skip-gram model maximises. The paper notes that a larger window c gives more examples and better accuracy, at more training cost."
+		},
+		"softmax": {
+			"number": 2,
+			"caption": "The full softmax",
+			"tex": "p(\\htmlClass{s-wO}{w_O}\\mid\\htmlClass{s-wI}{w_I}) = \\frac{\\exp\\!\\big(\\htmlClass{s-vO}{{v'_{w_O}}}^{\\top}\\htmlClass{s-vI}{v_{w_I}}\\big)}{\\sum_{\\htmlClass{s-wd}{w}=1}^{\\htmlClass{s-W}{W}}\\exp\\!\\big({v'_{w}}^{\\top}\\htmlClass{s-vI}{v_{w_I}}\\big)}",
+			"plain": "The probability of an output word is its exponentiated dot product, divided by the sum over every word in the vocabulary.",
+			"symbols": ["wO", "wI", "vO", "vI", "wd", "W"],
+			"inPaper": "The basic Skip-gram probability. The paper calls it impractical, because its cost grows with W, which is often 10 to the 5 to 10 to the 7 terms."
+		},
+		"hs": {
+			"number": 3,
+			"caption": "The hierarchical softmax",
+			"tex": "p(\\htmlClass{s-wd}{w}\\mid\\htmlClass{s-wI}{w_I}) = \\prod_{j=1}^{\\htmlClass{s-Lw}{L(w)}-1} \\htmlClass{s-sigma}{\\sigma}\\!\\left([\\![\\htmlClass{s-nj}{n}(w,j{+}1)=\\mathrm{ch}(\\htmlClass{s-nj}{n}(w,j))]\\!]\\cdot {v'_{\\htmlClass{s-nj}{n(w,j)}}}^{\\top}\\htmlClass{s-vI}{v_{w_I}}\\right)",
+			"plain": "The probability of a word is a product of one sigmoid decision for each step along its path in the tree.",
+			"symbols": ["wd", "wI", "Lw", "sigma", "nj", "vI"],
+			"inPaper": "The paper's tree version of the softmax. Each word has one vector, and each inner node has its own output vector, so the cost is about log base 2 of W."
+		},
+		"neg": {
+			"number": 4,
+			"caption": "The negative sampling objective for one pair",
+			"tex": "\\log \\htmlClass{s-sigma}{\\sigma}\\big({\\htmlClass{s-vO}{v'_{w_O}}}^{\\top}\\htmlClass{s-vI}{v_{w_I}}\\big) + \\sum_{i=1}^{\\htmlClass{s-k}{k}}\\mathbb{E}_{\\htmlClass{s-wi}{w_i}\\sim \\htmlClass{s-Pn}{P_n}(w)}\\Big[\\log \\htmlClass{s-sigma}{\\sigma}\\big(-{\\htmlClass{s-vN}{v'_{w_i}}}^{\\top}\\htmlClass{s-vI}{v_{w_I}}\\big)\\Big]",
+			"plain": "The true pair should score high under the logistic function, and each sampled noise word should score low.",
+			"symbols": ["sigma", "vO", "vI", "k", "wi", "Pn", "vN"],
+			"inPaper": "The objective that replaces each log probability in the Skip-gram objective. The paper says the task is to distinguish the target from draws from the noise distribution."
+		},
+		"subsample": {
+			"number": 5,
+			"caption": "The subsampling discard probability",
+			"tex": "P(\\htmlClass{s-wi}{w_i}) = 1 - \\sqrt{\\frac{\\htmlClass{s-tau}{t}}{\\htmlClass{s-f}{f}(\\htmlClass{s-wi}{w_i})}}",
+			"plain": "A very frequent word is discarded with a probability close to one, and a word at the threshold is never discarded.",
+			"symbols": ["wi", "tau", "f"],
+			"inPaper": "The heuristic subsampling rule. The paper chose it because it removes frequent words aggressively while keeping their frequency order. It only makes sense for words above the threshold."
+		},
+		"phrase": {
+			"number": 6,
+			"caption": "Phrase score from bigram counts",
+			"tex": "\\mathrm{score}(\\htmlClass{s-wi}{w_i}, \\htmlClass{s-wj}{w_j}) = \\frac{\\mathrm{count}(w_iw_j) - \\htmlClass{s-delta}{\\delta}}{\\mathrm{count}(w_i)\\times \\mathrm{count}(w_j)}",
+			"plain": "A pair of words scores higher when they appear together often compared with how often each appears alone.",
+			"symbols": ["wi", "wj", "delta"],
+			"inPaper": "The rule used to find phrases. Bigrams above a threshold become single tokens, and the paper runs two to four passes with a falling threshold."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper speeds up Skip-gram training with subsampling, and offers negative sampling as a simpler alternative to the hierarchical softmax. It also learns phrase vectors.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper builds on the {{skipgram|Skip-gram}} model, a fast way to learn distributed vectors that capture many word relationships. It presents several extensions that improve both the quality of the vectors and the training speed."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Subsampling of frequent words gives a significant speed-up and more regular word representations.",
+						"Negative sampling is a simple alternative to the {{hsoftmax|hierarchical softmax}}.",
+						"A simple data-driven method finds {{phrase|phrase}}s in text, and learning good vectors for millions of phrases is possible."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A simple picture (ours): the word 'the' tells you almost nothing about its neighbours, so the paper stops training on most of its occurrences. Negative sampling is a cheap quiz that asks whether a word really belongs next to another."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction: vectors that capture relationships",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Word vectors help NLP systems group similar words, and Skip-gram learns them quickly. The paper adds speed-ups and phrase vectors, and shows that vector arithmetic captures meaning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Distributed representations of words help learning algorithms because they group similar words. Earlier work applied them to statistical language modelling, speech recognition and machine translation, and to a wide range of NLP tasks."
+				},
+				{
+					"type": "p",
+					"text": "The {{skipgram|Skip-gram}} model is efficient because its training does not need dense matrix multiplications. The paper says an optimised single-machine implementation can train on more than 100 billion words in one day."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that vector arithmetic can capture patterns. For example, Madrid minus Spain plus France lands closer to Paris than to any other word vector."
+				},
+				{
+					"type": "p",
+					"text": "Subsampling frequent words speeds up training by roughly 2 to 10 times and improves the accuracy of the rare words. The paper also presents a simplified variant of {{nce|Noise Contrastive Estimation}} that trains faster and gives better vectors for frequent words than the {{hsoftmax|hierarchical softmax}} of the earlier work."
+				},
+				{
+					"type": "p",
+					"text": "Word vectors are limited, because they cannot represent idiomatic {{phrase|phrase}}s. Boston Globe is a newspaper, not a mix of Boston and globe. The paper therefore proposes learning one vector for each phrase."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's central ideas are three separate fixes: a cheaper output step, fewer useless training pairs, and phrases as single tokens. Each can be used without the others."
+				}
+			]
+		},
+		{
+			"id": "skip-model",
+			"title": "The Skip-gram model",
+			"ref": "2",
+			"depth": 1,
+			"simple": "Skip-gram maximises the average log probability of the neighbours of each word. The basic softmax is too costly, so the paper turns to approximations.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The training objective is to find word vectors that predict the words around each word in a sentence or document. Given training words w_1 up to w_T, the paper maximises the average {{nll|log probability}} of each neighbour of each centre word, within a window of size c."
+				},
+				{
+					"type": "eq",
+					"id": "objective"
+				},
+				{
+					"type": "p",
+					"text": "A larger c gives more training examples and can improve accuracy, at the cost of training time. The window can even depend on the centre word."
+				},
+				{
+					"type": "p",
+					"text": "The basic formulation defines the neighbour probability with the {{softmax|softmax}}. Each word has an input vector and a separate output vector."
+				},
+				{
+					"type": "eq",
+					"id": "softmax"
+				},
+				{
+					"type": "p",
+					"text": "The paper calls this formulation impractical, because the cost of its gradient is proportional to W, which is often between 10 to the 5 and 10 to the 7 terms."
+				},
+				{
+					"type": "figure",
+					"caption": "Skip-gram architecture (caption paraphrased)",
+					"text": "The figure shows the Skip-gram model. Its training objective is to learn word vectors that are good at predicting the nearby words."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "{{skipgram|Skip-gram}} takes one word and asks which words might be around it. Every extension in the paper changes either how much of that work is done or which words are asked about."
+				}
+			]
+		},
+		{
+			"id": "hs",
+			"title": "Hierarchical softmax",
+			"ref": "2.1",
+			"depth": 2,
+			"simple": "The hierarchical softmax splits the choice of word into a path of binary decisions, so it needs only about log base 2 of W steps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{hsoftmax|hierarchical softmax}} is a cheaper approximation of the full softmax. Instead of evaluating W output nodes, only about log base 2 of W nodes need evaluating. The output layer is a {{binary_tree|binary tree}} with the words as leaves, and each inner node stores the relative probabilities of its children."
+				},
+				{
+					"type": "p",
+					"text": "Each word can be reached by a path from the root. The probability of a word is the product of the probabilities of the decisions along its path. The sum over all words is exactly 1."
+				},
+				{
+					"type": "eq",
+					"id": "hs"
+				},
+				{
+					"type": "p",
+					"text": "With this formulation each word has one input vector, and each inner node has its own output vector. The full {{softmax|softmax}} instead gives every word two vectors."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that the tree's structure matters a great deal for speed and accuracy. The authors use a {{huffman|Huffman tree}}, which gives short codes to frequent words, and they cite earlier work showing that grouping words by frequency speeds up language models."
+				},
+				{
+					"type": "example",
+					"title": "A four-word tree by hand (ours, toy values)",
+					"steps": [
+						"Take a balanced tree with three inner nodes: the root, a left child A and a right child B. The root has score 0.5, node A has score 1.0 and node B has score -0.5.",
+						"Word 1 sits under A's left side, so its probability is sigma(0.5) times sigma(1.0), which is 0.4551.",
+						"Word 2 is under A's right side, so its probability is sigma(0.5) times sigma(-1.0), which is 0.1674.",
+						"Word 3 is under B's left side. The root step goes the other way, giving sigma(-0.5), and B's left step gives sigma(-0.5), so the probability is 0.1425.",
+						"Word 4 is under B's right side, so its probability is sigma(-0.5) times sigma(0.5), which is 0.2350. The four numbers add up to 1.0, as the paper says they must."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you implement a hierarchical softmax, the sign of each step depends on which child is the one on the path. Get that sign right first, because a flipped sign still gives numbers that look reasonable."
+				}
+			]
+		},
+		{
+			"id": "neg",
+			"title": "Negative sampling",
+			"ref": "2.2",
+			"depth": 2,
+			"simple": "Negative sampling replaces each softmax term with a logistic classifier that separates the true context word from a few words drawn from a noise distribution.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Noise contrastive estimation, introduced by Gutmann and Hyvarinen, trains a model to tell data from noise with {{logistic|logistic regression}}. The paper notes that NCE approximately maximises the {{nll|log probability}} of the {{softmax|softmax}}."
+				},
+				{
+					"type": "p",
+					"text": "The {{skipgram|Skip-gram}} model only needs good vectors, so the paper says it is free to simplify NCE as long as the vectors keep their quality. The simplified objective is called {{neg|negative sampling}}, and it replaces every log probability term in the Skip-gram objective."
+				},
+				{
+					"type": "eq",
+					"id": "neg"
+				},
+				{
+					"type": "p",
+					"text": "The task becomes distinguishing the target word from k draws from the {{noise|noise distribution}}, with k negative samples for each real sample. The paper says values of k between 5 and 20 are useful for small training datasets, while for large datasets k can be as small as 2 to 5."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The exercise README for this paper says about five negatives per positive for small corpora. The paper gives a range of 5 to 20 for small datasets, so the README understates it. Follow the paper when in doubt."
+				},
+				{
+					"type": "p",
+					"text": "The paper contrasts its method with NCE. NCE needs both the samples and the numerical probabilities of the noise distribution, whereas negative sampling needs only samples. The paper says that NCE's approximation to the softmax does not matter for this application."
+				}
+			]
+		},
+		{
+			"id": "neg-noise",
+			"title": "Choosing k and the noise distribution",
+			"ref": "2.2",
+			"depth": 2,
+			"simple": "The paper says k is 5 to 20 for small data and 2 to 5 for large data, and that the unigram distribution raised to the 3/4 power works best.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Both methods have a free choice of {{noise|noise distribution}}. The paper found that the {{unigram|unigram distribution}} raised to the 3/4 power beat both the plain unigram and the uniform distributions, on every task it tried."
+				},
+				{
+					"type": "example",
+					"title": "One pair, computed (ours, toy dot products)",
+					"steps": [
+						"Take a real pair with dot product 2.0, and two negatives with dot products 1.0 and -0.5.",
+						"The positive term is minus log sigma(2.0), which is 0.1269.",
+						"The first negative term is minus log sigma(-1.0), which is 1.3133.",
+						"The second negative term is minus log sigma(0.5), which is 0.4741.",
+						"The total loss for this pair is 1.9143. Training pushes the positive dot product up and the negative dot products down."
+					]
+				},
+				{
+					"type": "example",
+					"title": "The 3/4 power on a toy distribution (ours)",
+					"steps": [
+						"Take three words with counts 1000, 100 and 10.",
+						"Raw unigram probabilities are 0.9009, 0.0901 and 0.0090 for the three words.",
+						"Raised to the 3/4 power and renormalised, they become 0.8268, 0.1470 and 0.0261.",
+						"The rarest word gets almost three times its raw share, which is the boost the paper describes."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Exercise 1 of this paper asks you to write the per-pair loss, using a stable logaddexp so that a large dot product does not overflow. Exercise 3 covers the noise distribution with the 3/4 power."
+				}
+			]
+		},
+		{
+			"id": "subsample",
+			"title": "Subsampling of frequent words",
+			"ref": "2.3",
+			"depth": 2,
+			"simple": "Very frequent words add little information, so each occurrence is discarded at random with a probability that grows with its frequency.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In very large corpora, the most frequent words can occur hundreds of millions of times. They usually carry less information than rare words. {{skipgram|Skip-gram}} benefits from seeing France next to Paris, but much less from seeing France next to the, which almost every word does."
+				},
+				{
+					"type": "p",
+					"text": "The paper adds that the vectors of frequent words do not change much after training on a few million examples. So extra occurrences of them are mostly wasted work."
+				},
+				{
+					"type": "p",
+					"text": "To counter the imbalance, each word in the training set is discarded with a probability given by a formula. Here f is the word frequency and t is a threshold, typically around 10 to the minus 5."
+				},
+				{
+					"type": "eq",
+					"id": "subsample"
+				},
+				{
+					"type": "p",
+					"text": "The paper chose the formula because it aggressively subsamples words above the threshold while keeping their frequency order. It admits the formula was chosen heuristically, but says it works well in practice."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The formula gives a negative number for words rarer than the threshold, because the square root of t over f is then above one, so one minus it is below zero. The paper's rule is meant for frequent words only. Clip the value at zero, which means no discarding, or use the keep form min(1, square root of t over f) as the exercise does."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The exercise README gives a threshold range of 1e-5 to 1e-4. The paper says the threshold is typically around 1e-5, so use 1e-5 as the default and treat other values as experiments."
+				},
+				{
+					"type": "example",
+					"title": "Discard probabilities at threshold 1e-5 (ours)",
+					"steps": [
+						"A word with frequency 0.001 is discarded with probability 1 minus sqrt(0.01), which is 0.9.",
+						"A word with frequency exactly 1e-5 is discarded with probability 0.",
+						"A word with frequency 1e-6 gives a negative number, so in practice it is kept every time."
+					]
+				}
+			]
+		},
+		{
+			"id": "empirical",
+			"title": "Empirical results on word analogies",
+			"ref": "3",
+			"depth": 1,
+			"simple": "On the analogy task, negative sampling with 15 negatives and subsampling beats the hierarchical softmax, and it trains faster than the other methods with the same accuracy.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors evaluate the {{hsoftmax|hierarchical softmax}}, {{nce|Noise Contrastive Estimation}}, {{neg|negative sampling}} and {{subsample|subsampling}} on the {{analogy|analogy}} task introduced by Mikolov and colleagues. For example, Germany is to Berlin as France is to the answer, which should be Paris. The answer is the word whose vector is closest to Berlin minus Germany plus France, by {{cosine|cosine distance}}, excluding the input words."
+				},
+				{
+					"type": "p",
+					"text": "The task has two categories: syntactic analogies such as quick is to quickly as slow is to slowly, and semantic analogies such as country to capital city."
+				},
+				{
+					"type": "p",
+					"text": "For training they used an internal Google dataset of one billion words, and discarded words that occurred fewer than {{unk|5 times}}. The vocabulary had 692 thousand words."
+				}
+			]
+		},
+		{
+			"id": "analogy-results",
+			"title": "Analogy results and what they show",
+			"ref": "3",
+			"depth": 2,
+			"simple": "Negative sampling with 15 negatives is the best method at 61 percent total accuracy, and subsampling makes training several times faster.",
+			"blocks": [
+				{
+					"type": "table",
+					"caption": "Accuracy of Skip-gram models with 300-dimensional vectors on the analogy task",
+					"head": [
+						"Method",
+						"Time (minutes)",
+						"Syntactic (%)",
+						"Semantic (%)",
+						"Total accuracy (%)"
+					],
+					"rows": [
+						["NEG-5", "38", "63", "54", "59"],
+						["NEG-15", "97", "63", "58", "61"],
+						["HS-Huffman", "41", "53", "40", "47"],
+						["NCE-5", "38", "60", "45", "53"],
+						["NEG-5 with 10 to the minus 5 subsampling", "14", "61", "58", "60"],
+						["NEG-15 with 10 to the minus 5 subsampling", "36", "61", "61", "61"],
+						["HS-Huffman with 10 to the minus 5 subsampling", "21", "52", "59", "55"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper reads the table this way. Negative sampling beats the {{hsoftmax|hierarchical softmax}} on this task, and is slightly better than NCE. Subsampling speeds up training several times and makes the word vectors more accurate."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The text calls {{neg|negative sampling}} slightly better than NCE. At equal training time (38 minutes for NEG-5 and NCE-5), the table shows 59 against 53, which is a larger gap than slight. Read the numbers, not the adjective."
+				},
+				{
+					"type": "p",
+					"text": "The paper also discusses whether linearity explains the {{analogy|analogy}} results. Its answer is that recurrent networks, which are highly non-linear, also improve on the task as training data grows, so non-linear models seem to prefer a linear structure too."
+				}
+			]
+		},
+		{
+			"id": "phrases",
+			"title": "Learning phrases",
+			"ref": "4",
+			"depth": 1,
+			"simple": "Frequent word pairs that rarely occur otherwise are joined into single tokens. The paper then measures phrase vectors on a new analogy test with 3218 questions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Many {{phrase|phrase}}s have a meaning that is not a simple composition of their words. The paper finds words that appear together often and rarely in other contexts, and replaces them with a single token. New York Times becomes one token, while the bigram this is stays as two words."
+				},
+				{
+					"type": "p",
+					"text": "The paper does not compare its phrase method with other phrase-finding techniques. It uses a simple data-driven score based on unigram and bigram counts."
+				},
+				{
+					"type": "eq",
+					"id": "phrase"
+				},
+				{
+					"type": "p",
+					"text": "The delta is a discounting coefficient that stops too many phrases built from very infrequent words. Bigrams above a chosen threshold become phrases. The paper typically runs two to four passes over the data with a decreasing threshold, so that phrases of several words can form."
+				}
+			]
+		},
+		{
+			"id": "phrase-test",
+			"title": "The phrase analogy test",
+			"ref": "4",
+			"depth": 2,
+			"simple": "The paper builds a new analogy test for phrases with 3218 questions in five categories, and its best model scores 72 percent on it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper also introduces a new {{analogy|analogy}} test for {{phrase|phrase}}s, which is publicly available. The full test set has 3218 examples, and the table below shows examples of its five categories."
+				},
+				{
+					"type": "table",
+					"caption": "Examples of the phrase analogy categories",
+					"head": ["Category", "Example pair 1", "Example pair 2"],
+					"rows": [
+						["Newspapers", "New York : New York Times", "Baltimore : Baltimore Sun"],
+						["Newspapers", "San Jose : San Jose Mercury News", "Cincinnati : Cincinnati Enquirer"],
+						["NHL teams", "Boston : Boston Bruins", "Montreal : Montreal Canadiens"],
+						["NHL teams", "Phoenix : Phoenix Coyotes", "Nashville : Nashville Predators"],
+						["NBA teams", "Detroit : Detroit Pistons", "Toronto : Toronto Raptors"],
+						["NBA teams", "Oakland : Golden State Warriors", "Memphis : Memphis Grizzlies"],
+						["Airlines", "Austria : Austrian Airlines", "Spain : Spainair"],
+						["Airlines", "Belgium : Brussels Airlines", "Greece : Aegean Airlines"],
+						["Company executives", "Steve Ballmer : Microsoft", "Larry Page : Google"],
+						["Company executives", "Samuel J. Palmisano : IBM", "Werner Vogels : Amazon"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's best phrase model reached 72 percent accuracy on this set. The phrase results section says that model was trained on about 33 billion words, far more than the roughly one billion words used for the comparison models."
+				}
+			]
+		},
+		{
+			"id": "phrase-results",
+			"title": "Phrase Skip-gram results",
+			"ref": "4.1",
+			"depth": 2,
+			"simple": "Negative sampling with 15 negatives reaches 42 percent on phrases with subsampling, and hierarchical softmax reaches 47 percent with subsampling. A 33-billion-word run reaches 72 percent.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors first built a {{phrase|phrase}}-based corpus and trained several {{skipgram|Skip-gram}} models with 300 dimensions and context size 5. This setting already gives good performance on the phrase data, and it was used to compare the two methods with and without {{subsample|subsampling}}."
+				},
+				{
+					"type": "table",
+					"caption": "Accuracy of Skip-gram models on the phrase analogy dataset",
+					"head": [
+						"Method",
+						"Dimensionality",
+						"No subsampling (%)",
+						"10 to the minus 5 subsampling (%)"
+					],
+					"rows": [
+						["NEG-5", "300", "24", "27"],
+						["NEG-15", "300", "27", "42"],
+						["HS-Huffman", "300", "19", "47"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The results show that {{neg|negative sampling}} with 5 negatives is respectable, and 15 negatives is considerably better. The {{hsoftmax|hierarchical softmax}} was worse without subsampling, but became the best method with it. The paper concludes that subsampling can speed up training and improve accuracy, at least in some cases."
+				},
+				{
+					"type": "p",
+					"text": "To reach its best phrase accuracy, the authors used about 33 billion words, the hierarchical {{softmax|softmax}}, vectors of dimension 1000, and the whole sentence as context. That model reached 72 percent. Reducing the training data to 6 billion words gave 66 percent, which the paper takes to show that the amount of data is crucial."
+				},
+				{
+					"type": "table",
+					"caption": "Nearest entities to short phrases, from two models",
+					"head": [
+						"Phrase",
+						"NEG-15 with 10 to the minus 5 subsampling",
+						"HS with 10 to the minus 5 subsampling"
+					],
+					"rows": [
+						["Vasco de Gama", "Lingsugur", "Italian explorer"],
+						["Lake Baikal", "Great Rift Valley", "Aral Sea"],
+						["Alan Bean", "Rebbeca Naomi", "moonwalker"],
+						["Ionian Sea", "Ruegen", "Ionian Islands"],
+						["chess master", "chess grandmaster", "Garry Kasparov"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says that, consistently with the earlier results, the best representations of phrases seem to come from the hierarchical softmax with subsampling. It inspected these neighbours by hand, so the table is a sample, not a score."
+				}
+			]
+		},
+		{
+			"id": "compositionality",
+			"title": "Additive compositionality",
+			"ref": "5",
+			"depth": 1,
+			"simple": "Adding two word vectors gives a vector near the meaning of their combination, which the paper explains through the training objective.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors show that the vectors have a linear structure that allows analogies. They also found that words can be combined by element-wise addition of their vectors, a form of {{compos|compositionality}}, which gives meaningful results. The table shows the four closest tokens to the sum of two vectors."
+				},
+				{
+					"type": "table",
+					"caption": "Vector compositionality by element-wise addition (four closest tokens to each sum)",
+					"head": [
+						"Czech plus currency",
+						"Vietnam plus capital",
+						"German plus airlines",
+						"Russian plus river",
+						"French plus actress"
+					],
+					"rows": [
+						["koruna", "Hanoi", "airline Lufthansa", "Moscow", "Juliette Binoche"],
+						[
+							"Check crown",
+							"Ho Chi Minh City",
+							"carrier Lufthansa",
+							"Volga River",
+							"Vanessa Paradis"
+						],
+						[
+							"Polish zolty",
+							"Viet Nam",
+							"flag carrier Lufthansa",
+							"upriver",
+							"Charlotte Gainsbourg"
+						],
+						["CTK", "Vietnamese", "Lufthansa", "Russia", "Cecile De"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper explains the additive property by the training objective. The word vectors are linear in the inputs to the {{softmax|softmax}}. Because the vectors predict surrounding words, each one represents the distribution of contexts it appears in. The logarithm of the output probabilities is linear in those vectors, so the sum of two vectors corresponds to the product of two context distributions."
+				},
+				{
+					"type": "p",
+					"text": "The paper describes that product as acting like an AND. Words that both vectors give high probability are kept, and the rest are suppressed. So if Volga River often appears with Russian and river, the sum of those two vectors lands near Volga River."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The explanation is the paper's own, but it is a plausibility argument, not a proof. The paper does not show the full mathematics of why the sum lands near the {{phrase|phrase}}, so treat it as a reasonable reading."
+				}
+			]
+		},
+		{
+			"id": "comparison",
+			"title": "Comparison to published word representations",
+			"ref": "6",
+			"depth": 1,
+			"simple": "The authors compare nearest neighbours of rare words with vectors from earlier models, and the large Skip-gram model is clearly better and much faster to train.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Several earlier neural word models published their vectors. The authors downloaded them and compared the nearest neighbours of rare words. Mikolov and colleagues had earlier shown that {{skipgram|Skip-gram}} models were far better than these on the {{analogy|analogy}} task."
+				},
+				{
+					"type": "p",
+					"text": "The big Skip-gram model in the comparison was trained on about 30 billion words, which the paper says is two to three orders of magnitude more than typical prior work. Its training time was still only a fraction of the time of the earlier models."
+				},
+				{
+					"type": "table",
+					"caption": "Closest tokens for rare words from published models and Skip-gram (dash means not in vocabulary)",
+					"head": [
+						"Model (training time), rank",
+						"Redmond",
+						"Havel",
+						"ninjutsu",
+						"graffiti",
+						"capitulate"
+					],
+					"rows": [
+						[
+							"Collobert (50d), 2 months, rank 1",
+							"conyers",
+							"plauen",
+							"reiki",
+							"cheesecake",
+							"abdicate"
+						],
+						[
+							"Collobert (50d), 2 months, rank 2",
+							"lubbock",
+							"dzerzhinsky",
+							"kohona",
+							"gossip",
+							"accede"
+						],
+						[
+							"Collobert (50d), 2 months, rank 3",
+							"keene",
+							"osterreich",
+							"karate",
+							"dioramas",
+							"rearm"
+						],
+						["Turian (200d), few weeks, rank 1", "McCarthy", "Jewell", "–", "gunfire", "–"],
+						["Turian (200d), few weeks, rank 2", "Alston", "Arzu", "–", "emotion", "–"],
+						["Turian (200d), few weeks, rank 3", "Cousins", "Ovitz", "–", "impunity", "–"],
+						[
+							"Mnih (100d), 7 days, rank 1",
+							"Podhurst",
+							"Pontiff",
+							"–",
+							"anaesthetics",
+							"Mavericks"
+						],
+						["Mnih (100d), 7 days, rank 2", "Harlang", "Pinochet", "–", "monkeys", "planning"],
+						["Mnih (100d), 7 days, rank 3", "Agarwal", "Rodionov", "–", "Jews", "hesitated"],
+						[
+							"Skip-Phrase (1000d, 1 day), rank 1",
+							"Redmond Wash.",
+							"Vaclav Havel",
+							"ninja",
+							"spray paint",
+							"capitulation"
+						],
+						[
+							"Skip-Phrase (1000d, 1 day), rank 2",
+							"Redmond Washington",
+							"president Vaclav Havel",
+							"martial arts",
+							"grafitti",
+							"capitulated"
+						],
+						[
+							"Skip-Phrase (1000d, 1 day), rank 3",
+							"Microsoft",
+							"Velvet Revolution",
+							"swordsmanship",
+							"taggers",
+							"capitulating"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The authors conclude that the big Skip-gram model visibly outperforms the other models on these examples. They attribute part of this to the much larger training set."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The comparison is by eye on a few rare words. The paper uses it as illustration, and the analogy table is the measured result."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "7",
+			"depth": 1,
+			"simple": "The paper's contributions are training on very large corpora, showing linear structure for analogies, subsampling, negative sampling and phrase vectors.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper shows how to train distributed representations of words and {{phrase|phrase}}s with {{skipgram|Skip-gram}}, and that they have a linear structure that makes precise analogies possible. The same techniques can be used to train the continuous bag-of-words model."
+				},
+				{
+					"type": "p",
+					"text": "The authors trained models on several orders of magnitude more data than earlier published models, which improved the vectors especially for rare entities. Subsampling of frequent words gives faster training and better rare-word vectors. Negative sampling is an extremely simple training method that learns accurate vectors, especially for frequent words."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the best choices depend on the task. The most crucial decisions it names are the model architecture, the vector size, the {{subsample|subsampling}} rate and the window size."
+				},
+				{
+					"type": "p",
+					"text": "A very interesting result is that word vectors can be combined by simple addition, and that phrases can be represented as single tokens. The paper says its work is complementary to methods that compose phrases with recursive matrix-vector operations."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one negative-sampling update",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One update step of Skip-gram with negative sampling, using the paper's settings.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The steps below follow the paper's training loop, with k = 5 for small data or k = 2 to 5 for large data, and a {{subsample|subsampling}} threshold of about 10 to the minus 5."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Walk through the training text. For each word, decide with the subsampling probability whether to drop it.",
+						"For each kept centre word, sample a random window size and take the context words within it.",
+						"For each (centre, context) pair, compute the dot product of the input vector with the context's output vector.",
+						"Draw k negative words from the {{unigram|unigram distribution}} raised to the 3/4 power, and compute their dot products.",
+						"Compute the {{neg|negative sampling}} loss for the pair, using the {{sigmoid|logistic function}} on each dot product.",
+						"Update the input vector and the output vectors by {{gd|gradient descent}}, with a learning rate that falls over time."
+					]
+				},
+				{
+					"type": "example",
+					"title": "One pair with the paper's settings (ours)",
+					"steps": [
+						"Take the toy positive dot product 2.0 and negatives 1.0 and -0.5, as in the negative sampling section.",
+						"The loss for this pair is 1.9143. Each negative sample is one more logistic check.",
+						"Compare this with the full softmax over 692 thousand words: the negative sampling update touches only 1 plus k vectors."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Negative sampling asks many small yes-or-no questions instead of one huge multiple-choice question. Each question touches only a few vectors, which is where the speed comes from."
+				}
+			]
+		}
+	]
+}

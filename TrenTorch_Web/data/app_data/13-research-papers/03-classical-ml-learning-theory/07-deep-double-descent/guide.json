@@ -1,0 +1,647 @@
+{
+	"readMinutes": 16,
+	"level": "Advanced",
+	"summary": "Test error can rise and then fall again as models grow, as training time grows, or as data grows, and the paper unifies these with a notion of effective model complexity.",
+	"problem": "Classical bias-variance theory says bigger models eventually hurt test error, but modern deep networks often do better when bigger, even when they fit the training set perfectly.",
+	"idea": "Define effective model complexity as the most samples a training procedure can fit to near-zero training error, and conjecture that trouble appears when this is close to the number of training samples.",
+	"result": "Across ResNets and CNNs on CIFAR data, the paper finds model-wise, epoch-wise and sample-wise double descent, with the peak in test error near the interpolation threshold.",
+	"prerequisites": [
+		{
+			"id": "bv_pre",
+			"title": "Bias and variance",
+			"revision": "Bias is the error from a model being too simple, and variance is the error from it reacting too much to the training sample. Their sum, with noise, makes up the test error.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "overfit_pre",
+			"title": "Overfitting",
+			"revision": "A model overfits when it fits noise in the training data and does worse on new data. Training error alone cannot reveal it.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "sgd_pre",
+			"title": "Stochastic gradient descent",
+			"revision": "Stochastic gradient descent updates the weights with the gradient of a small random batch. It is the usual way to train neural networks.",
+			"context": null,
+			"sectionId": "epoch-wise"
+		},
+		{
+			"id": "label_pre",
+			"title": "Label noise",
+			"revision": "Label noise means some training labels are wrong. A model that memorises them learns the noise as well.",
+			"context": null,
+			"sectionId": "model-wise"
+		}
+	],
+	"glossary": {
+		"labelnoise": {
+			"term": "Label noise",
+			"abbr": null,
+			"definition": "Training labels that are wrong for some examples, here set at a fixed fraction.",
+			"why": "The paper raises the peak by adding label noise."
+		},
+		"resnet": {
+			"term": "ResNet",
+			"abbr": "Residual Network",
+			"definition": "A deep convolutional network with skip connections, used here at several widths.",
+			"why": "The main architecture in the model-wise experiments."
+		},
+		"datadist": {
+			"term": "Data distribution",
+			"abbr": null,
+			"definition": "The unknown process that produces the training and test examples, written D in the paper.",
+			"why": "The paper's results are stated for a given distribution."
+		},
+		"cnn": {
+			"term": "Standard CNN",
+			"abbr": null,
+			"definition": "A five-layer convolutional network with four convolution layers of widths k, 2k, 4k and 8k, then one fully connected layer.",
+			"why": "One of the three families in the paper's experiments."
+		},
+		"transformer": {
+			"term": "Transformer",
+			"abbr": "Transformer",
+			"definition": "An encoder-decoder network with six layers, scaled by changing its embedding dimension.",
+			"why": "The third family, used for machine translation."
+		},
+		"width": {
+			"term": "Width",
+			"abbr": null,
+			"definition": "The number of filters in a convolution layer, which the paper scales with the parameter k.",
+			"why": "The knob the paper turns for model-wise experiments."
+		},
+		"critint": {
+			"term": "Critical interval",
+			"abbr": null,
+			"definition": "The range of model sizes or training lengths around the interpolation threshold, where more complexity can hurt test error.",
+			"why": "The paper's name for the danger zone."
+		},
+		"trainerr": {
+			"term": "Training error",
+			"abbr": null,
+			"definition": "The share of training examples the model gets wrong.",
+			"why": "Driven to about zero in the paper's regime definition."
+		},
+		"testerr": {
+			"term": "Test error",
+			"abbr": null,
+			"definition": "The share of new examples from the same distribution that the model gets wrong.",
+			"why": "The quantity the paper plots against complexity."
+		},
+		"epsilon": {
+			"term": "Epsilon (small threshold)",
+			"abbr": null,
+			"definition": "A small number such that training error at or below it counts as fitting the training set. The paper uses 0.1 heuristically.",
+			"why": "Sets the definition of effective model complexity."
+		},
+		"labelsmooth": {
+			"term": "Label smoothing",
+			"abbr": null,
+			"definition": "Replacing hard labels with a mix of the true label and a uniform spread over the others.",
+			"why": "The paper uses 10 percent label smoothing for transformers."
+		},
+		"overparam": {
+			"term": "Over-parameterized regime",
+			"abbr": null,
+			"definition": "The regime where effective model complexity is much larger than the number of samples.",
+			"why": "Test error falls as the model grows."
+		},
+		"underparam": {
+			"term": "Under-parameterized regime",
+			"abbr": null,
+			"definition": "The regime where effective model complexity is much smaller than the number of samples.",
+			"why": "Test error also falls as the model grows."
+		},
+		"nonmono": {
+			"term": "Non-monotonicity",
+			"abbr": null,
+			"definition": "A curve that rises and then falls, instead of falling steadily.",
+			"why": "The paper's name for the sample-wise effect."
+		},
+		"xent": {
+			"term": "Cross-entropy loss",
+			"abbr": "Cross-entropy",
+			"definition": "A loss that penalizes confident wrong predictions for classification.",
+			"why": "The training loss for ResNets and CNNs in the paper."
+		}
+	},
+	"symbols": {
+		"EMC": {
+			"name": "EMC: effective model complexity",
+			"tex": "\\mathrm{EMC}",
+			"meaning": "The largest n where the training error stays at most epsilon on average.",
+			"shape": "scalar",
+			"analogy": "How many examples a procedure can memorise."
+		},
+		"eps": {
+			"name": "ε: tolerance",
+			"tex": "\\epsilon",
+			"meaning": "The small allowed average training error.",
+			"shape": "scalar",
+			"analogy": "How close to zero the training error must be."
+		},
+		"Dd": {
+			"name": "D: data distribution",
+			"tex": "\\mathcal{D}",
+			"meaning": "The distribution the samples are drawn from.",
+			"shape": "distribution",
+			"analogy": "The population the examples come from."
+		},
+		"Tt": {
+			"name": "T: training procedure",
+			"tex": "\\mathcal{T}",
+			"meaning": "A rule that maps a sample to a trained model.",
+			"shape": "function",
+			"analogy": "A recipe that trains a model."
+		},
+		"Ss": {
+			"name": "S: sample",
+			"tex": "S",
+			"meaning": "A set of n training samples drawn from D.",
+			"shape": "set",
+			"analogy": "A stack of training cards."
+		},
+		"nn": {
+			"name": "n: sample count",
+			"tex": "n",
+			"meaning": "The number of training samples.",
+			"shape": "integer",
+			"analogy": "How many cards are in the stack."
+		}
+	},
+	"equations": {
+		"emc": {
+			"number": 1,
+			"caption": "Effective model complexity",
+			"tex": "\\mathrm{\\htmlClass{s-EMC}{EMC}}_{\\htmlClass{s-Dd}{\\mathcal{D}},\\htmlClass{s-eps}{\\epsilon}}(\\htmlClass{s-Tt}{\\mathcal{T}}) := \\max\\left\\{\\htmlClass{s-nn}{n} \\;\\middle|\\; \\mathbb{E}_{\\htmlClass{s-Ss}{S} \\sim \\htmlClass{s-Dd}{\\mathcal{D}}^{\\htmlClass{s-nn}{n}}}\\left[\\mathrm{Error}_{\\htmlClass{s-Ss}{S}}(\\htmlClass{s-Tt}{\\mathcal{T}}(\\htmlClass{s-Ss}{S}))\\right] \\leq \\htmlClass{s-eps}{\\epsilon}\\right\\}",
+			"plain": "The effective model complexity is the largest number of samples on which the procedure still has almost no training error on average.",
+			"symbols": ["EMC", "Dd", "eps", "Tt", "nn", "Ss"],
+			"inPaper": "The paper's Definition of effective model complexity. It joins the model, the optimizer and the training length into one number, which is why it can move with epochs."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: more is not always worse, or better",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Test error can rise and then fall again as models, training time, or data grow, and the paper unifies these with effective model complexity.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract says that modern deep learning tasks show a double-descent phenomenon. As model size grows, performance first gets worse and then gets better."
+				},
+				{
+					"type": "p",
+					"text": "The authors also show double descent as a function of the number of training epochs, and they define a new complexity measure called effective model complexity. They conjecture a generalized double descent with respect to this measure."
+				},
+				{
+					"type": "p",
+					"text": "They point out that increasing the number of training samples can, in some regimes, hurt test performance."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A mental model (ours): a student learns a subject. At first more study helps. Then the student can memorise every practice question and does worse on the real exam, until the student has enough practice to learn the rules rather than the questions."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: two regimes",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Classical bias-variance says bigger is worse past a threshold, but deep networks seem better when bigger, so the paper argues there are two regimes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The bias-variance trade-off says that complex models have lower bias but higher variance. Past a threshold, the variance dominates, so larger models only increase {{testerr|test error}}. Conventional statistical wisdom is that larger models are worse past that point."
+				},
+				{
+					"type": "p",
+					"text": "Modern networks do not show this. They have millions of parameters, enough to fit even random labels, yet they do better on many tasks than smaller ones. Practitioners say larger models are better."
+				},
+				{
+					"type": "p",
+					"text": "In the {{underparam|under-parameterized regime}}, where model complexity is small compared with the number of samples, test error follows the U shape of the classical curve. Once the model can interpolate, with close to zero {{trainerr|training error}}, increasing complexity decreases test error again."
+				},
+				{
+					"type": "p",
+					"text": "Similar behaviour was seen in older work, and it was named double descent by Belkin and colleagues, who showed it for decision trees, random features and two-layer networks with squared loss."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's main figure uses ResNet18 with 15 percent {{labelnoise|label noise}} on CIFAR-10. The text describes its curves, but the image itself is not described here beyond the caption."
+				}
+			]
+		},
+		{
+			"id": "setting",
+			"title": "Setting and the effective model complexity",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The paper defines a learning algorithm and an effective model complexity that includes the optimizer and training length.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A learning algorithm maps n samples to a model. The samples are drawn from a distribution, and the model is produced by training a neural network with stochastic gradient descent."
+				},
+				{
+					"type": "p",
+					"text": "The paper first defines a model complexity for a learning algorithm as the largest number of samples for which it outputs a model with small training loss. It then makes the definition precise with the effective model complexity."
+				},
+				{
+					"type": "p",
+					"text": "The effective model complexity of a training procedure is the largest n for which the average training error is at most a small epsilon. Because it depends on the procedure, the optimizer and the number of epochs change it."
+				},
+				{
+					"type": "eq",
+					"id": "emc"
+				},
+				{
+					"type": "example",
+					"title": "Regime check (our numbers)",
+					"steps": [
+						"Suppose a procedure has EMC = 5000.",
+						"With n = 4000 samples: EMC is larger than n, so the procedure is over-parameterized (EMC above n).",
+						"With n = 6000 samples: EMC is smaller than n, so the procedure is under-parameterized (EMC below n).",
+						"Adding samples can therefore move a fixed procedure from one regime to the other."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Use EMC as a checklist, not a measurement. Estimating it requires training at several sizes and finding where the training error crosses epsilon."
+				}
+			]
+		},
+		{
+			"id": "hypothesis",
+			"title": "The generalized double descent hypothesis",
+			"ref": "§2",
+			"depth": 2,
+			"simple": "When effective complexity is close to the number of samples, test behaviour gets atypical, and this is the peak.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper states an informal hypothesis. For any natural {{datadist|data distribution}} and neural-network training procedure, if the effective model complexity is sufficiently smaller than n, increasing it reduces test error. If it is sufficiently larger than n, the model is in the {{overparam|over-parameterized regime}}, where further increases also reduce test error."
+				},
+				{
+					"type": "p",
+					"text": "The hypothesis predicts a peak in between, where EMC is comparable to n. The paper's experiments are designed to show this peak in three ways: as model size, as training time, and as sample count."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The hypothesis is informal and is supported by experiments in the paper, not by a proof. The paper calls it a generalized hypothesis for that reason."
+				}
+			]
+		},
+		{
+			"id": "model-wise",
+			"title": "Model-wise double descent",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "With ResNets of increasing width, test error peaks near the interpolation threshold, and the peak grows with label noise.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments train ResNet18 models of varying {{width|width}} on CIFAR-10 with 15 percent label noise, using Adam for 4,000 epochs. The largest model, width 64, is the standard ResNet18. The test error curve is plotted against width."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the critical region around the interpolation point has distinctly different test behaviour. There is often a peak in test error, which becomes more prominent when label noise is added. On CIFAR-100 the peak appears even with no label noise. On CIFAR-10 without label noise, there is a plateau around the interpolation point."
+				},
+				{
+					"type": "p",
+					"text": "All modifications that raise the interpolation threshold shift the peak toward larger models. These include adding label noise, using data augmentation, and increasing the number of training samples."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure: model-wise double descent for ResNet18",
+					"text": "The caption shows CIFAR-100 with a peak even without label noise, and CIFAR-10 with a plateau that develops into a peak with label noise. The plotted curves are not described further here."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's model-wise curves are for a fixed large number of steps. The peak therefore depends on the training length used, so compare runs with the same step count."
+				}
+			]
+		},
+		{
+			"id": "epoch-wise",
+			"title": "Epoch-wise double descent",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "For a fixed large model, test error can fall, rise and fall again as training time grows, because training time raises effective complexity.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper demonstrates a new form of double descent with respect to training epochs. Training longer increases the effective model complexity, so a sufficiently large model moves from under-parameterized to over-parameterized during training."
+				},
+				{
+					"type": "p",
+					"text": "Under this view, a model can be in the over-parameterized regime at the end of training, and the test error can rise in between. This is the epoch-wise double descent that the paper describes."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A mental model (ours): a model that starts out too simple becomes complex as training goes on. Test error can spike in the middle, when the model has just learned to fit the noise but not yet the rule."
+				}
+			]
+		},
+		{
+			"id": "sample-wise",
+			"title": "Sample-wise non-monotonicity",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Adding more samples shrinks the area under the test error curve, but also shifts the peak to larger models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper also varies the number of training samples n for a fixed model and training procedure. By increasing n, the same procedure can switch from effectively over-parameterized to effectively under-parameterized."
+				},
+				{
+					"type": "p",
+					"text": "This matters for practice (ours): adding data does not always help a fixed model in the critical zone. A team that adds samples and sees a worse test error should first ask whether the model now sits near the peak."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports two effects. More samples shrink the area under the test error curve, as expected. More samples also shift the curve to the right, so the model complexity at which the test error peaks increases."
+				},
+				{
+					"type": "p",
+					"text": "This explains why, in some regimes, adding data makes test performance worse. The authors say that in these regimes increasing the number of samples can hurt test performance, even by a factor of 4.5."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The sample-wise results come from specific CNN and {{resnet|ResNet}} settings. The paper does not claim that more data hurts in general, only that the peak can move in a way that makes a given size worse."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "Discussion and conclusion",
+			"ref": "§8",
+			"depth": 1,
+			"simple": "The generalized hypothesis fits all three types of double descent, and the paper invites more theory on effective complexity.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors state that models and training procedures show atypical behaviour when their effective model complexity is comparable to the number of training samples. They say the hypothesis is robust to choice of dataset, architecture and training procedure."
+				},
+				{
+					"type": "p",
+					"text": "The paper's appendix includes a summary table of results and more experiments, including settings with random features and other models. Its main text is the evidence for the hypothesis, while the appendix adds coverage."
+				}
+			]
+		},
+		{
+			"id": "setup-families",
+			"title": "Experimental setup: three families of models",
+			"ref": "Experimental Setup",
+			"depth": 1,
+			"simple": "The paper tests the idea on ResNets, standard CNNs and Transformers, scaling each by its width or embedding size.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper considers three families. The {{resnet|ResNet18}} family scales the {{width|width}} of its convolution layers, with layer widths k, 2k, 4k and 8k. The standard ResNet18 corresponds to k equals 64."
+				},
+				{
+					"type": "p",
+					"text": "The {{cnn|standard CNNs}} are simpler: five layers, four convolutional with widths k, 2k, 4k and 8k, and one fully connected layer. The paper says the CNN with k equals 64 reaches over 90 percent test accuracy."
+				},
+				{
+					"type": "p",
+					"text": "The {{transformer|Transformers}} are a six-layer encoder-decoder from the original attention paper. The paper scales them by the embedding dimension and sets the fully connected width to four times that dimension."
+				},
+				{
+					"type": "p",
+					"text": "ResNets and CNNs are trained with {{xent|cross-entropy loss}}. The paper uses Adam with learning rate 0.0001 for 4K epochs, and SGD with a learning rate proportional to one over the square root of T for 500K steps. Transformers are trained for 80K steps with {{labelsmooth|10 percent label smoothing}} and no dropout."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep the three families in mind. The paper's claim is that the same shape of curve appears across all of them, not that one network is best."
+				}
+			]
+		},
+		{
+			"id": "label-noise",
+			"title": "Label noise: how the paper corrupts the data",
+			"ref": "Experimental Setup",
+			"depth": 2,
+			"simple": "Label noise of probability p means a sample keeps its correct label with probability 1 minus p, and otherwise gets a random wrong label.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper defines {{labelnoise|label noise}} of probability p. The paper's regime test uses the {{trainerr|training error}}, which should be near zero at the threshold. A training sample has its correct label with probability 1 minus p. Otherwise it gets a uniformly random incorrect label. The noise is sampled once, not again in each epoch."
+				},
+				{
+					"type": "p",
+					"text": "The paper plots {{testerr|test error}} on the noisy distribution in one figure, and on the clean distribution in the rest. It notes the two curves are linear rescalings of one another."
+				},
+				{
+					"type": "example",
+					"title": "Our count for 50000 samples at p equals 0.2 (ours, not from the paper)",
+					"steps": [
+						"Expected number of samples with a wrong label is 0.2 times 50000, which equals 10000.",
+						"Expected number with the correct label is 0.8 times 50000, which equals 40000.",
+						"The paper's noise never gives the true label back in the 'otherwise' branch, so the wrong fraction is exactly p."
+					]
+				}
+			]
+		},
+		{
+			"id": "model-details",
+			"title": "Model-wise double descent in detail",
+			"ref": "Model-wise Double Descent",
+			"depth": 2,
+			"simple": "For ResNet18s, a test error peak appears near the interpolation threshold, and label noise makes it sharper.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's figure for CIFAR-100 shows a peak in {{testerr|test error}} even with no label noise. For CIFAR-10 with no noise, the paper describes a plateau in test error around the interpolation point, and says this plateau develops into a peak when label noise is added."
+				},
+				{
+					"type": "p",
+					"text": "The paper ties these curves to the {{critint|critical interval}}. Models whose effective complexity is near the number of samples sit in this interval, where increasing size can hurt."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The figures in the paper show these curves for specific settings with Adam, 4K epochs and data augmentation. We describe them only as the caption states."
+				}
+			]
+		},
+		{
+			"id": "epoch-details",
+			"title": "Epoch-wise double descent in detail",
+			"ref": "Epoch-wise double descent",
+			"depth": 2,
+			"simple": "Training longer raises the effective model complexity, so a fixed model can move from under- to over-parameterized during training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper states that increasing the train time increases the effective model complexity, so a model that is large enough moves from the {{underparam|under-parameterized}} regime to the {{overparam|over-parameterized}} regime during training."
+				},
+				{
+					"type": "p",
+					"text": "The paper's example uses ResNet18s on CIFAR-10 with 20 percent label noise, and shows training dynamics for models in three regimes. The second figure is an ocean-style plot of the same runs."
+				},
+				{
+					"type": "p",
+					"text": "The paper's epoch-wise result gives a test error curve that rises and then falls as epochs increase, which is the epoch analogue of the model-wise peak."
+				}
+			]
+		},
+		{
+			"id": "sample-details",
+			"title": "Sample-wise non-monotonicity in detail",
+			"ref": "Sample-wise Non-monotonicity",
+			"depth": 2,
+			"simple": "Adding more training samples can make test error worse for a while, because the peak moves to a larger model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper varies the number of training samples n for a fixed model and procedure. Increasing n moves the same procedure from effectively over-parameterized to effectively under-parameterized."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports two effects. More samples shrink the area under the test error curve, as expected. More samples also shift the curve to the right, so the peak occurs at a larger model. This is why a {{nonmono|non-monotone}} curve can appear."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limitations the paper admits",
+			"ref": "Our results",
+			"depth": 2,
+			"simple": "The paper states its hypothesis is informal, and it admits open questions about the threshold, the width and the regimes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says it has no principled way to choose {{epsilon|epsilon}}, and it uses 0.1 heuristically. It also lacks a formal meaning for sufficiently smaller or sufficiently larger."
+				},
+				{
+					"type": "p",
+					"text": "The paper admits it does not yet understand what determines the width of the {{critint|critical interval}}, nor how that width depends on the distribution and procedure."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Our note: the paper's hypothesis is supported by experiments in several settings, but it is not a proven theorem. Treat it as a well-supported observation."
+				}
+			]
+		},
+		{
+			"id": "discussion-ours",
+			"title": "The paper's conclusion in plain words",
+			"ref": "Conclusion and Discussion",
+			"depth": 1,
+			"simple": "The paper concludes that a model with effective complexity near the number of samples can perform worse, across many settings.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's conclusion restates the hypothesis: the behaviour changes when the effective model complexity is comparable to the number of training samples. The paper says it found extensive evidence across datasets, architectures and training procedures."
+				},
+				{
+					"type": "p",
+					"text": "It also describes model-wise double descent for modern deep networks, which characterizes a regime where bigger models perform worse. It describes epoch-wise double descent, which the paper says has not been proposed before."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the danger zone is where a model is just big enough to fit the training data, but not big enough to be confident about new data."
+				}
+			]
+		},
+		{
+			"id": "reading-plot",
+			"title": "Reading a double descent plot (ours)",
+			"ref": "Model-wise Double Descent",
+			"depth": 2,
+			"simple": "Our checklist for reading a test error curve against model size, which applies the paper's regimes to a new plot.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This checklist is ours. It applies the paper's regimes to a plot a reader may draw for their own model, and it does not come from the paper."
+				},
+				{
+					"type": "p",
+					"text": "The paper defines effective model complexity with respect to a {{datadist|data distribution}}, so the same model can have different complexity on different data. When you read a plot, first check which distribution, including any label noise, the curve was measured on."
+				},
+				{
+					"type": "p",
+					"text": "Next, check the training budget. The paper shows that more training epochs raise the effective complexity, so a curve measured at a short budget can look different from one at a long budget."
+				},
+				{
+					"type": "example",
+					"title": "A reading of a made-up curve (ours, not data from the paper)",
+					"steps": [
+						"Find the number of training samples n on the plot, for example 50000.",
+						"Find where the training error drops to about zero. That point is near the effective model complexity.",
+						"Left of that point, the model is under-parameterized, and a bigger model should help.",
+						"Right of it, the model is over-parameterized, and a bigger model should also help.",
+						"Between the two, inside the critical interval, a bigger model may hurt. Check the width of this band before choosing a size."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Our rule of thumb: when a curve has a peak, do not pick the largest model by default. Compare a model just past the peak with one well beyond it."
+				}
+			]
+		},
+		{
+			"id": "epsilon-note",
+			"title": "Why the threshold epsilon matters (ours)",
+			"ref": "Our results",
+			"depth": 2,
+			"simple": "The paper's epsilon is a heuristic choice, so our note explains how a different choice would move the threshold.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's effective model complexity depends on the threshold epsilon, which the paper sets to 0.1 heuristically. A stricter threshold requires lower training error, so the maximum n that qualifies can only shrink or stay the same."
+				},
+				{
+					"type": "p",
+					"text": "This is our reasoning from the definition, not a result the paper reports. It explains why the paper calls its hypothesis informal."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: reading a double descent curve",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "How to read a test error curve for a double descent check.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is a short checklist for reading one of the paper's curves."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Plot test error against model size, training time, or number of samples, with training error on the same axis.",
+						"Find the interpolation point, where training error first becomes close to zero.",
+						"Check whether test error peaks near that point, and whether it falls again beyond it.",
+						"Repeat with label noise on and off. Label noise moves and enlarges the peak.",
+						"Compare runs at several sample sizes. More samples should shift the peak to larger models."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Use the same optimizer and step count for all sizes. The paper's peaks move with training length, so changing it confuses the reading."
+				}
+			]
+		}
+	]
+}

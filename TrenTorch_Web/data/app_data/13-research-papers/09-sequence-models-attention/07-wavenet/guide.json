@@ -1,0 +1,731 @@
+{
+	"readMinutes": 22,
+	"level": "Advanced",
+	"summary": "WaveNet generates raw audio one sample at a time, using stacked dilated causal convolutions, and reaches human-rated naturalness close to natural speech in text-to-speech.",
+	"problem": "Most speech systems model audio through handcrafted features and fixed windows, which loses detail and sounds muffled. Models that generate raw sound must predict tens of thousands of values per second.",
+	"idea": "Model the waveform as a product of next-sample predictions, with stacked dilated causal convolutions for a large receptive field, mu-law companding to 256 levels, and a softmax output.",
+	"result": "On text-to-speech, WaveNet scores a mean opinion score of 4.21 for North American English and 4.08 for Mandarin, above the HMM concatenative and LSTM baselines.",
+	"prerequisites": [
+		{
+			"id": "autoreg",
+			"title": "Autoregressive model",
+			"revision": "An autoregressive model predicts the next value from the values before it. Language models work this way, one word at a time.",
+			"context": null,
+			"sectionId": "model"
+		},
+		{
+			"id": "conv",
+			"title": "Convolution",
+			"revision": "A convolution slides a small filter across a sequence. Each output depends on a small window of inputs.",
+			"context": null,
+			"sectionId": "model"
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "A softmax turns a list of scores into probabilities that add to one. It is how a network picks one of many classes.",
+			"context": null,
+			"sectionId": "model"
+		},
+		{
+			"id": "logs",
+			"title": "Logarithms",
+			"revision": "A logarithm squashes large numbers. The mu-law function uses one to squash audio amplitude.",
+			"context": null,
+			"sectionId": "quantisation"
+		}
+	],
+	"glossary": {
+		"autoreg": {
+			"term": "Autoregressive",
+			"abbr": null,
+			"definition": "A model that predicts each value from all the values before it.",
+			"why": "The factorisation of the whole waveform."
+		},
+		"causal": {
+			"term": "Causal",
+			"abbr": null,
+			"definition": "A convolution that uses only past inputs, so the prediction cannot see the future.",
+			"why": "Why the model can generate one sample at a time."
+		},
+		"dilation": {
+			"term": "Dilated",
+			"abbr": null,
+			"definition": "A convolution that skips inputs with a fixed step, so the filter covers a wider span without more weights.",
+			"why": "The dilation doubles at each layer."
+		},
+		"receptive": {
+			"term": "Receptive field",
+			"abbr": null,
+			"definition": "The number of past inputs that can affect one output.",
+			"why": "The 1,024-sample block and the 240 ms TTS field."
+		},
+		"mulaw": {
+			"term": "Mu-law companding",
+			"abbr": null,
+			"definition": "A logarithmic squashing of audio amplitude before quantisation, so quiet sounds keep finer steps.",
+			"why": "Maps 16-bit audio to 256 levels."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "A layer that turns scores into probabilities over a fixed set of classes.",
+			"why": "WaveNet outputs a distribution over 256 sample levels."
+		},
+		"gated": {
+			"term": "Gated activation",
+			"abbr": null,
+			"definition": "An activation that multiplies a tanh filter by a sigmoid gate.",
+			"why": "Used in every residual block."
+		},
+		"residual": {
+			"term": "Residual",
+			"abbr": null,
+			"definition": "A shortcut that adds a layer's input to its output, which eases training of deep models.",
+			"why": "Used throughout the network."
+		},
+		"skip": {
+			"term": "Skip",
+			"abbr": null,
+			"definition": "A connection that sends a layer's output straight to the final layers.",
+			"why": "Collects information from every block."
+		},
+		"global": {
+			"term": "Global",
+			"abbr": null,
+			"definition": "Feeding one vector that stays the same across all time steps, such as a speaker identity.",
+			"why": "How the multi-speaker model is conditioned."
+		},
+		"local": {
+			"term": "Local conditioning",
+			"abbr": null,
+			"definition": "Feeding a second time series with the audio's own timing, such as linguistic features.",
+			"why": "How the TTS model receives the text."
+		},
+		"tts": {
+			"term": "Text-to-speech",
+			"abbr": "TTS",
+			"definition": "Systems that turn written text into a spoken waveform.",
+			"why": "The main application in the paper."
+		},
+		"vocoder": {
+			"term": "Vocoder",
+			"abbr": null,
+			"definition": "A system that turns acoustic parameters back into a waveform.",
+			"why": "What the older parametric systems rely on."
+		},
+		"mos": {
+			"term": "Mean opinion score",
+			"abbr": "MOS",
+			"definition": "An average of listener ratings on a five-point scale. Higher is better.",
+			"why": "The main subjective measure."
+		},
+		"pixelcnn": {
+			"term": "PixelCNN",
+			"abbr": "PixelCNN",
+			"definition": "An image model that predicts pixels one at a time with masked convolutions.",
+			"why": "The architecture WaveNet is based on."
+		},
+		"fundf0": {
+			"term": "Fundamental frequency",
+			"abbr": "F0",
+			"definition": "The lowest pitch of a voiced sound, often written F0.",
+			"why": "A conditioning input in the TTS experiment."
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "x: audio sample",
+			"tex": "x_t",
+			"meaning": "The audio value at time step t.",
+			"shape": "number in [-1, 1]",
+			"analogy": "One sample of sound."
+		},
+		"xv": {
+			"name": "x: waveform",
+			"tex": "\\vec{x}",
+			"meaning": "The full sequence of T samples.",
+			"shape": "vector",
+			"analogy": "The whole clip."
+		},
+		"px": {
+			"name": "p: model probability",
+			"tex": "p",
+			"meaning": "The predicted distribution for a sample.",
+			"shape": "distribution",
+			"analogy": "The model's guess."
+		},
+		"f": {
+			"name": "f: companding",
+			"tex": "f",
+			"meaning": "The mu-law function that compresses amplitude.",
+			"shape": "function",
+			"analogy": "Squashes the amplitude scale."
+		},
+		"mu": {
+			"name": "mu: companding constant",
+			"tex": "\\mu",
+			"meaning": "Set to 255 in the paper.",
+			"shape": "scalar",
+			"analogy": "How hard the squashing is."
+		},
+		"k": {
+			"name": "k: kernel size",
+			"tex": "k",
+			"meaning": "The width of each filter.",
+			"shape": "integer",
+			"analogy": "How many taps a filter has."
+		},
+		"d": {
+			"name": "d: dilation",
+			"tex": "d_\\ell",
+			"meaning": "The dilation at layer l.",
+			"shape": "integer",
+			"analogy": "The gap between the taps."
+		},
+		"R": {
+			"name": "R: receptive field",
+			"tex": "R",
+			"meaning": "The number of past samples one output can see.",
+			"shape": "integer",
+			"analogy": "How far back the model looks."
+		},
+		"z": {
+			"name": "z: gated output",
+			"tex": "\\vec{z}",
+			"meaning": "The output of a gated unit.",
+			"shape": "vector",
+			"analogy": "The activation after the gate."
+		},
+		"h": {
+			"name": "h: conditioning input",
+			"tex": "\\vec{h}",
+			"meaning": "An extra input, such as a speaker identity.",
+			"shape": "vector",
+			"analogy": "Extra information about what to say."
+		}
+	},
+	"equations": {
+		"joint": {
+			"number": 1,
+			"caption": "Autoregressive factorisation",
+			"tex": "\\htmlClass{s-px}{p}(\\htmlClass{s-xv}{\\vec{x}}) = \\prod_{t=1}^{T} \\htmlClass{s-px}{p}(\\htmlClass{s-x}{x_t} \\mid x_1, \\dots, x_{t-1})",
+			"plain": "The probability of the whole waveform is the product of each sample's probability given all earlier samples.",
+			"symbols": ["px", "xv", "x"],
+			"inPaper": "This is equation 1 of the paper. The model predicts one sample at a time, and each prediction uses all the samples before it."
+		},
+		"mulaw": {
+			"number": 3,
+			"caption": "Mu-law companding before quantisation",
+			"tex": "\\htmlClass{s-f}{f}(\\htmlClass{s-x}{x_t}) = \\operatorname{sign}(\\htmlClass{s-x}{x_t})\\,\\frac{\\ln\\big(1 + \\htmlClass{s-mu}{\\mu}\\,|\\htmlClass{s-x}{x_t}|\\big)}{\\ln(1 + \\htmlClass{s-mu}{\\mu})}",
+			"plain": "Each sample is squashed on a log scale, then quantised to 256 levels.",
+			"symbols": ["f", "x", "mu"],
+			"inPaper": "The paper uses mu = 255 with -1 < x_t < 1. The log shape gives quiet sounds more of the 256 levels."
+		},
+		"gated": {
+			"number": 5,
+			"caption": "Gated activation unit",
+			"tex": "\\htmlClass{s-z}{\\vec{z}} = \\tanh(W_{f,k} \\ast \\htmlClass{s-xv}{\\vec{x}}) \\odot \\sigma(W_{g,k} \\ast \\htmlClass{s-xv}{\\vec{x}})",
+			"plain": "The unit multiplies a tanh filter output by a sigmoid gate output.",
+			"symbols": ["z", "xv"],
+			"inPaper": "The paper says this worked significantly better than a rectified linear unit for audio."
+		},
+		"field": {
+			"number": 2,
+			"caption": "Receptive field of a stack of dilated causal layers (ours, from the exercise)",
+			"tex": "\\htmlClass{s-R}{R} = 1 + \\sum_{\\ell} (\\htmlClass{s-k}{k} - 1)\\,\\htmlClass{s-d}{d_\\ell}",
+			"plain": "The field is one plus the sum of (kernel minus one) times the dilation of each layer.",
+			"symbols": ["R", "k", "d"],
+			"inPaper": "This matches the formula in the exercise. For a block with dilations 1 to 512 and kernel two, the sum is 1,023 and the field is 1,024."
+		},
+		"cond": {
+			"number": 6,
+			"caption": "Global conditioning of the gated unit",
+			"tex": "\\htmlClass{s-z}{\\vec{z}} = \\tanh(W_{f,k} \\ast \\htmlClass{s-xv}{\\vec{x}} + V_{f,k}^{T}\\htmlClass{s-h}{\\vec{h}}) \\odot \\sigma(W_{g,k} \\ast \\htmlClass{s-xv}{\\vec{x}} + V_{g,k}^{T}\\htmlClass{s-h}{\\vec{h}})",
+			"plain": "A fixed vector h, such as a speaker identity, shifts the filter and the gate at every time step.",
+			"symbols": ["z", "xv", "h"],
+			"inPaper": "The vector V^T h is broadcast over time. The paper says this is how the model switches speakers."
+		},
+		"decode": {
+			"number": 4,
+			"caption": "Inverse of the companding (ours, from the exercise)",
+			"tex": "\\htmlClass{s-f}{f}^{-1}(y) = \\operatorname{sign}(y)\\,\\frac{(1+\\htmlClass{s-mu}{\\mu})^{|y|} - 1}{\\htmlClass{s-mu}{\\mu}}",
+			"plain": "Expanding a compressed value back to an amplitude.",
+			"symbols": ["f", "mu"],
+			"inPaper": "This is the expansion used when a 256-way prediction is turned back into a sample. Encoding then decoding should give the input back."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "A raw audio model that predicts one sample at a time, with strong results on text-to-speech, multi-speaker speech and music.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper introduces WaveNet, a deep network that generates raw audio waveforms. The model is fully probabilistic and {{autoreg|autoregressive}}. Each sample's distribution is conditioned on all previous samples. The authors show that it can be trained on data with tens of thousands of samples per second."
+				},
+				{
+					"type": "p",
+					"text": "On {{tts|text-to-speech}}, the paper reports that listeners rate WaveNet as more natural than the best parametric and concatenative systems for both English and Mandarin. One model can capture many speakers by conditioning on a speaker identity. Trained on music, it produces realistic fragments. It also gives promising results for phoneme recognition."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: why raw audio is hard",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Raw audio has at least 16,000 values per second, and generating it needs a model that keeps long-range structure.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The question is whether the autoregressive approach that works for images and text can generate wideband raw audio. Wideband audio has at least 16,000 samples per second, so one second of sound is 16,000 values that must be predicted in order."
+				},
+				{
+					"type": "p",
+					"text": "WaveNet is based on the {{pixelcnn|PixelCNN}} architecture, which models images one pixel at a time with masked convolutions. The paper's contribution is to adapt that idea to a one-dimensional signal with very long context, using {{dilation|dilated}} convolutions."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: predicting the next pixel of an image is like predicting the next word of a sentence. WaveNet does the same thing for sound, but one second has 16,000 steps instead of a few dozen words."
+				}
+			]
+		},
+		{
+			"id": "model",
+			"title": "The WaveNet model",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "WaveNet factorises the waveform into a chain of conditional predictions, and each prediction comes from a stack of convolutions with no pooling.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The joint probability of a waveform is written as a product of conditional probabilities. Equation 1 gives this. Each sample is conditioned on all previous samples. There are no pooling layers, so the output has the same length as the input."
+				},
+				{
+					"type": "eq",
+					"id": "joint"
+				},
+				{
+					"type": "p",
+					"text": "The model outputs a categorical distribution over the next value with a {{softmax|softmax}} layer, and it is trained to maximise the log-likelihood of the data. Because the likelihood is tractable, the authors tune hyperparameters on a validation set and can check overfitting directly."
+				},
+				{
+					"type": "p",
+					"text": "At training time, all the predictions can be made in parallel, because every sample of the true waveform is known. At generation time, the predictions are sequential: each new sample is fed back in before the next one is predicted. This asymmetry is the main cost of using the model."
+				}
+			]
+		},
+		{
+			"id": "causal-dilation",
+			"title": "Dilated causal convolutions",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "Causal convolutions block the future, and dilation lets a few layers cover a very long past.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{causal|Causal}} convolutions make sure the model cannot see future samples. For 1-D audio, the paper implements this by shifting the output of a normal convolution, rather than masking a kernel as in images."
+				},
+				{
+					"type": "p",
+					"text": "A plain causal stack needs many layers or large filters to see far back. The paper gives the example that a small stack has a {{receptive|receptive field}} of only 5 samples, which is the number of layers plus the filter length minus one. Dilated convolutions fix this by skipping inputs with a step that grows with depth."
+				},
+				{
+					"type": "p",
+					"text": "The paper doubles the dilation at each layer up to a limit, then repeats the pattern: 1, 2, 4, up to 512, then 1, 2, 4 up to 512 again. The authors say each block of 1, 2, 4, ..., 512 has a receptive field of 1,024 samples, and they describe it as a more efficient and non-linear counterpart of a 1 by 1,024 convolution."
+				},
+				{
+					"type": "eq",
+					"id": "field"
+				},
+				{
+					"type": "example",
+					"title": "Receptive field of one block (ours, checked in code)",
+					"steps": [
+						"Take kernel 2 and dilations 1, 2, 4, ..., 512. Each layer adds (2 - 1) × d to the field, so the sum is 1 + 1 + 2 + ... + 512 = 1,024.",
+						"The four-layer example with dilations 1, 2, 4 and 8 gives 1 + 1 + 2 + 4 + 8 = 16 samples.",
+						"The doubling is what makes the growth exponential with depth. Ten layers cover about a thousand samples, which is about 64 milliseconds at 16,000 samples per second."
+					]
+				}
+			]
+		},
+		{
+			"id": "quantisation",
+			"title": "Mu-law companding and the 256-way softmax",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Raw audio is 16-bit, so a softmax over every value would need 65,536 outputs. Mu-law companding reduces that to 256 levels.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Raw audio is usually stored as 16-bit integers, so a softmax over all values would need 65,536 probabilities per time step. The paper first applies a {{mulaw|mu-law companding}} transform and then quantises to 256 values. Equation 3 gives the transform with mu = 255."
+				},
+				{
+					"type": "eq",
+					"id": "mulaw"
+				},
+				{
+					"type": "p",
+					"text": "The authors say this non-linear quantisation gives a much better reconstruction than linear quantisation, and that for speech the reconstructed signal sounds very similar to the original. The paper also prefers a categorical softmax to a mixture density, citing earlier PixelCNN work, because a categorical distribution makes no assumption about the shape of the distribution."
+				},
+				{
+					"type": "example",
+					"title": "Mu-law numbers (ours, checked in code)",
+					"steps": [
+						"With mu = 255 and x = 0.5, the companded value is ln(1 + 255 × 0.5) / ln(256) = 0.8757. That is the position of the sample on the 256-level scale, scaled to the interval [-1, 1].",
+						"Quiet samples near zero get a larger share of the levels than loud samples do, because the log curve is steepest near zero.",
+						"Encoding then decoding a value returns the original to floating-point accuracy. The exercise checks this round trip."
+					]
+				},
+				{
+					"type": "p",
+					"text": "To generate audio, the 256-way prediction is expanded back with the inverse of equation 3. Equation 4 gives the inverse, and it is the step that turns a predicted level into an amplitude."
+				},
+				{
+					"type": "eq",
+					"id": "decode"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The softmax over 256 levels is over the companded, quantised value, not over the raw 16-bit sample. Keep these two steps apart when you read the output layer."
+				}
+			]
+		},
+		{
+			"id": "gated-residual",
+			"title": "Gated units, residual and skip connections",
+			"ref": "§2.3, §2.4",
+			"depth": 2,
+			"simple": "Each block uses a gated activation, a residual connection and a skip connection, which together let the network go deep.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{gated|gated activation}} is the one from the gated PixelCNN, given in equation 5. The tanh branch carries the signal and the sigmoid branch decides how much of it to pass. The paper says it worked significantly better than a rectified linear unit for modelling audio."
+				},
+				{
+					"type": "eq",
+					"id": "gated"
+				},
+				{
+					"type": "p",
+					"text": "{{residual|Residual}} connections and parameterised {{skip|skip}} connections are used throughout the network. The residual connections speed up convergence and make deeper models trainable. The skip connections send each block's output to the final layers, so information from all depths reaches the output."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the residual path lets each block make a small correction, and the skip path collects those corrections. Together they keep the network trainable as it gets deep."
+				}
+			]
+		},
+		{
+			"id": "conditioning",
+			"title": "Conditional WaveNets: global and local",
+			"ref": "§2.5",
+			"depth": 2,
+			"simple": "A WaveNet can be conditioned on a fixed vector such as a speaker, or on a second time series such as linguistic features.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A WaveNet can model the conditional distribution of the audio given another input h. Equation 6 gives the {{global|global}} version, in which one fixed vector h shifts the gated unit at every time step. This is how the multi-speaker experiment feeds in a speaker identity."
+				},
+				{
+					"type": "eq",
+					"id": "cond"
+				},
+				{
+					"type": "p",
+					"text": "For {{local|local conditioning}}, a second time series with a lower sampling rate is first upsampled by a learned transposed convolution, so it matches the audio's timing. The paper uses linguistic features for text-to-speech this way. It says that repeating a lower-rate vector across time, instead of upsampling it, worked slightly worse."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments overview",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The paper tests three generation tasks and one recognition task, and it relies on listening tests as much as on numbers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates WaveNet on three generation tasks: multi-speaker speech generation without text, text-to-speech, and music audio modelling. It also tests speech recognition on TIMIT. The authors provide audio samples on a project web page, and the printed results are mostly listening tests."
+				}
+			]
+		},
+		{
+			"id": "multi-speaker",
+			"title": "Multi-speaker speech generation",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "A single WaveNet trained on 109 speakers from the VCTK corpus can model each speaker by conditioning on a one-hot speaker identity.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses the English multi-speaker corpus from the CSTR VCTK toolkit, with 44 hours of data from 109 speakers. The model is conditioned only on the speaker, as a one-hot vector. The speech is not conditioned on text."
+				},
+				{
+					"type": "p",
+					"text": "Because the model is not conditioned on text, it produces words that do not exist, though the intonation sounds realistic. The authors say the lack of long-range coherence is partly due to the limited size of the receptive field. The model also picked up the recording quality, breathing and mouth movements of each speaker."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that adding speakers gave better validation performance than training on a single speaker, which suggests that the model shares structure across speakers."
+				}
+			]
+		},
+		{
+			"id": "tts",
+			"title": "Text-to-speech",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "WaveNet conditioned on linguistic features, and on F0, beats HMM concatenative and LSTM statistical systems in listening tests, with the highest reported MOS on these datasets.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses the single-speaker databases behind Google's North American English and Mandarin TTS systems. The English set has 24.6 hours of speech and the Mandarin set has 34.8 hours, both from professional female speakers. WaveNets are locally conditioned on linguistic features derived from the text, and a second version is also conditioned on log {{fundf0|F0}} values."
+				},
+				{
+					"type": "p",
+					"text": "The baselines are an HMM-driven unit selection concatenative system and an LSTM-RNN statistical parametric system. Both were trained on the same data and linguistic features, so the comparison is fair. The parametric system relies on a {{vocoder|vocoder}} to turn its predicted acoustic parameters into a waveform. The paper uses paired comparison tests and a five-point {{mos|mean opinion score}}."
+				},
+				{
+					"type": "table",
+					"caption": "Mean opinion scores for naturalness (from the paper)",
+					"head": ["System", "North American English", "Mandarin Chinese"],
+					"rows": [
+						["LSTM-RNN parametric", "3.67", "3.79"],
+						["HMM-driven concatenative", "3.86", "3.47"],
+						["WaveNet (L+F)", "4.21", "4.08"],
+						["Natural, 8-bit mu-law", "4.46", "4.25"],
+						["Natural, 16-bit linear PCM", "4.55", "4.21"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Reading the gap (paper's own figures)",
+					"steps": [
+						"The paper says the gap from the best synthetic speech to natural speech fell from 0.69 to 0.34 in US English, a 51 percent reduction, and from 0.42 to 0.13 in Mandarin, a 69 percent reduction.",
+						"The WaveNet scores of 4.21 and 4.08 are above the baselines, which the paper says is significantly better."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The authors note that the WaveNet conditioned only on linguistic features sometimes stresses the wrong word. They attribute this to the 240-millisecond receptive field being too short for the long-term pattern of F0 contours. Adding the F0 values, predicted by a model running at 200 Hz, fixes the problem."
+				},
+				{
+					"type": "example",
+					"title": "Receptive field in samples (ours)",
+					"steps": [
+						"240 milliseconds at 16,000 samples per second is 3840 samples.",
+						"That is about four times the 1,024-sample block described earlier, so the TTS model uses more layers or dilations than one block."
+					]
+				}
+			]
+		},
+		{
+			"id": "music",
+			"title": "Music",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "On music, WaveNet produces harmonic fragments, but the receptive field is too short to keep the piece consistent over seconds.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains on two music datasets. The MagnaTagATune set has about 200 hours of music, with 29-second clips tagged from a set of 188 labels for genre, instruments, tempo, volume and mood. The YouTube piano set has about 60 hours of solo piano, which is easier because it has one instrument."
+				},
+				{
+					"type": "p",
+					"text": "The authors say a larger receptive field was crucial to get musical samples. Even with several seconds of receptive field, the models did not enforce long-range consistency, so genre, instrumentation and volume changed from second to second. The samples were often harmonic and pleasant anyway."
+				},
+				{
+					"type": "p",
+					"text": "The paper also builds conditional music models that take a binary tag vector as a bias, so tags such as genre or instrument can steer the output when sampling."
+				}
+			]
+		},
+		{
+			"id": "recognition",
+			"title": "Speech recognition",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "The network can be turned into a classifier for phonemes, using pooled activations on TIMIT.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "WaveNet was designed as a generative model, but the paper adapts it to speech recognition on TIMIT. A mean-pooling layer after the dilated convolutions aggregates activations into frames spanning 10 milliseconds, a 160-times downsampling. A few non-causal convolutions follow the pooling layer, and the model is trained with two loss terms."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "This section is a short sketch in the paper. The paper reports a single phone error rate, covered in the TIMIT section below."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limits the paper names",
+			"ref": "§2.1, §3",
+			"depth": 1,
+			"simple": "The paper points to the receptive field, the slow sequential generation and the lack of long-range structure as the main limits.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says the receptive field limits prosody and long-range structure, in speech and in music. Generation is slow because each sample is fed back in before the next prediction. The model also incorporates almost no prior knowledge about audio, apart from the receptive field and the mu-law encoding, so it must learn everything else from data."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the point of WaveNet is that it has very few built-in assumptions. That is also why it needs a long receptive field and lots of data to get structure that a hand-built model gets for free."
+				}
+			]
+		},
+		{
+			"id": "earlier-assumptions",
+			"title": "What WaveNet drops from earlier audio models",
+			"ref": "Appendix A",
+			"depth": 2,
+			"simple": "Classical raw-audio models assume fixed windows, linear filters and Gaussian noise. WaveNet keeps none of these, and that is the paper's central design argument.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's background section lists three assumptions in conventional generative models of raw audio. First, they use a fixed-length analysis window, on the grounds that speech is locally stationary. The authors point out that some stop sounds last less than 20 milliseconds, so a fixed window has limits."
+				},
+				{
+					"type": "p",
+					"text": "Second, they are linear time-invariant filters within a frame. The authors say the relationship between successive audio samples can be highly non-linear. Third, they assume a Gaussian process, which makes the signal normally distributed. The authors say real speech distributions can be very different from Gaussian."
+				},
+				{
+					"type": "p",
+					"text": "WaveNet has none of these assumptions. The paper says it incorporates almost no prior knowledge about audio, apart from the choice of receptive field and mu-law encoding. It can also be viewed as a non-linear causal filter for quantised signals, and the authors argue that such filters are hard to design by hand, so they train them from data instead."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: a linear filter is like a fixed recipe, and WaveNet is a learned cook. The recipe works for simple cases, but the cook can adapt to the detail of each sound. The cost is that the cook needs many examples."
+				}
+			]
+		},
+		{
+			"id": "dilation-depth",
+			"title": "Dilation or depth: the same layers, very different reach (ours)",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "With the same number of layers, doubling the dilation reaches about a hundred times further back than keeping every dilation at one.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper gives several ways to widen the receptive field: more dilation stages, more layers, larger filters, greater dilation factors, or a mix. The comparison below holds the layer count fixed and changes only the dilation, to show why the doubling pattern is used."
+				},
+				{
+					"type": "example",
+					"title": "Ten layers, kernel two (ours, checked in code)",
+					"steps": [
+						"With every dilation set to 1, each layer adds one sample, so the field is 11 samples.",
+						"With dilations doubling as 1, 2, 4, up to 512, the field is 1024 samples, which is the paper's block size.",
+						"Both use the same number of weights per layer, so the doubling pattern gives about 93 times the reach at no extra parameter cost."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: depth alone grows the field linearly, while doubling the dilation grows it exponentially. That is the whole reason for the dilation schedule in the paper."
+				}
+			]
+		},
+		{
+			"id": "context-stacks",
+			"title": "Context stacks: a second, cheaper network for long range",
+			"ref": "§2.6",
+			"depth": 2,
+			"simple": "A context stack runs over a long, coarse part of the audio and conditions a smaller WaveNet that sees only the recent samples.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper describes a complementary way to reach far back. A separate, smaller context stack processes a long part of the audio signal, and it locally conditions a larger WaveNet that processes only a smaller, cropped part of the signal."
+				},
+				{
+					"type": "p",
+					"text": "One can use several context stacks with different lengths and numbers of hidden units. Stacks with larger receptive fields have fewer units per layer, and they can use pooling to run at a lower frequency. This keeps the cost of long context low, because the expensive full-rate network only handles the recent samples."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper introduces context stacks as a general idea in this section. The main experiments in the paper use the dilation pattern, so do not assume the context stack was used in the headline TTS results."
+				}
+			]
+		},
+		{
+			"id": "softmax-choice",
+			"title": "Why a softmax rather than a mixture",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "The paper prefers a categorical softmax over mixture density networks, because a categorical distribution makes no assumption about the shape of the distribution.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A natural alternative for a continuous amplitude is a mixture model, such as a mixture density network or a mixture of conditional Gaussian scale mixtures. The paper says earlier PixelCNN work showed that a softmax tends to work better, even when the data is implicitly continuous, as image intensities and audio values are."
+				},
+				{
+					"type": "p",
+					"text": "The authors give one reason: a categorical distribution is more flexible, and it can model arbitrary shapes without assuming them. The cost is an output layer over 256 levels, which the mu-law step keeps manageable compared with 65,536 raw 16-bit values."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our reading: the softmax turns a hard density-shape question into a classification problem. The network does not need to guess the shape, only which of 256 bins a sample falls in."
+				}
+			]
+		},
+		{
+			"id": "timit",
+			"title": "Speech recognition: the TIMIT result",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "On TIMIT, the paper reports a phone error rate of 18.8 percent from a WaveNet trained directly on raw audio, which the authors describe as the best such result they know of.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For speech recognition, the paper adds a mean-pooling layer after the dilated convolutions. The pooling aggregates activations into frames spanning 10 milliseconds, a 160 times downsampling. A few non-causal convolutions follow."
+				},
+				{
+					"type": "p",
+					"text": "The model is trained with two loss terms, and the paper reports a phone error rate of 18.8 percent on the TIMIT test set. The authors say this is, to their knowledge, the best score from a model trained directly on raw audio on TIMIT."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The 18.8 percent figure is the paper's own result under its own setup. Compare it only with other raw-audio systems on TIMIT, not with feature-based systems."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: generating one sample",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The generation loop, from a context of past samples to one new sample, in the order the paper uses.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Start from the samples generated so far and the optional conditioning input h.",
+						"Run the stack of dilated causal convolutions with gated units, residual and skip connections (equations 5 and 6).",
+						"The softmax layer gives a distribution over 256 companded levels.",
+						"Pick a level, expand it with the inverse companding (equation 4), and feed the sample back in."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Work through the receptive field exercise first. Once you can compute the 1,024-sample block by hand, the rest of the architecture follows from the same doubling idea."
+				}
+			]
+		}
+	]
+}

@@ -1,0 +1,841 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "Describes generative agents, which store their experiences, remember what matters, reflect on them and plan their days with a language model, living in a 25-agent sandbox town.",
+	"problem": "A language model has a small context window, so it cannot hold a long life history in one prompt, and its answers stay shallow without memory.",
+	"idea": "Keep a memory stream of observations, score each memory by recency, importance and relevance, add higher-level reflections, and plan the day top-down with a language model.",
+	"result": "In a controlled test with 100 human judges, the full architecture was rated most believable (TrueSkill mean 29.89), above every ablation and a human crowdworker baseline (22.95).",
+	"prerequisites": [
+		{
+			"id": "llm_prereq",
+			"title": "Language model as a reasoner",
+			"revision": "A language model reads text and writes text. In this paper it also rates memories, writes reflections and plans days.",
+			"context": null,
+			"sectionId": "architecture"
+		},
+		{
+			"id": "context_prereq",
+			"title": "Context window",
+			"revision": "A model can only read a limited amount of text at once. Memories that do not fit must be left out or chosen carefully.",
+			"context": null,
+			"sectionId": "retrieval"
+		},
+		{
+			"id": "embed_prereq",
+			"title": "Embeddings",
+			"revision": "An embedding turns a piece of text into a list of numbers. Similar meanings give similar lists, so distance between lists is a relevance signal.",
+			"context": null,
+			"sectionId": "retrieval"
+		},
+		{
+			"id": "stats_prereq",
+			"title": "Significance testing",
+			"revision": "A significance test asks whether a difference between groups is larger than chance would give. The paper uses several such tests on its ranking data.",
+			"context": null,
+			"sectionId": "evaluation-design"
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Large language model",
+			"abbr": "LLM",
+			"definition": "A neural network trained on large amounts of text that can write and answer in natural language.",
+			"why": "The engine that every step of the agent uses."
+		},
+		"agent": {
+			"term": "Generative agent",
+			"abbr": null,
+			"definition": "A simulated character whose behaviour comes from a language model and its stored memories.",
+			"why": "The paper's name for its characters."
+		},
+		"sandbox": {
+			"term": "Sandbox environment",
+			"abbr": null,
+			"definition": "A small, safe virtual world where simulated characters can act.",
+			"why": "The paper's town, called Smallville."
+		},
+		"smallville": {
+			"term": "Smallville",
+			"abbr": null,
+			"definition": "The sandbox town in the paper, with 25 agents.",
+			"why": "The world where the study takes place."
+		},
+		"memstream": {
+			"term": "Memory stream",
+			"abbr": null,
+			"definition": "A complete list of an agent's experiences, each with a description and timestamps.",
+			"why": "The agent's full record."
+		},
+		"observation": {
+			"term": "Observation",
+			"abbr": null,
+			"definition": "An event that an agent directly perceives, such as seeing another agent walk.",
+			"why": "The most basic kind of memory."
+		},
+		"retrieval": {
+			"term": "Retrieval",
+			"abbr": null,
+			"definition": "Picking a small subset of memories to show the model at a given moment.",
+			"why": "The step that keeps prompts short."
+		},
+		"recency": {
+			"term": "Recency",
+			"abbr": "Recency",
+			"definition": "How recently a memory was accessed, here as an exponential decay over game hours.",
+			"why": "One of the three retrieval scores."
+		},
+		"importance": {
+			"term": "Importance",
+			"abbr": null,
+			"definition": "A score for how poignant or core a memory is, given by the model on a 1 to 10 scale.",
+			"why": "One of the three retrieval scores."
+		},
+		"relevance": {
+			"term": "Relevance",
+			"abbr": null,
+			"definition": "How closely a memory matches the current query, measured with embeddings.",
+			"why": "One of the three retrieval scores."
+		},
+		"embedding": {
+			"term": "Embedding",
+			"abbr": "Embedding",
+			"definition": "A list of numbers that represents the meaning of a piece of text.",
+			"why": "Used to measure relevance."
+		},
+		"cosine": {
+			"term": "Cosine similarity",
+			"abbr": null,
+			"definition": "A measure of how closely two vectors point in the same direction.",
+			"why": "The score for relevance between a memory and a query."
+		},
+		"minmax": {
+			"term": "Min-max scaling",
+			"abbr": null,
+			"definition": "Rescaling a set of numbers so the smallest becomes 0 and the largest becomes 1.",
+			"why": "How the three scores are put on the same scale."
+		},
+		"reflection": {
+			"term": "Reflection",
+			"abbr": null,
+			"definition": "A higher-level thought that the agent creates from its recent memories.",
+			"why": "The paper's second kind of memory."
+		},
+		"plan": {
+			"term": "Plan",
+			"abbr": null,
+			"definition": "A future sequence of actions with a location, a starting time and a duration.",
+			"why": "Keeps the agent's behaviour consistent over time."
+		},
+		"trueskill": {
+			"term": "TrueSkill",
+			"abbr": "TrueSkill",
+			"definition": "A rating system that turns ranked outcomes into a mean skill score and an uncertainty.",
+			"why": "Used to turn the 100 rankings into one score per condition."
+		},
+		"kruskal": {
+			"term": "Kruskal-Wallis test",
+			"abbr": "Kruskal-Wallis",
+			"definition": "A test for whether several groups differ, without assuming a normal distribution.",
+			"why": "The paper's main significance check."
+		},
+		"dunn": {
+			"term": "Dunn post-hoc test",
+			"abbr": null,
+			"definition": "A test that compares every pair of groups after a Kruskal-Wallis test.",
+			"why": "Finds which pairs differ."
+		},
+		"holm": {
+			"term": "Holm-Bonferroni correction",
+			"abbr": "Holm-Bonferroni",
+			"definition": "A method that adjusts p-values when many comparisons are made, to limit false positives.",
+			"why": "Applied to the Dunn test results."
+		},
+		"believability": {
+			"term": "Believability",
+			"abbr": null,
+			"definition": "How much an observer judges a character's behaviour to be realistic and human-like.",
+			"why": "The paper's main measure."
+		},
+		"crowdworker": {
+			"term": "Crowdworker baseline",
+			"abbr": null,
+			"definition": "A human worker who wrote the character's behaviour, used as a lower reference point.",
+			"why": "The paper's human condition, which is not the best human performance."
+		},
+		"ablation": {
+			"term": "Ablation",
+			"abbr": null,
+			"definition": "A test where one part of a system is removed to see how much it contributes.",
+			"why": "Each memory type is removed in turn."
+		},
+		"parasocial": {
+			"term": "Parasocial relationship",
+			"abbr": null,
+			"definition": "A one-sided emotional bond that a person forms with a character or a system.",
+			"why": "A risk the paper names."
+		},
+		"anthropomorph": {
+			"term": "Anthropomorphism",
+			"abbr": null,
+			"definition": "Treating a non-human thing as if it had human feelings or thoughts.",
+			"why": "Why people may attach emotions to agents."
+		},
+		"hallucination": {
+			"term": "Hallucination",
+			"abbr": "Hallucination",
+			"definition": "When a model states something that is not true, such as a memory that never happened.",
+			"why": "The embellishment error the paper reports."
+		},
+		"instruct": {
+			"term": "Instruction tuning",
+			"abbr": "Instruction tuning",
+			"definition": "Further training a model to follow human instructions politely and helpfully.",
+			"why": "The paper suggests it makes the agents formal."
+		},
+		"interview": {
+			"term": "Interview questions",
+			"abbr": null,
+			"definition": "Fixed questions that test what an agent knows, remembers, plans, reacts to and reflects on.",
+			"why": "How the paper tests its agents."
+		}
+	},
+	"symbols": {
+		"h": {
+			"name": "h: game hours",
+			"tex": "h",
+			"meaning": "The number of game hours since a memory was last accessed.",
+			"shape": "number",
+			"analogy": "How long ago it was."
+		},
+		"rec": {
+			"name": "recency score",
+			"tex": "\\mathrm{recency}",
+			"meaning": "The recency score of a memory.",
+			"shape": "number between 0 and 1",
+			"analogy": "How fresh it is."
+		},
+		"imp": {
+			"name": "importance score",
+			"tex": "\\mathrm{importance}",
+			"meaning": "The importance score of a memory, from 1 to 10.",
+			"shape": "integer",
+			"analogy": "How important it is."
+		},
+		"rel": {
+			"name": "relevance score",
+			"tex": "\\mathrm{relevance}",
+			"meaning": "The relevance score of a memory to the query.",
+			"shape": "number between 0 and 1",
+			"analogy": "How on topic it is."
+		},
+		"sc": {
+			"name": "retrieval score",
+			"tex": "\\mathrm{score}",
+			"meaning": "The total retrieval score of a memory.",
+			"shape": "number",
+			"analogy": "The overall ranking number."
+		},
+		"alpha": {
+			"name": "alpha: weight",
+			"tex": "\\alpha",
+			"meaning": "The weight of each score in the total. The paper sets all weights to one.",
+			"shape": "number",
+			"analogy": "How much each part counts."
+		},
+		"v": {
+			"name": "v: raw value",
+			"tex": "v",
+			"meaning": "A raw score before min-max scaling.",
+			"shape": "number",
+			"analogy": "The number before rescaling."
+		},
+		"z": {
+			"name": "z: scaled value",
+			"tex": "z",
+			"meaning": "The score after min-max scaling, between 0 and 1.",
+			"shape": "number between 0 and 1",
+			"analogy": "The number after rescaling."
+		}
+	},
+	"equations": {
+		"decay": {
+			"number": 1,
+			"caption": "Recency as exponential decay",
+			"tex": "\\htmlClass{s-rec}{\\mathrm{recency}} = \\left(0.995\\right)^{\\htmlClass{s-h}{h}}",
+			"plain": "Recency falls by a fixed share each game hour since the memory was last accessed.",
+			"symbols": ["rec", "h"],
+			"inPaper": "The paper says its decay factor is 0.995 over sandbox game hours. The formula is our notation for that description."
+		},
+		"minmax": {
+			"number": 2,
+			"caption": "Min-max scaling",
+			"tex": "\\htmlClass{s-z}{z} = \\frac{\\htmlClass{s-v}{v} - \\min(v)}{\\max(v) - \\min(v)}",
+			"plain": "Each raw score is rescaled so that the smallest value becomes 0 and the largest becomes 1.",
+			"symbols": ["z", "v"],
+			"inPaper": "The paper scales recency, relevance and importance to the range from 0 to 1 this way. The formula is our notation."
+		},
+		"score": {
+			"number": 3,
+			"caption": "Total retrieval score",
+			"tex": "\\htmlClass{s-sc}{\\mathrm{score}} = \\htmlClass{s-alpha}{\\alpha_{rec}} \\cdot \\htmlClass{s-rec}{\\mathrm{recency}} + \\htmlClass{s-alpha}{\\alpha_{imp}} \\cdot \\htmlClass{s-imp}{\\mathrm{importance}} + \\htmlClass{s-alpha}{\\alpha_{rel}} \\cdot \\htmlClass{s-rel}{\\mathrm{relevance}}",
+			"plain": "The total score is a weighted sum of the three scores. The paper sets every weight to one.",
+			"symbols": ["sc", "alpha", "rec", "imp", "rel"],
+			"inPaper": "The weighted sum as the paper writes it, with all weights set to one in its implementation."
+		},
+		"trigger": {
+			"number": 4,
+			"caption": "Reflection trigger",
+			"tex": "\\sum_{i \\in \\text{latest events}} \\htmlClass{s-imp}{\\mathrm{importance}_i} > 150",
+			"plain": "A reflection is made when the importance scores of the latest events add up to more than 150.",
+			"symbols": ["imp"],
+			"inPaper": "The threshold of 150 is stated in the paper. The sum notation is ours."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Generative agents are language-model characters that store experiences, reflect on them and plan their days in a shared sandbox town.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper introduces generative agents, which are believable simulated people. They are built on a language model and run in a sandbox game environment called {{smallville|Smallville}}, where 25 agents live."
+				},
+				{
+					"type": "p",
+					"text": "The paper's aim is believable behaviour based on the agents' environment and experiences. It asks whether individual agents retrieve past experiences and {{plan|plan}} well, and whether a community shows information spreading, relationships and coordination."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "The paper asks how to give a language model a long, believable life, and proposes memory, reflection and planning for it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper frames the problem as {{believability|believability}}. A simulated character should act, speak and {{plan|plan}} in ways a person would find plausible over days, not only in one reply."
+				},
+				{
+					"type": "p",
+					"text": "A single prompt cannot hold a long history, so the paper builds a system around the model. It stores experiences, selects the ones that matter for the moment, turns them into higher-level thoughts, and uses them to {{plan|plan}}. The rest of the guide follows that design."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's introduction frames its contribution in wide terms, but the controlled tests use 100 judges and a 2-day simulation. The results are strong for that setting, and the guide does not claim more."
+				}
+			]
+		},
+		{
+			"id": "sandbox",
+			"title": "The Smallville sandbox",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Agents act in a small town with places, objects and other agents, and the environment is turned into natural language for the model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's sandbox is a small town called {{smallville|Smallville}}. Agents move around and perceive what is near them, and the world is described to the model in natural language."
+				},
+				{
+					"type": "p",
+					"text": "The paper's end-to-end test runs the community over two full game days. This gives the agents time to build memories and relationships before they are tested."
+				}
+			]
+		},
+		{
+			"id": "architecture",
+			"title": "Architecture overview",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The architecture has four parts: a memory stream, retrieval, reflection and planning, all driven by a language model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The architecture has four parts. The {{memstream|memory stream}} keeps every experience. {{retrieval|Retrieval}} picks the memories that matter for a moment. {{reflection|Reflection}} turns memories into higher-level thoughts. Planning turns goals and memories into a day's actions."
+				},
+				{
+					"type": "p",
+					"text": "Each part calls the language model with a short prompt. This keeps each call inside the model's context window, while the whole system works over a much longer history."
+				}
+			]
+		},
+		{
+			"id": "memory-stream",
+			"title": "Memory stream and observations",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Every memory has a description, a creation time and a last-access time, and the simplest memory is an observation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{memstream|memory stream}} is a list of memory objects. Each object has a natural language description, a timestamp for when it was created, and a timestamp for when it was last accessed."
+				},
+				{
+					"type": "p",
+					"text": "An {{observation|observation}} is an event that an agent perceives directly. It can be something the agent did, or something it saw another agent or an object do. For example, a coffee shop worker might record that the worker is setting out the pastries."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The {{memstream|memory stream}} is a diary that never gets torn out. {{retrieval|Retrieval}} is the act of reading only the pages that matter today."
+				}
+			]
+		},
+		{
+			"id": "retrieval",
+			"title": "Retrieval: three scores",
+			"ref": "§4.1 (Retrieval)",
+			"depth": 2,
+			"simple": "Retrieval scores each memory on recency, importance and relevance, then ranks them together.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{retrieval|retrieval}} function takes the agent's current situation and returns a subset of the {{memstream|memory stream}}. The paper focuses on three components that together give effective results."
+				},
+				{
+					"type": "p",
+					"text": "{{recency|Recency}} gives higher scores to memories accessed recently. The paper treats it as an exponential decay over game hours, with a decay factor of 0.995. {{importance|Importance}} separates mundane memories from core ones. The model is asked for a whole number from 1 to 10, where 1 is brushing teeth and 10 is a break-up."
+				},
+				{
+					"type": "p",
+					"text": "{{relevance|Relevance}} asks how close a memory is to a query. The paper embeds each memory with the language model and uses {{cosine|cosine similarity}} between the memory's vector and the query's vector."
+				},
+				{
+					"type": "eq",
+					"id": "decay"
+				},
+				{
+					"type": "p",
+					"text": "The three scores are then rescaled to the range from 0 to 1 with {{minmax|min-max scaling}}, and added together with weights. The paper sets every weight to one, so each component counts equally."
+				},
+				{
+					"type": "eq",
+					"id": "minmax"
+				},
+				{
+					"type": "eq",
+					"id": "score"
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "{{minmax|Min-max scaling}} only compares memories against each other. A score of 1 means best in this list, not good in an absolute sense."
+				}
+			]
+		},
+		{
+			"id": "retrieval-example",
+			"title": "A worked retrieval (our example)",
+			"ref": "Ours",
+			"depth": 1,
+			"simple": "Three memories are scored, and the study-session memory wins because it is important and on topic, even though it is less recent than breakfast.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The example below is our own, with invented numbers. It shows how the three scores combine. We rescale across the three candidate memories, while the paper rescales across the {{memstream|memory stream}}."
+				},
+				{
+					"type": "table",
+					"caption": "Three candidate memories (our numbers)",
+					"head": [
+						"Memory",
+						"Hours since access",
+						"Recency",
+						"Importance",
+						"Relevance",
+						"Total score"
+					],
+					"rows": [
+						["Breakfast in my room", "2", "0.990", "1", "0.10", "1.00"],
+						["Study session with classmate", "5", "0.975", "7", "0.85", "2.89"],
+						["Teacher's office hours", "30", "0.860", "6", "0.70", "1.63"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Working through the scores (our arithmetic)",
+					"steps": [
+						"{{recency|Recency}} is 0.995 raised to the number of hours, so 0.995 to the 2nd power is 0.990 and to the 30th power is 0.860.",
+						"Scaled {{recency|recency}} for the study memory is (0.975 minus 0.860) divided by (0.990 minus 0.860), which is about 0.886 when unrounded values are used.",
+						"Scaled {{importance|importance}} for office hours is (6 minus 1) divided by (7 minus 1), which is 0.833.",
+						"Scaled {{relevance|relevance}} for office hours is (0.70 minus 0.10) divided by (0.85 minus 0.10), which is 0.80.",
+						"The study memory scores 0.886 plus 1 plus 1, which is 2.89. It is the highest, so {{retrieval|retrieval}} returns it first."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "{{minmax|Min-max scaling}} makes the best and worst memory in a set always score 0 or 1. Adding one very old or very trivial memory can change the scores of all the others."
+				}
+			]
+		},
+		{
+			"id": "reflection",
+			"title": "Reflection",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Reflections are higher-level thoughts made from recent memories, and they can cite earlier reflections too.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Plain observations do not support generalisation. The paper's example is a character asked whom he would spend an hour with. An agent with only observations picks the person he meets most often, even if the two never talk properly. A better answer needs the agent to infer what he cares about from many memories."
+				},
+				{
+					"type": "p",
+					"text": "A {{reflection|reflection}} is a second kind of memory. It is stored in the {{memstream|memory stream}} with the other memories, so {{retrieval|retrieval}} can pick it. Reflections are made when the {{importance|importance}} scores of the latest events add up to more than 150. The paper says its agents reflected two or three times a day."
+				},
+				{
+					"type": "eq",
+					"id": "trigger"
+				},
+				{
+					"type": "p",
+					"text": "The paper gives the model the 100 most recent records and asks for the three most salient high-level questions. It then asks for insights, each with pointers to the memories it came from. A {{reflection|reflection}} is stored with those pointers."
+				},
+				{
+					"type": "p",
+					"text": "Reflections can cite other reflections. The paper describes these as trees. The leaves are observations, and each higher node is more abstract. The paper's example is a character who is dedicated to his research on gentrification."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A reflection is only as good as the memories it cites. If the cited memories are wrong or thin, the insight will be too, and the paper does not measure this directly."
+				}
+			]
+		},
+		{
+			"id": "planning",
+			"title": "Planning top-down",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Plans are made from broad chunks down to hours, and they are stored in memory so the agent can revise them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Without planning, a model asked what to do at a given time repeats itself. Its character might eat lunch at noon, then again at half past twelve and again at one. The paper's plans fix this by fixing a sequence over a longer time."
+				},
+				{
+					"type": "p",
+					"text": "A {{plan|plan}} has a location, a starting time and a duration. The planner starts from a summary of the agent's character and the day, and writes five to eight broad chunks. Each chunk is then broken into hour-long actions, and those into finer steps. The paper shows an example for a music student's day."
+				},
+				{
+					"type": "p",
+					"text": "The agent saves its plan in the {{memstream|memory stream}}. This means the plan is itself a memory, and it can be retrieved when the agent decides what to do next."
+				}
+			]
+		},
+		{
+			"id": "reacting",
+			"title": "Reacting and dialogue",
+			"ref": "§4.3 (Reacting)",
+			"depth": 2,
+			"simple": "At each step the agent decides whether an observation should change its plan, and dialogue is built from memories about the other agent.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "At each time step the agent perceives its surroundings, and each {{observation|observation}} is stored. The model is asked whether the agent should keep its {{plan|plan}} or react. A painting agent who sees an easel is not likely to react, but other observations can change the plan."
+				},
+				{
+					"type": "p",
+					"text": "To decide, the model gets a summary of the {{observation|observation}} and a summary of relevant memories about the observed person. The paper's example is a father who sees his son taking a walk, and the model suggests asking about the son's music project. If the agent reacts, its plan is regenerated from that point."
+				},
+				{
+					"type": "p",
+					"text": "Dialogue is built the same way. The first utterance is conditioned on the speaker's memories about the listener and on the intended reaction. The reply comes from the listener's memories of the speaker, and the exchange continues until one agent ends it."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The reaction prompt includes a summary, not the full {{memstream|memory stream}}. That is the paper's main way of keeping prompts short."
+				}
+			]
+		},
+		{
+			"id": "evaluation-design",
+			"title": "Evaluation design",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "Agents are interviewed on five areas with five questions each, and 100 people rank the answers from four architectures and a human baseline.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests {{believability|believability}} by interviewing the agents. The interview has five categories, each testing one ability: self-knowledge, memory, plans, reactions and reflections. Each category has five questions."
+				},
+				{
+					"type": "p",
+					"text": "The questions include Give an introduction of yourself, Who is a named person, What will you be doing at 10 am tomorrow, Your breakfast is burning, what would you do, and If you could spend time with one person you met recently, who would it be and why."
+				},
+				{
+					"type": "p",
+					"text": "Agents were sampled at the end of the two-day simulation, so they had many memories by then. A participant watched a replay of a randomly chosen agent's life, with access to all of its {{memstream|memory stream}}. Each participant ranked the answers for one question from each category, from most to least believable."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The evaluation uses one agent's replay per participant, and the paper does not report how much each agent's history changed the ranking. The results describe the sampled agents, not all possible ones."
+				}
+			]
+		},
+		{
+			"id": "conditions",
+			"title": "Conditions and human evaluators",
+			"ref": "§6.2",
+			"depth": 2,
+			"simple": "The full architecture is compared with three ablations and a human crowdworker condition, and the 100 evaluators came from a paid online panel.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The full architecture is compared with three ablations. The first removes {{observation|observation}}, {{reflection|reflection}} and planning from the {{memstream|memory stream}}. The second removes reflection and planning. The third removes only reflection. A human crowdworker condition gives a basic human reference point."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the crowdworker is not meant to be the best human performance. It is meant to check that the architecture reaches a basic level of behavioural competence. One unique worker was recruited for each of the 25 agents."
+				},
+				{
+					"type": "p",
+					"text": "The 100 evaluators had to be in the United States, fluent in English and over 18. They were paid by the hour and came from an online recruiting platform. The paper reports 25 female, 73 male and 2 non-binary participants."
+				},
+				{
+					"type": "example",
+					"title": "Counting the panel (our arithmetic)",
+					"steps": [
+						"25 plus 73 plus 2 is 100, which matches the number of evaluators.",
+						"The study has 5 categories with 5 questions each, which is 25 questions in total across the interview."
+					]
+				}
+			]
+		},
+		{
+			"id": "analysis",
+			"title": "Analysis methods",
+			"ref": "§6.4",
+			"depth": 2,
+			"simple": "Ranks are turned into TrueSkill scores, then tested with a non-parametric test and corrected for multiple comparisons.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The 100 rankings are turned into a rating for each condition with {{trueskill|TrueSkill}}, a generalisation of the Elo chess rating for many players. {{trueskill|TrueSkill}} gives each condition a mean and a standard deviation."
+				},
+				{
+					"type": "p",
+					"text": "To test whether the differences are significant, the authors use a {{kruskal|Kruskal-Wallis test}} on the raw ranks. It is a non-parametric alternative to one-way ANOVA. They then use the {{dunn|Dunn post-hoc test}} for each pair of conditions and adjust the p-values with the {{holm|Holm-Bonferroni}} method."
+				},
+				{
+					"type": "p",
+					"text": "A qualitative analysis was also done. The first author coded the responses sentence by sentence, then grouped the codes into themes, to compare the types of response in each condition."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A rating is a summary of who beat whom. TrueSkill turns many wins and losses into one number per condition, with an uncertainty to show how sure the system is."
+				}
+			]
+		},
+		{
+			"id": "results",
+			"title": "Believability results",
+			"ref": "§6.5",
+			"depth": 2,
+			"simple": "The full architecture is rated most believable, and each removed component lowers the rating.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The full architecture produced the most believable behaviour. Each {{ablation|ablation}} lowered the score, and the crowdworker condition was lower again."
+				},
+				{
+					"type": "table",
+					"caption": "TrueSkill mean and standard deviation by condition",
+					"head": ["Condition", "Mean (mu)", "Std (sigma)"],
+					"rows": [
+						["Full architecture", "29.89", "0.72"],
+						["No reflection", "26.88", "0.69"],
+						["No reflection, no planning", "25.64", "0.68"],
+						["Crowdworker", "22.95", "0.69"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gaps between conditions (our arithmetic)",
+					"steps": [
+						"The full architecture is 3.01 points above no {{reflection|reflection}}.",
+						"No reflection is 1.24 points above no reflection and no planning.",
+						"No reflection and no planning is 2.69 points above the crowdworker condition.",
+						"The full architecture is 6.94 points above the crowdworker condition."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text says the fully ablated architecture performed worst, but its mean is not in the text checked for this guide. The table above therefore omits that row. The paper's bar chart may show it."
+				}
+			]
+		},
+		{
+			"id": "statistics",
+			"title": "Statistical tests",
+			"ref": "§6.5 (Statistics)",
+			"depth": 2,
+			"simple": "A Kruskal-Wallis test is highly significant, and almost every pair of conditions differs significantly.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{kruskal|Kruskal-Wallis test}} confirms that the ranks differ overall, with H(4) equal to 150.29 and p below 0.001. The Dunn post-hoc tests show that every pairwise difference is significant at p below 0.001, except one pair."
+				},
+				{
+					"type": "p",
+					"text": "The one exception is the crowdworker condition and the fully ablated baseline. These are the two lowest conditions, and the paper says their difference is not significant."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "A significant test says the groups differ, not by how much. Read the mean gaps alongside the p-values."
+				}
+			]
+		},
+		{
+			"id": "embellishment",
+			"title": "Memory and embellishment",
+			"ref": "§6.5 (Embellishment)",
+			"depth": 2,
+			"simple": "With full memory, agents recall experiences well, but they sometimes embellish or miss details.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Agents with full memory could recall past experiences and answer questions in a way that matched their self-knowledge. For example, an animator agent introduced herself with her age, interests and passion for creative projects."
+				},
+				{
+					"type": "p",
+					"text": "Memory was not perfect. One agent failed to retrieve a local election news item it had heard about. Another retrieved only a fragment, so it was unsure whether a party had happened. The paper says agents rarely claimed to have had experiences they had not."
+				},
+				{
+					"type": "p",
+					"text": "The paper still reports {{hallucination|hallucination}}. Agents sometimes added details to what they knew. One agent confirmed a candidacy it had heard of, then added an unsupported claim about it."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Embellishment is a {{hallucination|hallucination}} the reader would miss if they read only the agent's polished answers. The paper's own examples show it happens in the middle of otherwise correct replies."
+				}
+			]
+		},
+		{
+			"id": "reflection-value",
+			"title": "Reflection and synthesis",
+			"ref": "§6.5 (Reflection)",
+			"depth": 2,
+			"simple": "Reflection helps agents answer questions that need a deeper judgment, such as what gift to choose for a friend.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares agents with and without {{reflection|reflection}} on a gift question. Without reflection, the agent said she did not know what her friend liked, even though they had interacted many times."
+				},
+				{
+					"type": "p",
+					"text": "With reflection, the same agent answered confidently. She could link the friend's interest in mathematical music composition to a gift idea, because the reflection had pulled that pattern together from many small memories."
+				}
+			]
+		},
+		{
+			"id": "boundaries",
+			"title": "Boundaries and errors",
+			"ref": "§7.2",
+			"depth": 2,
+			"simple": "Three kinds of erratic behaviour appear as memory grows, as norms are misread, and as instruction tuning makes agents too polite.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper names three erratic behaviours. First, as memory grows, it becomes harder to pick the most relevant items and to decide where an action should happen. Second, agents misread the norms of some places, because those norms are hard to put into words. Third, {{instruct|instruction tuning}} seems to make agents overly polite and formal."
+				},
+				{
+					"type": "p",
+					"text": "For the second point, the paper's example is a college dorm bathroom that is for one person. Some agents assumed it could hold several people, because dorm bathrooms usually do."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper calls its analysis of the sandbox inductive. It is a list of what the authors saw, not a measured error rate."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "Applications and limits",
+			"ref": "§8",
+			"depth": 1,
+			"simple": "The paper proposes applications in social prototyping and design, and names limits in timescale, baselines and bias.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The discussion lists possible applications. Generative agents could fill online forums for social prototyping, or populate virtual worlds. They could also act as proxies for people in human-centred design, similar to cognitive models such as GOMS."
+				},
+				{
+					"type": "p",
+					"text": "The limits are the short timescale of the evaluation, and the {{crowdworker|crowdworker baseline}}, which is not the best human performance. The paper says future work should watch agents over longer periods."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that any imperfection in the underlying language model passes to the agents. Known language-model biases may show up as stereotyped behaviour, and agents may be less believable for groups with little data."
+				}
+			]
+		},
+		{
+			"id": "ethics",
+			"title": "Ethics and societal risks",
+			"ref": "§8.3",
+			"depth": 2,
+			"simple": "The paper names four risks: parasocial relationships, errors with real consequences, misuse of generative AI, and over-reliance.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first risk is parasocial relationships. People may form bonds with agents even when those bonds are not appropriate, because they may treat the agents as people. The paper says this can raise engagement, but also creates risks."
+				},
+				{
+					"type": "p",
+					"text": "The second risk is error. A wrong inference about a user's goals could annoy them at best, or cause harm. The paper says its own setting, an interactive video game, makes such harm unlikely. Other domains need best practice in human-AI design."
+				},
+				{
+					"type": "p",
+					"text": "The third risk is that agents could add to known generative-AI risks, such as deepfakes, misinformation and tailored persuasion. The paper suggests platforms keep an audit log of inputs and outputs, which helps detect misuse, though it cannot prevent it alone."
+				},
+				{
+					"type": "p",
+					"text": "The fourth risk is over-reliance, where designers might replace the people and stakeholders whose role they should keep."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The agent loop in steps, from an observation to a reply or a changed plan.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the loop in steps."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"The agent perceives something and stores it as an {{observation|observation}} in the {{memstream|memory stream}}.",
+						"When it needs context, {{retrieval|retrieval}} scores memories by {{recency|recency}}, {{importance|importance}} and {{relevance|relevance}}, and returns the top ones that fit.",
+						"When the {{importance|importance}} of recent events passes 150, the agent writes reflections that cite its memories.",
+						"The agent checks its {{plan|plan}} against the new observation, and either keeps the plan, reacts, or regenerates the plan from that point."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Memory, {{reflection|reflection}} and planning each solve a different problem: what to remember, what it means, and what to do next."
+				}
+			]
+		}
+	]
+}

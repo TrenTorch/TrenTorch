@@ -1,0 +1,1041 @@
+{
+	"readMinutes": 27,
+	"level": "Advanced",
+	"summary": "TRPO optimises a policy with a surrogate objective and a KL-divergence trust region, which keeps each update safe and lets neural network policies learn locomotion and Atari from images.",
+	"problem": "Policy gradient steps can be too large and destroy a good policy, and the theory that guarantees improvement gives step sizes too small to be useful.",
+	"idea": "Maximise a local surrogate of the expected return, but only inside a region where the average KL divergence between old and new policy stays below a fixed limit, solved with conjugate gradient and a line search.",
+	"result": "With a KL limit of 0.01, TRPO learns swimming, hopping and walking gaits from scratch, and on Atari it reaches a Q*bert score of 7732.5 with the vine method against 1952 for DQN, though DQN is better on Breakout.",
+	"prerequisites": [
+		{
+			"id": "mdp",
+			"title": "Markov decision process",
+			"revision": "An MDP models decision making with states, actions, rewards and transition probabilities, and a policy maps states to action distributions. TRPO works on the discounted version of this model.",
+			"context": null,
+			"sectionId": "prelim"
+		},
+		{
+			"id": "advantage",
+			"title": "Advantage function",
+			"revision": "The advantage of an action is its action value minus the value of the state, which measures how much better it is than the policy's average. TRPO's surrogate is built from it.",
+			"context": null,
+			"sectionId": "prelim"
+		},
+		{
+			"id": "kl",
+			"title": "KL divergence",
+			"revision": "The KL divergence measures how different one distribution is from another, and it is not symmetric. TRPO limits the average KL between the old and new policy, in place of a fixed penalty.",
+			"context": null,
+			"sectionId": "tv-kl"
+		},
+		{
+			"id": "natpg",
+			"title": "Natural policy gradient",
+			"revision": "The natural policy gradient rescales the gradient by the inverse of the Fisher information matrix, giving a steepest-descent step in the space of policies. TRPO's step direction is related to this, as the related-work section explains.",
+			"context": null,
+			"sectionId": "related"
+		}
+	],
+	"glossary": {
+		"trpo": {
+			"term": "Trust region policy optimisation",
+			"abbr": "TRPO",
+			"definition": "A policy optimiser that maximises a surrogate objective subject to a limit on the average KL divergence between old and new policies.",
+			"why": "The method this paper proposes."
+		},
+		"surrogate": {
+			"term": "Surrogate objective",
+			"abbr": null,
+			"definition": "A local approximation to the expected return that matches it at the current policy.",
+			"why": "What TRPO maximises at each step."
+		},
+		"eta": {
+			"term": "Expected discounted reward",
+			"abbr": null,
+			"definition": "The average sum of discounted rewards under a policy, starting from the initial-state distribution.",
+			"why": "The true objective the paper improves."
+		},
+		"visit": {
+			"term": "Discounted visitation frequency",
+			"abbr": null,
+			"definition": "How often a policy visits each state, with later visits weighted by a power of the discount.",
+			"why": "Appears in the exact improvement identity."
+		},
+		"cpi": {
+			"term": "Conservative policy iteration",
+			"abbr": "CPI",
+			"definition": "A policy update that mixes the old policy with the greedy one, with a bound on the improvement.",
+			"why": "The earlier method whose bound this paper generalises."
+		},
+		"tvdist": {
+			"term": "Total variation distance",
+			"abbr": null,
+			"definition": "Half the sum of absolute differences between two probability distributions.",
+			"why": "Used in the first version of the improvement bound."
+		},
+		"kldiv": {
+			"term": "KL divergence",
+			"abbr": "KL",
+			"definition": "A measure of how far one distribution is from another. It is zero only when they are equal.",
+			"why": "The distance TRPO constrains."
+		},
+		"pinsker": {
+			"term": "TV-KL inequality",
+			"abbr": null,
+			"definition": "The total variation distance squared is at most the KL divergence.",
+			"why": "Lets a TV bound be turned into a KL bound."
+		},
+		"mm": {
+			"term": "Minorisation-maximisation",
+			"abbr": null,
+			"definition": "An algorithm that repeatedly maximises a lower bound that touches the objective at the current point.",
+			"why": "The paper's view of the penalised update."
+		},
+		"penalty": {
+			"term": "Penalty coefficient",
+			"abbr": null,
+			"definition": "A weight on a penalty term in an objective, trading off the main term against the penalty.",
+			"why": "Theory gives a very large one that leads to tiny steps."
+		},
+		"natgrad": {
+			"term": "Natural gradient",
+			"abbr": null,
+			"definition": "A gradient direction that accounts for the geometry of the policy's distributions, using the Fisher information matrix.",
+			"why": "TRPO's step direction is related to this."
+		},
+		"fisher": {
+			"term": "Fisher information matrix",
+			"abbr": null,
+			"definition": "The matrix of second derivatives of the KL divergence at the current policy; it measures how much a small change in parameters changes the distribution.",
+			"why": "Used to build the quadratic approximation."
+		},
+		"cg": {
+			"term": "Conjugate gradient",
+			"abbr": null,
+			"definition": "An iterative method that solves a linear system using only matrix-vector products.",
+			"why": "Used to compute the TRPO step without forming a matrix."
+		},
+		"linesearch": {
+			"term": "Line search",
+			"abbr": null,
+			"definition": "Trying a sequence of step sizes along a direction and keeping one that improves the objective.",
+			"why": "Shrinks the step until the surrogate improves."
+		},
+		"vine": {
+			"term": "Vine sampling",
+			"abbr": "Vine",
+			"definition": "A sampling scheme that forks many short rollouts from a set of states, so each state gets several sampled actions.",
+			"why": "One of the two sampling schemes."
+		},
+		"singlepath": {
+			"term": "Single-path sampling",
+			"abbr": null,
+			"definition": "A sampling scheme that uses full trajectories from the policy, with no state resets.",
+			"why": "The other sampling scheme, usable on real systems."
+		},
+		"crn": {
+			"term": "Common random numbers",
+			"abbr": null,
+			"definition": "Using the same random seed for the rollouts that compare actions, so the differences have lower variance.",
+			"why": "Used in vine rollouts."
+		},
+		"importance": {
+			"term": "Importance sampling",
+			"abbr": null,
+			"definition": "Estimating an expectation under one distribution using samples from another, weighted by the density ratio.",
+			"why": "Used to estimate the surrogate from old-policy samples."
+		},
+		"selfnorm": {
+			"term": "Self-normalised importance sampling",
+			"abbr": null,
+			"definition": "An importance sampling estimate that divides by the sum of the weights, which removes the need for a baseline.",
+			"why": "Used in the vine estimator."
+		},
+		"gaussian": {
+			"term": "Gaussian policy",
+			"abbr": null,
+			"definition": "A policy whose action is drawn from a normal distribution whose mean is given by a network.",
+			"why": "Used for the locomotion tasks."
+		},
+		"mujoco": {
+			"term": "MuJoCo",
+			"abbr": null,
+			"definition": "A physics simulator for articulated robots, used for the locomotion tasks.",
+			"why": "The engine for the robot experiments."
+		},
+		"cem": {
+			"term": "Cross-entropy method",
+			"abbr": "CEM",
+			"definition": "A derivative-free search that samples parameters and refits to the best ones.",
+			"why": "A baseline in the experiments."
+		},
+		"cma": {
+			"term": "Covariance matrix adaptation",
+			"abbr": "CMA",
+			"definition": "A derivative-free search that adapts a sampling distribution over parameters.",
+			"why": "A baseline in the experiments."
+		},
+		"underact": {
+			"term": "Underactuation",
+			"abbr": null,
+			"definition": "A robot with fewer controls than degrees of freedom, so it cannot move every joint directly.",
+			"why": "Makes hopping and walking hard."
+		},
+		"atari": {
+			"term": "Arcade Learning Environment",
+			"abbr": "ALE",
+			"definition": "An emulator that runs Atari 2600 games for agents to learn from images and scores.",
+			"why": "The benchmark for the image experiments."
+		},
+		"barto": {
+			"term": "Cart-pole",
+			"abbr": null,
+			"definition": "A classic control task of balancing a pole on a moving cart.",
+			"why": "The simplest task in the paper."
+		}
+	},
+	"symbols": {
+		"pi": {
+			"name": "π: policy",
+			"tex": "\\pi",
+			"meaning": "A stochastic policy giving probabilities of actions in each state.",
+			"shape": "function of (a, s)",
+			"analogy": "The agent's rule for moving."
+		},
+		"pit": {
+			"name": "π̃: new policy",
+			"tex": "\\tilde{\\pi}",
+			"meaning": "The policy being evaluated as an update.",
+			"shape": "function of (a, s)",
+			"analogy": "A candidate replacement rule."
+		},
+		"pinew": {
+			"name": "π_new: mixed policy",
+			"tex": "\\pi_{\\text{new}}",
+			"meaning": "The mixture of the old policy and a greedy step.",
+			"shape": "function of (a, s)",
+			"analogy": "The updated rule after a mixing step."
+		},
+		"eta": {
+			"name": "η: expected return",
+			"tex": "\\eta",
+			"meaning": "The expected discounted reward of a policy.",
+			"shape": "scalar",
+			"analogy": "The score you would expect to earn."
+		},
+		"A": {
+			"name": "A: advantage",
+			"tex": "A",
+			"meaning": "The action value minus the state value under the old policy.",
+			"shape": "function of (s, a)",
+			"analogy": "How much a move beats average."
+		},
+		"rho": {
+			"name": "ρ: visitation",
+			"tex": "\\rho",
+			"meaning": "The discounted visitation frequency of states under a policy.",
+			"shape": "function of s",
+			"analogy": "How often you expect to be in each state."
+		},
+		"gamma": {
+			"name": "γ: discount",
+			"tex": "\\gamma",
+			"meaning": "The discount factor on future rewards.",
+			"shape": "scalar in (0, 1)",
+			"analogy": "How much later rewards count."
+		},
+		"alpha": {
+			"name": "α: mixture weight",
+			"tex": "\\alpha",
+			"meaning": "The mixing weight in conservative policy iteration, or the maximum total variation distance.",
+			"shape": "scalar",
+			"analogy": "How far the new policy moves."
+		},
+		"eps": {
+			"name": "ε: advantage bound",
+			"tex": "\\epsilon",
+			"meaning": "The largest absolute advantage over states and actions.",
+			"shape": "scalar",
+			"analogy": "The biggest advantage any move has."
+		},
+		"delta": {
+			"name": "δ: KL limit",
+			"tex": "\\delta",
+			"meaning": "The limit on the average KL divergence in the trust region.",
+			"shape": "scalar",
+			"analogy": "How far the policy may move."
+		},
+		"C": {
+			"name": "C: penalty constant",
+			"tex": "C",
+			"meaning": "The coefficient on the maximum KL in the penalised bound.",
+			"shape": "scalar",
+			"analogy": "How hard to punish a large step."
+		},
+		"theta": {
+			"name": "θ: policy parameters",
+			"tex": "\\theta",
+			"meaning": "The parameters of the policy network.",
+			"shape": "vector",
+			"analogy": "The policy's settings."
+		},
+		"thetaold": {
+			"name": "θ_old: old parameters",
+			"tex": "\\theta_{\\text{old}}",
+			"meaning": "The parameters of the policy before the update.",
+			"shape": "vector",
+			"analogy": "The starting settings."
+		},
+		"L": {
+			"name": "L: surrogate",
+			"tex": "L",
+			"meaning": "The local approximation to the expected return used in the update.",
+			"shape": "scalar",
+			"analogy": "The score the update tries to raise."
+		},
+		"Q": {
+			"name": "Q: action value",
+			"tex": "Q",
+			"meaning": "The expected return after an action in a state.",
+			"shape": "function of (s, a)",
+			"analogy": "How good a move is in a position."
+		},
+		"q": {
+			"name": "q: sampling distribution",
+			"tex": "q",
+			"meaning": "The distribution that actions are drawn from when estimating the surrogate.",
+			"shape": "distribution",
+			"analogy": "The dice you roll to sample moves."
+		},
+		"Dbar": {
+			"name": "D̄_KL: average KL",
+			"tex": "\\bar{D}_{\\mathrm{KL}}",
+			"meaning": "The KL divergence averaged over visited states.",
+			"shape": "scalar",
+			"analogy": "How different the two policies are on average."
+		},
+		"Dmax": {
+			"name": "D_KL^max: worst KL",
+			"tex": "D^{\\max}_{\\mathrm{KL}}",
+			"meaning": "The largest KL divergence over states.",
+			"shape": "scalar",
+			"analogy": "How different they are at their worst state."
+		},
+		"TV": {
+			"name": "D_TV: total variation",
+			"tex": "D_{TV}",
+			"meaning": "Half the sum of absolute probability differences.",
+			"shape": "scalar",
+			"analogy": "How much mass moves between actions."
+		}
+	},
+	"equations": {
+		"advid": {
+			"number": 1,
+			"caption": "Return difference as a sum of advantages",
+			"tex": "\\htmlClass{s-eta}{\\eta}(\\htmlClass{s-pit}{\\tilde{\\pi}}) = \\htmlClass{s-eta}{\\eta}(\\htmlClass{s-pi}{\\pi}) + \\mathbb{E}_{\\htmlClass{s-pit}{\\tilde{\\pi}}}\\Big[\\sum_{t=0}^{\\infty} \\htmlClass{s-gamma}{\\gamma}^{t}\\, \\htmlClass{s-A}{A}_{\\htmlClass{s-pi}{\\pi}}(s_t,a_t)\\Big]",
+			"plain": "The new policy's return equals the old return plus the discounted advantages collected by the new policy.",
+			"symbols": ["eta", "pit", "pi", "gamma", "A"],
+			"inPaper": "The identity that makes the improvement guarantee possible. The paper says it is well known and points to a 2002 paper for the proof."
+		},
+		"etaexact": {
+			"number": 2,
+			"caption": "Exact improvement over states",
+			"tex": "\\htmlClass{s-eta}{\\eta}(\\htmlClass{s-pit}{\\tilde{\\pi}}) = \\htmlClass{s-eta}{\\eta}(\\htmlClass{s-pi}{\\pi}) + \\sum_s \\htmlClass{s-rho}{\\rho}_{\\htmlClass{s-pit}{\\tilde{\\pi}}}(s) \\sum_a \\htmlClass{s-pit}{\\tilde{\\pi}}(a \\mid s)\\, \\htmlClass{s-A}{A}_{\\htmlClass{s-pi}{\\pi}}(s,a)",
+			"plain": "The improvement is a sum over states, weighted by how often the new policy visits them.",
+			"symbols": ["eta", "pit", "pi", "rho", "A"],
+			"inPaper": "Shows that any update with non-negative expected advantage everywhere improves the return. The complex dependence on the new policy's visits is what the paper then approximates."
+		},
+		"adv": {
+			"number": 3,
+			"caption": "Local surrogate",
+			"tex": "\\htmlClass{s-L}{L}_{\\htmlClass{s-pi}{\\pi}}(\\htmlClass{s-pit}{\\tilde{\\pi}}) = \\htmlClass{s-eta}{\\eta}(\\htmlClass{s-pi}{\\pi}) + \\sum_s \\htmlClass{s-rho}{\\rho}_{\\htmlClass{s-pi}{\\pi}}(s) \\sum_a \\htmlClass{s-pit}{\\tilde{\\pi}}(a \\mid s)\\, \\htmlClass{s-A}{A}_{\\htmlClass{s-pi}{\\pi}}(s,a)",
+			"plain": "The surrogate uses the old policy's visits, so it is simple to optimise.",
+			"symbols": ["L", "eta", "pi", "pit", "rho", "A"],
+			"inPaper": "The local approximation L. It matches the true return to first order at the current policy, so small enough steps that improve it also improve the return."
+		},
+		"cpi": {
+			"number": 4,
+			"caption": "Conservative policy iteration mixture",
+			"tex": "\\htmlClass{s-pinew}{\\pi_{\\text{new}}}(a\\mid s) = (1 - \\htmlClass{s-alpha}{\\alpha})\\, \\htmlClass{s-pi}{\\pi}(a\\mid s) + \\htmlClass{s-alpha}{\\alpha}\\, \\pi'(a\\mid s)",
+			"plain": "The new policy is a mix of the old policy and a greedy improvement, with weight alpha on the improvement.",
+			"symbols": ["alpha", "pi", "pinew"],
+			"inPaper": "The mixture policy class used by the earlier bound. The paper says this class is restrictive, which is why the new bound is needed."
+		},
+		"kakbound": {
+			"number": 5,
+			"caption": "Kakade and Langford bound (modified)",
+			"tex": "\\htmlClass{s-eta}{\\eta}(\\htmlClass{s-pinew}{\\pi_{\\text{new}}}) \\ge \\htmlClass{s-L}{L}_{\\htmlClass{s-pi}{\\pi}}(\\htmlClass{s-pinew}{\\pi_{\\text{new}}}) - \\frac{2\\htmlClass{s-eps}{\\epsilon}\\htmlClass{s-gamma}{\\gamma}}{(1-\\htmlClass{s-gamma}{\\gamma})^2}\\, \\htmlClass{s-alpha}{\\alpha}^2",
+			"plain": "The new policy's true return is at least the surrogate minus a penalty that grows with the square of the mixture weight.",
+			"symbols": ["eta", "pinew", "L", "pi", "eps", "gamma", "alpha"],
+			"inPaper": "The bound the paper starts from. The paper says it has modified the original bound to make it slightly weaker but simpler."
+		},
+		"maxtv": {
+			"number": 6,
+			"caption": "Maximum total variation",
+			"tex": "\\htmlClass{s-TV}{D_{TV}}(p \\,\\|\\, q) = \\tfrac{1}{2}\\sum_i |p_i - q_i|, \\qquad D^{\\max}_{TV}(\\htmlClass{s-pi}{\\pi},\\htmlClass{s-pit}{\\tilde{\\pi}}) = \\max_s \\htmlClass{s-TV}{D_{TV}}\\big(\\htmlClass{s-pi}{\\pi}(\\cdot\\mid s)\\,\\|\\,\\htmlClass{s-pit}{\\tilde{\\pi}}(\\cdot\\mid s)\\big)",
+			"plain": "The total variation distance is half the sum of absolute differences. The maximum takes the worst state.",
+			"symbols": ["TV", "pi", "pit"],
+			"inPaper": "The distance measure the paper uses for general stochastic policies, which replaces the mixture weight alpha."
+		},
+		"thm": {
+			"number": 7,
+			"caption": "Monotonic improvement bound for general policies (Theorem 1)",
+			"tex": "\\htmlClass{s-eta}{\\eta}(\\htmlClass{s-pit}{\\tilde{\\pi}}) \\ge \\htmlClass{s-L}{L}_{\\htmlClass{s-pi}{\\pi}}(\\htmlClass{s-pit}{\\tilde{\\pi}}) - \\frac{4\\htmlClass{s-eps}{\\epsilon}\\htmlClass{s-gamma}{\\gamma}}{(1-\\htmlClass{s-gamma}{\\gamma})^2}\\, \\htmlClass{s-alpha}{\\alpha}^2, \\qquad \\htmlClass{s-alpha}{\\alpha} = D^{\\max}_{TV}(\\htmlClass{s-pi}{\\pi},\\htmlClass{s-pit}{\\tilde{\\pi}}), \\quad \\htmlClass{s-eps}{\\epsilon} = \\max_{s,a} |\\htmlClass{s-A}{A}_{\\htmlClass{s-pi}{\\pi}}(s,a)|",
+			"plain": "The true return improves by at least the surrogate minus a penalty in the square of the largest total variation change.",
+			"symbols": ["eta", "pit", "L", "pi", "eps", "gamma", "alpha", "A"],
+			"inPaper": "The main theoretical result. It works for any stochastic policy, not only mixtures, and the paper gives two proofs in the appendix."
+		},
+		"klmin": {
+			"number": 8,
+			"caption": "KL minorisation bound",
+			"tex": "\\htmlClass{s-eta}{\\eta}(\\htmlClass{s-pit}{\\tilde{\\pi}}) \\ge \\htmlClass{s-L}{L}_{\\htmlClass{s-pi}{\\pi}}(\\htmlClass{s-pit}{\\tilde{\\pi}}) - \\htmlClass{s-C}{C}\\, \\htmlClass{s-Dmax}{D}^{\\max}_{\\mathrm{KL}}(\\htmlClass{s-pi}{\\pi},\\htmlClass{s-pit}{\\tilde{\\pi}}), \\qquad \\htmlClass{s-C}{C} = \\frac{4\\htmlClass{s-eps}{\\epsilon}\\htmlClass{s-gamma}{\\gamma}}{(1-\\htmlClass{s-gamma}{\\gamma})^2}",
+			"plain": "Because total variation is at most the square root of the KL, the bound can be written with a KL penalty.",
+			"symbols": ["eta", "pit", "L", "pi", "C", "Dmax", "eps", "gamma"],
+			"inPaper": "Turns the total variation bound into a KL penalty. The paper then shows that maximising a bound of this form guarantees monotonic improvement."
+		},
+		"maxkl": {
+			"number": 9,
+			"caption": "Trust region problem with maximum KL",
+			"tex": "\\max_{\\theta}\\; \\htmlClass{s-L}{L}_{\\htmlClass{s-thetaold}{\\theta_{\\text{old}}}}(\\htmlClass{s-theta}{\\theta}) \\quad \\text{subject to}\\quad \\htmlClass{s-Dmax}{D}^{\\max}_{\\mathrm{KL}}(\\htmlClass{s-thetaold}{\\theta_{\\text{old}}}, \\htmlClass{s-theta}{\\theta}) \\le \\htmlClass{s-delta}{\\delta}",
+			"plain": "Maximise the surrogate, while keeping the KL below delta at every state.",
+			"symbols": ["theta", "thetaold", "Dmax", "delta", "L"],
+			"inPaper": "The constraint the theory suggests. The paper says it is impractical because it adds a constraint for every state."
+		},
+		"trprob": {
+			"number": 10,
+			"caption": "Trust region problem with average KL",
+			"tex": "\\max_{\\theta}\\; \\htmlClass{s-L}{L}_{\\htmlClass{s-thetaold}{\\theta_{\\text{old}}}}(\\htmlClass{s-theta}{\\theta}) \\quad \\text{subject to}\\quad \\htmlClass{s-Dbar}{\\bar{D}}^{\\rho_{\\theta_{\\text{old}}}}_{\\mathrm{KL}}(\\htmlClass{s-thetaold}{\\theta_{\\text{old}}}, \\htmlClass{s-theta}{\\theta}) \\le \\htmlClass{s-delta}{\\delta}",
+			"plain": "Maximise the surrogate, while keeping the average KL over visited states below delta.",
+			"symbols": ["L", "thetaold", "theta", "Dbar", "delta"],
+			"inPaper": "The practical constraint TRPO uses. The average KL is a heuristic replacement for the worst-state KL."
+		},
+		"trprobexp": {
+			"number": 11,
+			"caption": "Sample-based trust region problem",
+			"tex": "\\max_{\\theta}\\; \\mathbb{E}_{s\\sim\\rho_{\\theta_{\\text{old}}},\\, a\\sim \\htmlClass{s-q}{q}}\\Big[\\frac{\\pi_\\theta(a\\mid s)}{\\htmlClass{s-q}{q}(a\\mid s)}\\, \\htmlClass{s-Q}{Q}_{\\htmlClass{s-thetaold}{\\theta_{\\text{old}}}}(s,a)\\Big] \\quad \\text{subject to}\\quad \\mathbb{E}_{s\\sim\\rho_{\\theta_{\\text{old}}}}\\big[\\mathrm{KL}(\\pi_{\\theta_{\\text{old}}}\\|\\pi_\\theta)\\big] \\le \\htmlClass{s-delta}{\\delta}",
+			"plain": "The objective becomes an expectation over sampled states and actions, weighted by a ratio that corrects for the sampling distribution.",
+			"symbols": ["q", "Q", "thetaold", "delta"],
+			"inPaper": "The form that is estimated from samples. Replacing advantages by action values changes the objective only by a constant."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "TRPO gives a policy update with a monotonic improvement guarantee, and a practical version that works for large neural network policies.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The paper describes an iterative procedure for optimising policies with guaranteed monotonic improvement.",
+						"Several approximations turn it into a practical algorithm, called trust region policy optimisation.",
+						"It is similar to natural policy gradient methods and works for large nonlinear policies.",
+						"It learns swimming, hopping and walking gaits in simulation, and plays Atari games from screen images."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper admits the practical algorithm deviates from the theory. The 'monotonic' behaviour is observed in practice, not guaranteed."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "1. Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Policy optimisation methods come in three families, and the paper aims to combine the guarantees of policy iteration with the scalability of gradient methods.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper splits policy optimisation into three families: policy iteration, which alternates value estimation and improvement; policy gradient methods, which estimate the gradient of expected return; and derivative-free methods such as the cross-entropy method and covariance matrix adaptation."
+				},
+				{
+					"type": "p",
+					"text": "Gradient-free search is often used with low-dimensional policy classes. The paper notes that approximate dynamic programming and gradient methods have not consistently beaten random search, even though gradient methods have better sample complexity guarantees in theory."
+				},
+				{
+					"type": "p",
+					"text": "The paper first proves that minimising a certain surrogate objective guarantees policy improvement with non-trivial step sizes. It then approximates the result, giving the practical algorithm named {{trpo|TRPO}}."
+				},
+				{
+					"type": "p",
+					"text": "Two variants are described: a single-path method for the model-free setting, and a vine method that needs the simulator to reset to chosen states. The paper says these can optimise nonlinear policies with tens of thousands of parameters."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep the theory and the practical algorithm apart in your head. The theory gives a bound with a huge penalty; the practical method swaps that for a hard constraint on average KL."
+				}
+			]
+		},
+		{
+			"id": "prelim",
+			"title": "2. Preliminaries",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The preliminaries define the discounted return, the value and advantage functions, and an exact identity that relates two policies.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The problem is an infinite-horizon discounted MDP with a finite set of states and actions, a transition model, a reward function, an initial-state distribution and a discount $\\gamma$ in $(0,1)$. The expected discounted reward of a policy is $\\eta(\\pi)$."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses the standard action value $Q$, state value $V$ and advantage $A = Q - V$. The key tool is an identity that expresses the return of a new policy using the advantages of the old one, as in equation 1."
+				},
+				{
+					"type": "eq",
+					"id": "advid"
+				},
+				{
+					"type": "p",
+					"text": "Summing over states instead of timesteps gives equation 2, which has a visitation-weighted sum. The paper's conclusion is that any update with non-negative expected advantage at every state improves the return."
+				},
+				{
+					"type": "eq",
+					"id": "etaexact"
+				},
+				{
+					"type": "p",
+					"text": "This is awkward to optimise because the visitation frequencies depend on the new policy. The paper uses the local approximation $L$ in equation 3, which uses the old policy's visits instead. The two match to first order at the current policy."
+				},
+				{
+					"type": "eq",
+					"id": "adv"
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A surrogate that is correct at the current policy and only slightly wrong nearby is enough. A small step that improves it also improves the true return, but the surrogate says nothing about how big the step may be."
+				}
+			]
+		},
+		{
+			"id": "cpi-bound",
+			"title": "Conservative policy iteration bound",
+			"ref": "§2",
+			"depth": 2,
+			"simple": "A bound from conservative policy iteration gives the first guaranteed improvement, but only for mixtures of policies, which are rarely used.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Kakade and Langford's conservative policy iteration mixes the old policy with a greedy one, as in equation 4. They derived a lower bound on the improvement, which the paper restates in a slightly weaker form, equation 5."
+				},
+				{
+					"type": "eq",
+					"id": "cpi"
+				},
+				{
+					"type": "eq",
+					"id": "kakbound"
+				},
+				{
+					"type": "p",
+					"text": "The bound applies only to mixture policies, so a useful update must work for general stochastic policies."
+				},
+				{
+					"type": "example",
+					"title": "A mixture by hand (ours)",
+					"steps": [
+						"Take alpha = 0.1, so the new policy is 90 percent old and 10 percent greedy.",
+						"The mixture weight enters the penalty squared, so 0.1 squared is 0.01.",
+						"The bound's penalty is therefore small for small alpha, but it is only available for mixtures."
+					]
+				}
+			]
+		},
+		{
+			"id": "monotone",
+			"title": "3. Monotonic improvement for general policies",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The paper replaces the mixture weight with a total variation distance, which gives a bound for any stochastic policy and then a KL penalty.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's principal result extends the bound from mixtures to general stochastic policies. It replaces the mixture weight alpha by a distance between the two policies. The distance is the total variation divergence, defined in equation 6 as the worst state's total variation distance."
+				},
+				{
+					"type": "eq",
+					"id": "maxtv"
+				},
+				{
+					"type": "p",
+					"text": "Theorem 1 states the improvement bound with the largest total variation distance and the largest absolute advantage."
+				},
+				{
+					"type": "eq",
+					"id": "thm"
+				},
+				{
+					"type": "p",
+					"text": "Total variation is at most the square root of KL, so the total variation bound gives a KL bound as in equation 8. The constant C is large, which the paper says is a practical problem."
+				},
+				{
+					"type": "eq",
+					"id": "klmin"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The constant $C = 4\\epsilon\\gamma/(1-\\gamma)^2$ is large. With $\\epsilon = 1$ and $\\gamma = 0.99$ it is 39,600 (ours), so the theory's penalty would give tiny steps."
+				}
+			]
+		},
+		{
+			"id": "tv-kl",
+			"title": "3.1 Total variation and KL",
+			"ref": "§3",
+			"depth": 2,
+			"simple": "Total variation squared is at most KL, so a bound on the total variation distance gives a bound on KL.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses the inequality that the total variation distance squared is at most the KL divergence."
+				},
+				{
+					"type": "example",
+					"title": "Checking the inequality (ours)",
+					"steps": [
+						"Take p = (0.5, 0.5) and q = (0.9, 0.1).",
+						"Total variation is one half of (0.4 + 0.4), which is 0.4.",
+						"The KL divergence from p to q is about 0.511.",
+						"Check: 0.4 squared is 0.16, which is at most 0.511."
+					]
+				}
+			]
+		},
+		{
+			"id": "algo1",
+			"title": "3.2 Approximate policy iteration",
+			"ref": "§3",
+			"depth": 2,
+			"simple": "An approximate policy iteration algorithm maximises the bound each step and gives a non-decreasing sequence of returns.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Algorithm 1 repeatedly computes the advantages of the current policy and maximises $L$ minus $C$ times the maximum KL. Each step's maximisation is a minorisation of the true return, touching it at the current policy."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Initialise the policy.",
+						"Compute all advantages of the current policy.",
+						"Solve for the next policy by maximising the surrogate minus the KL penalty.",
+						"Repeat until convergence."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Because each surrogate is a lower bound that touches the return at the current policy, the return never decreases."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The surrogate is a lower bound that is exact where you stand. Maximising a lower bound you can trust always goes uphill."
+				}
+			]
+		},
+		{
+			"id": "param",
+			"title": "4. Optimisation of parameterised policies",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "For parameterised policies, the paper turns the penalty into a hard trust region constraint, first on the maximum KL and then on the average KL.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "With policy parameters $\\theta$, the paper writes the surrogate as a function of $\\theta$. In practice the penalty coefficient from the theory makes steps too small, so the paper uses a constraint on the KL instead."
+				},
+				{
+					"type": "p",
+					"text": "The first version constrains the maximum KL over all states, as in equation 9. That is hard to solve because it adds one constraint per state, so the paper uses a heuristic average instead."
+				},
+				{
+					"type": "eq",
+					"id": "maxkl"
+				},
+				{
+					"type": "p",
+					"text": "The practical problem in equation 10 constrains the average KL over states visited by the old policy. The paper says this has similar empirical performance to the maximum constraint."
+				},
+				{
+					"type": "eq",
+					"id": "trprob"
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The name 'trust region' refers to the constraint: the new policy must stay inside a ball of KL radius delta around the old one."
+				}
+			]
+		},
+		{
+			"id": "sampling",
+			"title": "5. Sample-based estimation",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The objective and constraint are estimated from Monte Carlo samples, by replacing the sums with importance-sampled expectations.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper expands the surrogate and replaces the advantage by the action value, which changes the objective only by a constant. It writes the sum over actions as an importance-sampled expectation, with $q$ as the sampling distribution."
+				},
+				{
+					"type": "eq",
+					"id": "trprobexp"
+				},
+				{
+					"type": "p",
+					"text": "All that remains is to replace expectations by sample averages and the action value by an estimate. The paper describes two schemes: single path, the usual policy gradient estimator, and vine, which builds rollouts from a set of states."
+				}
+			]
+		},
+		{
+			"id": "single-path",
+			"title": "5.1 Single path",
+			"ref": "§5",
+			"depth": 2,
+			"simple": "Single path uses whole trajectories from the old policy, so it needs no state resets and can run on a physical system.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Single path samples an initial state and simulates the old policy for some steps to get a trajectory. Here $q$ is the old policy itself, and the action value at each step is the discounted sum of future rewards along the trajectory."
+				},
+				{
+					"type": "p",
+					"text": "The paper says single path needs no state resets, because it only simulates the policy from the start state."
+				}
+			]
+		},
+		{
+			"id": "vine",
+			"title": "5.2 Vine",
+			"ref": "§5",
+			"depth": 2,
+			"simple": "Vine samples a rollout set, forks several actions from each state, and uses common random numbers so the comparisons have low variance.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Vine first simulates the policy to get trajectories, then picks a rollout set of N states. From each state it samples K actions and runs a short rollout after each action."
+				},
+				{
+					"type": "p",
+					"text": "Common random numbers reduce the variance of the differences between rollouts, since every rollout uses the same noise sequence. The paper uses a self-normalised estimator, which removes the need for a baseline, and equation 11 is the sample form of the objective."
+				},
+				{
+					"type": "example",
+					"title": "Why vine has lower variance (ours)",
+					"steps": [
+						"Suppose two actions at a state have value estimates from separate noisy rollouts.",
+						"The difference between them mixes the noise of both rollouts.",
+						"With common random numbers, the noise is shared, so the difference mostly reflects the actions."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Vine needs many more simulator calls per update and needs to reset the simulator to arbitrary states. The paper notes that this limits it to simulated settings."
+				}
+			]
+		},
+		{
+			"id": "practical",
+			"title": "6. Practical algorithm",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "Each TRPO iteration collects samples, estimates the objective and constraint, and then solves the constrained step with conjugate gradient and a line search.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Use single path or vine to collect state-action pairs with Monte Carlo value estimates.",
+						"Average over the samples to build the estimated objective and constraint.",
+						"Approximately solve the constrained problem to update the parameters."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The third step uses conjugate gradient followed by a line search. The paper says this costs only a little more than computing the gradient itself. The Fisher matrix is computed from the analytic Hessian of the KL, not from the covariance of the gradients."
+				},
+				{
+					"type": "p",
+					"text": "The practical version differs from the theory in three ways. It uses a hard constraint rather than a penalty, because the penalty is hard to choose robustly. It constrains the average KL rather than the maximum. And it estimates the advantages from samples, while the theory assumes they are exact."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's experiments use delta = 0.01 for every task. It is the main hyperparameter, and the paper reports little tuning otherwise."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "7. Connections with prior work",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "TRPO's update contains the natural policy gradient, the vanilla policy gradient and policy iteration as special cases.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "TRPO's search direction uses a linear approximation to the surrogate and a quadratic approximation to the KL constraint, followed by a line search on the true nonlinear problem. The natural policy gradient instead uses a fixed penalty coefficient."
+				},
+				{
+					"type": "p",
+					"text": "Solving the unconstrained surrogate problem gives the policy iteration update, which the paper lists as one of the special cases its derivation unifies."
+				},
+				{
+					"type": "p",
+					"text": "Relative entropy policy search constrains the state-action marginals, while TRPO constrains the conditional action distributions. The paper says TRPO does not need a costly nonlinear optimisation in its inner loop."
+				},
+				{
+					"type": "p",
+					"text": "Another method by Levine and Abbeel also uses a KL constraint, but to keep the policy near a learned dynamics model. TRPO does not estimate the dynamics."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "8. Experiments",
+			"ref": "§8",
+			"depth": 1,
+			"simple": "The experiments ask how single path and vine behave, how the KL constraint compares with a fixed penalty, and whether TRPO scales to large problems.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares single path and vine TRPO with the baselines listed below. It also checks whether the method can learn locomotion from scratch and play Atari from images with convolutional networks."
+				},
+				{
+					"type": "p",
+					"text": "The policy networks for locomotion are small feedforward networks. The Atari policy is a convolutional network with tens of thousands of parameters."
+				}
+			]
+		},
+		{
+			"id": "locomotion",
+			"title": "8.1 Simulated robotic locomotion",
+			"ref": "§8.1",
+			"depth": 2,
+			"simple": "On swimmer, hopper and walker, single path and vine TRPO solve all tasks, and natural gradient with a fixed penalty fails on the harder two.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The three robots are a swimmer with a 10-dimensional state, a hopper with a 12-dimensional state and a walker. The reward is forward velocity minus a torque penalty, with a bonus for the hopper's non-terminal state and an impact penalty for the walker."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses delta equal to 0.01 for all experiments. It compares to cross-entropy and covariance matrix adaptation, to the natural gradient with a fixed penalty, to an empirical Fisher version, and to a max-KL version on cart-pole."
+				},
+				{
+					"type": "p",
+					"text": "The natural gradient did well on the two easier problems but could not produce hopping and walking gaits that make forward progress. The paper reads this as evidence that a KL constraint is a more robust way to set step sizes than a fixed penalty."
+				},
+				{
+					"type": "p",
+					"text": "The max-KL variant learns somewhat more slowly, because its constraint is more restrictive, and the paper says the average KL constraint has a similar effect to the theoretically justified maximum."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text says the walker has an 18-dimensional state, but its parameter table lists 20. Check the number before quoting it."
+				},
+				{
+					"type": "figure",
+					"caption": "Learning curves for the locomotion tasks (caption)",
+					"text": "Average total reward over five runs of each algorithm with random initialisations. For the hopper and walker, a score of minus one is achievable with balanced standing and no forward progress."
+				}
+			]
+		},
+		{
+			"id": "atari-exp",
+			"title": "8.2 Playing games from images",
+			"ref": "§8.2",
+			"depth": 2,
+			"simple": "On seven Atari games the vine and single path versions are competitive with DQN, winning some games and losing others.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests on the seven games in the table below, using the Arcade Learning Environment. The policy is a small convolutional network with two layers of 16 channels and stride 2, a 20-unit dense layer, and 33,500 parameters."
+				},
+				{
+					"type": "p",
+					"text": "The 500 iterations took about 30 hours on a 16-core machine. The paper says the method was not designed specifically for this task."
+				},
+				{
+					"type": "table",
+					"caption": "Scores on seven Atari games (paper table)",
+					"head": [
+						"Method",
+						"B. Rider",
+						"Breakout",
+						"Enduro",
+						"Pong",
+						"Q*bert",
+						"Seaquest",
+						"S. Invaders"
+					],
+					"rows": [
+						["Random", "354", "1.2", "0", "−20.4", "157", "110", "179"],
+						["Human", "7456", "31.0", "368", "−3.0", "18900", "28010", "3690"],
+						["Deep Q-learning", "4092", "168.0", "470", "20.0", "1952", "1705", "581"],
+						["UCC-I", "5702", "380", "741", "21", "20025", "2995", "692"],
+						["TRPO single path", "1425.2", "10.8", "534.6", "20.9", "1973.5", "1908.6", "568.4"],
+						["TRPO vine", "859.5", "34.2", "430.8", "20.9", "7732.5", "788.4", "450.2"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Comparing rows (ours)",
+					"steps": [
+						"Q*bert: vine 7732.5 against DQN 1952, a ratio of about 3.96.",
+						"Breakout: DQN 168.0 against vine 34.2, a ratio of about 4.91 in DQN's favour.",
+						"Enduro: single path 534.6 against DQN 470, so single path is higher on this game."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says performance varies substantially from run to run and that it could not obtain error statistics because of time constraints. Read the differences between rows as indicative only."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "9. Discussion",
+			"ref": "§9",
+			"depth": 1,
+			"simple": "TRPO unifies policy gradient and policy iteration as limits of one trust region method, and it learns controllers from scratch with general networks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proves monotonic improvement for a method that maximises a KL-penalised surrogate, and shows that a KL-constrained approximation performs well on locomotion tasks. The analysis also unifies policy gradient and policy iteration as limiting cases."
+				},
+				{
+					"type": "p",
+					"text": "The paper points to recurrent policies with hidden state as a way to combine state estimation and control."
+				}
+			]
+		},
+		{
+			"id": "app-proof",
+			"title": "Appendix A: Proof of the improvement bound",
+			"ref": "Appendix A",
+			"depth": 1,
+			"simple": "The appendix proves the improvement bound by coupling the two policies, so they agree with probability one minus alpha.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The proof starts from a lemma that writes the return difference as a sum of advantages. It then couples the two policies so that they pick the same action with probability one minus alpha. The surrogate misses the effect of the second and later disagreements, which gives the correction term of order alpha squared."
+				},
+				{
+					"type": "p",
+					"text": "The paper also gives an alternative proof of the bound using perturbation theory."
+				}
+			]
+		},
+		{
+			"id": "app-cg",
+			"title": "Appendix B: Conjugate gradient and line search",
+			"ref": "Appendix B",
+			"depth": 1,
+			"simple": "The appendix explains how the step is computed: conjugate gradient on Fisher-vector products, a maximal step length, and a line search.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The step direction solves a linear system with the Fisher matrix, approximated by conjugate gradient using only matrix-vector products. The maximal step length $\\beta$ satisfies the KL constraint, and it is obtained from the product $s^T A s$."
+				},
+				{
+					"type": "example",
+					"title": "Maximal step length (ours)",
+					"steps": [
+						"Take delta = 0.01 and s^T A s = 4 for a toy direction.",
+						"The step length is the square root of 2 times 0.01 divided by 4.",
+						"That is the square root of 0.005, about 0.0707."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The line search then checks the surrogate and the KL constraint along that direction, since both are nonlinear in the parameters. The paper says that without the line search the algorithm occasionally takes catastrophic steps."
+				},
+				{
+					"type": "p",
+					"text": "The Fisher matrix is formed from the analytic Hessian of the KL, so the step needs only Hessian-vector products rather than a stored matrix."
+				}
+			]
+		},
+		{
+			"id": "app-params",
+			"title": "Appendix C: Experiment parameters",
+			"ref": "Appendix C",
+			"depth": 1,
+			"simple": "The appendix lists the simulator settings and the sizes of the networks for each robot and for the Atari domain.",
+			"blocks": [
+				{
+					"type": "table",
+					"caption": "Parameters for the locomotion tasks (paper table)",
+					"head": ["Setting", "Swimmer", "Hopper", "Walker"],
+					"rows": [
+						["State dimension (table)", "10", "12", "20"],
+						["Control dimension", "2", "3", "6"],
+						["Total policy parameters", "364", "4806", "8206"],
+						["Simulation steps per iteration", "50K", "1M", "1M"],
+						["Policy iterations", "200", "200", "200"],
+						["Hidden layer size", "30", "50", "50"],
+						["Discount", "0.99", "0.99", "0.99"]
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Parameters for the Atari domain (paper table)",
+					"head": ["Setting", "All games"],
+					"rows": [
+						["Total policy parameters", "33500"],
+						["Vine simulation steps per iteration", "400K"],
+						["Single path simulation steps per iteration", "100K"],
+						["Policy iterations", "500"],
+						["Stepsize (average KL)", "0.01"],
+						["Discount", "0.99"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The locomotion table's walker dimension disagrees with the text, so take the state dimension from the text and check it against the simulator you use."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one TRPO iteration",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One TRPO iteration collects samples, forms the surrogate and the KL limit, and takes a conjugate-gradient step that a line search then accepts.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Collect samples from the current policy, using single path or vine.",
+						"Estimate the advantages or action values from the samples.",
+						"Form the importance-sampled surrogate of equation 11 and the average KL constraint.",
+						"Compute the search direction s by conjugate gradient, using Fisher-vector products.",
+						"Scale s to the largest step that meets the KL limit delta.",
+						"Backtrack along that direction until the surrogate improves and the constraint holds."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The trust region is the safety rail. Every step is as big as the rail allows, and never bigger."
+				}
+			]
+		}
+	]
+}

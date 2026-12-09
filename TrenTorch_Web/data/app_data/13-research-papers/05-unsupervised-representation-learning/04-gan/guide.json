@@ -1,0 +1,958 @@
+{
+	"readMinutes": 29,
+	"level": "Intermediate",
+	"summary": "A GAN trains a generator to make fake samples and a discriminator to spot them, and the paper shows that at the best point the generator reproduces the data distribution and the discriminator can only guess.",
+	"problem": "Deep generative models were hard to train, because likelihood-based training needs intractable calculations or Markov chains that mix slowly.",
+	"idea": "Pit two multilayer perceptrons against each other in a minimax game: a generator turns random noise into samples, and a discriminator estimates whether a sample came from the data or from the generator.",
+	"result": "The paper reports a Parzen-window log-likelihood of 225 plus or minus 2 on MNIST, above the 214 of the best compared model, and it proves that the ideal game is reached exactly when the generator matches the data.",
+	"prerequisites": [
+		{
+			"id": "minimax",
+			"title": "Minimax games",
+			"revision": "A minimax game has two players with opposite goals, where one maximises a payoff and the other minimises the same payoff. The solution is the point where neither player can gain by changing alone.",
+			"context": null,
+			"sectionId": "adv-minimax"
+		},
+		{
+			"id": "bce",
+			"title": "Binary cross-entropy",
+			"revision": "Binary cross-entropy scores a predicted probability against a 0 or 1 label, using minus the log of the probability given to the right label. It is small when the predicted probability is close to the label.",
+			"context": null,
+			"sectionId": "adv-algo"
+		},
+		{
+			"id": "kl",
+			"title": "KL and Jensen-Shannon divergence",
+			"revision": "The KL divergence measures how far one distribution is from another, and it is zero only when they are equal. The Jensen-Shannon divergence averages two KL divergences against the midpoint, which makes it symmetric.",
+			"context": null,
+			"sectionId": "optimality"
+		},
+		{
+			"id": "mlp",
+			"title": "Multilayer perceptrons",
+			"revision": "An MLP is a stack of layers, each a weighted sum followed by a nonlinear activation. The paper uses MLPs for both the generator and the discriminator in its main case.",
+			"context": null,
+			"sectionId": "adv"
+		}
+	],
+	"glossary": {
+		"gan": {
+			"term": "Generative adversarial network",
+			"abbr": "GAN",
+			"definition": "A pair of networks trained against each other: a generator that makes samples and a discriminator that judges them.",
+			"why": "This paper introduces the framework."
+		},
+		"generator": {
+			"term": "Generator",
+			"abbr": null,
+			"definition": "The network G that turns random noise z into a sample.",
+			"why": "The model we want to use for generation."
+		},
+		"discriminator": {
+			"term": "Discriminator",
+			"abbr": null,
+			"definition": "The network D that outputs the probability that its input came from the data rather than the generator.",
+			"why": "The adversary that pushes the generator to improve."
+		},
+		"minimax": {
+			"term": "Minimax game",
+			"abbr": null,
+			"definition": "A two-player game where one player minimises and the other maximises the same value.",
+			"why": "The generator minimises what the discriminator maximises."
+		},
+		"noise": {
+			"term": "Noise prior",
+			"abbr": null,
+			"definition": "The simple distribution, here usually uniform or Gaussian, that the random input z is drawn from.",
+			"why": "The generator's only source of randomness."
+		},
+		"pdata": {
+			"term": "Data distribution",
+			"abbr": null,
+			"definition": "The unknown distribution that the training examples come from.",
+			"why": "The target the generator should match."
+		},
+		"bce": {
+			"term": "Binary cross-entropy",
+			"abbr": "Binary cross-entropy",
+			"definition": "A loss that scores a probability against a 0 or 1 label, equal to minus log of the probability given to the correct label.",
+			"why": "The discriminator's training loss."
+		},
+		"kl": {
+			"term": "KL divergence",
+			"abbr": "Kullback-Leibler divergence",
+			"definition": "A measure of how far one distribution is from another. It is not symmetric and never negative.",
+			"why": "Appears in the paper's proof of the optimum."
+		},
+		"jsd": {
+			"term": "Jensen-Shannon divergence",
+			"abbr": "JSD",
+			"definition": "A symmetric measure built from two KL divergences against their average. It is zero only when the two distributions are equal.",
+			"why": "The quantity the paper says the discriminator game measures."
+		},
+		"mlp": {
+			"term": "Multilayer perceptron",
+			"abbr": "MLP",
+			"definition": "A feed-forward neural network with one or more layers of weights and nonlinear activations.",
+			"why": "Both networks are MLPs in the paper's main case."
+		},
+		"maxout": {
+			"term": "Maxout unit",
+			"abbr": null,
+			"definition": "A unit that outputs the largest of several linear pieces.",
+			"why": "The paper's activation for the discriminator."
+		},
+		"relu": {
+			"term": "Rectified linear unit",
+			"abbr": "ReLU",
+			"definition": "An activation that is zero for negative inputs and passes positive inputs through unchanged.",
+			"why": "Used with sigmoid units in the generator."
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "A training method that randomly switches off hidden units at each step.",
+			"why": "Applied during training of the discriminator in the paper."
+		},
+		"mcmc": {
+			"term": "Markov chain Monte Carlo",
+			"abbr": "MCMC",
+			"definition": "A family of sampling methods that move through states by a random walk whose long-run distribution is the target.",
+			"why": "The paper's approach needs no such chains."
+		},
+		"parzen": {
+			"term": "Parzen window estimate",
+			"abbr": "Parzen window",
+			"definition": "A way to estimate a density by placing a Gaussian of fixed width on every sample and averaging.",
+			"why": "The paper's approximate likelihood measure."
+		},
+		"dbn": {
+			"term": "Deep belief network",
+			"abbr": "DBN",
+			"definition": "A hybrid model with an undirected layer and several directed layers, trained layer by layer.",
+			"why": "One of the baselines in the likelihood table."
+		},
+		"gsn": {
+			"term": "Generative stochastic network",
+			"abbr": "GSN",
+			"definition": "A model trained as a Markov chain whose steps are learned denoising steps.",
+			"why": "A closely related Markov chain approach."
+		},
+		"nce": {
+			"term": "Noise contrastive estimation",
+			"abbr": "NCE",
+			"definition": "A method that fits a model by learning to separate data from fixed noise samples.",
+			"why": "The paper compares its own approach with NCE."
+		},
+		"sgd": {
+			"term": "Stochastic gradient descent",
+			"abbr": "SGD",
+			"definition": "An optimiser that uses the gradient from a random minibatch to update parameters.",
+			"why": "The paper's training method with minibatches."
+		},
+		"momentum": {
+			"term": "Momentum",
+			"abbr": null,
+			"definition": "An optimiser trick that keeps a running average of past gradients to smooth the updates.",
+			"why": "The paper says it used momentum in its experiments."
+		},
+		"k": {
+			"term": "Discriminator steps",
+			"abbr": null,
+			"definition": "The number of discriminator updates per generator update in the paper's algorithm.",
+			"why": "The paper sets this to 1 in its experiments."
+		},
+		"mode": {
+			"term": "Mode collapse",
+			"abbr": null,
+			"definition": "A failure where the generator produces only a few kinds of sample.",
+			"why": "The paper calls one such failure the Helvetica scenario."
+		}
+	},
+	"symbols": {
+		"G": {
+			"name": "G: generator",
+			"tex": "G",
+			"meaning": "The generator, a differentiable function of noise with parameters theta_g.",
+			"shape": "function",
+			"analogy": "The counterfeiter."
+		},
+		"D": {
+			"name": "D: discriminator",
+			"tex": "D",
+			"meaning": "The discriminator, which outputs a probability between 0 and 1.",
+			"shape": "function",
+			"analogy": "The police."
+		},
+		"x": {
+			"name": "x: data sample",
+			"tex": "\\mathbf{x}",
+			"meaning": "One sample from the data or from the generator.",
+			"shape": "vector",
+			"analogy": "One banknote."
+		},
+		"z": {
+			"name": "z: noise sample",
+			"tex": "\\mathbf{z}",
+			"meaning": "One random input drawn from the noise prior.",
+			"shape": "vector",
+			"analogy": "The seed the generator starts from."
+		},
+		"pdata": {
+			"name": "p_data: data distribution",
+			"tex": "p_{\\text{data}}",
+			"meaning": "The distribution the training data come from.",
+			"shape": "distribution",
+			"analogy": "The real banknotes in circulation."
+		},
+		"pg": {
+			"name": "p_g: generator distribution",
+			"tex": "p_g",
+			"meaning": "The distribution of samples G(z) when z is drawn from the noise prior.",
+			"shape": "distribution",
+			"analogy": "The fakes the counterfeiter produces."
+		},
+		"pz": {
+			"name": "p_z: noise prior",
+			"tex": "p_z",
+			"meaning": "The prior distribution over the noise input.",
+			"shape": "distribution",
+			"analogy": "The box the random seeds come from."
+		},
+		"V": {
+			"name": "V: value function",
+			"tex": "V",
+			"meaning": "The payoff of the game, which D maximises and G minimises.",
+			"shape": "scalar",
+			"analogy": "The score of the game."
+		},
+		"thg": {
+			"name": "theta_g: generator parameters",
+			"tex": "\\theta_g",
+			"meaning": "The weights of the generator.",
+			"shape": "vector",
+			"analogy": "The counterfeiter's recipe."
+		},
+		"thd": {
+			"name": "theta_d: discriminator parameters",
+			"tex": "\\theta_d",
+			"meaning": "The weights of the discriminator.",
+			"shape": "vector",
+			"analogy": "The police's rulebook."
+		},
+		"m": {
+			"name": "m: minibatch size",
+			"tex": "m",
+			"meaning": "The number of samples in one minibatch.",
+			"shape": "scalar",
+			"analogy": "How many notes are checked at once."
+		},
+		"Dstar": {
+			"name": "D*_G: optimal discriminator",
+			"tex": "D^*_G",
+			"meaning": "The best discriminator for a fixed generator G.",
+			"shape": "function",
+			"analogy": "The best possible police for a given counterfeiter."
+		},
+		"Cg": {
+			"name": "C(G): generator criterion",
+			"tex": "C(G)",
+			"meaning": "The value of the game when the discriminator is already optimal.",
+			"shape": "scalar",
+			"analogy": "The game's score after the police are at their best."
+		}
+	},
+	"equations": {
+		"minimax": {
+			"number": 1,
+			"caption": "The minimax value function",
+			"tex": "\\min_{\\htmlClass{s-G}{G}}\\max_{\\htmlClass{s-D}{D}} \\htmlClass{s-V}{V}(\\htmlClass{s-D}{D}, \\htmlClass{s-G}{G}) = \\mathbb{E}_{\\htmlClass{s-x}{\\mathbf{x}}\\sim \\htmlClass{s-pdata}{p_{\\text{data}}}}\\big[\\log \\htmlClass{s-D}{D}(\\htmlClass{s-x}{\\mathbf{x}})\\big] + \\mathbb{E}_{\\htmlClass{s-z}{\\mathbf{z}}\\sim \\htmlClass{s-pz}{p_z}}\\big[\\log(1-\\htmlClass{s-D}{D}(\\htmlClass{s-G}{G}(\\htmlClass{s-z}{\\mathbf{z}})))\\big]",
+			"plain": "The discriminator tries to make this large, and the generator tries to make it small.",
+			"symbols": ["G", "D", "V", "x", "pdata", "z", "pz"],
+			"inPaper": "The core game of the paper. The paper says it is a minimax two-player game in which a unique solution exists when G and D are arbitrary functions."
+		},
+		"nonsat": {
+			"number": 2,
+			"caption": "The non-saturating generator objective",
+			"tex": "\\max_{\\htmlClass{s-G}{G}}\\; \\mathbb{E}_{\\htmlClass{s-z}{\\mathbf{z}}\\sim \\htmlClass{s-pz}{p_z}}\\big[\\log \\htmlClass{s-D}{D}(\\htmlClass{s-G}{G}(\\htmlClass{s-z}{\\mathbf{z}}))\\big]",
+			"plain": "The generator tries to make the discriminator call its fakes real.",
+			"symbols": ["G", "D", "z", "pz"],
+			"inPaper": "The paper's practical change to the generator's loss. It has the same fixed point as the original form, but gives strong gradients early in training. The paper writes it in words, and this display is our rewrite of that sentence."
+		},
+		"dgrad": {
+			"number": 3,
+			"caption": "Discriminator update",
+			"tex": "\\nabla_{\\htmlClass{s-thd}{\\theta_d}}\\frac{1}{\\htmlClass{s-m}{m}}\\sum_{i=1}^{\\htmlClass{s-m}{m}}\\Big[\\log \\htmlClass{s-D}{D}\\big(\\htmlClass{s-x}{\\mathbf{x}}^{(i)}\\big) + \\log\\big(1-\\htmlClass{s-D}{D}(\\htmlClass{s-G}{G}(\\htmlClass{s-z}{\\mathbf{z}}^{(i)}))\\big)\\Big]",
+			"plain": "Move the discriminator's weights in the direction that improves its score on real and fake samples.",
+			"symbols": ["thd", "m", "D", "x", "G", "z"],
+			"inPaper": "The gradient ascent step for the discriminator in the paper's Algorithm 1, run k times per iteration."
+		},
+		"ggrad": {
+			"number": 4,
+			"caption": "Generator update",
+			"tex": "\\nabla_{\\htmlClass{s-thg}{\\theta_g}}\\frac{1}{\\htmlClass{s-m}{m}}\\sum_{i=1}^{\\htmlClass{s-m}{m}}\\log\\big(1-\\htmlClass{s-D}{D}(\\htmlClass{s-G}{G}(\\htmlClass{s-z}{\\mathbf{z}}^{(i)}))\\big)",
+			"plain": "Move the generator's weights in the direction that lowers its fakes' score.",
+			"symbols": ["thg", "m", "D", "G", "z"],
+			"inPaper": "The gradient descent step for the generator in Algorithm 1. The paper's text recommends the non-saturating form for the generator, which this display does not show."
+		},
+		"optD": {
+			"number": 5,
+			"caption": "The optimal discriminator for a fixed generator",
+			"tex": "\\htmlClass{s-Dstar}{D^*_G}(\\htmlClass{s-x}{\\mathbf{x}}) = \\frac{\\htmlClass{s-pdata}{p_{\\text{data}}}(\\htmlClass{s-x}{\\mathbf{x}})}{\\htmlClass{s-pdata}{p_{\\text{data}}}(\\htmlClass{s-x}{\\mathbf{x}}) + \\htmlClass{s-pg}{p_g}(\\htmlClass{s-x}{\\mathbf{x}})}",
+			"plain": "The best discriminator gives a score equal to the share of data density among all density at that point.",
+			"symbols": ["Dstar", "x", "pdata", "pg"],
+			"inPaper": "Proposition in section 4. The paper proves this by maximising a pointwise function a log y plus b log (1 minus y)."
+		},
+		"vint": {
+			"number": 6,
+			"caption": "The value written as two integrals",
+			"tex": "\\htmlClass{s-V}{V}(\\htmlClass{s-G}{G}, \\htmlClass{s-D}{D}) = \\int_{\\htmlClass{s-x}{\\mathbf{x}}} \\htmlClass{s-pdata}{p_{\\text{data}}}(\\htmlClass{s-x}{\\mathbf{x}})\\log \\htmlClass{s-D}{D}(\\htmlClass{s-x}{\\mathbf{x}})\\,dx + \\int_{\\htmlClass{s-z}{\\mathbf{z}}} \\htmlClass{s-pz}{p_z}(\\htmlClass{s-z}{\\mathbf{z}})\\log(1-\\htmlClass{s-D}{D}(\\htmlClass{s-G}{G}(\\htmlClass{s-z}{\\mathbf{z}})))\\,dz",
+			"plain": "The value can be rewritten as a single integral over x in which the generator's density appears.",
+			"symbols": ["V", "G", "D", "x", "pdata", "z", "pz"],
+			"inPaper": "The first step of the proof of the global optimum. The paper writes the generator as a lowercase g in the proof, and this guide uses G to match the rest of the paper."
+		},
+		"crit": {
+			"number": 7,
+			"caption": "The generator criterion",
+			"tex": "\\htmlClass{s-Cg}{C(\\htmlClass{s-G}{G})} = \\mathbb{E}_{\\htmlClass{s-x}{\\mathbf{x}}\\sim \\htmlClass{s-pdata}{p_{\\text{data}}}}\\big[\\log \\htmlClass{s-Dstar}{D^*_G}(\\htmlClass{s-x}{\\mathbf{x}})\\big] + \\mathbb{E}_{\\htmlClass{s-x}{\\mathbf{x}}\\sim \\htmlClass{s-pg}{p_g}}\\big[\\log(1-\\htmlClass{s-Dstar}{D^*_G}(\\htmlClass{s-x}{\\mathbf{x}}))\\big]",
+			"plain": "Once the discriminator is optimal, the game's value depends only on the generator.",
+			"symbols": ["Cg", "G", "x", "pdata", "Dstar", "pg"],
+			"inPaper": "The criterion the paper minimises over G. It is the value of the game with the discriminator at its optimum."
+		},
+		"crit2": {
+			"number": 8,
+			"caption": "The generator criterion as two divergences",
+			"tex": "\\htmlClass{s-Cg}{C(\\htmlClass{s-G}{G})} = -\\log 4 + \\mathrm{KL}\\Big(\\htmlClass{s-pdata}{p_{\\text{data}}} \\,\\Big\\|\\, \\frac{\\htmlClass{s-pdata}{p_{\\text{data}}} + \\htmlClass{s-pg}{p_g}}{2}\\Big) + \\mathrm{KL}\\Big(\\htmlClass{s-pg}{p_g} \\,\\Big\\|\\, \\frac{\\htmlClass{s-pdata}{p_{\\text{data}}} + \\htmlClass{s-pg}{p_g}}{2}\\Big)",
+			"plain": "The criterion equals minus log 4 plus two KL divergences, each measured against the average of the two distributions.",
+			"symbols": ["Cg", "G", "pdata", "pg"],
+			"inPaper": "The middle step of the proof. The paper says it subtracts the value at p_g equal to p_data to show that the value cannot be lower than minus log 4."
+		},
+		"jsd": {
+			"number": 9,
+			"caption": "The criterion as a Jensen-Shannon divergence",
+			"tex": "\\htmlClass{s-Cg}{C(\\htmlClass{s-G}{G})} = -\\log 4 + 2\\cdot \\mathrm{JSD}\\big(\\htmlClass{s-pdata}{p_{\\text{data}}} \\,\\big\\|\\, \\htmlClass{s-pg}{p_g}\\big)",
+			"plain": "The generator criterion is minus log 4 plus twice a divergence that is zero only when the two distributions match.",
+			"symbols": ["Cg", "G", "pdata", "pg"],
+			"inPaper": "The paper's key identity. Since the divergence is non-negative and zero only at equality, the global minimum is reached exactly when p_g equals p_data."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper trains a generator and a discriminator against each other, and shows that the ideal result is a generator that reproduces the data and a discriminator that always answers one half.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes a new framework for estimating generative models through an adversarial process. Two models are trained at the same time: a {{generator|generator}} G that captures the {{pdata|data distribution}}, and a {{discriminator|discriminator}} D that estimates whether a sample came from the training data rather than from G."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"The generator is trained to maximise the probability of the discriminator making a mistake. The two models form a {{minimax|minimax}} two-player game.",
+						"In the space of arbitrary functions, a unique solution exists. G recovers the data distribution, and D equals one half everywhere.",
+						"When G and D are {{mlp|multilayer perceptron}}s, the whole system is trained with backpropagation, with no Markov chains or unrolled inference during training or sampling."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A simple picture (ours): the generator is a forger and the discriminator is an inspector. Each one gets better because of the other, and the goal is a forgery that the inspector can only guess at."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction: deep generative models and the counterfeiter game",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Deep learning has been very successful at classification, but generative models lag behind. The paper proposes an adversarial game that avoids the usual hard computations.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The promise of deep learning is to discover rich hierarchical models of probability distributions over data such as images, speech and text. The most striking successes so far have been with discriminative models that map rich inputs to class labels."
+				},
+				{
+					"type": "p",
+					"text": "Deep generative models have had less impact, because many probability computations used in maximum likelihood are intractable. The paper also notes that piecewise linear units, which help discriminative training, are harder to use in the generative setting."
+				},
+				{
+					"type": "p",
+					"text": "In the proposed {{gan|adversarial nets}} framework, the generative model is pitted against an adversary: a discriminative model that learns to tell model samples from data. The paper compares the {{generator|generator}} to a team of counterfeiters and the {{discriminator|discriminator}} to the police, who compete until the fakes are indistinguishable from real currency."
+				},
+				{
+					"type": "p",
+					"text": "The special case the paper studies uses a {{mlp|multilayer perceptron}} for each model. Both can be trained with backpropagation and dropout, and samples are drawn by forward propagation alone, with no approximate inference or Markov chains."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "This is the main idea to hold onto: the generator never sees real data directly. It learns only through the discriminator's judgements."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "2",
+			"depth": 1,
+			"simple": "The paper places GANs beside undirected models such as Boltzmann machines, noise contrastive estimation, score matching, and Markov chain generators, and explains what each one needs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Undirected latent models such as restricted and deep Boltzmann machines have intractable partition functions and gradients. These can be estimated by {{mcmc|MCMC}}, but mixing is a significant problem for learning. {{dbn|Deep belief networks}} inherit both the directed and undirected difficulties."
+				},
+				{
+					"type": "p",
+					"text": "Other criteria avoid approximating the log likelihood. Score matching and {{nce|noise contrastive estimation}} both need the density to be specified analytically up to a normalisation constant. Many models with several latent layers cannot give such a density at all."
+				}
+			]
+		},
+		{
+			"id": "related-nce",
+			"title": "Discriminative criteria: NCE and its limits",
+			"ref": "2",
+			"depth": 2,
+			"simple": "NCE fits a generative model with a discriminative criterion, but its fixed noise distribution makes learning slow once the model is roughly right.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In NCE, as in this work, a discriminative criterion fits a generative model. The difference is that NCE uses a fixed noise distribution, so its learning slows dramatically once the model is roughly right on a small subset of variables. In the adversarial case the {{generator|generator}}'s own samples provide the comparison."
+				}
+			]
+		},
+		{
+			"id": "related-chains",
+			"title": "Generators trained by backpropagation",
+			"ref": "2",
+			"depth": 2,
+			"simple": "Markov chain methods such as the generative stochastic network learn a sampling step, while the adversarial approach samples in one forward pass.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{gsn|Generative stochastic networks}} and generalised denoising autoencoders learn a Markov chain step. The paper says {{gan|adversarial nets}} need no Markov chain for sampling, and so can make better use of piecewise linear units, which do not suit feedback loops."
+				},
+				{
+					"type": "p",
+					"text": "The paper also mentions two more recent approaches that train a {{generator|generator}} by backpropagating through it: auto-encoding variational Bayes and stochastic backpropagation."
+				}
+			]
+		},
+		{
+			"id": "adv",
+			"title": "Adversarial nets: the model and the game",
+			"ref": "3",
+			"depth": 1,
+			"simple": "A generator maps noise to samples, a discriminator scores samples, and both are trained together with one value function.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The framework is most straightforward when both models are {{mlp|multilayer perceptron}}s. The {{generator|generator}} G maps a noise variable z with prior p_z to data space, and has parameters theta_g. The {{discriminator|discriminator}} D outputs a single scalar: the probability that its input came from the data rather than from the generator."
+				},
+				{
+					"type": "p",
+					"text": "The discriminator is trained to maximise the probability of assigning the correct label to training examples and to samples from G. The generator is trained to minimise log(1 minus D(G(z)))."
+				},
+				{
+					"type": "p",
+					"text": "The two players play a {{minimax|minimax}} game with a value function V(G, D). The equation below is the paper's main definition."
+				}
+			]
+		},
+		{
+			"id": "adv-minimax",
+			"title": "The minimax game",
+			"ref": "3",
+			"depth": 2,
+			"simple": "The discriminator maximises the value and the generator minimises it, so the two players pull against each other.",
+			"blocks": [
+				{
+					"type": "eq",
+					"id": "minimax"
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that the {{generator|generator}}'s loss can saturate. Early in learning, when G is poor, D can reject samples with high confidence. Then log(1 minus D(G(z))) is flat, and the generator gets little gradient."
+				},
+				{
+					"type": "p",
+					"text": "The paper's fix is to train G to maximise log D(G(z)) instead. It has the same fixed point of the dynamics, but gives much stronger gradients early in learning."
+				},
+				{
+					"type": "eq",
+					"id": "nonsat"
+				},
+				{
+					"type": "example",
+					"title": "Why the fix matters (ours, a toy value)",
+					"steps": [
+						"Suppose the discriminator gives a fake a score of D(G(z)) = 0.1.",
+						"The original objective value is log(1 minus 0.1), which is minus 0.1054.",
+						"The slope of log(1 minus D) with respect to D is minus 1 over (1 minus D), which is about minus 1.11.",
+						"The slope of minus log D with respect to D is minus 1 over D, which is minus 10.",
+						"So at this point the non-saturating form gives a gradient nine times larger."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper writes the non-saturating objective in words, and the display above is our rewrite. The exercise README gives the loss form with a minus sign, which is the same objective turned into a minimisation."
+				}
+			]
+		},
+		{
+			"id": "adv-algo",
+			"title": "Training algorithm",
+			"ref": "3",
+			"depth": 2,
+			"simple": "Each training iteration takes k steps on the discriminator and one step on the generator, using minibatches of noise and data.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In practice the game is solved with an iterative numerical approach. Optimising D to completion inside each training step is too expensive, and on a finite dataset it would overfit. Instead the algorithm alternates k {{k|steps}} of the {{discriminator|discriminator}} with one step of the {{generator|generator}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that keeping D near its optimum this way works as long as G changes slowly. It draws an analogy with stochastic maximum likelihood, which keeps Markov chain samples from one learning step to the next."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Sample a minibatch of m noise vectors from the {{noise|noise prior}}, and a minibatch of m examples from the data.",
+						"Update the discriminator by gradient ascent on its {{sgd|stochastic gradient}}. Repeat this k times.",
+						"Sample a new minibatch of m noise vectors.",
+						"Update the generator by gradient descent on its stochastic gradient."
+					]
+				},
+				{
+					"type": "eq",
+					"id": "dgrad"
+				},
+				{
+					"type": "eq",
+					"id": "ggrad"
+				},
+				{
+					"type": "p",
+					"text": "The paper says it used k equal to 1 in its experiments, which is the least expensive option. It also says it used {{momentum|momentum}} for the gradient updates."
+				},
+				{
+					"type": "example",
+					"title": "One discriminator step on one pair (ours, toy values)",
+					"steps": [
+						"Take a real sample with D(x) = 0.8 and a fake sample with D(G(z)) = 0.2.",
+						"The discriminator's loss on the real sample is minus log 0.8, which is 0.2231.",
+						"The loss on the fake sample is minus log (1 minus 0.2), which is also 0.2231.",
+						"The total for this pair is 0.4463. Gradient ascent on the objective moves D to raise the real score and lower the fake score."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Exercise 1 asks you to write the discriminator loss as two {{bce|cross-entropy}} means. This is the same objective as the discriminator gradient above, with the sign flipped for minimisation."
+				}
+			]
+		},
+		{
+			"id": "adv-figure",
+			"title": "Figure 1: the intuition in pictures",
+			"ref": "3, Figure 1",
+			"depth": 2,
+			"simple": "A row of four panels shows the discriminator and the generator distributions moving toward each other until the discriminator is stuck at one half.",
+			"blocks": [
+				{
+					"type": "figure",
+					"caption": "Figure 1 (caption paraphrased): training stages of a one-dimensional example",
+					"text": "Panels a to d show the data distribution, the generator distribution and the discriminator. In panel a the two distributions are similar and the discriminator is partly accurate. In panel b the inner loop trains the discriminator toward its optimal form, the density ratio. In panel c a generator update moves samples toward regions the discriminator calls data. In panel d, when capacity is enough, p_g equals p_data and the discriminator outputs one half everywhere."
+				},
+				{
+					"type": "p",
+					"text": "The figure's caption says the lower line is the domain of z, sampled uniformly in this example, and the upper line is part of the domain of x. The arrows show how G maps z to x, which imposes a non-uniform p_g on the transformed samples. The caption says G contracts in regions of high density and expands in regions of low density."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The picture (ours): the {{generator|generator}} is like a rubber sheet that gets stretched where the {{discriminator|discriminator}} says the samples look wrong. The sheet settles when no stretch makes the discriminator's job any easier."
+				}
+			]
+		},
+		{
+			"id": "theory",
+			"title": "Theoretical results",
+			"ref": "4",
+			"depth": 1,
+			"simple": "The paper proves, in a non-parametric setting, that the game has a single optimum at p_g equal to p_data, and that the training procedure converges toward it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{generator|generator}} G implicitly defines a distribution p_g: the distribution of G(z) when z is drawn from p_z. The aim is for the algorithm to converge to a good estimate of p_data if it has enough capacity and training time."
+				},
+				{
+					"type": "p",
+					"text": "The analysis is done in a non-parametric setting. The paper models infinite capacity by studying convergence in the space of probability density functions. The paper's roadmap is to show that the {{minimax|minimax}} game has a global optimum at p_g equal to p_data, and then that the algorithm optimises the game."
+				}
+			]
+		},
+		{
+			"id": "optimality",
+			"title": "Global optimality of p_g equal to p_data",
+			"ref": "4.1",
+			"depth": 2,
+			"simple": "For a fixed generator the best discriminator is the density ratio, and with that discriminator the generator's criterion has its unique minimum at minus log 4.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper first considers the optimal {{discriminator|discriminator}} for any given {{generator|generator}} G. The proposition says that for fixed G the best discriminator is the data density divided by the sum of the data and generator densities."
+				},
+				{
+					"type": "eq",
+					"id": "optD"
+				},
+				{
+					"type": "p",
+					"text": "The proof starts from the value written as an integral over x, where each point contributes a log D term for data and a log (1 minus D) term for the generator. For any non-zero pair (a, b), the function a log y plus b log (1 minus y) is maximised on the interval from 0 to 1 at a over a plus b."
+				},
+				{
+					"type": "eq",
+					"id": "vint"
+				},
+				{
+					"type": "p",
+					"text": "The discriminator's training objective can be seen as maximum likelihood for the probability that a sample came from the data. The generator criterion then becomes a function of G alone."
+				},
+				{
+					"type": "eq",
+					"id": "crit"
+				},
+				{
+					"type": "p",
+					"text": "The theorem states that the global minimum of the criterion is reached if and only if p_g equals p_data, and that the criterion then equals minus log 4."
+				},
+				{
+					"type": "p",
+					"text": "The proof subtracts the value at the best point, p_g equal to p_data, to show that minus log 4 is the lowest possible value. This leaves two {{kl|KL divergence}}s, each measured against the average of the two distributions."
+				},
+				{
+					"type": "eq",
+					"id": "crit2"
+				},
+				{
+					"type": "p",
+					"text": "Written as a {{jsd|Jensen-Shannon divergence}}, the paper's identity is below. That divergence is never negative and is zero only at equality, so the minimum is reached exactly when p_g equals p_data."
+				},
+				{
+					"type": "eq",
+					"id": "jsd"
+				},
+				{
+					"type": "example",
+					"title": "Optimal discriminator on toy densities (ours)",
+					"steps": [
+						"Suppose at some point x the data density is 0.3 and the generator density is 0.1.",
+						"The optimal discriminator gives 0.3 over (0.3 plus 0.1), which is 0.75.",
+						"If the generator matches the data, both densities are 0.3 and the optimal discriminator gives 0.5 everywhere.",
+						"At that point the criterion equals log of one half plus log of one half, which is minus log 4, or minus 1.3863."
+					]
+				}
+			]
+		},
+		{
+			"id": "convergence",
+			"title": "Convergence of the algorithm",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "The paper argues that if the discriminator is always optimal, the generator's density moves toward the data density, because the criterion is convex in p_g.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The proposition says that if G and D have enough capacity, the {{discriminator|discriminator}} reaches its optimum at each step, and p_g is updated to improve the criterion, then p_g converges to p_data."
+				},
+				{
+					"type": "p",
+					"text": "The proof treats the criterion as a function of p_g. It is convex, and the supremum of convex functions has subderivatives that include the derivative at the maximiser. So small enough updates to p_g move it toward the unique optimum."
+				},
+				{
+					"type": "p",
+					"text": "The paper then notes the gap between theory and practice. In practice the {{gan|adversarial nets}} represent only a limited family of p_g through G(z; theta_g), and the paper optimises theta_g rather than p_g. A {{mlp|multilayer perceptron}} introduces many critical points in parameter space, but the paper says its good performance suggests it is still a reasonable model."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The proof has typos in its notation. It writes P_data in one denominator, p_x where p_data is meant, and V(G, D) in one place and V(D, G) in the {{minimax|minimax}} definition. The meaning is clear, but copy the symbols carefully."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments",
+			"ref": "5",
+			"depth": 1,
+			"simple": "The paper trains on MNIST, the Toronto Face Database and CIFAR-10, and reports a Parzen-window likelihood for MNIST and TFD.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments train {{gan|adversarial nets}} on MNIST, the Toronto Face Database and CIFAR-10. The {{generator|generator}} uses a mixture of {{relu|rectifier linear}} and sigmoid activations, and the {{discriminator|discriminator}} uses {{maxout|maxout}}. {{dropout|Dropout}} is applied when training the discriminator, and noise is input only to the bottom layer of the generator."
+				},
+				{
+					"type": "p",
+					"text": "The paper says it estimates the probability of test data under p_g by fitting a Gaussian {{parzen|Parzen window}} to samples from G and reporting the log likelihood under that distribution. The window width is chosen by cross-validation on the validation set. The paper says this estimate has somewhat high variance and does not work well in high dimensions, but is the best method it knows."
+				}
+			]
+		},
+		{
+			"id": "exp-parzen",
+			"title": "Parzen-window log likelihoods",
+			"ref": "5",
+			"depth": 2,
+			"simple": "On MNIST the adversarial nets score 225 plus or minus 2, the highest in the table. On TFD the score is 2057 plus or minus 26, below the stacked CAE.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's table compares four models using the Parzen-window estimate. The numbers are mean log likelihoods, with standard errors. The MNIST comparison is against real-valued versions of the dataset, as the caption explains."
+				},
+				{
+					"type": "table",
+					"caption": "Parzen window-based log-likelihood estimates (higher is better)",
+					"head": ["Model", "MNIST", "TFD"],
+					"rows": [
+						["DBN", "138 ± 2", "1909 ± 66"],
+						["Stacked CAE", "121 ± 1.6", "2110 ± 50"],
+						["Deep GSN", "214 ± 1.1", "1890 ± 29"],
+						["Adversarial nets", "225 ± 2", "2057 ± 26"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "On TFD the stacked CAE scores 2110, higher than the {{gan|adversarial nets}}' 2057, yet the paper's table bolds both entries. The text does not claim a win on TFD. Read the TFD column as close to the best, not as first place."
+				},
+				{
+					"type": "p",
+					"text": "The caption says that for MNIST the standard error is computed across examples, and for TFD across folds, with a different sigma chosen on each fold's validation set. The paper also notes that advances in models that can sample but not estimate likelihood motivate further work on evaluation."
+				}
+			]
+		},
+		{
+			"id": "exp-samples",
+			"title": "Samples and interpolations",
+			"ref": "5",
+			"depth": 2,
+			"simple": "The paper shows samples and interpolations in the latent space, and argues that they are fair draws rather than selected images.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper shows samples drawn from the {{generator|generator}} after training. It says it makes no claim that these samples are better than those from existing methods, but believes they are at least competitive with the better generative models of the time."
+				},
+				{
+					"type": "figure",
+					"caption": "Samples from the model (caption paraphrased)",
+					"text": "Panels for MNIST, TFD and two CIFAR-10 models. The rightmost column of the original figure shows the nearest training example, to show that the model has not memorised the training set. The paper says the samples are fair random draws rather than cherry-picked."
+				},
+				{
+					"type": "p",
+					"text": "The paper also shows digits obtained by linearly interpolating between coordinates in z space. The figure is described only by its caption, which says the digits come from the full model."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you judge a GAN's samples, look at the nearest training example as well. A sample that is a near copy of one training image is a sign of memorisation."
+				}
+			]
+		},
+		{
+			"id": "adv-disadv",
+			"title": "Advantages and disadvantages",
+			"ref": "6",
+			"depth": 1,
+			"simple": "The paper lists two main weaknesses, that the density is not explicit and that the discriminator must stay in sync with the generator. Its advantages are computational: no Markov chains and only backprop.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The disadvantages are that there is no explicit representation of p_g(x), and that D must be kept well synchronised with G during training. In particular G must not be trained too much without updating D, to avoid what the paper calls the {{mode|Helvetica scenario}}, in which G collapses too many z values to the same x."
+				},
+				{
+					"type": "p",
+					"text": "The advantages are that Markov chains are never needed, only backpropagation is used to get gradients, no inference is needed during learning, and a wide variety of functions can be used in the model."
+				},
+				{
+					"type": "table",
+					"caption": "Comparison of generative modelling approaches (abridged from the paper)",
+					"head": [
+						"Operation",
+						"Deep directed models",
+						"Deep undirected models",
+						"Generative autoencoders",
+						"Adversarial models"
+					],
+					"rows": [
+						[
+							"Training",
+							"Inference needed",
+							"Inference needed and MCMC for the partition gradient",
+							"Trade-off between mixing and reconstruction",
+							"Synchronising the discriminator with the generator"
+						],
+						[
+							"Inference",
+							"Learned approximate inference",
+							"Variational inference",
+							"MCMC-based inference",
+							"Learned approximate inference"
+						],
+						[
+							"Sampling",
+							"No difficulties",
+							"Requires a Markov chain",
+							"Requires a Markov chain",
+							"No difficulties"
+						],
+						[
+							"Evaluating p(x)",
+							"Intractable, may be approximated with AIS",
+							"Intractable, may be approximated with AIS",
+							"Not explicit, may use Parzen estimation",
+							"Not explicit, may use Parzen estimation"
+						],
+						[
+							"Model design",
+							"Nearly all models are very difficult",
+							"Careful design needed",
+							"Any differentiable function allowed",
+							"Any differentiable function allowed"
+						]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's comparison table has the word Helvetica in the Training row for adversarial models. It looks like a stray draft word. The paper's text uses the same name only for the collapse scenario in its disadvantages section, so read the cell as the synchronising note alone."
+				},
+				{
+					"type": "p",
+					"text": "The paper adds a statistical argument. The {{generator|generator}} never copies data directly, because it is updated only through gradients from the {{discriminator|discriminator}}, so parts of the input are not copied into its weights. Adversarial models can also represent very sharp, even degenerate, distributions, while Markov chain methods need somewhat blurry distributions to mix."
+				}
+			]
+		},
+		{
+			"id": "reading-limits",
+			"title": "Reading the experiments with care (ours)",
+			"ref": "Discussion",
+			"depth": 1,
+			"simple": "The paper's experiments are small and use a Parzen estimate, so the numbers show relative sample quality rather than true likelihood.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is our reading guide, not the paper's wording. It lists what to check before quoting the GAN experiments."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Dataset size: the paper uses MNIST, the Toronto Face Database and CIFAR-10, which are small by modern standards.",
+						"Likelihood measure: the log likelihood is a {{parzen|Parzen window}} estimate fitted to generated samples, which the paper itself says has somewhat high variance and does not perform well in high dimensional spaces.",
+						"Architecture: the paper uses fully connected networks, with {{maxout|maxout}} activations in the {{discriminator|discriminator}}, so later convolutional models are not directly comparable.",
+						"Sample quality: the paper shows samples and nearest training images, and the visual check is the paper's main qualitative evidence."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's Parzen comparison is a relative measure. A higher number does not prove that one model is closer to the true {{pdata|data distribution}}."
+				}
+			]
+		},
+		{
+			"id": "training-tips",
+			"title": "Practical training notes from the paper (ours)",
+			"ref": "Discussion",
+			"depth": 2,
+			"simple": "The paper gives a short training procedure, and the choices that matter in practice are the number of discriminator steps and the minibatch size.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is our summary of the training choices the paper describes. The paper uses k {{k|steps}} of the {{discriminator|discriminator}} for each {{generator|generator}} step, and says k is a hyperparameter it chose."
+				},
+				{
+					"type": "example",
+					"title": "Counting updates per iteration (ours)",
+					"steps": [
+						"Suppose k = 1 and the minibatch size is m.",
+						"Each iteration makes one discriminator update on m real and m generated samples, then one generator update on m noise samples.",
+						"With k = 5, each iteration makes five discriminator updates before the one generator update, which costs more per generator step."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's algorithm is a sketch. When you implement it, the discriminator and generator learning rates and the value of k are the knobs that decide whether training is stable."
+				}
+			]
+		},
+		{
+			"id": "conclusions",
+			"title": "Conclusions and future work",
+			"ref": "7",
+			"depth": 1,
+			"simple": "The paper lists five extensions it did not test: conditional models, learned inference, approximate conditionals, semi-supervised learning and faster coordination of the two players.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"A conditional generative model can be obtained by adding the condition c as input to both G and D.",
+						"Learned approximate inference can be done by training a network to predict z from x, which can be trained after the {{generator|generator}} finishes.",
+						"A family of conditional models can approximate all conditionals of x, by sharing parameters.",
+						"Semi-supervised learning: features from the {{discriminator|discriminator}} or inference net could help classifiers when labelled data is scarce.",
+						"Efficiency: training could be accelerated by better ways of coordinating G and D, or by better distributions for z during training."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says these results demonstrate that the adversarial modelling framework is viable, and that these directions could prove useful."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one training iteration, step by step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One iteration of the paper's algorithm with k equal to 1, the setting used in its experiments.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper used k equal to 1, so each iteration updates the {{discriminator|discriminator}} once and then the {{generator|generator}} once."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Sample m noise vectors z from the {{noise|noise prior}} p_z, and m real examples x from the {{pdata|data distribution}}.",
+						"Compute the discriminator's score on the real examples and on G(z).",
+						"Take one gradient ascent step on the discriminator objective, which is the average of log D(x) plus log (1 minus D(G(z))).",
+						"Sample a fresh set of m noise vectors.",
+						"Take one gradient descent step on the generator, using the average of log (1 minus D(G(z))), or the non-saturating form in practice."
+					]
+				},
+				{
+					"type": "example",
+					"title": "One discriminator check at chance (ours)",
+					"steps": [
+						"Suppose the discriminator outputs 0.5 for every sample, real or fake.",
+						"The discriminator loss is minus log 0.5 minus log 0.5, which is 1.3863, or 2 log 2.",
+						"This is the starting point of the game. A discriminator that separates the two groups drives the loss toward zero."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "At the paper's optimum, the discriminator is always guessing, so its output is one half. That is the game's equilibrium, and it is what the paper proves."
+				}
+			]
+		}
+	]
+}

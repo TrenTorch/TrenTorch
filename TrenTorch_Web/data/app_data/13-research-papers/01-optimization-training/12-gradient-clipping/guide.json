@@ -1,0 +1,1372 @@
+{
+	"readMinutes": 37,
+	"level": "Intermediate",
+	"summary": "Pascanu, Mikolov, and Bengio explain why recurrent neural networks fail over long sequences using matrix products, dynamical systems, and loss geometry, and propose gradient norm clipping plus a norm-preserving regularizer.",
+	"problem": "Unrolling an RNN multiplies gradients by many step Jacobians, causing long-term signals to either shrink exponentially to zero (vanishing) or blow up (exploding).",
+	"idea": "Model gradient explosion as a steep wall in the error surface, rescale gradients above a norm threshold while keeping direction, and add a soft penalty that preserves error-signal norm along active directions.",
+	"result": "Achieves 100% success on synthetic long-memory tasks up to 200 steps (generalizing to 400) and matches or beats state-of-the-art RNN scores on polyphonic music and Penn Treebank character modeling.",
+	"prerequisites": [
+		{
+			"id": "rnn",
+			"title": "Recurrent neural networks (RNNs)",
+			"revision": "An RNN reuses shared weights at every time step to update a hidden state from the previous state and current input.",
+			"context": "Section 1.1 defines the generic and standard RNN equations used in all proofs.",
+			"sectionId": "training-rnns"
+		},
+		{
+			"id": "bptt",
+			"title": "Backpropagation through time and the chain rule",
+			"revision": "Unrolling an RNN over T steps yields a T-layer graph whose gradients sum temporal contributions via products of step Jacobians.",
+			"context": "Sections 1.1 and 2.1 derive the vanishing and exploding conditions directly from this sum-of-products chain rule.",
+			"sectionId": "training-rnns"
+		},
+		{
+			"id": "norms-eigen",
+			"title": "Vector norms, matrix norms, and eigenvalues",
+			"revision": "The L2 norm measures vector length; eigenvalues and singular values determine how repeated matrix multiplication stretches or shrinks vectors.",
+			"context": "Section 2.1 and Appendix A use matrix 2-norms and eigenvalues for growth bounds, and Section 3.2 clips by L2 norm.",
+			"sectionId": "mechanics"
+		},
+		{
+			"id": "curvature",
+			"title": "Gradient, curvature, and SGD",
+			"revision": "SGD steps opposite the gradient; second derivatives (curvature) measure how sharply the slope changes.",
+			"context": "Section 2.3 shows that exploding gradients coincide with exploding curvature, forming steep walls that derail unclipped SGD.",
+			"sectionId": "geometric"
+		},
+		{
+			"id": "regularization",
+			"title": "Regularization and soft constraints",
+			"revision": "Adding a penalty term nudges parameters toward desired behavior without imposing a hard algebraic constraint.",
+			"context": "Section 3.3 uses a soft penalty so step Jacobians keep unit scale along the backward error vector.",
+			"sectionId": "vanishing-reg"
+		}
+	],
+	"glossary": {
+		"rnn": {
+			"term": "RNN",
+			"abbr": "Recurrent Neural Network",
+			"definition": "A neural network with delayed feedback connections in its hidden layer so past inputs persist across time steps.",
+			"why": "The model family whose training bottlenecks this paper solves."
+		},
+		"mlp": {
+			"term": "MLP",
+			"abbr": "Multilayer Perceptron",
+			"definition": "A feedforward neural network with stacked layers and no recurrent time-delay loops.",
+			"why": null
+		},
+		"bptt": {
+			"term": "BPTT",
+			"abbr": "Backpropagation Through Time",
+			"definition": "Computing RNN gradients by unrolling the network into T copies and applying backpropagation.",
+			"why": "Writing BPTT as a sum of products exposes the Jacobian chain."
+		},
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The vector of partial derivatives of the loss with respect to all parameters.",
+			"why": null
+		},
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "Updating parameters in small steps opposite the gradient estimated on a mini-batch or sequence.",
+			"why": "The paper compares SGD, SGD-C (clipped), and SGD-CR (clipped plus regularized)."
+		},
+		"jacobian": {
+			"term": "Jacobian matrix",
+			"abbr": null,
+			"definition": "The matrix of partial derivatives ∂x_i/∂x_{i−1} measuring how a step state responds to the previous state.",
+			"why": "Multiplying Jacobians carries error signals backward through time."
+		},
+		"temporal": {
+			"term": "Temporal contribution",
+			"abbr": null,
+			"definition": "One summand in BPTT measuring how parameters at step k affect the loss at later step t.",
+			"why": null
+		},
+		"exploding": {
+			"term": "Exploding gradient",
+			"abbr": null,
+			"definition": "Exponential blow-up in long-term gradient norm during BPTT, causing destructive parameter jumps.",
+			"why": "Fixed in Section 3.2 via norm clipping."
+		},
+		"vanishing": {
+			"term": "Vanishing gradient",
+			"abbr": null,
+			"definition": "Exponential decay of long-term gradient terms toward zero, blocking learning of distant dependencies.",
+			"why": "Mitigated in Section 3.3 via norm-preserving regularization."
+		},
+		"eigenvalue": {
+			"term": "Eigenvalue and eigenvector",
+			"abbr": null,
+			"definition": "A scalar λ and vector q satisfying Wq = λq, so repeated multiplication by W scales q by λ.",
+			"why": null
+		},
+		"spectral": {
+			"term": "Spectral radius",
+			"abbr": null,
+			"definition": "The largest absolute eigenvalue of a square matrix.",
+			"why": "Governs asymptotic linear RNN gradient growth and memory capacity."
+		},
+		"singular": {
+			"term": "Matrix 2-norm (largest singular value)",
+			"abbr": null,
+			"definition": "The maximum factor by which a matrix stretches any unit vector.",
+			"why": null
+		},
+		"attractor": {
+			"term": "Attractor",
+			"abbr": null,
+			"definition": "A state or set of states to which a dynamical system converges over repeated iterations.",
+			"why": null
+		},
+		"basin": {
+			"term": "Basin of attraction",
+			"abbr": null,
+			"definition": "The region of state space whose trajectories converge to the same attractor.",
+			"why": "Crossing a basin boundary sends nearby paths to different attractors, spiking gradients."
+		},
+		"bifurcation": {
+			"term": "Bifurcation boundary",
+			"abbr": null,
+			"definition": "A parameter value where attractors suddenly appear, disappear, or change stability.",
+			"why": null
+		},
+		"curvature": {
+			"term": "Curvature",
+			"abbr": null,
+			"definition": "How rapidly the gradient changes with parameters, measured by second derivatives (the Hessian).",
+			"why": null
+		},
+		"clip": {
+			"term": "Gradient norm clipping",
+			"abbr": null,
+			"definition": "Rescaling the gradient vector to length τ whenever its L2 norm exceeds τ, preserving direction.",
+			"why": "The paper's core fix for exploding gradients."
+		},
+		"norm": {
+			"term": "L2 norm",
+			"abbr": null,
+			"definition": "Euclidean length of a vector: square root of the sum of squared entries.",
+			"why": null
+		},
+		"teacherforcing": {
+			"term": "Teacher forcing",
+			"abbr": null,
+			"definition": "Feeding ground-truth targets at each step during training instead of the model's own predictions.",
+			"why": null
+		},
+		"lstm": {
+			"term": "LSTM",
+			"abbr": "Long Short-Term Memory",
+			"definition": "A gated RNN with linear memory cells having self-loop weight 1 guarded by learned gates.",
+			"why": null
+		},
+		"hessianfree": {
+			"term": "Hessian-Free optimization",
+			"abbr": "HF",
+			"definition": "A second-order optimizer solving linear systems with fresh Hessian-vector products and structural damping at each step.",
+			"why": null
+		},
+		"esn": {
+			"term": "Echo State Network",
+			"abbr": "ESN",
+			"definition": "An RNN with fixed random recurrent weights (spectral radius < 1) where only output weights are trained.",
+			"why": null
+		},
+		"regularizer": {
+			"term": "Vanishing-gradient regularizer",
+			"abbr": null,
+			"definition": "A soft penalty Ω encouraging each step Jacobian to preserve the norm of the backpropagated error vector.",
+			"why": null
+		},
+		"nll": {
+			"term": "NLL",
+			"abbr": "Negative Log-Likelihood",
+			"definition": "Probabilistic loss equal to minus the log probability of the true sequence; lower is better.",
+			"why": null
+		},
+		"bpc": {
+			"term": "Bits per character",
+			"abbr": "BPC",
+			"definition": "Base-2 cross-entropy per character measuring prediction entropy; lower is better.",
+			"why": null
+		},
+		"poweriter": {
+			"term": "Power iteration",
+			"abbr": null,
+			"definition": "Repeated matrix multiplication that amplifies the largest-magnitude eigenmode over all others.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"xt": {
+			"name": "x_t: hidden state at step t",
+			"tex": "x_t",
+			"meaning": "Recurrent hidden state vector at time step t.",
+			"shape": "vector, n_h",
+			"analogy": "Short-term memory after reading step t."
+		},
+		"xprev": {
+			"name": "x_{t−1}: previous state",
+			"tex": "x_{t-1}",
+			"meaning": "Hidden state carried from step t−1 into step t.",
+			"shape": "vector, n_h",
+			"analogy": "Previous step's memory."
+		},
+		"xk": {
+			"name": "x_k: state at step k",
+			"tex": "x_k",
+			"meaning": "Earlier hidden state at time k ≤ t.",
+			"shape": "vector, n_h",
+			"analogy": "Earlier checkpoint along the sequence."
+		},
+		"x0": {
+			"name": "x_0: initial state",
+			"tex": "x_0",
+			"meaning": "Initial hidden state before step 1.",
+			"shape": "vector, n_h (or scalar)",
+			"analogy": "Starting position."
+		},
+		"ut": {
+			"name": "u_t: input at step t",
+			"tex": "u_t",
+			"meaning": "External input vector at time step t.",
+			"shape": "vector, n_in",
+			"analogy": "New observation at step t."
+		},
+		"theta": {
+			"name": "θ: model parameters",
+			"tex": "\\theta",
+			"meaning": "All trainable weights and biases concatenated.",
+			"shape": "vector, d",
+			"analogy": "All adjustable knobs."
+		},
+		"Wrec": {
+			"name": "W_rec: recurrent weight matrix",
+			"tex": "W_{\\text{rec}}",
+			"meaning": "Matrix mapping σ(x_{t−1}) to the next state.",
+			"shape": "matrix, n_h × n_h",
+			"analogy": "Feedback amplifier at every tick."
+		},
+		"Win": {
+			"name": "W_in: input weight matrix",
+			"tex": "W_{\\text{in}}",
+			"meaning": "Matrix projecting input u_t into hidden space.",
+			"shape": "matrix, n_h × n_in",
+			"analogy": "Input translator."
+		},
+		"b": {
+			"name": "b: bias vector",
+			"tex": "b",
+			"meaning": "Constant offset added at each time step.",
+			"shape": "vector, n_h",
+			"analogy": "Resting baseline."
+		},
+		"sigma": {
+			"name": "σ: activation function",
+			"tex": "\\sigma",
+			"meaning": "Element-wise nonlinearity (tanh or sigmoid).",
+			"shape": "element-wise map",
+			"analogy": "Squashing valve."
+		},
+		"E": {
+			"name": "E: total sequence cost",
+			"tex": "\\mathcal{E}",
+			"meaning": "Sum of step losses E_t for t = 1 to T.",
+			"shape": "scalar",
+			"analogy": "Total episode penalty."
+		},
+		"Et": {
+			"name": "E_t: step cost",
+			"tex": "\\mathcal{E}_t",
+			"meaning": "Loss evaluated at step t from state x_t.",
+			"shape": "scalar",
+			"analogy": "Error at step t."
+		},
+		"dxtk": {
+			"name": "∂x_t/∂x_k: state sensitivity",
+			"tex": "\\frac{\\partial x_t}{\\partial x_k}",
+			"meaning": "Product of t−k Jacobians carrying error from step t to step k.",
+			"shape": "matrix, n_h × n_h",
+			"analogy": "Signal carrier across time."
+		},
+		"gam": {
+			"name": "γ: activation slope bound",
+			"tex": "\\gamma",
+			"meaning": "Upper bound on |σ'(x)| (1 for tanh, 1/4 for sigmoid).",
+			"shape": "scalar",
+			"analogy": "Maximum nonlinearity gain."
+		},
+		"lam1": {
+			"name": "λ_1: largest eigenvalue magnitude",
+			"tex": "\\lambda_1",
+			"meaning": "Absolute value of the largest eigenvalue of W_rec.",
+			"shape": "scalar",
+			"analogy": "Strongest per-step stretch."
+		},
+		"lamj": {
+			"name": "λ_j: leading active eigenvalue",
+			"tex": "\\lambda_j",
+			"meaning": "First eigenvalue whose mode has non-zero overlap c_j with the error vector.",
+			"shape": "scalar",
+			"analogy": "Loudest excited mode."
+		},
+		"eta": {
+			"name": "η: Jacobian norm bound",
+			"tex": "\\eta",
+			"meaning": "Uniform bound strictly below 1 on each step Jacobian 2-norm.",
+			"shape": "scalar",
+			"analogy": "Guaranteed per-step shrinkage."
+		},
+		"w": {
+			"name": "w: scalar recurrent weight",
+			"tex": "w",
+			"meaning": "Recurrent weight in the 1-unit toy model.",
+			"shape": "scalar",
+			"analogy": "One-knob W_rec."
+		},
+		"g": {
+			"name": "g: unclipped gradient",
+			"tex": "g",
+			"meaning": "Full BPTT gradient ∂E/∂θ before clipping.",
+			"shape": "vector, d",
+			"analogy": "Raw uphill direction."
+		},
+		"ghat": {
+			"name": "g_hat: clipped gradient",
+			"tex": "\\hat{g}",
+			"meaning": "Gradient rescaled to satisfy ||g_hat|| ≤ τ.",
+			"shape": "vector, d",
+			"analogy": "Speed-limited slope."
+		},
+		"tau": {
+			"name": "τ: clipping threshold",
+			"tex": "\\tau",
+			"meaning": "Maximum allowed L2 norm of the gradient.",
+			"shape": "scalar",
+			"analogy": "Step speed limit."
+		},
+		"s": {
+			"name": "s: clip multiplier",
+			"tex": "s",
+			"meaning": "Scalar min(1, τ / ||g||) applied to all parameter gradients.",
+			"shape": "scalar in (0, 1]",
+			"analogy": "Global dimmer switch."
+		},
+		"Om": {
+			"name": "Ω: vanishing regularizer",
+			"tex": "\\Omega",
+			"meaning": "Summed soft penalty keeping backward error norm ratio near 1.",
+			"shape": "scalar",
+			"analogy": "Error-volume equalizer."
+		},
+		"l": {
+			"name": "l: time lag t − k",
+			"tex": "l",
+			"meaning": "Number of steps separating step t and step k.",
+			"shape": "integer",
+			"analogy": "Memory gap."
+		},
+		"cj": {
+			"name": "c_j: mode coefficient",
+			"tex": "c_j",
+			"meaning": "Weight of ∂E_t/∂x_t along eigenvector q_j.",
+			"shape": "scalar",
+			"analogy": "Mode excitation."
+		},
+		"qj": {
+			"name": "q_j: eigenvector",
+			"tex": "q_j",
+			"meaning": "j-th eigenvector of W_rec.",
+			"shape": "vector, n_h",
+			"analogy": "Mode direction."
+		}
+	},
+	"equations": {
+		"genericRnn": {
+			"number": 1,
+			"caption": "Generic recurrent neural network transition",
+			"tex": "\\htmlClass{s-xt}{x_t} = F\\big(\\htmlClass{s-xprev}{x_{t-1}},\\ \\htmlClass{s-ut}{u_t},\\ \\htmlClass{s-theta}{\\theta}\\big)",
+			"plain": "The hidden state updates from the previous state, current input, and shared parameters.",
+			"symbols": ["xt", "xprev", "ut", "theta"],
+			"inPaper": "Equation (1) defines the general map F used in the dynamical-systems analysis of Section 2.2."
+		},
+		"standardRnn": {
+			"number": 2,
+			"caption": "Standard RNN parametrization used in proofs",
+			"tex": "\\htmlClass{s-xt}{x_t} = \\htmlClass{s-Wrec}{W_{\\text{rec}}}\\,\\htmlClass{s-sigma}{\\sigma}(\\htmlClass{s-xprev}{x_{t-1}}) + \\htmlClass{s-Win}{W_{\\text{in}}}\\,\\htmlClass{s-ut}{u_t} + \\htmlClass{s-b}{b}",
+			"plain": "Apply sigma to the previous state, multiply by W_rec, and add projected input plus bias.",
+			"symbols": ["xt", "Wrec", "sigma", "xprev", "Win", "ut", "b"],
+			"inPaper": "Equation (2); Footnote 1 notes it is equivalent to placing sigma outside, chosen here to simplify derivatives wrt W_rec."
+		},
+		"bpttSum": {
+			"number": 3,
+			"caption": "BPTT gradient as a sum of temporal contributions",
+			"tex": "\\frac{\\partial \\htmlClass{s-E}{\\mathcal{E}}}{\\partial \\htmlClass{s-theta}{\\theta}} = \\sum_{1 \\le t \\le T} \\frac{\\partial \\htmlClass{s-Et}{\\mathcal{E}_t}}{\\partial \\htmlClass{s-theta}{\\theta}}, \\qquad \\frac{\\partial \\htmlClass{s-Et}{\\mathcal{E}_t}}{\\partial \\htmlClass{s-theta}{\\theta}} = \\sum_{1 \\le k \\le t} \\left(\\frac{\\partial \\htmlClass{s-Et}{\\mathcal{E}_t}}{\\partial \\htmlClass{s-xt}{x_t}} \\htmlClass{s-dxtk}{\\frac{\\partial x_t}{\\partial x_k}} \\frac{\\partial^+ \\htmlClass{s-xk}{x_k}}{\\partial \\htmlClass{s-theta}{\\theta}}\\right)",
+			"plain": "Total gradient sums step gradients, and each step gradient sums how parameters at every earlier step k affect step t.",
+			"symbols": ["E", "theta", "Et", "xt", "dxtk", "xk"],
+			"inPaper": "Equations (3) and (4) rewrite BPTT so the temporal transport Jacobian ∂x_t/∂x_k stands out."
+		},
+		"jacobianProd": {
+			"number": 4,
+			"caption": "Transporting error through time as a Jacobian product",
+			"tex": "\\htmlClass{s-dxtk}{\\frac{\\partial x_t}{\\partial x_k}} = \\prod_{t \\ge i > k} \\frac{\\partial x_i}{\\partial x_{i-1}} = \\prod_{t \\ge i > k} \\htmlClass{s-Wrec}{W_{\\text{rec}}}^{\\top}\\,\\mathrm{diag}\\big(\\htmlClass{s-sigma}{\\sigma}'(x_{i-1})\\big)",
+			"plain": "State sensitivity across t minus k steps is a product of t minus k single-step Jacobians.",
+			"symbols": ["dxtk", "Wrec", "sigma"],
+			"inPaper": "Equation (5) exposes why gradients shrink or blow up exponentially with t minus k."
+		},
+		"specCond": {
+			"number": 5,
+			"caption": "Eigenvalue condition for vanishing and exploding gradients",
+			"tex": "\\text{Vanishing (sufficient): }\\htmlClass{s-lam1}{\\lambda_1} < \\frac{1}{\\htmlClass{s-gam}{\\gamma}}, \\qquad \\text{Exploding (necessary): }\\htmlClass{s-lam1}{\\lambda_1} > \\frac{1}{\\htmlClass{s-gam}{\\gamma}}",
+			"plain": "Gradients vanish if the largest eigenvalue times the activation slope bound is below 1; exceeding 1/γ is necessary for explosion.",
+			"symbols": ["lam1", "gam"],
+			"inPaper": "Section 2.1 generalizes the linear threshold 1 using γ = 1 for tanh and γ = 1/4 for sigmoid."
+		},
+		"stepBound": {
+			"number": 6,
+			"caption": "Single-step Jacobian norm bound",
+			"tex": "\\left\\|\\frac{\\partial x_{k+1}}{\\partial \\htmlClass{s-xk}{x_k}}\\right\\| \\le \\|\\htmlClass{s-Wrec}{W_{\\text{rec}}}^{\\top}\\|\\,\\|\\mathrm{diag}(\\htmlClass{s-sigma}{\\sigma}'(\\htmlClass{s-xk}{x_k}))\\| < \\frac{1}{\\htmlClass{s-gam}{\\gamma}}\\,\\htmlClass{s-gam}{\\gamma} = 1",
+			"plain": "Each step Jacobian shrinks vectors whenever the weight 2-norm is strictly below 1/γ.",
+			"symbols": ["xk", "Wrec", "sigma", "gam"],
+			"inPaper": "Equation (6) establishes a uniform per-step contraction factor η < 1."
+		},
+		"expDecay": {
+			"number": 7,
+			"caption": "Exponential shrinkage of long-term contributions",
+			"tex": "\\left\\|\\frac{\\partial \\htmlClass{s-Et}{\\mathcal{E}_t}}{\\partial \\htmlClass{s-xt}{x_t}} \\left(\\prod_{i=k}^{t-1} \\frac{\\partial x_{i+1}}{\\partial x_i}\\right)\\right\\| \\le \\htmlClass{s-eta}{\\eta}^{\\,t-k}\\left\\|\\frac{\\partial \\htmlClass{s-Et}{\\mathcal{E}_t}}{\\partial \\htmlClass{s-xt}{x_t}}\\right\\|",
+			"plain": "Multiplying by t minus k Jacobians of norm at most η < 1 shrinks long-term signals like η^(t−k).",
+			"symbols": ["Et", "xt", "eta"],
+			"inPaper": "Equation (7) proves by induction that distant inputs lose influence exponentially fast."
+		},
+		"inputDecomp": {
+			"number": 8,
+			"caption": "Autonomous plus input-shift decomposition",
+			"tex": "F_t(x) = U_t\\big(\\tilde{F}(x)\\big), \\qquad \\tilde{F}(x) = \\htmlClass{s-Wrec}{W_{\\text{rec}}}\\htmlClass{s-sigma}{\\sigma}(x) + \\htmlClass{s-b}{b}, \\qquad U_t(x) = x + \\htmlClass{s-Win}{W_{\\text{in}}}\\htmlClass{s-ut}{u_t}",
+			"plain": "Separate each input-driven step into a fixed recurrent map F_tilde followed by an input shift U_t.",
+			"symbols": ["Wrec", "sigma", "b", "Win", "ut"],
+			"inPaper": "Section 2.2 uses this split to carry attractor and basin-boundary intuition to input-driven RNNs."
+		},
+		"scalarCurvature": {
+			"number": 9,
+			"caption": "One-unit model and linked gradient-curvature explosion",
+			"tex": "\\htmlClass{s-xt}{x_t} = \\htmlClass{s-w}{w}\\,\\htmlClass{s-sigma}{\\sigma}(\\htmlClass{s-xprev}{x_{t-1}}) + \\htmlClass{s-b}{b}; \\qquad \\frac{\\partial \\htmlClass{s-xt}{x_t}}{\\partial \\htmlClass{s-w}{w}} = t\\,\\htmlClass{s-x0}{x_0}\\,\\htmlClass{s-w}{w}^{t-1}, \\quad \\frac{\\partial^2 \\htmlClass{s-xt}{x_t}}{\\partial \\htmlClass{s-w}{w}^2} = t(t-1)\\,\\htmlClass{s-x0}{x_0}\\,\\htmlClass{s-w}{w}^{t-2}",
+			"plain": "In the linear scalar case, whenever w > 1 makes the first derivative explode with t, the second derivative explodes too.",
+			"symbols": ["xt", "w", "sigma", "xprev", "b", "x0"],
+			"inPaper": "Equation (8) and Section 2.3 motivate why exploding gradients appear as steep walls."
+		},
+		"clipNorm": {
+			"number": 10,
+			"caption": "Gradient norm clipping rule",
+			"tex": "\\htmlClass{s-ghat}{\\hat{g}} = \\begin{cases} \\dfrac{\\htmlClass{s-tau}{\\tau}}{\\|\\htmlClass{s-g}{g}\\|}\\,\\htmlClass{s-g}{g} & \\text{if } \\|\\htmlClass{s-g}{g}\\| \\ge \\htmlClass{s-tau}{\\tau} \\\\[6pt] \\htmlClass{s-g}{g} & \\text{otherwise} \\end{cases}",
+			"plain": "If the gradient norm is at least τ, rescale the vector to length τ; otherwise leave it unchanged.",
+			"symbols": ["ghat", "tau", "g"],
+			"inPaper": "Algorithm 1 in Section 3.2 caps step size while preserving the exact mini-batch descent direction."
+		},
+		"clipScale": {
+			"number": 11,
+			"caption": "Scalar clip multiplier across all parameters",
+			"tex": "\\htmlClass{s-s}{s} = \\min\\!\\left(1,\\ \\frac{\\htmlClass{s-tau}{\\tau}}{\\|\\htmlClass{s-g}{g}\\|}\\right), \\qquad \\htmlClass{s-ghat}{\\hat{g}} = \\htmlClass{s-s}{s}\\cdot \\htmlClass{s-g}{g}",
+			"plain": "Compute one scalar s = min(1, τ / ||g||) from the global norm and multiply every gradient tensor by s.",
+			"symbols": ["s", "tau", "g", "ghat"],
+			"inPaper": "Compact form of Algorithm 1 used in Exercises 1 and 2 and standard framework implementations."
+		},
+		"vanishReg": {
+			"number": 12,
+			"caption": "Vanishing-gradient norm-preserving regularizer",
+			"tex": "\\htmlClass{s-Om}{\\Omega} = \\sum_k \\Omega_k = \\sum_k \\left(\\frac{\\left\\|\\dfrac{\\partial \\htmlClass{s-E}{\\mathcal{E}}}{\\partial x_{k+1}}\\dfrac{\\partial x_{k+1}}{\\partial \\htmlClass{s-xk}{x_k}}\\right\\|}{\\left\\|\\dfrac{\\partial \\htmlClass{s-E}{\\mathcal{E}}}{\\partial x_{k+1}}\\right\\|} - 1\\right)^2",
+			"plain": "Penalize step k whenever multiplying the backward error vector by the Jacobian changes its length away from 1.",
+			"symbols": ["Om", "E", "xk"],
+			"inPaper": "Equation (9) preserves gradient norm strictly along the active error direction."
+		},
+		"vanishGrad": {
+			"number": 13,
+			"caption": "Immediate derivative of the regularizer wrt W_rec",
+			"tex": "\\frac{\\partial^+ \\htmlClass{s-Om}{\\Omega}}{\\partial \\htmlClass{s-Wrec}{W_{\\text{rec}}}} = \\sum_k \\frac{\\partial^+}{\\partial \\htmlClass{s-Wrec}{W_{\\text{rec}}}}\\left(\\frac{\\left\\|\\dfrac{\\partial \\htmlClass{s-E}{\\mathcal{E}}}{\\partial x_{k+1}}\\,\\htmlClass{s-Wrec}{W_{\\text{rec}}}^{\\top}\\,\\mathrm{diag}(\\htmlClass{s-sigma}{\\sigma}'(\\htmlClass{s-xk}{x_k}))\\right\\|}{\\left\\|\\dfrac{\\partial \\htmlClass{s-E}{\\mathcal{E}}}{\\partial x_{k+1}}\\right\\|} - 1\\right)^2",
+			"plain": "Differentiate each penalty directly wrt W_rec while treating x_k and ∂E/∂x_{k+1} as fixed.",
+			"symbols": ["Om", "Wrec", "E", "sigma", "xk"],
+			"inPaper": "Equation (10) keeps Ω cheap because BPTT already computes ∂E/∂x_{k+1}."
+		},
+		"powerIter": {
+			"number": 14,
+			"caption": "Power-iteration expansion of a linear RNN",
+			"tex": "\\frac{\\partial \\htmlClass{s-Et}{\\mathcal{E}_t}}{\\partial \\htmlClass{s-xt}{x_t}}\\left(\\htmlClass{s-Wrec}{W_{\\text{rec}}}^{\\top}\\right)^{\\htmlClass{s-l}{l}} = \\htmlClass{s-cj}{c_j}\\,\\htmlClass{s-lamj}{\\lambda_j}^{\\htmlClass{s-l}{l}}\\,\\htmlClass{s-qj}{q_j}^{\\top} + \\htmlClass{s-lamj}{\\lambda_j}^{\\htmlClass{s-l}{l}}\\sum_{i=j+1}^n c_i\\left(\\frac{\\lambda_i}{\\htmlClass{s-lamj}{\\lambda_j}}\\right)^{\\htmlClass{s-l}{l}} q_i^{\\top} \\approx \\htmlClass{s-cj}{c_j}\\,\\htmlClass{s-lamj}{\\lambda_j}^{\\htmlClass{s-l}{l}}\\,\\htmlClass{s-qj}{q_j}^{\\top}",
+			"plain": "After l steps, the leading active eigenvalue λ_j^l dominates every smaller eigenmode.",
+			"symbols": ["Et", "xt", "Wrec", "l", "cj", "lamj", "qj"],
+			"inPaper": "Equation (12) in Appendix A proves |λ_1| > 1 is necessary for explosion and aligns exploding gradients with q_j."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper explains and proposes",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Recurrent networks suffer from gradients that vanish to zero or explode over long sequences. This paper diagnoses both failures and introduces norm clipping plus a norm-preserving regularizer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Training {{rnn|recurrent neural networks (RNNs)}} has long been limited by two opposite failures identified by Bengio et al. (1994): {{vanishing|vanishing gradients}} and {{exploding|exploding gradients}}."
+				},
+				{
+					"type": "p",
+					"text": "Pascanu, Mikolov, and Bengio examine both problems from analytical, geometric, and dynamical-systems angles to justify simple, cheap fixes."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Analytical bounds: establishes sufficient conditions for vanishing gradients and necessary conditions for exploding gradients.",
+						"Dynamical and geometric picture: links explosion to crossing {{basin|basins of attraction}} and steep high-curvature walls in the error surface.",
+						"Targeted remedies: proposes {{clip|gradient norm clipping}} for exploding gradients and a soft norm-preserving {{regularizer|regularizer}} for vanishing gradients.",
+						"Empirical validation: achieves 100% success on synthetic memory benchmarks up to 200 steps (generalizing to 400) and advances RNN results on music and character modeling."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Vanishing and exploding gradients come from the same root cause: compounding step Jacobians backward over many time steps."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: why recurrent networks are hard to train",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "RNNs add feedback loops so past inputs persist in memory, but those same loops make gradient training unstable over long sequences.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Introduced in the 1980s for time series, a {{rnn|recurrent neural network}} resembles a {{mlp|multilayer perceptron}}, except hidden units connect to themselves with a one-step delay."
+				},
+				{
+					"type": "p",
+					"text": "These recurrent links let the hidden state retain past context so the model can learn correlations between distant events."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: Schematic of a recurrent neural network",
+					"text": "Input u feeds a hidden layer x that loops back onto itself with a time delay and projects to output y, letting information persist across steps."
+				},
+				{
+					"type": "p",
+					"text": "Despite this expressive power, standard RNNs are hard to train in practice because backpropagated gradients either explode or vanish."
+				}
+			]
+		},
+		{
+			"id": "training-rnns",
+			"title": "Training recurrent networks and BPTT",
+			"ref": "§1.1",
+			"depth": 2,
+			"simple": "Unrolling an RNN turns T time steps into a T-layer network. Rewriting backpropagation through time as a sum of products reveals the Jacobian chain.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A generic RNN updates hidden state $x_t$ from previous state $x_{t-1}$, input $u_t$, and shared parameters $\\theta$:"
+				},
+				{
+					"type": "eq",
+					"id": "genericRnn"
+				},
+				{
+					"type": "p",
+					"text": "For proofs, the paper adopts a standard parametrization with recurrent matrix $W_{\\text{rec}}$, input matrix $W_{\\text{in}}$, bias $b$, and element-wise nonlinearity $\\sigma$ ($\\tanh$ or sigmoid):"
+				},
+				{
+					"type": "eq",
+					"id": "standardRnn"
+				},
+				{
+					"type": "p",
+					"text": "Footnote 1 notes this form is equivalent to $\\sigma(W_{\\text{rec}}x_{t-1} + W_{\\text{in}}u_t + b)$, chosen because it simplifies derivatives with respect to $W_{\\text{rec}}$."
+				},
+				{
+					"type": "p",
+					"text": "Total sequence cost $\\mathcal{E} = \\sum_{1 \\le t \\le T} \\mathcal{E}_t$ sums step losses $\\mathcal{E}_t = \\mathcal{L}(x_t)$, starting from an initial state $x_0$ that is given, zeroed, or learned."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: Unrolling a recurrent neural network in time",
+					"text": "Unrolls the RNN into T copies, one per step t, each taking input u_t and state x_{t−1} to produce x_t and step error E_t."
+				},
+				{
+					"type": "p",
+					"text": "In {{bptt|Backpropagation Through Time (BPTT)}}, we unroll the RNN into a deep graph and apply the chain rule. Rewriting the {{gradient}} as a sum of products gives:"
+				},
+				{
+					"type": "eq",
+					"id": "bpttSum"
+				},
+				{
+					"type": "p",
+					"text": "Here $\\frac{\\partial^+ x_k}{\\partial \\theta}$ is the immediate derivative at step $k$ holding $x_{k-1}$ fixed; for $W_{\\text{rec}}$ in Equation (2), row $i$ of $\\frac{\\partial^+ x_k}{\\partial W_{\\text{rec}}}$ equals $\\sigma(x_{k-1})$."
+				},
+				{
+					"type": "p",
+					"text": "Each summand $\\frac{\\partial \\mathcal{E}_t}{\\partial x_t}\\frac{\\partial x_t}{\\partial x_k}\\frac{\\partial^+ x_k}{\\partial \\theta}$ is a {{temporal|temporal contribution}} measuring how $\\theta$ at step $k$ affects loss at step $t$. Long-term terms have $k \\ll t$."
+				},
+				{
+					"type": "p",
+					"text": "The factor transporting errors backward from step $t$ to step $k$ is a product of step {{jacobian|Jacobians}}:"
+				},
+				{
+					"type": "eq",
+					"id": "jacobianProd"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Layout check: differentiating x_i = W_rec σ(x_{i−1}) + W_in u_i + b in standard numerator layout gives W_rec diag(σ'(x_{i−1})) without a transpose. Equations (5), (6), (10), and (12) in the paper write W_rec^T diag(σ'(x_{i−1})) while still multiplying row vector ∂E_t/∂x_t on the left; match whichever matrix-layout convention your code uses."
+				},
+				{
+					"type": "example",
+					"title": "Sum-of-products BPTT on a 3-step scalar RNN",
+					"steps": [
+						"Let σ(x) = x, w = 2, x_0 = 1, and inputs u_1 = 1, u_2 = 0, u_3 = 1 with x_t = w x_{t−1} + u_t.",
+						"Forward: x_1 = 3, x_2 = 6, x_3 = 13. With loss E_3 = 0.5(x_3 − 1)^2, we get ∂E_3/∂x_3 = 12.",
+						"Temporal terms (∂E_3/∂x_3)(w^(3−k))(x_{k−1}): k=1 gives 12×4×1 = 48; k=2 gives 12×2×3 = 72; k=3 gives 12×1×6 = 72.",
+						"Sum: 48 + 72 + 72 = 192. Exact check: x_3 = w^3 + w^2 + 1 gives dx_3/dw = 3w^2 + 2w = 16 and dE_3/dw = 12 × 16 = 192."
+					]
+				}
+			]
+		},
+		{
+			"id": "exploding-vanishing",
+			"title": "Exploding and vanishing gradients",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Long-term temporal contributions can either grow exponentially faster than short-term ones or decay to zero, blinding the model to distant inputs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Because the full gradient sums all temporal contributions, its behavior is dominated by how long-term terms ($k \\ll t$) scale with $t - k$."
+				},
+				{
+					"type": "p",
+					"text": "Exponential growth produces {{exploding|exploding gradients}} that destabilize updates, whereas exponential decay produces {{vanishing|vanishing gradients}} that erase distant temporal credit assignment."
+				},
+				{
+					"type": "p",
+					"text": "Section 2 explains both behaviors via matrix bounds (§2.1), dynamical systems (§2.2), and error-surface geometry (§2.3)."
+				}
+			]
+		},
+		{
+			"id": "mechanics",
+			"title": "The mechanics: Jacobian products and eigenvalue bounds",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "Multiplying t − k Jacobians behaves like raising a number to the power t − k. Comparing the weight scale against 1/γ separates vanishing from possible explosion.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Just as raising a real number to power $t - k$ shrinks to zero below 1 and blows up above 1, multiplying $t - k$ {{jacobian|Jacobians}} in $\\frac{\\partial x_t}{\\partial x_k}$ decays or explodes exponentially."
+				},
+				{
+					"type": "p",
+					"text": "For linear RNNs ($\\sigma = \\mathrm{id}$), Appendix A uses {{poweriter|power iteration}} to prove that {{spectral|spectral radius}} $\\lambda_1 < 1$ suffices for vanishing gradients, while $\\lambda_1 > 1$ is necessary for explosion."
+				},
+				{
+					"type": "p",
+					"text": "When $|\\sigma'(x)| \\le \\gamma$, we have $\\|\\mathrm{diag}(\\sigma'(x_k))\\|_2 \\le \\gamma$, with $\\gamma = 1$ for $\\tanh$ and $\\gamma = 1/4$ for logistic sigmoid."
+				},
+				{
+					"type": "eq",
+					"id": "specCond"
+				},
+				{
+					"type": "p",
+					"text": "Using sub-multiplicativity of the {{singular|2-norm}}, each single-step Jacobian norm is bounded by:"
+				},
+				{
+					"type": "eq",
+					"id": "stepBound"
+				},
+				{
+					"type": "p",
+					"text": "If every step Jacobian norm stays at most $\\eta < 1$, induction over $i$ proves exponential shrinkage of long-term error signals:"
+				},
+				{
+					"type": "eq",
+					"id": "expDecay"
+				},
+				{
+					"type": "p",
+					"text": "Since $\\eta < 1$, $\\eta^{t-k} \\to 0$ exponentially fast as $t - k$ grows. Inverting this bound shows that exceeding $1/\\gamma$ is necessary for gradients to explode."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Two minor slips in Equations (6) and (7) of the paper: Equation (6) ends with '< (1/γ)γ < 1' even though (1/γ)γ = 1, and substitutes ||W_rec^T||_2 (largest singular value) for the text's λ_1 (largest eigenvalue magnitude, equal only for normal/symmetric matrices). Equation (7) also omits ||·|| norm bars around the vector inequality."
+				},
+				{
+					"type": "example",
+					"title": "Exponential scaling over 50 and 100 steps",
+					"steps": [
+						"Vanishing (sigmoid, γ = 1/4): if ||W_rec|| = 2 < 4, then η = 2 × (1/4) = 0.5, so η^50 ≈ 8.88 × 10^(−16).",
+						"Even at ||W_rec|| = 3.9, η = 0.975 gives 0.975^50 ≈ 0.282 and 0.975^200 ≈ 0.0063.",
+						"Exploding (tanh near 0, γ = 1): stretching a mode by 1.2 per step yields 1.2^50 ≈ 9,100.44 and 1.2^100 ≈ 8.28 × 10^7."
+					]
+				}
+			]
+		},
+		{
+			"id": "dynamical-systems",
+			"title": "Drawing similarities with dynamical systems",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Crossing a boundary between basins of attraction—not necessarily a bifurcation—sends nearby trajectories to distant attractors, making gradients explode.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Except in chaotic regimes, repeatedly applying an autonomous map $F$ from $x_0$ drives the state $x_t$ to an {{attractor|attractor}}. State space is partitioned into {{basin|basins of attraction}}, one per attractor."
+				},
+				{
+					"type": "p",
+					"text": "As parameters $\\theta$ change slowly, attractors move smoothly almost everywhere except at {{bifurcation|bifurcation boundaries}}, where attractors appear, vanish, or change shape."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3: Bifurcation diagram of a single-hidden-unit RNN (Doya, 1993)",
+					"text": "Plots asymptotic state x_∞ against bias b with recurrent weight 5.0. Solid curves trace point attractors; filled circles at b_1 and b_2 mark bifurcations where a second attractor appears and disappears. Between b_1 and b_2, a dashed curve marks the unstable basin boundary, and unfilled circles mark basin-boundary crossings."
+				},
+				{
+					"type": "p",
+					"text": "Extending Doya (1993), the paper distinguishes two mechanisms behind large $\\Delta x_t$ as $t \\to \\infty$:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"{{bifurcation|Bifurcation crossings}} (filled circles) are global and neither necessary nor sufficient: if x_t sits in a basin whose attractor survives untouched, gradients do not explode.",
+						"{{basin|Basin-boundary crossings}} (unfilled circles) are local and sufficient: a tiny parameter nudge flips x_t into a different basin, creating a huge Δx_t over all of (b_1, b_2)."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Divergence across a basin boundary (w = 5, b = −2.5)",
+					"steps": [
+						"In x_t = 5 · sigmoid(x_{t−1}) − 2.5, x = 0 is an unstable fixed point (slope 5 × 0.25 = 1.25 > 1) separating two basins.",
+						"Starting at x_0 = +0.01 converges by step 30 to x_30 ≈ +1.743; starting at x_0 = −0.01 converges to x_30 ≈ −1.743.",
+						"A tiny Δx_0 = 0.02 creates Δx_30 ≈ 3.485 (effective sensitivity ≈ 174)."
+					]
+				},
+				{
+					"type": "p",
+					"text": "To cover input-driven RNNs without reducing inputs to bounded noise, the authors fold $u_t$ into a time-varying map $F_t$ and split Equation (2) into a fixed autonomous map $\\tilde{F}$ plus input shifts $U_t$:"
+				},
+				{
+					"type": "eq",
+					"id": "inputDecomp"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor typo in Section 2.2: the text writes F(x) = W_rec σ(x) + b without the tilde on F_tilde."
+				},
+				{
+					"type": "figure",
+					"caption": "Figures 4 and 5: Input-driven divergence and F_tilde + U_t decomposition",
+					"text": "Figure 4 shows nearby red and blue trajectories diverging under shared maps F_1, F_2, ... Figure 5 breaks each step into the constant map F_tilde (dashed arrows pointing apart across a dotted basin boundary) followed by input shifts U_t; unless U_t opposes F_tilde, crossing F_tilde's boundary still drives large Δx_t."
+				},
+				{
+					"type": "p",
+					"text": "Conversely, {{vanishing|vanishing gradients}} occur when $\\frac{\\partial x_t}{\\partial x_k} \\to 0$: $x_t$ no longer depends on $x_k$ because trajectories from a neighborhood of $x_k$ have already collapsed onto the same attractor."
+				}
+			]
+		},
+		{
+			"id": "geometric",
+			"title": "The geometrical interpretation: steep walls and high curvature",
+			"ref": "§2.3",
+			"depth": 2,
+			"simple": "When the first derivative explodes, curvature explodes alongside it, creating a steep wall that bounces unclipped SGD out of a wide, smooth valley.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper examines an autonomous one-unit RNN with $x_0 = 0.5$ trained to reach $0.7$ at step 50 under loss $\\mathcal{E}_{50} = (\\sigma(x_{50}) - 0.7)^2$:"
+				},
+				{
+					"type": "eq",
+					"id": "scalarCurvature"
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 6: Error surface of a one-unit RNN showing high-curvature walls",
+					"text": "Plots E_50 = (σ(x_50) − 0.7)^2 over w and b for x_0 = 0.5 and sigmoid activation. A wide low-curvature valley meets a near-vertical cliff. Solid arrows show unclipped SGD bouncing wildly away from the wall; dashed arrows show clipped steps staying near the wall inside the smooth valley."
+				},
+				{
+					"type": "p",
+					"text": "In the linear scalar limit ($\\sigma = \\mathrm{id}, b = 0, x_t = x_0 w^t$), whenever $|w| > 1$ makes the gradient $t x_0 w^{t-1}$ explode, {{curvature|curvature}} $t(t-1) x_0 w^{t-2}$ explodes too."
+				},
+				{
+					"type": "p",
+					"text": "The authors hypothesize that this holds in general: when gradients blow up exponentially along direction $v$ (the dominant eigenvector of $W_{\\text{rec}}$ in the linear case), curvature blows up along $v$, forming a steep wall perpendicular to $v$."
+				},
+				{
+					"type": "example",
+					"title": "Steep wall in numbers: linear 50-step model",
+					"steps": [
+						"Let x_t = 0.5 w^t, t = 50, and E = (x_50 − 0.7)^2.",
+						"Smooth valley at w = 0.90: x_50 = 0.0026, E = 0.486, dx_50/dw = 0.143, curvature d^2 x_50/dw^2 = 7.79, gradient dE/dw = −0.200.",
+						"Steep wall at w = 1.05: x_50 = 5.734, E = 25.34, dx_50/dw = 273.0, curvature = 12,741.6, gradient dE/dw = +2,748.7.",
+						"Unclipped SGD (lr = 0.01) jumps by −0.01 × 2,748.7 = −27.49 to w = −26.44, destroying progress.",
+						"Clipping norm to τ = 5.0 limits the step to −0.01 × 5.0 = −0.05, landing at w = 1.00 (E = 0.04) back inside the smooth valley."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Assuming the valley beside the wall is wide, a norm-bounded step perpendicular to the wall drops {{sgd|SGD}} back into the smooth basin without needing second-order curvature inversion."
+				},
+				{
+					"type": "p",
+					"text": "Moreover, if higher-order derivatives grow at a different rate from the gradient, the gradient-to-curvature ratio can still blow up. That also explains why {{hessianfree|Hessian-Free}} beats averaged second-order methods: it uses the full Hessian for non-axis-aligned directions and recomputes it fresh every step."
+				}
+			]
+		},
+		{
+			"id": "dealing-with-gradients",
+			"title": "Dealing with exploding and vanishing gradients",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "After reviewing prior fixes and their trade-offs, Section 3 proposes norm clipping for exploding gradients and a soft regularizer for vanishing gradients.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Guided by Section 2, Section 3 evaluates existing workarounds and presents two complementary fixes."
+				},
+				{
+					"type": "p",
+					"text": "Taming explosion requires bounding steps at steep walls without killing memory, while fixing vanishing gradients requires keeping error norms alive along active task directions."
+				}
+			]
+		},
+		{
+			"id": "previous-solutions",
+			"title": "Previous solutions and their trade-offs",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "Weight penalties, initialization tricks, teacher forcing, LSTMs, Hessian-Free damping, Echo State Networks, and element-wise clipping each address part of the problem with clear trade-offs.",
+			"blocks": [
+				{
+					"type": "table",
+					"caption": "Prior approaches reviewed in §3.1",
+					"head": ["Approach", "Target issue", "Strength", "Main limitation"],
+					"rows": [
+						[
+							"L1 / L2 weight penalty",
+							"Exploding",
+							"Keeps spectral radius below 1",
+							"Forces single attractor at origin; blocks long memory"
+						],
+						[
+							"Pre-programming & teacher forcing",
+							"Exploding",
+							"Avoids bifurcations or stabilizes generators",
+							"Regime hard to guess; teacher forcing needs per-step targets"
+						],
+						[
+							"LSTM architecture",
+							"Vanishing",
+							"Linear self-loop of weight 1 preserves signals",
+							"Architectural change; does not directly stop explosion"
+						],
+						[
+							"Hessian-Free + structural damping",
+							"Both",
+							"Rescales orthogonal terms; keeps ||∂x_t/∂θ|| small",
+							"Heavy per-step conjugate-gradient cost"
+						],
+						[
+							"Echo State / leaky units",
+							"Both (avoids)",
+							"Random fixed weights avoid unstable training",
+							"Sub-unit spectral radius decays inputs; low-pass bias"
+						],
+						[
+							"Mikolov element-wise clipping",
+							"Exploding",
+							"Simple and strong on language modeling",
+							"Clips coordinates independently, altering direction"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "L1/L2 penalties keep the {{spectral|spectral radius}} below 1 so gradients cannot explode, but force inputs to decay exponentially, ruling out generators and long-term memory."
+				},
+				{
+					"type": "p",
+					"text": "Pre-programming tries to start inside the target dynamical regime, yet still suffers basin-boundary crossings; {{teacherforcing|teacher forcing}} stabilizes training but requires ground-truth targets at every time step."
+				},
+				{
+					"type": "p",
+					"text": "{{lstm|LSTMs}} preserve gradients via gated linear self-loops, while {{hessianfree|Hessian-Free}} with structural damping constrains $\\Delta x_t$ to keep $\\|\\partial x_t/\\partial \\theta\\|$ small. {{esn|Echo State Networks}} fix random weights, limiting capacity on complex tasks."
+				},
+				{
+					"type": "p",
+					"text": "Tomas Mikolov's PhD thesis clipped temporal gradient entries element-wise whenever they exceeded a threshold—a simple idea that directly inspired this paper's norm-clipping rule."
+				}
+			]
+		},
+		{
+			"id": "norm-clipping",
+			"title": "Scaling down the gradients: gradient norm clipping",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "If the gradient L2 norm exceeds threshold τ, rescale the entire vector to length τ so step size is capped while the exact descent direction stays intact.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To keep steps bounded near steep walls while staying aligned with the mini-batch descent direction, {{clip|gradient norm clipping}} rescales $\\hat{g} = \\frac{\\partial \\mathcal{E}}{\\partial \\theta}$ whenever its {{norm|L2 norm}} reaches $\\tau$:"
+				},
+				{
+					"type": "eq",
+					"id": "clipNorm"
+				},
+				{
+					"type": "p",
+					"text": "Equivalently—matching Exercises 1 and 2 and modern libraries—we factor out one scalar clip multiplier $s \\in (0, 1]$:"
+				},
+				{
+					"type": "eq",
+					"id": "clipScale"
+				},
+				{
+					"type": "p",
+					"text": "In practice, frameworks compute one global norm $\\|g\\| = \\sqrt{\\sum_p \\|g_p\\|_2^2}$ across all parameter tensors and multiply every tensor by the same scalar $s$ (as in PyTorch's clip_grad_norm_)."
+				},
+				{
+					"type": "example",
+					"title": "Worked norm clipping and global clip scale (Exercises 1 & 2)",
+					"steps": [
+						"Single vector (Exercise 1): g = [3.0, 4.0], τ = 1.0 gives ||g|| = 5.0 ≥ 1.0, s = min(1, 1.0/5.0) = 0.2, and g_hat = [0.6, 0.8] (norm 1.0).",
+						"Below threshold: g = [0.3, 0.4] has ||g|| = 0.5 < 1.0, so s = 1.0 and g_hat = [0.3, 0.4] unchanged.",
+						"Multi-tensor global norm (Exercise 2): g_W = [6.0, 0.0], g_b = [0.0, 8.0], τ = 2.0 gives global norm sqrt(6^2 + 8^2) = 10.0.",
+						"Clip scale s = min(1, 2.0/10.0) = 0.2 yields g_W_hat = [1.2, 0.0] and g_b_hat = [0.0, 1.6], with new global norm 2.0."
+					]
+				},
+				{
+					"type": "p",
+					"text": "To pick $\\tau$, the paper suggests monitoring average gradient norms over many updates and setting $\\tau$ slightly above typical steps; training is not overly sensitive to $\\tau$ and tolerates fairly small thresholds."
+				},
+				{
+					"type": "p",
+					"text": "Unlike AdaGrad or momentum-based schedules that average past gradients, norm clipping adapts the step size using the instantaneous gradient, catching abrupt spikes immediately."
+				},
+				{
+					"type": "example",
+					"title": "Counting exploding steps as a diagnostic (Exercise 3)",
+					"steps": [
+						"Suppose four updates have gradient norms [0.5, 3.0, 2.5, 1.0] with threshold τ = 2.0.",
+						"Counting steps strictly above τ: 3.0 and 2.5 exceed 2.0, giving 2 exploding steps.",
+						"Note: Algorithm 1 tests ||g|| ≥ τ while Exercise 3 counts ||g|| > τ; at exact equality ||g|| = τ, τ / ||g|| = 1 so the clipped vector is unchanged either way."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Logging the fraction of steps exceeding τ flags if τ is choking normal updates (too frequent) or if training is becoming unstable (sudden rise)."
+				}
+			]
+		},
+		{
+			"id": "vanishing-reg",
+			"title": "Vanishing gradient regularization",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Add a soft penalty that pushes each step Jacobian to preserve the L2 norm of the backward error vector along active directions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Boosting $\\|\\frac{\\partial x_t}{\\partial x_k}\\|$ raises sensitivity to all past inputs, including noisy ones, which can temporarily increase the task loss $\\mathcal{E}$ until the RNN learns to filter noise."
+				},
+				{
+					"type": "p",
+					"text": "Because pure descent on $\\mathcal{E}$ resists that temporary loss increase, the paper adds a soft {{regularizer|regularizer}} $\\Omega$ preferring norm-preserving error propagation:"
+				},
+				{
+					"type": "eq",
+					"id": "vanishReg"
+				},
+				{
+					"type": "p",
+					"text": "For efficiency, only the immediate derivative $\\frac{\\partial^+ \\Omega}{\\partial W_{\\text{rec}}}$ is taken—holding $x_k$ and $\\frac{\\partial \\mathcal{E}}{\\partial x_{k+1}}$ fixed since BPTT already supplies them:"
+				},
+				{
+					"type": "eq",
+					"id": "vanishGrad"
+				},
+				{
+					"type": "example",
+					"title": "Evaluating Ω_k along the backward error vector",
+					"steps": [
+						"Let v = ∂E/∂x_{k+1} = [1.0, 0.0] with ||v|| = 1.0.",
+						"Vanishing Jacobian: if v times the step Jacobian gives [0.3, 0.4] (norm 0.5), ratio = 0.5 and Ω_k = (0.5 − 1)^2 = 0.25.",
+						"Norm-preserving Jacobian: if v times the Jacobian gives [0.6, 0.8] (norm 1.0), ratio = 1.0 and Ω_k = (1 − 1)^2 = 0, even if an unused orthogonal direction shrinks by 0.1."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Because $\\Omega$ only constrains the active error direction $\\frac{\\partial \\mathcal{E}}{\\partial x_{k+1}}$, other directions remain free to contract noise. Since preventing vanishing keeps states away from attractors and closer to basin boundaries, $\\Omega$ is always paired with clipping."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments and results",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Compares SGD, clipped SGD (SGD-C), and clipped plus regularized SGD (SGD-CR) on synthetic long-memory tasks, polyphonic music, and character language modeling.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 4 compares plain {{sgd|SGD}}, clipped SGD (SGD-C in text, SGD+C in tables), and clipped plus regularized SGD (SGD-CR / SGD+CR)."
+				},
+				{
+					"type": "p",
+					"text": "Synthetic benchmarks (§4.1) isolate extreme 50–400 step memory dependencies, while music and text tasks (§4.2) test realistic sequence modeling."
+				}
+			]
+		},
+		{
+			"id": "pathological-tasks",
+			"title": "Pathological synthetic problems",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Benchmarks from Hochreiter and Schmidhuber (1997) strip out short-term cues so only models that preserve gradients over long gaps can succeed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Following Martens and Sutskever (2011), the authors evaluate on the pathological memory suite of Hochreiter and Schmidhuber (1997)."
+				},
+				{
+					"type": "p",
+					"text": "Discrete symbols use one-hot encodings, and a model succeeds only if error is at most 1% on 10,000 test sequences (regression error under 0.04 per sequence)."
+				}
+			]
+		},
+		{
+			"id": "temporal-order",
+			"title": "The Temporal Order problem",
+			"ref": "§4.1.1",
+			"depth": 2,
+			"simple": "SGD-C helps until vanishing gradients take over past length 20, while SGD-CR solves 100% of runs up to length 200 and generalizes to 400.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The input stream holds random distractors from $\\{c, d, e, f\\}$ except for two symbols from $\\{A, B\\}$ placed near the start and middle; the network must classify their order ($AA, AB, BA, BB$) at the end."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 7: Success rate on Temporal Order vs log sequence length",
+					"text": "Shows success rate against log sequence length for SGD, SGD-C, and SGD-CR. Plain SGD fails quickly; SGD-C improves short runs up to ~20 steps before vanishing gradients drop success to 0%; SGD-CR holds 100% success up to 200 steps."
+				},
+				{
+					"type": "p",
+					"text": "Initially $\\lambda_1 < 1$ (one-attractor regime), but remembering symbols over longer gaps pushes the {{spectral|spectral radius}} upward into multi-attractor regimes where gradients explode."
+				},
+				{
+					"type": "p",
+					"text": "Clipping alone (SGD-C) fixes explosions up to length ~20 before vanishing gradients dominate. Adding $\\Omega$ (SGD-CR) achieves 100% success up to length 200, and a single model trained on lengths 50–200 generalizes to 400-step sequences."
+				}
+			]
+		},
+		{
+			"id": "other-pathological",
+			"title": "Other pathological synthetic tasks",
+			"ref": "§4.1.2",
+			"depth": 2,
+			"simple": "SGD-CR also hits 100% up to length 200 on addition, multiplication, 3-bit temporal order, and two memorization variants, and solves random permutation in 1 of 8 trials.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "SGD-CR is tested on five more benchmarks from Hochreiter and Schmidhuber (1997) and Martens and Sutskever (2011):"
+				},
+				{
+					"type": "table",
+					"caption": "SGD-CR results on pathological tasks up to length 200",
+					"head": ["Task", "Objective", "Training regime", "Result"],
+					"rows": [
+						[
+							"Temporal Order",
+							"Classify order of 2 {A,B} symbols",
+							"Single model (T = 50..200)",
+							"100%; generalizes to 400 steps"
+						],
+						[
+							"Addition",
+							"Predict (v_1 + v_2)/2 at end",
+							"Single model (T = 50..200)",
+							"100%; generalizes to 400 steps"
+						],
+						[
+							"Multiplication",
+							"Predict v_1 · v_2 at end",
+							"Single model (T = 50..200)",
+							"100%; generalizes longer"
+						],
+						[
+							"3-bit Temporal Order",
+							"Classify order of 3 {A,B} symbols",
+							"Single model (T = 50..200)",
+							"100%; generalizes longer"
+						],
+						[
+							"Noiseless Memorization (5-bit & >20-bit)",
+							"Recall 5-bit or 10-symbol pattern after T constant steps",
+							"Separate model per T (50, 100, 150, 200)",
+							"100% on all T; generalizes longer"
+						],
+						[
+							"Random Permutation",
+							"Predict final symbol equal to first (vocab 100)",
+							"Single model (T = 50..200)",
+							"1 of 8 trials succeeded"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "SGD-CR beats {{hessianfree|Hessian-Free}} in success rate near length 200, handles longer sequences than early {{lstm|LSTM}} experiments (up to 100 steps), and generalizes to unseen longer lengths unlike Jaeger (2012)."
+				}
+			]
+		},
+		{
+			"id": "natural-problems",
+			"title": "Natural problems: polyphonic music and language modeling",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Clipping lowers both training and test error—confirming it fixes optimization—while adding Ω improves test scores further, especially on 5-step future character prediction.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors evaluate polyphonic music (Piano-midi.de, Nottingham, MuseData) in {{nll|NLL}} per step and Penn Treebank character modeling in {{bpc|bits per character}}, including a harder 5-step-ahead character task emphasizing long context."
+				},
+				{
+					"type": "table",
+					"caption": "Table 1 (paper): Polyphonic music prediction in NLL per step (lower is better)",
+					"head": ["Dataset", "Fold", "SGD", "SGD+C", "SGD+CR"],
+					"rows": [
+						["Piano-midi.de", "train", "6.87", "6.81", "7.01"],
+						["Piano-midi.de", "test", "7.56", "7.53", "7.46"],
+						["Nottingham", "train", "3.67", "3.21", "3.24"],
+						["Nottingham", "test", "3.80", "3.48", "3.46"],
+						["MuseData", "train", "8.25", "6.54", "6.51"],
+						["MuseData", "test", "7.11", "7.00", "6.99"]
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Table 2 (paper): Penn Treebank character prediction in bits/character (lower is better)",
+					"head": ["Task", "Fold", "SGD", "SGD+C", "SGD+CR"],
+					"rows": [
+						["1 step ahead", "train", "1.46", "1.34", "1.36"],
+						["1 step ahead", "test", "1.50", "1.42", "1.41"],
+						["5 steps ahead", "train", "N/A", "3.76", "3.70"],
+						["5 steps ahead", "test", "N/A", "3.89", "3.74"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Because SGD+C lowers both train and test loss over plain SGD, clipping clearly solves an optimization bottleneck rather than acting as a regularizer."
+				},
+				{
+					"type": "p",
+					"text": "SGD+CR sets new RNN marks on Piano-midi.de and Nottingham, ties the 6.99 MuseData record, matches Mikolov's element-wise clipping and Hessian-Free (1.41 BPC) on 1-step Penn Treebank, and drops 5-step test error from 3.89 to 3.74 BPC."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Decaying α as 1/t on natural tasks forces long-range memory early while letting the network refine short-term predictions later."
+				}
+			]
+		},
+		{
+			"id": "conclusions",
+			"title": "Summary and conclusions",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Combining matrix, dynamical, and geometric insights yields norm clipping and directional Jacobian regularization, unlocking both synthetic long memory and natural sequence modeling.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Pascanu et al. connect Jacobian bounds, basin crossings, and steep high-curvature valleys into one coherent explanation of RNN training failures."
+				},
+				{
+					"type": "p",
+					"text": "Norm clipping caps steps at steep walls without distorting direction, while $\\Omega$ preserves error norms strictly along active directions, enabling vanilla RNNs with SGD to excel on synthetic and natural benchmarks."
+				}
+			]
+		},
+		{
+			"id": "appendix-analysis",
+			"title": "Appendix A: Power-iteration proof for linear RNNs",
+			"ref": "Appendix A",
+			"depth": 1,
+			"simple": "Expanding the error vector in eigenvectors of W_rec shows that after l steps, the leading active mode λ_j^l overwhelms every smaller mode.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Setting $\\sigma(x) = x$ and lag $l = t - k$ gives $\\frac{\\partial x_t}{\\partial x_k} = (W_{\\text{rec}}^{\\top})^l$. Assume $W_{\\text{rec}}$ is diagonalizable with {{eigenvalue|eigenvalues}} ordered $|\\lambda_1| > |\\lambda_2| > \\dots > |\\lambda_n|$ and eigenvectors $q_1, \\dots, q_n$."
+				},
+				{
+					"type": "p",
+					"text": "Writing $\\frac{\\partial \\mathcal{E}_t}{\\partial x_t} = \\sum_{i=1}^n c_i q_i^{\\top}$ with first non-zero coefficient $c_j \\neq 0$ and using $q_i^{\\top}(W_{\\text{rec}}^{\\top})^l = \\lambda_i^l q_i^{\\top}$ yields:"
+				},
+				{
+					"type": "eq",
+					"id": "powerIter"
+				},
+				{
+					"type": "p",
+					"text": "Since $|\\lambda_i / \\lambda_j|^l \\to 0$ for $i > j$, if $|\\lambda_j| > 1$ and $q_j^{\\top}\\frac{\\partial^+ x_k}{\\partial \\theta} \\neq 0$, the gradient explodes along $q_j$—proving $|\\lambda_1| > 1$ is necessary for explosion (with Jordan normal form covering repeated eigenvalues)."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor Appendix A typos: the basis expansion writes upper index N instead of n, and the final full-gradient formula prints ∑_{i=k}^t instead of summing over k from 1 to t."
+				},
+				{
+					"type": "example",
+					"title": "Mode dominance in 10 steps (λ_1 = 1.5, λ_2 = 0.4)",
+					"steps": [
+						"At lag l = 1: λ_1^1 = 1.5 and relative weight (λ_2/λ_1)^1 = (0.4/1.5) ≈ 0.267.",
+						"At lag l = 5: λ_1^5 ≈ 7.594 and (0.4/1.5)^5 ≈ 1.35 × 10^(−3).",
+						"At lag l = 10: λ_1^10 ≈ 57.665 and (0.4/1.5)^10 ≈ 1.82 × 10^(−6)—mode 1 dominates by half a million to one."
+					]
+				}
+			]
+		},
+		{
+			"id": "appendix-setup",
+			"title": "Appendix B: Experimental setup and hyperparameters",
+			"ref": "Appendix B",
+			"depth": 1,
+			"simple": "Exact hidden sizes, initializations, learning rates, clipping thresholds, and regularization schedules for every benchmark.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "All hyperparameters were tuned via validation grid search. Notice how $\\tau$ scales with whether sequence gradients are averaged or summed."
+				},
+				{
+					"type": "table",
+					"caption": "Synthetic tasks (weights ~ N(0, 0.1^2), tanh units, clip threshold τ = 6)",
+					"head": ["Task", "Units", "LR", "Reg. α", "Setup details"],
+					"rows": [
+						[
+							"Addition & Multiplication",
+							"50",
+							"0.01",
+							"0.5",
+							"Length T' ∈ [T, 1.1T]; marks in [1, T'/10] and [T'/10, T'/2]"
+						],
+						[
+							"Temporal Order",
+							"50",
+							"0.001",
+							"2.0",
+							"Fixed T; marks in [T/10, 2T/10] and [4T/10, 5T/10]"
+						],
+						[
+							"3-bit Temporal Order",
+							"100",
+							"0.001",
+							"2.0",
+							"3 marks in [T/10, 2T/10], [3T/10, 4T/10], [6T/10, 7T/10]"
+						],
+						[
+							"Random Permutation",
+							"100",
+							"0.001",
+							"1.0",
+							"Vocab 100; first = last ∈ {1, 2}, middle ∈ [3, 100]"
+						],
+						[
+							"Noiseless Memorization",
+							"–",
+							"–",
+							"–",
+							"5-bit binary or 10-symbol (vocab 5) pattern then T constant steps"
+						]
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Natural tasks (sigmoid hidden units, sequence length 200)",
+					"head": ["Dataset / Task", "Units", "Grad scale & τ", "Learning rate", "Reg. α schedule"],
+					"rows": [
+						[
+							"Piano-midi.de & Nottingham",
+							"300",
+							"Mean over T; τ = 8",
+							"1.0 (halved on val rise)",
+							"α_t = 1/(2t), initial 0.5"
+						],
+						[
+							"MuseData",
+							"400",
+							"Mean over T; τ = 8",
+							"0.5 (halved on val rise)",
+							"Initial 0.1, written α_t = 1/t"
+						],
+						[
+							"PTB 1-step char LM",
+							"500 (no bias)",
+							"Sum over T; τ = 45",
+							"0.001 (SGD), 0.01 (C), 0.05 (CR)",
+							"α = 0.01 constant"
+						],
+						[
+							"PTB 5-step char LM",
+							"500 (no bias)",
+							"Sum over T; τ = 45",
+							"0.1 (SGD-C), 0.05 (SGD-CR)",
+							"α_t = 1/t from initial 0.05"
+						]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Appendix B inconsistency: MuseData states initial α = 0.1 and then writes α_t = 1/t (which gives 1.0 at epoch 1), unlike 1/(2t) = 0.5 for Piano-midi.de and Nottingham; likely 1/(10t) or α_0 = 0.1 was meant. Also note PTB uses τ = 45 vs music τ = 8 because PTB sums gradients over 200 steps rather than averaging."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one training step with clipping and regularization",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "A seven-step pass combining BPTT, the vanishing-gradient regularizer, and global gradient norm clipping.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "One complete training update over a sequence of length $T$:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Forward pass: compute x_t = W_rec σ(x_{t−1}) + W_in u_t + b for t = 1, ..., T and sum losses E = ∑_t E_t.",
+						"Backward pass (BPTT): propagate state sensitivities ∂E/∂x_k back in time and form parameter gradient g = ∂E/∂θ.",
+						"Vanishing regularizer (optional, SGD-CR): reuse ∂E/∂x_{k+1} and x_k to add α · ∂^+ Ω / ∂W_rec so active Jacobian steps keep unit norm.",
+						"Global norm: compute ||g|| = sqrt(∑_p ||g_p||_2^2) across all tensors, matching the sum-or-mean convention of τ.",
+						"Clip scale (Exercise 2): compute s = min(1, τ / ||g||), and log whether ||g|| > τ (Exercise 3) to count exploding steps.",
+						"Clip by norm (Exercise 1): scale every tensor by s so g_hat = s · g satisfies ||g_hat|| ≤ τ with exact direction preserved.",
+						"Optimizer step: update θ ← θ − lr · g_hat, staying safely inside the smooth valley beside any steep wall."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Exercises 1 to 3 implement steps 4 through 6: norm clipping, the scalar clip multiplier s, and counting exploding steps."
+				}
+			]
+		}
+	]
+}

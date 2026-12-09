@@ -1,0 +1,1247 @@
+{
+	"readMinutes": 32,
+	"level": "Intermediate",
+	"summary": "Ramachandran, Zoph, and Le combine exhaustive enumeration and reinforcement learning over unary and binary scalar primitives to discover Swish, f(x) = x · sigmoid(βx), which consistently matches or beats ReLU across CIFAR, ImageNet, and WMT 2014 machine translation.",
+	"problem": "Hand-crafted alternatives to ReLU—such as Leaky ReLU, PReLU, ELU, and SELU—delivered inconsistent gains across architectures and datasets, so practitioners kept ReLU despite its sharp kink at zero and dead negative half.",
+	"idea": "Define a compositional search space of core units combining two unary functions and one binary function, evaluate candidates on CIFAR-10 ResNet-20 child networks, and test the winning self-gated function f(x) = x · sigmoid(βx) across deep vision and translation models.",
+	"result": "Swish outperforms ReLU across all 9 benchmarked model families under a one-sided paired sign test, including +2.2% top-1 accuracy on ImageNet MobileNet (74.2% vs 72.0%), +1.4% on Mobile NASNet-A (74.9%–75.2% vs 73.5%–73.8%), and +0.7 BLEU on WMT 2014 English-to-German newstest2016 (34.0 vs 33.3).",
+	"prerequisites": [
+		{
+			"id": "relu",
+			"title": "ReLU activation",
+			"revision": "The Rectified Linear Unit computes max(x, 0), passing positive inputs unchanged with slope 1 while clamping all negative inputs to zero. Its simplicity and non-saturating positive slope made deep supervised training practical, though negative preactivations receive zero gradient.",
+			"context": "Swish is designed as a drop-in scalar replacement for ReLU and converges uniformly to ReLU as the sharpness parameter β grows toward infinity, with the gap Δ(β) = max_x |x·σ(βx) − max(x, 0)| shrinking inversely with β.",
+			"sectionId": "swish-relu-gap"
+		},
+		{
+			"id": "sigmoid",
+			"title": "Logistic sigmoid and its derivative",
+			"revision": "The logistic sigmoid σ(z) = 1 / (1 + exp(−z)) smoothly squashes any real number into (0, 1), equaling 0.5 at z = 0. Its derivative has the self-referential identity σ'(z) = σ(z)(1 − σ(z)).",
+			"context": "Swish uses σ(βx) as a soft self-gate multiplying x, and storing s = σ(βx) once lets both forward evaluation and gradient computation avoid extra exponential calls.",
+			"sectionId": "swish-formula"
+		},
+		{
+			"id": "calculus",
+			"title": "Product rule and chain rule",
+			"revision": "To differentiate a product u(x)v(x), take u'(x)v(x) + u(x)v'(x); when the inner input is scaled by β, the chain rule multiplies the inner derivative by β.",
+			"context": "Applying both rules to x · σ(βx) produces Swish's exact derivative f'(x) = s + β x s (1 − s), explaining both the negative non-monotonic dip and why gradients stay nonzero below zero.",
+			"sectionId": "swish-derivative"
+		},
+		{
+			"id": "rl-nas",
+			"title": "Reinforcement learning and neural architecture search",
+			"revision": "In automated architecture search, a controller proposes discrete design tokens sequentially, a child network built from that design is trained on a proxy task, and validation accuracy serves as the reward to update the controller policy.",
+			"context": "For multi-unit activation search spaces reaching roughly 10¹² combinations, the authors train an autoregressive RNN controller with Proximal Policy Optimization using CIFAR-10 ResNet-20 validation accuracy as reward.",
+			"sectionId": "search-algorithms"
+		},
+		{
+			"id": "signtest",
+			"title": "Medians and the paired sign test",
+			"revision": "The median summarizes repeated noisy runs without letting one outlier run dominate, while a one-sided paired sign test counts on how many independent models method A beats method B (ignoring ties) to check statistical significance.",
+			"context": "To avoid skewing comparisons toward datasets with more runs, Section 5 aggregates each of 9 model families by its median score before testing Swish against 7 baselines with a paired sign test.",
+			"sectionId": "experiments-overview"
+		}
+	],
+	"glossary": {
+		"relu": {
+			"term": "ReLU",
+			"abbr": "Rectified Linear Unit",
+			"definition": "The piecewise linear activation max(x, 0), which outputs x for positive inputs and 0 for negative inputs.",
+			"why": "The default deep learning activation that Swish aims to replace without changing network topology."
+		},
+		"swish": {
+			"term": "Swish",
+			"abbr": null,
+			"definition": "The scalar activation function f(x) = x · σ(βx), where σ is the logistic sigmoid and β is either a fixed constant or a trainable parameter.",
+			"why": "The best-generalizing activation discovered by the paper's automated search."
+		},
+		"silu": {
+			"term": "SiLU / SiL",
+			"abbr": "Sigmoid-weighted Linear Unit",
+			"definition": "The special case of Swish with fixed β = 1, f(x) = x · σ(x), proposed earlier for reinforcement learning by Elfwing et al. (2017) and studied alongside GELU by Hendrycks and Gimpel (2016).",
+			"why": "Called Swish-1 in this paper and implemented as torch.nn.functional.silu in PyTorch."
+		},
+		"selfgate": {
+			"term": "Self-gating",
+			"abbr": null,
+			"definition": "Multiplying a scalar input x by a gate computed solely from x itself, such as x · σ(βx), rather than requiring a separate gating branch.",
+			"why": "Preserves the scalar-to-scalar interface so Swish drops directly into any ReLU slot."
+		},
+		"preact": {
+			"term": "Preactivation",
+			"abbr": null,
+			"definition": "The raw scalar value x produced by a linear transformation (or convolution and normalization) right before applying the nonlinear activation function.",
+			"why": "Figure 6 shows many ResNet-32 preactivations fall in [−5, 0], where Swish's negative bump is active."
+		},
+		"coreunit": {
+			"term": "Core unit",
+			"abbr": null,
+			"definition": "The paper's compositional building block b(u₁(x₁), u₂(x₂)), which transforms two scalar inputs with unary functions and combines them via one binary function.",
+			"why": "Repeating core units defines a compact yet expressive search space of activation formulas."
+		},
+		"unary": {
+			"term": "Unary function",
+			"abbr": null,
+			"definition": "A scalar operation taking one real input and returning one real output, such as x², sin(x), or σ(x).",
+			"why": "25 unary primitives form the per-branch building blocks inside each core unit."
+		},
+		"binary": {
+			"term": "Binary function",
+			"abbr": null,
+			"definition": "A scalar operation taking two real inputs and returning one real output, such as x₁ + x₂, x₁ · x₂, or max(x₁, x₂).",
+			"why": "10 binary primitives merge pairs of unary outputs inside each core unit."
+		},
+		"ppo": {
+			"term": "PPO",
+			"abbr": "Proximal Policy Optimization",
+			"definition": "A policy-gradient reinforcement learning algorithm (Schulman et al., 2017) that clips policy updates to keep training stable.",
+			"why": "Used to train the autoregressive RNN controller over large activation search spaces."
+		},
+		"ema": {
+			"term": "Exponential moving average",
+			"abbr": "EMA",
+			"definition": "A weighted running average that puts exponentially more weight on recent observations than older ones.",
+			"why": "Subtracted from child validation accuracy as a reward baseline to reduce policy-gradient variance."
+		},
+		"childnet": {
+			"term": "Child network",
+			"abbr": null,
+			"definition": "A small proxy neural network—here ResNet-20 trained for 10,000 steps on CIFAR-10—used to score each candidate activation function during search.",
+			"why": "Makes thousands of candidate evaluations computationally affordable."
+		},
+		"nonmono": {
+			"term": "Non-monotonic",
+			"abbr": null,
+			"definition": "A function that does not always move in a single direction; Swish decreases below zero to a minimum around −0.278/β before rising back toward zero as x → −∞.",
+			"why": "Distinguishes Swish from monotonic activations like ReLU, Softplus, ELU, and SELU."
+		},
+		"perchannel": {
+			"term": "Per-channel parameter",
+			"abbr": null,
+			"definition": "A trainable scalar parameter assigned independently to each feature channel (or neuron group) rather than shared across the whole layer.",
+			"why": "When β is trainable, each channel learns its own smoothness between linear and ReLU."
+		},
+		"batchnorm": {
+			"term": "BatchNorm",
+			"abbr": "Batch Normalization",
+			"definition": "A normalization layer that centers and scales activations across a mini-batch, optionally applying a learned scale γ and shift.",
+			"why": "Must keep its scale parameter γ enabled when followed by Swish, because Swish is not scale-invariant."
+		},
+		"lrelu": {
+			"term": "Leaky ReLU",
+			"abbr": "LReLU",
+			"definition": "A piecewise linear activation returning x when x ≥ 0 and αx (with fixed α = 0.01) when x < 0.",
+			"why": "Lets small gradients pass through negative preactivations."
+		},
+		"prelu": {
+			"term": "PReLU",
+			"abbr": "Parametric ReLU",
+			"definition": "The same piecewise form as Leaky ReLU, except the negative slope α is a learnable per-channel parameter initialized to 0.25.",
+			"why": "A trainable-slope baseline against which trainable-β Swish is compared."
+		},
+		"softplus": {
+			"term": "Softplus",
+			"abbr": null,
+			"definition": "The smooth, strictly positive, monotonic activation log(1 + exp(x)), often viewed as a smooth approximation to ReLU.",
+			"why": "Matches Swish closely on large CNNs but collapses on mobile nets and Transformer translation."
+		},
+		"elu": {
+			"term": "ELU",
+			"abbr": "Exponential Linear Unit",
+			"definition": "An activation equaling x for x ≥ 0 and α(exp(x) − 1) for x < 0 (with α = 1.0), pushing negative outputs smoothly toward −1.",
+			"why": "One of the primary smooth negative-tail baselines benchmarked in Section 5."
+		},
+		"selu": {
+			"term": "SELU",
+			"abbr": "Scaled Exponential Linear Unit",
+			"definition": "A scaled variant of ELU using λ ≈ 1.0507 and α ≈ 1.6733 designed to keep activation mean and variance near 0 and 1 in feed-forward nets.",
+			"why": "Tested with both He initialization and Klambauer et al. initialization in Section 5."
+		},
+		"gelu": {
+			"term": "GELU",
+			"abbr": "Gaussian Error Linear Unit",
+			"definition": "The non-monotonic activation x · Φ(x), where Φ(x) is the standard normal cumulative distribution function.",
+			"why": "Shares Swish's smooth non-monotonic negative bump, yet Swish still beats it on 8 of 9 model families (with 1 tie)."
+		},
+		"heinit": {
+			"term": "He initialization",
+			"abbr": null,
+			"definition": "Weight initialization drawing weights with variance 2 / n_in, tailored for ReLU-like activations so signal variance stays steady across layers.",
+			"why": "Used across the ImageNet benchmarks in Section 5.3."
+		},
+		"rmsprop": {
+			"term": "RMSProp",
+			"abbr": null,
+			"definition": "An adaptive learning-rate optimizer that divides gradients by a running root-mean-square of recent squared gradients.",
+			"why": "Used to train all five ImageNet architectures with 3 (or 6) tuned learning rates."
+		},
+		"signtest": {
+			"term": "Paired sign test",
+			"abbr": null,
+			"definition": "A nonparametric hypothesis test checking whether one method outperforms another more often than a 50/50 coin flip across independent paired models.",
+			"why": "Summarizes Swish's consistency across all 9 benchmarked model families in Table 3."
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": "ILSVRC 2012",
+			"definition": "A large-scale 1,000-class visual recognition benchmark containing 1.28 million training images and 50,000 validation images.",
+			"why": "Tests whether activations found on tiny CIFAR models scale to deep industrial ConvNets."
+		},
+		"cifar": {
+			"term": "CIFAR-10 and CIFAR-100",
+			"abbr": null,
+			"definition": "Standard 32×32 color image classification datasets with 10 and 100 classes respectively.",
+			"why": "CIFAR-10 drives the ResNet-20 search reward; both datasets benchmark ResNet-164, Wide ResNet 28-10, and DenseNet 100-12."
+		},
+		"bleu": {
+			"term": "BLEU",
+			"abbr": "Bilingual Evaluation Understudy",
+			"definition": "A translation quality metric from 0 to 100 measuring n-gram overlap between model outputs and human reference translations.",
+			"why": "Evaluates the 12-layer Transformer across four WMT English-to-German newstest sets."
+		},
+		"transformer": {
+			"term": "Transformer",
+			"abbr": null,
+			"definition": "An attention-based sequence transduction model using two-layer position-wise feed-forward networks between attention blocks.",
+			"why": "Demonstrates Swish's gains extend outside vision to WMT 2014 machine translation."
+		},
+		"adam": {
+			"term": "Adam",
+			"abbr": "Adaptive Moment Estimation",
+			"definition": "An optimizer combining momentum (first moment) with per-parameter RMS scaling (second moment).",
+			"why": "Used for training the 12-layer Base Transformer for 300K steps."
+		},
+		"metalearn": {
+			"term": "Meta-learning",
+			"abbr": null,
+			"definition": "Learning components of the learning algorithm itself—such as architectures, optimizers, initializations, or activation functions—rather than hand-designing them.",
+			"why": "The overarching paradigm behind automated activation discovery."
+		},
+		"residual": {
+			"term": "Residual connection",
+			"abbr": null,
+			"definition": "A skip connection adding a layer's input directly to its output, giving gradients an unobstructed path through very deep networks.",
+			"why": "Reduces the need for activations to preserve exact slope 1 everywhere on positive inputs."
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "x: preactivation input",
+			"tex": "x",
+			"meaning": "Scalar input entering the activation function after a linear layer or normalization.",
+			"shape": "scalar (applied elementwise)",
+			"analogy": "The raw neuron score waiting to be gated."
+		},
+		"x1": {
+			"name": "x₁: first core-unit input",
+			"tex": "x_1",
+			"meaning": "First scalar input fed into a compositional core unit, restricted to x or a prior unit output.",
+			"shape": "scalar",
+			"analogy": "Left wire entering a search-space building block."
+		},
+		"x2": {
+			"name": "x₂: second core-unit input",
+			"tex": "x_2",
+			"meaning": "Second scalar input fed into a compositional core unit, restricted to x or a prior unit output.",
+			"shape": "scalar",
+			"analogy": "Right wire entering a search-space building block."
+		},
+		"u1": {
+			"name": "u₁: first unary primitive",
+			"tex": "u_1",
+			"meaning": "Single-input scalar function applied to x₁ inside a core unit.",
+			"shape": "scalar → scalar function",
+			"analogy": "Filter on the left wire."
+		},
+		"u2": {
+			"name": "u₂: second unary primitive",
+			"tex": "u_2",
+			"meaning": "Single-input scalar function applied to x₂ inside a core unit.",
+			"shape": "scalar → scalar function",
+			"analogy": "Filter on the right wire."
+		},
+		"b": {
+			"name": "b: binary combiner",
+			"tex": "b",
+			"meaning": "Two-input scalar function merging the two unary branch outputs into one scalar.",
+			"shape": "(scalar, scalar) → scalar",
+			"analogy": "Mixer joining the two filtered wires."
+		},
+		"g": {
+			"name": "g: transformed branch",
+			"tex": "g",
+			"meaning": "Sub-expression transforming x before combining with raw x in top search patterns.",
+			"shape": "scalar → scalar function",
+			"analogy": "The computed side-branch acting on x."
+		},
+		"beta": {
+			"name": "β: sharpness parameter",
+			"tex": "\\beta",
+			"meaning": "Fixed constant (1 for Swish-1) or per-channel trainable parameter scaling x inside the sigmoid gate.",
+			"shape": "scalar (or vector of length C channels)",
+			"analogy": "A sharpness dial sliding smoothly from linear (0) to ReLU (∞)."
+		},
+		"sigma": {
+			"name": "σ: logistic sigmoid",
+			"tex": "\\sigma",
+			"meaning": "Logistic function σ(z) = 1 / (1 + exp(−z)) mapping real numbers into (0, 1).",
+			"shape": "scalar → (0, 1)",
+			"analogy": "A soft valve opening smoothly from 0 to 1."
+		},
+		"s": {
+			"name": "s: cached gate value",
+			"tex": "s",
+			"meaning": "Shorthand for σ(βx) reused in both forward and backward passes.",
+			"shape": "scalar in (0, 1)",
+			"analogy": "The valve reading saved so you only compute exp once."
+		},
+		"f": {
+			"name": "f: activation output",
+			"tex": "f",
+			"meaning": "Scalar activation function mapping preactivation x to activated output f(x).",
+			"shape": "scalar → scalar function",
+			"analogy": "The complete neuron nonlinearity."
+		},
+		"alpha": {
+			"name": "α: negative-region scale",
+			"tex": "\\alpha",
+			"meaning": "Slope or exponential scale factor controlling the x < 0 tail in LReLU, PReLU, ELU, and SELU.",
+			"shape": "scalar (fixed or per-channel)",
+			"analogy": "How strongly negative inputs leak or saturate."
+		},
+		"lam": {
+			"name": "λ: SELU output scale",
+			"tex": "\\lambda",
+			"meaning": "Outer multiplier in SELU (1 for ELU, roughly 1.0507 for SELU).",
+			"shape": "scalar constant",
+			"analogy": "A fixed amplifier preserving unit variance across layers."
+		},
+		"Phi": {
+			"name": "Φ: standard normal CDF",
+			"tex": "\\Phi",
+			"meaning": "Cumulative distribution function of a zero-mean, unit-variance Gaussian, used as GELU's gate.",
+			"shape": "scalar → (0, 1)",
+			"analogy": "A Gaussian bell-curve version of the sigmoid valve."
+		}
+	},
+	"equations": {
+		"coreunit": {
+			"number": 1,
+			"caption": "Compositional core unit",
+			"tex": "\\htmlClass{s-b}{b}\\big(\\htmlClass{s-u1}{u_1}(\\htmlClass{s-x1}{x_1}),\\ \\htmlClass{s-u2}{u_2}(\\htmlClass{s-x2}{x_2})\\big)",
+			"plain": "Pass two scalar inputs through separate unary functions and merge them with one binary function.",
+			"symbols": ["b", "u1", "x1", "u2", "x2"],
+			"inPaper": "Repeating this template constructs the entire search space in Section 2. Restricting inputs to x and prior unit outputs guarantees every candidate remains a drop-in scalar activation."
+		},
+		"selfgate": {
+			"number": 2,
+			"caption": "Shared self-gating motif of top search winners",
+			"tex": "\\htmlClass{s-b}{b}\\big(\\htmlClass{s-x}{x},\\ \\htmlClass{s-g}{g}(\\htmlClass{s-x}{x})\\big)",
+			"plain": "Combine the raw preactivation x directly with a transformed copy g(x) at the final step.",
+			"symbols": ["b", "x", "g"],
+			"inPaper": "Section 3 notes that top discovered activations—as well as ReLU, where b = max and g(x) = 0—share this structure. For Swish, b multiplies the two branches and g(x) = σ(βx)."
+		},
+		"swish": {
+			"number": 3,
+			"caption": "The Swish activation function",
+			"tex": "\\htmlClass{s-f}{f}(\\htmlClass{s-x}{x}) = \\htmlClass{s-x}{x}\\cdot\\htmlClass{s-sigma}{\\sigma}(\\htmlClass{s-beta}{\\beta}\\htmlClass{s-x}{x}) = \\frac{\\htmlClass{s-x}{x}}{1 + \\exp(-\\htmlClass{s-beta}{\\beta}\\htmlClass{s-x}{x})}",
+			"plain": "Multiply the input x by the logistic sigmoid of β times x.",
+			"symbols": ["f", "x", "sigma", "beta"],
+			"inPaper": "Discovered by automated search and chosen for full benchmarking over max(x, σ(x)) due to stronger early generalization. Setting β = 0 yields f(x) = x/2; β = 1 gives Swish-1 (SiLU); letting β → ∞ recovers ReLU."
+		},
+		"swishderiv": {
+			"number": 4,
+			"caption": "First derivative of Swish (two paper forms)",
+			"tex": "\\htmlClass{s-f}{f}'(\\htmlClass{s-x}{x}) = \\htmlClass{s-sigma}{\\sigma}(\\htmlClass{s-beta}{\\beta}\\htmlClass{s-x}{x}) + \\htmlClass{s-beta}{\\beta}\\htmlClass{s-x}{x}\\cdot\\htmlClass{s-sigma}{\\sigma}(\\htmlClass{s-beta}{\\beta}\\htmlClass{s-x}{x})\\big(1 - \\htmlClass{s-sigma}{\\sigma}(\\htmlClass{s-beta}{\\beta}\\htmlClass{s-x}{x})\\big) = \\htmlClass{s-beta}{\\beta}\\htmlClass{s-f}{f}(\\htmlClass{s-x}{x}) + \\htmlClass{s-sigma}{\\sigma}(\\htmlClass{s-beta}{\\beta}\\htmlClass{s-x}{x})\\big(1 - \\htmlClass{s-beta}{\\beta}\\htmlClass{s-f}{f}(\\htmlClass{s-x}{x})\\big)",
+			"plain": "Apply the product rule to get the gate plus β·x·gate·(1 − gate), or rewrite it directly in terms of f(x) and the gate.",
+			"symbols": ["f", "x", "sigma", "beta"],
+			"inPaper": "Section 4 presents this derivation to show how β sets the transition speed between 0 and 1, and observes that when β = 1, the derivative stays below 1 for inputs below roughly 1.25."
+		},
+		"swishderivs": {
+			"number": 5,
+			"caption": "Cached-sigmoid form for backpropagation",
+			"tex": "\\htmlClass{s-s}{s} = \\htmlClass{s-sigma}{\\sigma}(\\htmlClass{s-beta}{\\beta}\\htmlClass{s-x}{x}), \\qquad \\htmlClass{s-f}{f}'(\\htmlClass{s-x}{x}) = \\htmlClass{s-s}{s} + \\htmlClass{s-beta}{\\beta}\\htmlClass{s-x}{x}\\,\\htmlClass{s-s}{s}(1 - \\htmlClass{s-s}{s})",
+			"plain": "Compute the gate s once, then form the derivative as s + β·x·s·(1 − s).",
+			"symbols": ["s", "sigma", "beta", "x", "f"],
+			"inPaper": "Rewriting σ(βx) as s matches standard library implementations and Exercise 2, avoiding a redundant exponential evaluation during backward passes."
+		},
+		"relugap": {
+			"number": 6,
+			"caption": "Uniform worst-case gap to ReLU",
+			"tex": "\\Delta(\\htmlClass{s-beta}{\\beta}) = \\max_{\\htmlClass{s-x}{x}} \\big|\\,\\htmlClass{s-x}{x}\\htmlClass{s-sigma}{\\sigma}(\\htmlClass{s-beta}{\\beta}\\htmlClass{s-x}{x}) - \\max(\\htmlClass{s-x}{x}, 0)\\,\\big|",
+			"plain": "Take the largest absolute difference between Swish and ReLU across all evaluated inputs.",
+			"symbols": ["beta", "x", "sigma"],
+			"inPaper": "Not written as a numbered formula in the paper, this metric formalizes Section 4's observation that Swish approaches ReLU as β → ∞ and drives Exercise 3."
+		},
+		"elu": {
+			"number": 7,
+			"caption": "Exponential and Scaled Exponential Linear Units (ELU / SELU)",
+			"tex": "\\htmlClass{s-f}{f}(\\htmlClass{s-x}{x}) = \\htmlClass{s-lam}{\\lambda}\\begin{cases} \\htmlClass{s-x}{x} & \\text{if } \\htmlClass{s-x}{x} \\ge 0 \\\\ \\htmlClass{s-alpha}{\\alpha}(\\exp(\\htmlClass{s-x}{x}) - 1) & \\text{if } \\htmlClass{s-x}{x} < 0 \\end{cases}",
+			"plain": "Pass positive inputs scaled by λ, and map negative inputs along an exponential curve saturating at −λ·α.",
+			"symbols": ["f", "x", "lam", "alpha"],
+			"inPaper": "Section 5.1 tests ELU with λ = 1, α = 1.0 and SELU with λ ≈ 1.0507, α ≈ 1.6733 as smooth negative-tail baselines."
+		},
+		"smoothbaselines": {
+			"number": 8,
+			"caption": "Softplus and GELU baselines",
+			"tex": "\\mathrm{Softplus}(\\htmlClass{s-x}{x}) = \\log(1 + \\exp(\\htmlClass{s-x}{x})), \\qquad \\mathrm{GELU}(\\htmlClass{s-x}{x}) = \\htmlClass{s-x}{x}\\cdot\\htmlClass{s-Phi}{\\Phi}(\\htmlClass{s-x}{x})",
+			"plain": "Softplus is a strictly positive smooth ReLU; GELU gates x by the standard normal CDF.",
+			"symbols": ["x", "Phi"],
+			"inPaper": "Section 5.1 highlights Softplus as monotonic and strictly positive, whereas GELU is non-monotonic and visually close to Swish with β = 1.4."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Hand-designed replacements for ReLU never caught on because their gains were inconsistent. Using automated search, this paper finds Swish, f(x) = x · sigmoid(βx), which beats ReLU across deep vision and translation models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The choice of activation function strongly shapes both optimization dynamics and final accuracy in deep neural networks. At the time of this work, the Rectified Linear Unit ({{relu|ReLU}}) remained the dominant default across nearly all architectures."
+				},
+				{
+					"type": "p",
+					"text": "Although researchers had proposed several hand-crafted alternatives to ReLU, none replaced it broadly because their improvements varied erratically from one model or dataset to another. Ramachandran, Zoph, and Le instead apply automated search—combining exhaustive enumeration and reinforcement learning—to discover new scalar activation functions."
+				},
+				{
+					"type": "p",
+					"text": "The abstract advances four central claims tested across the paper:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Automated discovery works for activations: searching over compositions of scalar primitives uncovers multiple effective novel activations, led by {{swish|Swish}}, $f(x) = x \\cdot \\mathrm{sigmoid}(\\beta x)$.",
+						"Stronger performance on deep models: Swish tends to outperform ReLU on deeper architectures across challenging benchmarks.",
+						"Meaningful {{imagenet|ImageNet}} gains: simply swapping ReLUs for Swish units raises top-1 accuracy by 0.9% on Mobile NASNet-A and 0.6% on Inception-ResNet-v2 (see §5.3 for the full multi-run tables).",
+						"Drop-in simplicity: because Swish operates elementwise on a single scalar and resembles ReLU, practitioners can replace ReLU in any network without architectural changes."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The paper's core bet is {{metalearn|meta-learning}} over minimal assumptions: instead of guessing by hand what mathematical shape helps optimization, define a clean grammar of scalar primitives and let validation accuracy pick the winner."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: why ReLU was hard to beat",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Every neural network layer pairs a linear transform with a scalar activation. ReLU replaced sigmoid and tanh because positive inputs keep gradient 1, and automated search asks if we can do better.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "At the core of every deep network sits a linear transformation followed by an activation function $f(\\cdot)$. That nonlinearity determines how signals propagate forward and how gradients flow backward."
+				},
+				{
+					"type": "p",
+					"text": "Historically, {{relu|ReLU}}, defined as $f(x) = \\max(x, 0)$, unlocked fully supervised training of very deep networks where sigmoid and $\\tanh$ struggled. Because ReLU's slope is $1$ whenever its input is positive, gradients pass through unattenuated instead of vanishing in saturated tails."
+				},
+				{
+					"type": "p",
+					"text": "Many hand-designed replacements—including {{lrelu|Leaky ReLU}}, {{prelu|PReLU}}, {{elu|ELU}}, and {{selu|SELU}}—tried to cure ReLU's zero negative gradient or shift activation means. Yet practitioners kept choosing ReLU because those alternatives delivered inconsistent wins across tasks."
+				},
+				{
+					"type": "p",
+					"text": "Meanwhile, automated search was proving remarkably effective for components humans used to design manually, such as neural architectures (Zoph & Le, 2016), optimizers (Bello et al., 2017), and transferable ImageNet convolutional cells (Zoph et al., 2017). Those successes motivated searching for activations rather than hand-crafting another curve."
+				},
+				{
+					"type": "p",
+					"text": "Crucially, the authors restrict their search to scalar-to-scalar functions—taking one scalar {{preact|preactivation}} and returning one scalar—so any discovered function can substitute directly into an existing ReLU slot with zero topology changes."
+				},
+				{
+					"type": "p",
+					"text": "The top winner, {{swish|Swish}}, is $f(x) = x \\cdot \\mathrm{sigmoid}(\\beta x)$, where $\\beta$ is either constant or trainable. To put the headline ImageNet numbers in context, the authors note that a full year of manual architecture engineering from Inception-v3 to Inception-ResNet-v2 yielded a 1.3% top-1 gain, whereas merely replacing ReLU with Swish gave 0.6% on Inception-ResNet-v2 and 0.9% on Mobile NASNet-A."
+				}
+			]
+		},
+		{
+			"id": "search-space",
+			"title": "Methods: compositional search space of core units",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "To search over formulas without making the space too huge or too cramped, the paper builds activations by chaining small 'core units' that apply two unary functions and one binary combiner.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Designing a search space requires balancing two competing pressures. If the space is too narrow, it cannot express genuinely novel formulas; if it is too vast, search algorithms cannot explore it effectively."
+				},
+				{
+					"type": "p",
+					"text": "Drawing inspiration from Bello et al. (2017)'s optimizer search space, the authors construct candidate activations by repeatedly composing a small building block they call the {{coreunit|core unit}}:"
+				},
+				{
+					"type": "eq",
+					"id": "coreunit"
+				},
+				{
+					"type": "p",
+					"text": "Each core unit takes two scalar inputs $x_1$ and $x_2$, passes each independently through a {{unary|unary function}} ($u_1$ and $u_2$), and merges those two intermediate scalars using a {{binary|binary function}} $b$ that outputs a single scalar."
+				},
+				{
+					"type": "p",
+					"text": "Because the goal is a scalar-to-scalar activation, the inputs available to every unary slot are restricted exclusively to the raw layer {{preact|preactivation}} $x$ and the scalar outputs of previous binary nodes."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: An example activation function structure",
+					"text": "A computation graph built from repeated core units. At each unit, two scalar wires feed separate unary blocks—the caption illustrates u(x) = x² and u(x) = σ(x)—whose outputs converge into a single binary combiner such as b(x₁, x₂) = x₁ · x₂ or b(x₁, x₂) = exp(−(x₁ − x₂)²). Multiple core units can chain by routing earlier binary outputs into later unary inputs alongside raw x."
+				},
+				{
+					"type": "example",
+					"title": "Tracing a single core unit as Swish",
+					"steps": [
+						"Set both inputs to the layer preactivation: x₁ = x and x₂ = x, with x = −1.5 and β = 1.0.",
+						"Choose unary functions u₁(x₁) = x₁ (identity) and u₂(x₂) = σ(β x₂) (sigmoid, or u₂(x₂) = β x₂ if the binary op applies σ).",
+						"Evaluate the branches: u₁(−1.5) = −1.5 and σ(1.0 · (−1.5)) = 1 / (1 + exp(1.5)) ≈ 0.1824.",
+						"Apply binary multiplication b(a, c) = a · c: −1.5 × 0.1824 ≈ −0.2736."
+					]
+				}
+			]
+		},
+		{
+			"id": "search-algorithms",
+			"title": "Search algorithms: exhaustive enumeration, RNN controller, and workers",
+			"ref": "§2",
+			"depth": 2,
+			"simple": "Single-unit spaces are small enough to test every formula exhaustively, while multi-unit spaces reach roughly 10¹² combinations and require an autoregressive RNN controller trained by reinforcement learning across parallel workers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "How the authors search depends directly on how many core units are chained together. When using a single core unit, the total number of combinations is small enough to evaluate exhaustively (for instance, 25 unary choices per branch and 10 binary combiners give at most a few thousand single-unit formulas)."
+				},
+				{
+					"type": "p",
+					"text": "Once multiple core units are composed sequentially, however, the number of possibilities explodes to roughly $10^{12}$ candidate expressions, making exhaustive enumeration impossible."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: The RNN controller used to search over large spaces",
+					"text": "An autoregressive recurrent neural network unrolled across discrete prediction steps. At step 1 it samples the first component (such as an input index or unary primitive), feeds that choice back as the input embedding for step 2, and continues emitting tokens until a full core-unit specification is complete. That token sequence is compiled into an activation function graph, evaluated on a child model, and the resulting validation accuracy updates the RNN via reinforcement learning."
+				},
+				{
+					"type": "p",
+					"text": "Every proposed expression—whether enumerated exhaustively or sampled by the RNN controller—is plugged into a {{childnet|child network}} and trained on a proxy image classification task such as {{cifar|CIFAR-10}}. Afterward, the child network's validation accuracy is recorded."
+				},
+				{
+					"type": "p",
+					"text": "In exhaustive search, the system simply keeps a leaderboard sorted by validation accuracy. For the RNN controller, validation accuracy serves as the reinforcement learning reward, nudging the controller toward higher-scoring activation components."
+				},
+				{
+					"type": "p",
+					"text": "Because training a child network for every candidate is expensive, the authors parallelize evaluation using a distributed worker-queue architecture:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"The search algorithm generates a batch of candidate activation strings and pushes them onto a central work queue.",
+						"Distributed worker machines pull activation candidates from the queue and train their child networks in parallel.",
+						"Workers report final validation accuracies back, and the aggregated scores update either the exhaustive leaderboard or the RNN controller."
+					]
+				}
+			]
+		},
+		{
+			"id": "search-environment",
+			"title": "Search findings: child network, RL training, and primitive library",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "All searches train a ResNet-20 child model on CIFAR-10 for 10,000 steps, using PPO with an EMA baseline for the RNN controller over 25 unary and 10 binary primitives.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Every search run uses ResNet-20 as the {{childnet|child network}} architecture trained on {{cifar|CIFAR-10}} for 10,000 steps. The authors acknowledge that this small-network proxy could bias discoveries toward functions that only help small models, which is why they later test top candidates on much deeper networks."
+				},
+				{
+					"type": "p",
+					"text": "For large search spaces, the RNN controller is trained using {{ppo|Proximal Policy Optimization}} (PPO; Schulman et al., 2017). To reduce gradient variance, rewards are centered against an {{ema|exponential moving average}} (EMA) of past validation accuracies."
+				},
+				{
+					"type": "p",
+					"text": "Varying the number of core units and toggling which primitives are enabled creates distinct search spaces drawn from the full library of 25 unary functions and 10 binary functions:"
+				},
+				{
+					"type": "table",
+					"caption": "Full primitive library used in Section 3 (β is a per-channel trainable parameter; σ(x) = (1 + exp(−x))⁻¹)",
+					"head": ["Category", "Primitives included"],
+					"rows": [
+						[
+							"Polynomial & basic unary",
+							"$x$, $-x$, $|x|$, $x^2$, $x^3$, $\\sqrt{x}$, $\\beta x$, $x + \\beta$, $\\beta$"
+						],
+						[
+							"Log, exp & squashing unary",
+							"$\\log(|x| + \\epsilon)$, $\\exp(x)$, $\\sigma(x)$, $\\log(1 + \\exp(x))$, $\\exp(-x^2)$, $\\mathrm{erf}(x)$"
+						],
+						[
+							"Trigonometric & hyperbolic unary",
+							"$\\sin(x)$, $\\cos(x)$, $\\sinh(x)$, $\\cosh(x)$, $\\tanh(x)$, $\\sinh^{-1}(x)$, $\\tan^{-1}(x)$, $\\mathrm{sinc}(x)$"
+						],
+						["Piecewise unary", "$\\max(x, 0)$, $\\min(x, 0)$"],
+						[
+							"Arithmetic & extremal binary",
+							"$x_1 + x_2$, $x_1 \\cdot x_2$, $x_1 - x_2$, $x_1 / (x_2 + \\epsilon)$, $\\max(x_1, x_2)$, $\\min(x_1, x_2)$"
+						],
+						[
+							"Gating & kernel binary",
+							"$\\sigma(x_1) \\cdot x_2$, $\\exp(-\\beta(x_1 - x_2)^2)$, $\\exp(-\\beta|x_1 - x_2|)$, $\\beta x_1 + (1 - \\beta)x_2$"
+						]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Two minor artifacts appear in Section 3 of the paper: the authors transpose the algorithm name as 'Policy Proximal Optimization' (for Proximal Policy Optimization), and omit a comma between $\\exp(x)$ and $\\sin(x)$ in the LaTeX list. They also list $\\sqrt{x}$ without specifying how negative inputs $x < 0$ are guarded during evaluation."
+				}
+			]
+		},
+		{
+			"id": "search-trends",
+			"title": "Four search trends and transfer to larger CIFAR models",
+			"ref": "§3",
+			"depth": 2,
+			"simple": "Simple 1- or 2-unit formulas beat complex ones, top winners take the form b(x, g(x)), periodic terms show surprising promise, and Swish plus max(x, σ(x)) transfer cleanly to ResNet-164, Wide ResNet, and DenseNet.",
+			"blocks": [
+				{
+					"type": "figure",
+					"caption": "Figure 3: The top novel activation functions found by the searches",
+					"text": "Two side-by-side line plots comparing the input-output curves of the eight best novel activations discovered across searches: x·σ(βx), max(x, σ(x)), cos(x) − x, min(x, sin(x)), (tan⁻¹(x))² − x, max(x, tanh(x)), sinc(x) + x, and x·(sinh⁻¹(x))². Several curves hug max(x, 0) closely on the positive side while dipping slightly negative or oscillating gently near zero."
+				},
+				{
+					"type": "p",
+					"text": "Inspecting the highest-scoring functions from the ResNet-20 searches reveals four clear structural patterns:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Simplicity beats complexity: intricate multi-unit compositions consistently underperform simpler 1- or 2-core-unit functions, likely because complex shapes are harder to optimize.",
+						"The {{selfgate|b(x, g(x))}} pattern dominates: top winners feed the raw preactivation $x$ directly into the final binary combiner alongside a transformed branch $g(x)$, mirroring {{relu|ReLU}}'s $\\max(x, 0)$.",
+						"Periodic primitives help: combinations adding or subtracting $\\sin(x)$ or $\\cos(x)$ with $x$ (or scaled $x$) perform unexpectedly well, opening an underexplored research direction.",
+						"Division usually blows up: expressions with $x_1 / (x_2 + \\epsilon)$ fail unless the denominator stays bounded away from zero (like $\\cosh(x)$) or vanishes only alongside the numerator to approach $1$ (like $\\mathrm{sinc}(x)$)."
+					]
+				},
+				{
+					"type": "eq",
+					"id": "selfgate"
+				},
+				{
+					"type": "p",
+					"text": "To check whether these ResNet-20 winners generalize to deeper architectures, the authors evaluate the top eight novel functions in TensorFlow on preactivation ResNet-164 (RN), Wide ResNet 28-10 (WRN), and DenseNet 100-12 (DN) using SGD with momentum and reporting the median of 5 runs:"
+				},
+				{
+					"type": "table",
+					"caption": "Table 1 & Table 2: Search-winner transfer accuracy (%) on CIFAR-10 and CIFAR-100 (median of 5 runs)",
+					"head": ["Function", "C10 RN", "C10 WRN", "C10 DN", "C100 RN", "C100 WRN", "C100 DN"],
+					"rows": [
+						["ReLU [$\\max(x, 0)$]", "93.8", "95.3", "94.8", "74.2", "77.8", "83.7"],
+						["$x \\cdot \\sigma(\\beta x)$", "94.5", "95.5", "94.9", "75.1", "78.0", "83.9"],
+						["$\\max(x, \\sigma(x))$", "94.3", "95.3", "94.8", "74.8", "78.6", "84.2"],
+						["$\\cos(x) - x$", "94.1", "94.8", "94.6", "75.2", "76.6", "81.8"],
+						["$\\min(x, \\sin(x))$", "94.0", "95.1", "94.4", "73.4", "77.1", "74.3"],
+						["$(\\tan^{-1}(x))^2 - x$", "93.9", "94.7", "94.9", "75.2", "76.7", "83.1"],
+						["$\\max(x, \\tanh(x))$", "93.9", "94.2", "94.5", "74.8", "76.0", "78.6"],
+						["$\\mathrm{sinc}(x) + x$", "91.5", "92.1", "92.0", "66.1", "68.3", "67.9"],
+						["$x \\cdot (\\sinh^{-1}(x))^2$", "85.1", "92.1", "91.1", "52.8", "70.6", "68.1"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Six of the eight candidates transfer robustly, and all six match or beat ReLU on ResNet-164. Two stand out by matching or beating ReLU across all three architectures on both datasets: $x \\cdot \\sigma(\\beta x)$ and $\\max(x, \\sigma(x))$."
+				},
+				{
+					"type": "p",
+					"text": "The authors name $x \\cdot \\sigma(\\beta x)$ {{swish|Swish}} and choose it over $\\max(x, \\sigma(x))$ for large-scale benchmarking because early experiments showed stronger generalization for Swish."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Notice a tiny variation between sections: Table 1 lists DenseNet-100-12 CIFAR-10 accuracy for $x \\cdot \\sigma(\\beta x)$ as 94.9%, whereas Table 4 in Section 5.2 lists Swish as 94.8% (reflecting independent 5-run medians)."
+				}
+			]
+		},
+		{
+			"id": "swish-formula",
+			"title": "Swish: formula and linear-to-ReLU interpolation",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Swish multiplies x by σ(βx). Setting β = 0 gives half-identity linear scaling, β = 1 recovers SiLU, and letting β grow toward infinity recovers ReLU.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{swish|Swish}} takes a scalar input $x$ and gates it with a logistic sigmoid controlled by $\\beta$:"
+				},
+				{
+					"type": "eq",
+					"id": "swish"
+				},
+				{
+					"type": "p",
+					"text": "Here $\\sigma(z) = (1 + \\exp(-z))^{-1}$ and $\\beta$ is either a fixed constant or a {{perchannel|per-channel trainable parameter}}. When $\\beta = 1$, Swish matches the {{silu|Sigmoid-weighted Linear Unit (SiL)}} introduced by Elfwing et al. (2017) for reinforcement learning. (The same function was also proposed as the SiLU by Hendrycks and Gimpel, 2016, which this paper does not mention.)"
+				},
+				{
+					"type": "p",
+					"text": "Varying $\\beta$ reveals that Swish smoothly interpolates between two familiar extremes:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"At $\\beta = 0$: $\\sigma(0) = 0.5$, reducing Swish to the scaled linear map $f(x) = x / 2$.",
+						"As $\\beta \\to \\infty$: $\\sigma(\\beta x)$ approaches a $0$-$1$ step function at zero, so Swish converges to {{relu|ReLU}}, $\\max(x, 0)$.",
+						"For intermediate $\\beta$: making $\\beta$ trainable lets the network tune how nonlinear each channel should be."
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 4: The Swish activation function",
+					"text": "Plots of f(x) = x · σ(βx) for multiple β values (such as β = 0.1, 1.0, and 10.0) over x ∈ [−6, 6]. Small β produces an almost straight diagonal line through the origin, β = 1 forms a smooth curve dipping gently below zero before climbing linearly at slope 1, and large β hugs the sharp ReLU hinge closely."
+				},
+				{
+					"type": "p",
+					"text": "Geometrically, Swish shares ReLU's desirable boundary behavior: it is unbounded above (preventing saturation for large positive activations) and bounded below. Unlike ReLU, however, Swish is smooth everywhere and {{nonmono|non-monotonic}}."
+				},
+				{
+					"type": "example",
+					"title": "Swish forward pass across β values (Exercise 1)",
+					"steps": [
+						"Take five inputs x = [−2.0, −1.0, 0.0, 1.0, 2.0].",
+						"At β = 0.0: σ(0) = 0.5 everywhere, giving f(x) = [−1.0000, −0.5000, 0.0000, 0.5000, 1.0000] = x / 2.",
+						"At β = 1.0 (Swish-1): σ(x) = [0.1192, 0.2689, 0.5000, 0.7311, 0.8808], so x·σ(x) = [−0.2384, −0.2689, 0.0000, 0.7311, 1.7616].",
+						"At β = 2.0: σ(2x) = [0.0180, 0.1192, 0.5000, 0.8808, 0.9820], giving [−0.0360, −0.1192, 0.0000, 0.8808, 1.9640].",
+						"At β = 10.0: f(x) = [−0.0000, −0.0000, 0.0000, 1.0000, 2.0000]—virtually indistinguishable from ReLU except right around 0."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When coding sigmoid(z) = 1 / (1 + exp(−z)) for Exercise 1, large negative z can overflow exp(−z) in float32 or float64. For production code, branching on z ≥ 0 or using a built-in stable sigmoid avoids overflow while remaining mathematically identical."
+				}
+			]
+		},
+		{
+			"id": "swish-derivative",
+			"title": "Derivative, non-monotonic bump, and trained beta",
+			"ref": "§4",
+			"depth": 2,
+			"simple": "Differentiating x · σ(βx) yields s + β·x·s·(1 − s), creating a negative dip for x < 0 where many trained ResNet preactivations actually live.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Applying the product rule to $f(x) = x \\cdot \\sigma(\\beta x)$ together with $\\sigma'(z) = \\sigma(z)(1 - \\sigma(z))$ gives Swish's exact first derivative:"
+				},
+				{
+					"type": "eq",
+					"id": "swishderiv"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Typo in Section 4 of the paper: the third line of the unnumbered align block writes $\\beta x \\cdot \\sigma(x) + \\sigma(\\beta x)(1 - \\beta x \\cdot \\sigma(\\beta x))$, omitting $\\beta$ inside the first $\\sigma(\\cdot)$. The fourth line immediately corrects it back to $\\beta f(x) + \\sigma(\\beta x)(1 - \\beta f(x))$."
+				},
+				{
+					"type": "p",
+					"text": "In code (matching Exercise 2), it is cleaner and faster to compute the gate $s = \\sigma(\\beta x)$ once and reuse it across both terms:"
+				},
+				{
+					"type": "eq",
+					"id": "swishderivs"
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 5: First derivatives of Swish",
+					"text": "Curves of f'(x) for several values of β. Every curve crosses 0.5 at x = 0, dips slightly below zero for moderate negative x when β > 0, rises above 1 briefly for moderate positive x, and asymptotes toward 0 on the left and 1 on the right at a speed controlled by β."
+				},
+				{
+					"type": "p",
+					"text": "Notice a surprising fact for $\\beta = 1$: the paper observes that $|f'(x)| < 1$ for all inputs below roughly $1.25$ (more precisely, $f'(x)$ crosses $1$ at $x \\approx 1.2785$ and peaks near $1.100$ around $x \\approx 2.399$). Because Swish still beats ReLU, ReLU's exact slope of $1$ across all $x > 0$ is not required in modern architectures with skip connections."
+				},
+				{
+					"type": "p",
+					"text": "Swish's most distinctive feature is its {{nonmono|non-monotonic}} negative bump for $x < 0$. Setting $f'(x) = 0$ (verified numerically beyond the paper's text) shows that the minimum occurs at $x \\approx -1.2785 / \\beta$, reaching $f(x) \\approx -0.2785 / \\beta$—so at $\\beta = 1$, the curve dips down to $-0.2785$ near $x \\approx -1.2785$ before rising back toward $0$."
+				},
+				{
+					"type": "p",
+					"text": "Does the network actually use this bump? Two empirical histograms in Section 4 confirm that it does:"
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 6 & Figure 7: ResNet-32 preactivations (left) and Mobile NASNet-A trained β values (right)",
+					"text": "Figure 6 shows the histogram of layer preactivations after training ResNet-32 with Swish-1: a large fraction of preactivations fall inside [−5, 0], sitting squarely inside the negative bump. Figure 7 shows the histogram of trained per-channel β values on Mobile NASNet-A: learned β values spread smoothly across [0, 1.5] with a pronounced peak around β ≈ 1."
+				},
+				{
+					"type": "example",
+					"title": "Derivative trace at β = 1.0 using s = σ(βx) (Exercise 2)",
+					"steps": [
+						"Evaluate x = −2.0: s = 0.1192, f(−2.0) = −0.2384, and f'(−2.0) = 0.1192 + (−2.0)(0.1192)(0.8808) = −0.0908 (negative slope to the left of the minimum).",
+						"Evaluate x = −1.2785: s = 0.2178, f(−1.2785) = −0.2785, and f'(−1.2785) = 0.0000 (the exact bottom of the bump).",
+						"Evaluate x = −1.0: s = 0.2689, f(−1.0) = −0.2689, and f'(−1.0) = 0.2689 + (−1.0)(0.2689)(0.7311) = +0.0723.",
+						"Evaluate x = 0.0: s = 0.5000, f(0.0) = 0.0000, and f'(0.0) = 0.5000 + 0 = 0.5000.",
+						"Evaluate x = +1.0: s = 0.7311, f(1.0) = +0.7311, and f'(1.0) = 0.7311 + (1.0)(0.7311)(0.2689) = +0.9277.",
+						"Notice an exact symmetry (provable from σ(−z) = 1 − σ(z)): f'(x) + f'(−x) = 1 for every x, so 0.0723 + 0.9277 = 1.0000."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "When β is trainable, backpropagation also needs ∂f/∂β (not written explicitly in the paper). Differentiating x·σ(βx) with respect to β gives ∂f/∂β = x²·s·(1 − s) ≥ 0 everywhere, meaning increasing β always nudges Swish upward toward ReLU on both sides of zero."
+				}
+			]
+		},
+		{
+			"id": "swish-relu-gap",
+			"title": "Uniform gap to ReLU and practical implementation",
+			"ref": "§4",
+			"depth": 2,
+			"simple": "As β grows, the maximum absolute difference between Swish and ReLU shrinks inversely with β; in real code, keep BatchNorm's scale parameter enabled and try a slightly lower learning rate.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Because Swish interpolates toward ReLU as $\\beta$ grows, Exercise 3 measures how close the two curves are using the maximum absolute discrepancy over a grid of inputs:"
+				},
+				{
+					"type": "eq",
+					"id": "relugap"
+				},
+				{
+					"type": "p",
+					"text": "Although the paper states the $\\beta \\to \\infty$ limit qualitatively without analyzing $\\Delta(\\beta)$, an exact symmetry explains how the gap behaves. For $x > 0$, $|x\\sigma(\\beta x) - x| = x(1 - \\sigma(\\beta x)) = x\\sigma(-\\beta x)$, which equals $|-x\\sigma(\\beta(-x)) - 0|$ for negative inputs."
+				},
+				{
+					"type": "p",
+					"text": "Thus the gap curve is perfectly symmetric around $x = 0$, vanishes exponentially in both tails, and reaches its exact maximum at $x = \\pm 1.2785 / \\beta$ with height $\\Delta(\\beta) \\approx 0.2785 / \\beta$. Doubling $\\beta$ cuts the worst-case difference to ReLU exactly in half."
+				},
+				{
+					"type": "example",
+					"title": "Computing the ReLU gap across β (Exercise 3)",
+					"steps": [
+						"On the discrete sample x = [−2.0, −1.0, 0.0, 1.0, 2.0] with β = 1.0, |Swish(x) − ReLU(x)| = [0.2384, 0.2689, 0.0000, 0.2689, 0.2384], giving a maximum gap of 0.2689.",
+						"Over a fine continuous grid at β = 0.5, the peak gap is 0.5569 (occurring at x = ±2.5569).",
+						"At β = 1.0, the continuous peak gap is 0.2785 (at x = ±1.2785).",
+						"At β = 2.0, it drops to 0.1392 (at x = ±0.6392); at β = 5.0 to 0.0557; and at β = 10.0 to 0.0278."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Implementing Swish takes a single line of code in standard frameworks—for example x * tf.sigmoid(beta * x) in TensorFlow (or built-in tf.nn.swish(x) and torch.nn.functional.silu(x) for $\\beta = 1$). However, Section 4 flags two essential practical rules when swapping ReLU out:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Keep {{batchnorm|BatchNorm}}'s learned scale parameter $\\gamma$ turned on: some libraries disable $\\gamma$ by default because ReLU is piecewise linear ($\\max(cx, 0) = c\\max(x, 0)$ for $c > 0$), allowing scaling to be absorbed into the following linear weights. Swish is not scale-invariant, so omitting $\\gamma$ hurts performance.",
+						"Consider lowering the learning rate slightly: when porting hyperparameters originally tuned for ReLU, the authors found that a slightly smaller learning rate often trains Swish networks better."
+					]
+				}
+			]
+		},
+		{
+			"id": "experiments-overview",
+			"title": "Experiments with Swish: summary and paired sign test",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Across 9 diverse model families spanning CIFAR, ImageNet, and WMT translation, Swish matches or beats ReLU and six other baselines, passing a one-sided paired sign test.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To verify that Swish's search victory holds up in real-world training, Section 5 benchmarks Swish against ReLU and six other activations across three distinct domains: CIFAR classification, ImageNet classification, and WMT 2014 English-to-German machine translation."
+				},
+				{
+					"type": "p",
+					"text": "Because some architectures were evaluated across multiple datasets, runs, or test sets, Footnote 1 defines a strict aggregation rule so no single model family dominates the statistical comparison. Each of the 9 model types contributes exactly one summary score:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"CIFAR models (3 families): ResNet-164, Wide ResNet 28-10, and DenseNet 100-12 each use their median across CIFAR-10 and CIFAR-100.",
+						"Multi-run ImageNet models (2 families): Mobile NASNet-A and Inception-ResNet-v2 each use the median across 3 independent training runs.",
+						"Single-run ImageNet models (3 families): MobileNet, Inception-v3, and Inception-v4 each enter directly.",
+						"Machine translation (1 family): the 12-layer WMT {{transformer|Transformer}} uses the median across 4 newstest sets (2013–2016)."
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Table 3: Number of model families (out of 9) where Swish beats, ties, or trails each baseline",
+					"head": ["Comparison", "ReLU", "LReLU", "PReLU", "Softplus", "ELU", "SELU", "GELU"],
+					"rows": [
+						["Swish > Baseline", "9", "7", "6", "6", "8", "8", "8"],
+						["Swish = Baseline", "0", "1", "3", "2", "0", "1", "1"],
+						["Swish < Baseline", "0", "1", "0", "1", "1", "0", "0"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Under a one-sided {{signtest|paired sign test}}, Swish's improvement over each baseline activation is statistically significant. Notice that against ReLU, Swish wins on all 9 model families with zero ties and zero losses."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor inconsistency in Table 3: comparing the medians directly from Tables 4–11 shows Swish and Swish-1 strictly ahead of SELU on all 9 individual model families (even Inception-v4, where Swish scores 79.3% vs SELU's 78.3%), whereas Table 3 records 8 wins and 1 tie for SELU."
+				}
+			]
+		},
+		{
+			"id": "experimental-setup",
+			"title": "Experimental setup and baseline activations",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "Section 5.1 compares trainable-β Swish and fixed-β=1 Swish-1 against seven standard activations: ReLU, Leaky ReLU, PReLU, Softplus, ELU, SELU, and GELU.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The benchmark evaluates both trainable-$\\beta$ Swish and fixed $\\beta = 1$ Swish (called Swish-1, identical to {{silu|SiL}}) against ReLU and six widely cited alternatives, following each baseline's recommended settings:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"{{lrelu|Leaky ReLU}} (LReLU): $f(x) = x$ for $x \\ge 0$ and $\\alpha x$ for $x < 0$ with $\\alpha = 0.01$, letting small negative gradients pass.",
+						"{{prelu|Parametric ReLU}} (PReLU): same piecewise linear form, except $\\alpha$ is learned per channel and initialized to $0.25$.",
+						"{{softplus|Softplus}}: $f(x) = \\log(1 + \\exp(x))$, a smooth, strictly positive, monotonic counterpart to ReLU.",
+						"{{elu|ELU}} and {{selu|SELU}}: exponential negative tails governed by Equation 7 below.",
+						"{{gelu|GELU}}: $f(x) = x \\cdot \\Phi(x)$ using the standard normal CDF $\\Phi(x)$, non-monotonic and visually similar to Swish at $\\beta = 1.4$."
+					]
+				},
+				{
+					"type": "eq",
+					"id": "elu"
+				},
+				{
+					"type": "eq",
+					"id": "smoothbaselines"
+				},
+				{
+					"type": "p",
+					"text": "In Equation 7, setting $\\lambda = 1$ and $\\alpha = 1.0$ yields ELU, while setting $\\lambda \\approx 1.0507$ and $\\alpha \\approx 1.6733$ yields SELU. The authors also remind readers not to compare their absolute numbers directly with prior papers due to differences in training setup."
+				},
+				{
+					"type": "example",
+					"title": "Comparing all eight activations at x = −2, −1, 0, 1",
+					"steps": [
+						"At x = −2.0: ReLU = 0.0000, LReLU = −0.0200, Softplus = +0.1269, ELU = −0.8647, SELU = −1.5202, GELU = −0.0455, Swish-1 = −0.2384.",
+						"At x = −1.0: ReLU = 0.0000, LReLU = −0.0100, Softplus = +0.3133, ELU = −0.6321, SELU = −1.1114, GELU = −0.1587, Swish-1 = −0.2689.",
+						"At x = 0.0: every activation equals 0.0000 except Softplus, which stays strictly positive at ln(2) ≈ 0.6931.",
+						"At x = +1.0: ReLU, LReLU, and ELU equal 1.0000; SELU = 1.0507; Softplus = 1.3133; GELU = 0.8413; Swish-1 = 0.7311."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper describes GELU as similar in shape to Swish with β = 1.4 (while Hendrycks & Gimpel, 2016 famously approximated GELU with x·σ(1.702x)). Numerically on [−6, 6], maximum absolute error against GELU is 0.0697 at β = 1.4 versus 0.0203 at β = 1.702."
+				}
+			]
+		},
+		{
+			"id": "experiments-cifar",
+			"title": "CIFAR-10 and CIFAR-100 benchmarks",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "Across ResNet-164, Wide ResNet 28-10, and DenseNet 100-12 on both CIFAR-10 and CIFAR-100, Swish and Swish-1 match or beat ReLU on every model while tracking or beating whichever baseline performs best.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Using the same setup as Section 3, the authors benchmark all activations on {{cifar|CIFAR-10 and CIFAR-100}} across Preactivation ResNet-164, Wide ResNet 28-10 (WRN), and DenseNet 100-12. Each entry reports the median accuracy across 5 training runs."
+				},
+				{
+					"type": "table",
+					"caption": "Table 4 & Table 5: CIFAR-10 and CIFAR-100 test accuracy (%) across all baselines (median of 5 runs)",
+					"head": [
+						"Activation",
+						"C10 ResNet",
+						"C10 WRN",
+						"C10 DenseNet",
+						"C100 ResNet",
+						"C100 WRN",
+						"C100 DenseNet"
+					],
+					"rows": [
+						["LReLU", "94.2", "95.6", "94.7", "74.2", "78.0", "83.3"],
+						["PReLU", "94.1", "95.1", "94.5", "74.5", "77.3", "81.5"],
+						["Softplus", "94.6", "94.9", "94.7", "76.0", "78.4", "83.7"],
+						["ELU", "94.1", "94.1", "94.4", "75.0", "76.0", "80.6"],
+						["SELU", "93.0", "93.2", "93.9", "73.2", "74.3", "80.8"],
+						["GELU", "94.3", "95.5", "94.8", "74.7", "78.0", "83.8"],
+						["ReLU", "93.8", "95.3", "94.8", "74.2", "77.8", "83.7"],
+						["Swish-1", "94.7", "95.5", "94.8", "75.1", "78.5", "83.8"],
+						["Swish", "94.5", "95.5", "94.8", "75.1", "78.0", "83.9"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Swish and Swish-1 match or outperform ReLU on every architecture across both datasets—for example, raising ResNet-164 from 93.8% to 94.7% (Swish-1) on CIFAR-10 and from 74.2% to 75.1% on CIFAR-100."
+				},
+				{
+					"type": "p",
+					"text": "Even more telling is stability across architectures. Which baseline takes second place changes depending on the network (LReLU leads WRN on CIFAR-10 at 95.6%, Softplus leads ResNet on CIFAR-100 at 76.0%, and GELU ties near the top on DenseNet), whereas Swish consistently sits at or near the very top on every model."
+				},
+				{
+					"type": "p",
+					"text": "The authors also note that {{softplus|Softplus}} performs strongly on CIFAR, sharing Swish's smoothness and one-sided decay toward zero—though later tasks reveal where Softplus breaks down."
+				}
+			]
+		},
+		{
+			"id": "experiments-imagenet",
+			"title": "ImageNet classification across five architectures",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "Replacing ReLU with Swish on ImageNet yields especially big jumps on compact mobile models (+2.2% on MobileNet, +1.4% on Mobile NASNet-A) and +0.5% to +0.7% on Inception-ResNet-v2.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Next, the authors test on the {{imagenet|ImageNet 2012}} benchmark (1,000 classes, 1.28 million training images, evaluated on the 50,000-image validation set) across five architectures originally engineered for ReLU: Mobile NASNet-A, Inception-ResNet-v2, MobileNet, Inception-v3, and Inception-v4."
+				},
+				{
+					"type": "p",
+					"text": "Every network is initialized with {{heinit|He initialization}} and trained with {{rmsprop|RMSProp}} for a fixed step budget set by ReLU convergence. Each activation tries 3 learning rates and picks the best (with 6 learning rates tried for some ELU, SELU, and PReLU runs that failed to converge in 3, and both He and Klambauer et al. initializations tried for SELU)."
+				},
+				{
+					"type": "p",
+					"text": "To verify reproducibility on the strongest architectures, Mobile NASNet-A and Inception-ResNet-v2 are trained 3 times each at the winning learning rate."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 8: Training curves of Mobile NASNet-A on ImageNet",
+					"text": "Training curves of Mobile NASNet-A on ImageNet for Swish, ReLU, and the baseline activations. The final accuracies are given in the table below."
+				},
+				{
+					"type": "table",
+					"caption": "Table 6: Mobile NASNet-A on ImageNet across 3 runs ordered by top-1 accuracy (two GELU runs were still training at submission)",
+					"head": [
+						"Activation",
+						"Top-1 Run 1",
+						"Top-1 Run 2",
+						"Top-1 Run 3",
+						"Top-5 Run 1",
+						"Top-5 Run 2",
+						"Top-5 Run 3"
+					],
+					"rows": [
+						["LReLU", "73.8", "73.9", "74.2", "91.6", "91.9", "91.9"],
+						["PReLU", "74.6", "74.7", "74.7", "92.4", "92.3", "92.3"],
+						["Softplus", "74.0", "74.2", "74.2", "91.6", "91.8", "91.9"],
+						["ELU", "74.1", "74.2", "74.2", "91.8", "91.8", "91.8"],
+						["SELU", "73.6", "73.7", "73.7", "91.6", "91.7", "91.7"],
+						["GELU", "74.6", "–", "–", "92.0", "–", "–"],
+						["ReLU", "73.5", "73.6", "73.8", "91.4", "91.5", "91.6"],
+						["Swish-1", "74.6", "74.7", "74.7", "92.1", "92.0", "92.0"],
+						["Swish", "74.9", "74.9", "75.2", "92.3", "92.4", "92.4"]
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Table 7: Inception-ResNet-v2 on ImageNet across 3 runs (ELU had an early training instability on run 1)",
+					"head": [
+						"Activation",
+						"Top-1 Run 1",
+						"Top-1 Run 2",
+						"Top-1 Run 3",
+						"Top-5 Run 1",
+						"Top-5 Run 2",
+						"Top-5 Run 3"
+					],
+					"rows": [
+						["LReLU", "79.5", "79.5", "79.6", "94.7", "94.7", "94.7"],
+						["PReLU", "79.7", "79.8", "80.1", "94.8", "94.9", "94.9"],
+						["Softplus", "80.1", "80.2", "80.4", "95.2", "95.2", "95.3"],
+						["ELU", "75.8", "79.9", "80.0", "92.6", "95.0", "95.1"],
+						["SELU", "79.0", "79.2", "79.2", "94.5", "94.4", "94.5"],
+						["GELU", "79.6", "79.6", "79.9", "94.8", "94.8", "94.9"],
+						["ReLU", "79.5", "79.6", "79.8", "94.8", "94.8", "94.8"],
+						["Swish-1", "80.2", "80.3", "80.4", "95.1", "95.2", "95.2"],
+						["Swish", "80.2", "80.2", "80.3", "95.0", "95.2", "95.0"]
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Tables 8, 9, and 10: Single-run ImageNet Top-1 and Top-5 accuracy (%) on MobileNet, Inception-v3, and Inception-v4",
+					"head": [
+						"Activation",
+						"MobileNet Top-1",
+						"MobileNet Top-5",
+						"Inception-v3 Top-1",
+						"Inception-v3 Top-5",
+						"Inception-v4 Top-1",
+						"Inception-v4 Top-5"
+					],
+					"rows": [
+						["LReLU", "72.5", "91.0", "78.4", "94.1", "79.3", "94.7"],
+						["PReLU", "74.2", "91.9", "77.7", "93.5", "79.3", "94.4"],
+						["Softplus", "73.6", "91.6", "78.7", "94.4", "79.6", "94.8"],
+						["ELU", "73.9", "91.3", "77.9", "93.7", "79.5", "94.5"],
+						["SELU", "73.2", "91.0", "76.7", "92.8", "78.3", "94.5"],
+						["GELU", "73.5", "91.4", "77.7", "93.9", "79.0", "94.6"],
+						["ReLU", "72.0", "90.8", "78.4", "94.2", "79.2", "94.6"],
+						["Swish-1", "74.2", "91.6", "78.7", "94.2", "79.3", "94.7"],
+						["Swish", "74.2", "91.7", "78.7", "94.0", "79.3", "94.6"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The biggest surprises are on compact mobile networks: Swish boosts MobileNet by +2.2% top-1 (74.2% vs 72.0%) and Mobile NASNet-A by +1.4% on best runs (75.2% vs 73.8%, and +1.3% on medians). Softplus stays competitive on large models like Inception-ResNet-v2 and Inception-v4, yet falls behind on both mobile nets."
+				},
+				{
+					"type": "p",
+					"text": "On Inception-v4, activation choice matters less overall, and Softplus (79.6%) and ELU (79.5%) edge out Swish (79.3%), which still edges past ReLU (79.2%). Notice also that ELU suffered an early training instability on one Inception-ResNet-v2 run (75.8%), whereas Swish and Swish-1 stayed tightly clustered across all three runs."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Inconsistency between the Abstract/§1 and §5.3: the Abstract and Introduction cite gains of 0.9% on Mobile NASNet-A and 0.6% on Inception-ResNet-v2 (matching Swish's median 80.2% vs ReLU's 79.6%), whereas §5.3 prose cites 1.4% on Mobile NASNet-A (matching best-run 75.2% vs 73.8%) and 0.5% on Inception-ResNet-v2 (matching best-run 80.3% vs 79.8%)."
+				}
+			]
+		},
+		{
+			"id": "experiments-mt",
+			"title": "Machine translation on WMT 2014 English-to-German",
+			"ref": "§5.4",
+			"depth": 2,
+			"simple": "Inside a 12-layer Base Transformer on WMT 2014 English-to-German, Swish-1 hits 34.0 BLEU on newstest2016 (+0.7 over ReLU) while Softplus collapses by over 4 BLEU.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To verify that Swish's advantage is not limited to convolutional image classifiers, Section 5.4 benchmarks machine translation on the WMT 2014 English-to-German dataset (4.5 million training sentence pairs), evaluating {{bleu|BLEU}} across four test sets: newstest2013 through newstest2016."
+				},
+				{
+					"type": "p",
+					"text": "The architecture is a 12-layer Base {{transformer|Transformer}} (Vaswani et al., 2017), which applies ReLU inside a two-layer position-wise feed-forward network between attention blocks. Each activation replaces ReLU, tries 2 learning rates (with a third added for Softplus because it struggled across learning rates), and trains for 300,000 steps with {{adam|Adam}}."
+				},
+				{
+					"type": "table",
+					"caption": "Table 11: BLEU scores of a 12-layer Base Transformer on WMT English-to-German",
+					"head": ["Activation", "newstest2013", "newstest2014", "newstest2015", "newstest2016"],
+					"rows": [
+						["LReLU", "26.2", "27.9", "29.8", "33.4"],
+						["PReLU", "26.3", "27.7", "29.7", "33.1"],
+						["Softplus", "23.4", "23.6", "25.8", "29.2"],
+						["ELU", "24.6", "25.1", "27.7", "32.5"],
+						["SELU", "23.7", "23.5", "25.9", "30.5"],
+						["GELU", "25.9", "27.3", "29.5", "33.1"],
+						["ReLU", "26.1", "27.8", "29.8", "33.3"],
+						["Swish-1", "26.2", "28.0", "30.1", "34.0"],
+						["Swish", "26.5", "27.6", "30.0", "33.1"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Swish-1 scores highest on three of the four test sets and reaches 34.0 BLEU on newstest2016—0.7 BLEU above ReLU (33.3) and 0.6 BLEU above the next-best baseline, Leaky ReLU (33.4). Trainable-$\\beta$ Swish takes the top score on newstest2013 (26.5) and trails Swish-1 slightly on the later splits."
+				},
+				{
+					"type": "p",
+					"text": "Just as revealing is Softplus's collapse: despite looking competitive on ImageNet ConvNets, Softplus plunges to 23.4–29.2 BLEU on the Transformer (4.8 BLEU behind Swish-1 on newstest2016). That failure underscores why cross-domain testing matters: Swish stays strong across vision and language alike."
+				}
+			]
+		},
+		{
+			"id": "related-work",
+			"title": "Related work: meta-learning, activation taxonomy, and gradient flow",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "Automated activation discovery sits inside meta-learning alongside architecture and optimizer search, and Swish's success shows residual connections remove the need for activations to preserve slope 1 everywhere.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Discovering Swish belongs to the broader wave of {{metalearn|meta-learning}} and automated component search, following reinforcement learning and evolutionary searches for CNN/RNN cells and learned optimizers."
+				},
+				{
+					"type": "p",
+					"text": "The authors also organize neural nonlinearities into four structural classes by input-output arity:"
+				},
+				{
+					"type": "table",
+					"caption": "Taxonomy of neural activation mechanisms from Section 6",
+					"head": ["Class", "Arity", "Examples from paper"],
+					"rows": [
+						["Scalar activations", "One-to-one", "Swish, ReLU, LReLU, PReLU, ELU, SELU, GELU, SiL"],
+						[
+							"Pooling & gating",
+							"Many-to-one",
+							"Max pooling, Maxout, LSTM gates, Highway nets, GLU"
+						],
+						["Multi-branch", "One-to-many", "Concatenated ReLU (CReLU)"],
+						["Normalization", "Many-to-many", "BatchNorm, LayerNorm"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "While many papers had proposed individual activations, few systematic comparisons existed (such as Xu et al., 2015), making this the first broad cross-domain scalar activation benchmark spanning CIFAR, ImageNet, and machine translation."
+				},
+				{
+					"type": "p",
+					"text": "Finally, Section 6 draws a conceptual parallel between Swish and the {{transformer|Transformer}}: once {{residual|residual connections}} or direct attention links carry gradients across depth, individual components no longer need rigid gradient-preserving machinery (exact slope $1$ on positive inputs for ReLU, or gated memory cells for LSTMs)."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion: drop-in adoption and future tuning",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Even when dropped straight into architectures and hyperparameters tuned for ReLU, Swish wins consistently—suggesting architectures designed around Swish could do even better.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Ramachandran, Zoph, and Le conclude that automated search over scalar primitives successfully uncovered multiple effective activations, culminating in Swish, $f(x) = x \\cdot \\mathrm{sigmoid}(\\beta x)$."
+				},
+				{
+					"type": "p",
+					"text": "Every experiment in the paper took networks and training recipes originally engineered for ReLU and merely swapped the activation function—a deliberately suboptimal setup for Swish. Even under that handicap, Swish consistently matched or beat ReLU and six modern alternatives."
+				},
+				{
+					"type": "p",
+					"text": "The authors therefore expect even larger gains when future architectures and schedules are co-designed specifically with Swish in mind, noting that adopting Swish in any existing codebase requires only a one-line change."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: forward pass, gradient, and ReLU-gap trace",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Put all three exercises together in one six-step trace for an input vector: scale by β, compute the sigmoid gate s, multiply for Swish, reuse s for the derivative, update β if trainable, and check the ReLU gap.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Walk through a single elementwise tensor pass for input $x$ of shape $(B, C)$ and sharpness parameter $\\beta$ (either scalar $1$ for Swish-1/SiLU, or a length-$C$ per-channel vector):"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Scale the {{preact|preactivation}}: compute $z = \\beta x$, preserving shape $(B, C)$.",
+						"Compute the soft gate once: evaluate $s = \\sigma(z) = 1 / (1 + \\exp(-z)) \\in (0, 1)$, shape $(B, C)$.",
+						"Forward output (Exercise 1, swish): multiply $f(x) = x \\cdot s$, shape $(B, C)$. This is linear $x/2$ at $\\beta = 0$ and approaches ReLU as $\\beta \\to \\infty$.",
+						"Backward gradient with respect to $x$ (Exercise 2, swish_derivative): reuse $s$ to compute $f'(x) = s + \\beta x s (1 - s)$, shape $(B, C)$. Unlike ReLU's hard zero for $x < 0$, this stays nonzero inside the negative bump.",
+						"Parameter gradient if $\\beta$ is trainable: accumulate $\\partial f / \\partial \\beta = x^2 s (1 - s)$ across the batch per channel, and keep {{batchnorm|BatchNorm}}'s scale $\\gamma$ enabled before Swish.",
+						"Distance to ReLU (Exercise 3, swish_relu_gap): compute $\\max_x |f(x) - \\max(x, 0)|$, which peaks at $x = \\pm 1.2785 / \\beta$ with value $\\approx 0.2785 / \\beta$."
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Complete verified numerical trace at β = 1.0 (Swish-1 / SiLU)",
+					"head": ["x", "s = σ(x)", "Swish f(x)", "Derivative f'(x)", "ReLU(x)", "|Swish − ReLU|"],
+					"rows": [
+						["−2.0000", "0.1192", "−0.2384", "−0.0908", "0.0000", "0.2384"],
+						["−1.2785", "0.2178", "−0.2785", "0.0000", "0.0000", "0.2785"],
+						["−1.0000", "0.2689", "−0.2689", "+0.0723", "0.0000", "0.2689"],
+						["0.0000", "0.5000", "0.0000", "+0.5000", "0.0000", "0.0000"],
+						["+1.0000", "0.7311", "+0.7311", "+0.9277", "1.0000", "0.2689"],
+						["+2.0000", "0.8808", "+1.7616", "+1.0908", "2.0000", "0.2384"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The three coding exercises implement steps 3, 4, and 6 directly—and the table above lets you unit-test your own functions to four decimal places."
+				}
+			]
+		}
+	]
+}

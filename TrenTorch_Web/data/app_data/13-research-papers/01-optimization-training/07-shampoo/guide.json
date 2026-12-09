@@ -1,0 +1,1300 @@
+{
+	"readMinutes": 40,
+	"level": "Intermediate",
+	"summary": "Shampoo preconditions each tensor gradient separately along every axis using small running second-moment matrices, approximating full-matrix adaptive methods at modest memory and compute cost.",
+	"problem": "Full-matrix adaptive optimizers track all parameter correlations and converge fast, but storing and inverting a matrix of size d × d over d weights is impossible at deep-learning scale; diagonal methods are cheap but drop all correlations.",
+	"idea": "Keep each weight tensor in its native shape, accumulate one moderate-sized Gram matrix per axis by contracting over the other axes, and multiply each mode of the gradient by that matrix's inverse (2k)-th root.",
+	"result": "Establishes O(√T) convex regret bounds matching full-matrix methods up to rank and trace terms, while converging far faster than SGD, AdaGrad, and Adam on CIFAR-10, CIFAR-100, and LM1B at similar step times.",
+	"prerequisites": [
+		{
+			"id": "sgd",
+			"title": "Stochastic gradient descent (SGD)",
+			"revision": "SGD updates weights by stepping opposite to a mini-batch gradient estimate. Adaptive optimizers rescale that gradient before taking the step.",
+			"context": "Shampoo keeps the outer SGD loop intact and replaces only the raw gradient with a two-sided (or k-sided) preconditioned gradient.",
+			"sectionId": "introduction"
+		},
+		{
+			"id": "adagrad",
+			"title": "AdaGrad and adaptive preconditioning",
+			"revision": "Full-matrix AdaGrad accumulates gradient outer products into a d × d matrix M_t and scales by M_t^(−1/2); diagonal AdaGrad keeps only the diagonal entries.",
+			"context": "Shampoo acts as a structured, low-cost approximation to full-matrix AdaGrad without flattening tensors into vectors.",
+			"sectionId": "related-work"
+		},
+		{
+			"id": "psd",
+			"title": "Symmetric PSD matrices and spectral powers",
+			"revision": "A symmetric matrix A is positive semidefinite (PSD) if all its eigenvalues are non-negative. Raising A to power α raises each eigenvalue λ_i to λ_i^α while keeping the same eigenvectors.",
+			"context": "Shampoo's per-axis matrices are symmetric PSD, and their −1/4 or −1/(2k) powers come directly from spectral decomposition.",
+			"sectionId": "background"
+		},
+		{
+			"id": "kronecker",
+			"title": "Kronecker products and matrix flattening",
+			"revision": "The Kronecker product A ⊗ B tiles scaled copies of B according to entries of A. Row-major flattening stacks a matrix's rows into one column vector.",
+			"context": "Two-sided multiplication L G R equals (L ⊗ R^T) vec(G), letting the paper analyze Shampoo with standard vector optimization tools.",
+			"sectionId": "kronecker"
+		},
+		{
+			"id": "oco",
+			"title": "Online convex optimization and regret",
+			"revision": "In online convex optimization, a learner picks w_t over T rounds, suffers convex loss f_t(w_t), and compares cumulative loss against the best fixed w⋆ in hindsight.",
+			"context": "The paper proves O(√T) regret in this setting, which converts immediately to an O(1/√T) stochastic convergence rate.",
+			"sectionId": "oco"
+		}
+	],
+	"glossary": {
+		"precond": {
+			"term": "Preconditioner",
+			"abbr": null,
+			"definition": "A matrix applied to the gradient to rescale and rotate directions before stepping, equalizing steep and flat curvature.",
+			"why": "Shampoo maintains one preconditioner per tensor axis."
+		},
+		"fullmatrix": {
+			"term": "Full-matrix adaptive method",
+			"abbr": null,
+			"definition": "An optimizer tracking pairwise correlations across all d parameters in a d × d matrix, costing O(d²) memory and O(d³) inversion time.",
+			"why": "Too large for deep networks, motivating Shampoo."
+		},
+		"adagrad": {
+			"term": "AdaGrad",
+			"abbr": "Adaptive Gradient",
+			"definition": "An online optimizer scaling gradients by the inverse square root of accumulated gradient outer products (full-matrix) or squared entries (diagonal).",
+			"why": "Shampoo implicitly approximates the full-matrix version."
+		},
+		"adam": {
+			"term": "Adam",
+			"abbr": "Adaptive Moment Estimation",
+			"definition": "A diagonal optimizer combining exponential moving averages of past gradients and squared gradients.",
+			"why": "A primary baseline in the experiments."
+		},
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "Updating weights opposite to a mini-batch gradient, optionally with momentum.",
+			"why": "Baseline for both convergence and step throughput."
+		},
+		"hessian": {
+			"term": "Hessian",
+			"abbr": null,
+			"definition": "The d × d matrix of second partial derivatives of a loss function, measuring local curvature.",
+			"why": null
+		},
+		"quasinewton": {
+			"term": "Quasi-Newton method",
+			"abbr": null,
+			"definition": "An optimizer such as BFGS or L-BFGS that approximates the inverse Hessian from successive gradient differences.",
+			"why": null
+		},
+		"kfac": {
+			"term": "K-FAC",
+			"abbr": "Kronecker-Factored Approximate Curvature",
+			"definition": "A neural-network optimizer approximating each layer's Fisher matrix as a Kronecker product of activation and backpropagated gradient covariances.",
+			"why": "Unlike K-FAC, Shampoo is model-agnostic."
+		},
+		"fisher": {
+			"term": "Fisher information matrix",
+			"abbr": null,
+			"definition": "Expected outer product of log-likelihood gradients under a model's predictive distribution.",
+			"why": null
+		},
+		"tensor": {
+			"term": "Tensor",
+			"abbr": null,
+			"definition": "A multidimensional array: vectors have order 1, matrices order 2, and convolution kernels order 4.",
+			"why": "Shampoo preserves tensor axes instead of flattening."
+		},
+		"gram": {
+			"term": "Gram matrix",
+			"abbr": null,
+			"definition": "A symmetric PSD product of a matrix with its transpose (G G^T or G^T G) measuring alignment across rows or columns.",
+			"why": "Shampoo's preconditioners sum Gram matrices over steps."
+		},
+		"kronecker": {
+			"term": "Kronecker product",
+			"abbr": null,
+			"definition": "Block matrix A ⊗ B formed by multiplying each entry of A by matrix B.",
+			"why": "Links two-sided matrix products to flattened vectors."
+		},
+		"vec": {
+			"term": "Vectorization",
+			"abbr": null,
+			"definition": "Flattening a tensor into one column vector; this paper uses row-major order.",
+			"why": null
+		},
+		"matricization": {
+			"term": "Matricization",
+			"abbr": null,
+			"definition": "Unfolding an order-k tensor along axis i into an n_i × n_(−i) matrix whose rows are flattened slices.",
+			"why": "Reduces tensor contractions to matrix multiplication."
+		},
+		"contraction": {
+			"term": "Tensor contraction",
+			"abbr": null,
+			"definition": "Summing products of two tensors over shared axes. Self-contracting over all axes except i builds axis i's preconditioner.",
+			"why": null
+		},
+		"psd": {
+			"term": "Positive semidefinite",
+			"abbr": "PSD",
+			"definition": "A symmetric matrix A with x^T A x ≥ 0 for all x, meaning all eigenvalues are non-negative.",
+			"why": "Ensures real fractional matrix roots exist."
+		},
+		"spectral": {
+			"term": "Spectral decomposition",
+			"abbr": null,
+			"definition": "Factoring a symmetric matrix into orthonormal eigenvectors and real eigenvalues: A = Σ λ_i u_i u_i^T.",
+			"why": null
+		},
+		"invroot": {
+			"term": "Inverse root",
+			"abbr": null,
+			"definition": "Raising a positive definite matrix or its eigenvalues to a negative fractional power −1/p.",
+			"why": "Exercise 3 implements λ^(−1/p) element-wise."
+		},
+		"mahalanobis": {
+			"term": "Mahalanobis norm",
+			"abbr": null,
+			"definition": "Weighted norm √(x^T A x) induced by A ≻ 0, with dual norm √(x^T A^(−1) x).",
+			"why": null
+		},
+		"loewner": {
+			"term": "Loewner order",
+			"abbr": null,
+			"definition": "Partial order on symmetric matrices where A ⪯ B means B − A is PSD.",
+			"why": "Used to compare Kronecker and full preconditioners."
+		},
+		"opmonotone": {
+			"term": "Operator monotone",
+			"abbr": null,
+			"definition": "A function f where 0 ⪯ X ⪯ Y implies f(X) ⪯ f(Y); x^α is operator monotone for α in [0, 1].",
+			"why": null
+		},
+		"geomean": {
+			"term": "Matrix geometric mean",
+			"abbr": null,
+			"definition": "Weighted product X_1^(α_1) ⋯ X_n^(α_n) of commuting PSD matrices with α_i ≥ 0 summing to 1.",
+			"why": "Combines per-axis bounds into a Kronecker bound."
+		},
+		"oco": {
+			"term": "Online convex optimization",
+			"abbr": "OCO",
+			"definition": "Sequential game where a learner chooses w_t and suffers convex loss f_t(w_t), possibly chosen adversarially.",
+			"why": null
+		},
+		"regret": {
+			"term": "Regret",
+			"abbr": null,
+			"definition": "Excess cumulative loss over T rounds compared to the best fixed parameter in hindsight.",
+			"why": "O(√T) regret implies O(1/√T) stochastic convergence."
+		},
+		"omd": {
+			"term": "Online Mirror Descent",
+			"abbr": "OMD",
+			"definition": "An online update minimizing linearized loss plus a quadratic proximity term in a time-varying Mahalanobis norm.",
+			"why": null
+		},
+		"lipschitz": {
+			"term": "Lipschitz continuity",
+			"abbr": null,
+			"definition": "Losses whose gradients stay bounded in norm (e.g., ||G_t||_2 ≤ 1 at every step).",
+			"why": null
+		},
+		"svd": {
+			"term": "Singular value decomposition",
+			"abbr": "SVD",
+			"definition": "Factoring a matrix into orthogonal singular vectors and non-negative singular values; matches spectral decomposition on symmetric PSD matrices.",
+			"why": null
+		},
+		"blockdiag": {
+			"term": "Block-diagonal preconditioner",
+			"abbr": null,
+			"definition": "A model-wide preconditioner with one independent block per parameter tensor, ignoring cross-tensor correlations.",
+			"why": null
+		},
+		"momentum": {
+			"term": "Momentum",
+			"abbr": null,
+			"definition": "Smoothing gradients with an exponential moving average Ḡ_t = α Ḡ_(t−1) + (1 − α) G_t (α = 0.9 here).",
+			"why": null
+		},
+		"delayed": {
+			"term": "Delayed preconditioner update",
+			"abbr": null,
+			"definition": "Accumulating statistics every step while recomputing matrix inverse roots only once every 20 to 100 steps.",
+			"why": "Makes Shampoo's step time match SGD and Adam."
+		},
+		"resnet": {
+			"term": "ResNet",
+			"abbr": "Residual Network",
+			"definition": "Convolutional network with skip connections adding block inputs to outputs.",
+			"why": null
+		},
+		"inception": {
+			"term": "Inception network",
+			"abbr": null,
+			"definition": "Convolutional model stacking multi-branch filter blocks (20-layer small variant tested on CIFAR-10).",
+			"why": null
+		},
+		"lm1b": {
+			"term": "LM1B",
+			"abbr": "One Billion Word Benchmark",
+			"definition": "Large-scale English language modeling dataset evaluated by perplexity.",
+			"why": null
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": null,
+			"definition": "Exponentiated cross-entropy loss of a language model; lower log-perplexity means better predictions.",
+			"why": null
+		},
+		"diagonal": {
+			"term": "Diagonal Shampoo",
+			"abbr": null,
+			"definition": "Memory-saving variant keeping only diagonal entries of G G^T and G^T G, cutting cost to O(m + n) space and O(mn) time.",
+			"why": "Activated per axis above size 1200; implemented in Exercise 2."
+		}
+	},
+	"symbols": {
+		"W": {
+			"name": "W_t: parameter matrix or tensor",
+			"tex": "W_t",
+			"meaning": "Current iterate at step t (m × n matrix in 2D, or order-k tensor in general).",
+			"shape": "matrix m × n, or tensor n_1 × ⋯ × n_k",
+			"analogy": "Your current position on the loss surface."
+		},
+		"Wstar": {
+			"name": "W⋆: comparator parameters",
+			"tex": "W^\\star",
+			"meaning": "Any fixed benchmark weights used to measure regret in hindsight.",
+			"shape": "matrix m × n, or tensor n_1 × ⋯ × n_k",
+			"analogy": "The best fixed weights in hindsight."
+		},
+		"G": {
+			"name": "G_t: gradient matrix or tensor",
+			"tex": "G_t",
+			"meaning": "Gradient of round-t loss f_t at W_t.",
+			"shape": "matrix m × n, or tensor n_1 × ⋯ × n_k",
+			"analogy": "Slope of the loss in native tensor coordinates."
+		},
+		"L": {
+			"name": "L_t: left preconditioner statistic",
+			"tex": "L_t",
+			"meaning": "Running sum of G_s G_s^T plus ε I_m, tracking row-axis second moments.",
+			"shape": "symmetric PSD matrix, m × m",
+			"analogy": "How rows of the gradient co-move."
+		},
+		"R": {
+			"name": "R_t: right preconditioner statistic",
+			"tex": "R_t",
+			"meaning": "Running sum of G_s^T G_s plus ε I_n, tracking column-axis second moments.",
+			"shape": "symmetric PSD matrix, n × n",
+			"analogy": "How columns of the gradient co-move."
+		},
+		"eta": {
+			"name": "η: learning rate",
+			"tex": "\\eta",
+			"meaning": "Global step-size scalar multiplying the preconditioned gradient.",
+			"shape": "positive scalar",
+			"analogy": "Overall stride length."
+		},
+		"A": {
+			"name": "A: generic PSD matrix or tensor",
+			"tex": "A",
+			"meaning": "Generic PSD matrix for spectral powers, or order-k tensor for tensor ops.",
+			"shape": "matrix d × d, or tensor n_1 × ⋯ × n_k",
+			"analogy": "A stand-in array for general definitions."
+		},
+		"alpha": {
+			"name": "α: spectral exponent",
+			"tex": "\\alpha",
+			"meaning": "Real exponent applied element-wise to every eigenvalue.",
+			"shape": "scalar",
+			"analogy": "The power knob (−1/4 in 2D, −1/(2k) in general)."
+		},
+		"lam": {
+			"name": "λ_i: eigenvalue",
+			"tex": "\\lambda_i",
+			"meaning": "i-th eigenvalue of a symmetric PSD matrix.",
+			"shape": "non-negative scalar",
+			"analogy": "Curvature along eigenvector u_i."
+		},
+		"ui": {
+			"name": "u_i: eigenvector",
+			"tex": "u_i",
+			"meaning": "i-th orthonormal eigenvector of a symmetric matrix.",
+			"shape": "unit vector, d × 1",
+			"analogy": "One principal curvature axis."
+		},
+		"RT": {
+			"name": "R_T: cumulative regret",
+			"tex": "\\mathcal{R}_T",
+			"meaning": "Total excess loss over T rounds relative to the best fixed w in hindsight.",
+			"shape": "scalar",
+			"analogy": "Penalty paid for learning online."
+		},
+		"ft": {
+			"name": "f_t: round-t loss function",
+			"tex": "f_t",
+			"meaning": "Convex loss function revealed on round t.",
+			"shape": "convex function → ℝ",
+			"analogy": "Round-t scoring rule."
+		},
+		"wt": {
+			"name": "w_t: flattened iterate",
+			"tex": "w_t",
+			"meaning": "Row-major vectorization of W_t in ℝ^d.",
+			"shape": "column vector, d × 1",
+			"analogy": "All weights stacked into one vector."
+		},
+		"w": {
+			"name": "w: candidate parameter vector",
+			"tex": "w",
+			"meaning": "Any candidate vector in convex set W.",
+			"shape": "column vector, d × 1",
+			"analogy": "A target point in weight space."
+		},
+		"wstar": {
+			"name": "w⋆: comparator vector",
+			"tex": "w^\\star",
+			"meaning": "Fixed reference vector in W.",
+			"shape": "column vector, d × 1",
+			"analogy": "The hindsight champion."
+		},
+		"gt": {
+			"name": "g_t: flattened gradient",
+			"tex": "g_t",
+			"meaning": "Row-major vectorization of G_t in ℝ^d.",
+			"shape": "column vector, d × 1",
+			"analogy": "Flattened slope vector."
+		},
+		"Ht": {
+			"name": "H_t: full OMD metric matrix",
+			"tex": "H_t",
+			"meaning": "Positive definite metric matrix in OMD (L_t^(1/4) ⊗ R_t^(1/4) in 2D Shampoo).",
+			"shape": "symmetric PD matrix, d × d",
+			"analogy": "Full-space curvature ruler."
+		},
+		"Mt": {
+			"name": "M_t: accumulated outer products",
+			"tex": "M_t",
+			"meaning": "Sum of gradient outer products g_s g_s^T from step 1 to t.",
+			"shape": "symmetric PSD matrix, d × d",
+			"analogy": "Full-matrix AdaGrad's raw covariance."
+		},
+		"Phi": {
+			"name": "Φ: matrix regularizer",
+			"tex": "\\Phi",
+			"meaning": "Potential function over PSD matrices in adaptive regularization.",
+			"shape": "function on PSD matrices → ℝ",
+			"analogy": "Penalty stabilizing H_t."
+		},
+		"r": {
+			"name": "r: gradient rank bound",
+			"tex": "r",
+			"meaning": "Upper bound on gradient rank (or geometric mean of mode ranks for tensors).",
+			"shape": "positive scalar (≥ 1)",
+			"analogy": "Effective rank of each gradient."
+		},
+		"D": {
+			"name": "D: maximum Frobenius distance",
+			"tex": "D",
+			"meaning": "Maximum Frobenius distance ||W_t − W⋆||_F over t = 1..T.",
+			"shape": "non-negative scalar",
+			"analogy": "Widest Euclidean gap to the solution."
+		},
+		"eps": {
+			"name": "ε: ridge damping constant",
+			"tex": "\\epsilon",
+			"meaning": "Small positive scalar times identity at initialization so preconditioners stay invertible.",
+			"shape": "non-negative scalar",
+			"analogy": "Safety floor preventing zero division."
+		},
+		"Hi": {
+			"name": "H_t^i: mode-i preconditioner",
+			"tex": "H_t^i",
+			"meaning": "Axis-i preconditioner summing self-contractions G_s^(i) from ε I_(n_i).",
+			"shape": "symmetric PSD matrix, n_i × n_i",
+			"analogy": "Axis i's private curvature tracker."
+		},
+		"k": {
+			"name": "k: tensor order",
+			"tex": "k",
+			"meaning": "Number of tensor axes (2 for matrices, 4 for conv kernels).",
+			"shape": "positive integer",
+			"analogy": "Number of array dimensions."
+		},
+		"Dinf": {
+			"name": "D_∞: maximum entrywise distance",
+			"tex": "D_\\infty",
+			"meaning": "Maximum entrywise l_∞ norm ||W_t − W⋆||_∞ over t = 1..T.",
+			"shape": "non-negative scalar",
+			"analogy": "Largest single-weight gap."
+		}
+	},
+	"equations": {
+		"matrixacc": {
+			"number": 1,
+			"caption": "Accumulate left and right preconditioners (2D Shampoo)",
+			"tex": "\\htmlClass{s-L}{L_t} = \\htmlClass{s-L}{L_{t-1}} + \\htmlClass{s-G}{G_t}\\htmlClass{s-G}{G_t}^{\\top}, \\qquad \\htmlClass{s-R}{R_t} = \\htmlClass{s-R}{R_{t-1}} + \\htmlClass{s-G}{G_t}^{\\top}\\htmlClass{s-G}{G_t}",
+			"plain": "Add G G^T to the left matrix and G^T G to the right matrix.",
+			"symbols": ["L", "G", "R"],
+			"inPaper": "Algorithm 1 in §1.1. Replaces one mn × mn matrix with m × m and n × n matrices; Exercise 1 implements this."
+		},
+		"matrixstep": {
+			"number": 2,
+			"caption": "Two-sided preconditioned update (2D Shampoo)",
+			"tex": "\\htmlClass{s-W}{W_{t+1}} = \\htmlClass{s-W}{W_t} - \\htmlClass{s-eta}{\\eta}\\,\\htmlClass{s-L}{L_t}^{-1/4}\\,\\htmlClass{s-G}{G_t}\\,\\htmlClass{s-R}{R_t}^{-1/4}",
+			"plain": "Multiply the gradient on both sides by inverse fourth roots of L_t and R_t before stepping.",
+			"symbols": ["W", "eta", "L", "G", "R"],
+			"inPaper": "Algorithm 1 in §1.1. Two −1/4 powers yield an overall 1/√t step-size decay."
+		},
+		"matpow": {
+			"number": 3,
+			"caption": "Spectral matrix power",
+			"tex": "\\htmlClass{s-A}{A}^{\\htmlClass{s-alpha}{\\alpha}} = \\sum_i \\htmlClass{s-lam}{\\lambda_i}^{\\htmlClass{s-alpha}{\\alpha}} \\htmlClass{s-ui}{u_i}\\htmlClass{s-ui}{u_i}^{\\top}, \\qquad \\text{where } \\htmlClass{s-A}{A} = \\sum_i \\htmlClass{s-lam}{\\lambda_i} \\htmlClass{s-ui}{u_i}\\htmlClass{s-ui}{u_i}^{\\top}",
+			"plain": "Raise a symmetric PSD matrix to power α by raising each eigenvalue λ_i to power α.",
+			"symbols": ["A", "alpha", "lam", "ui"],
+			"inPaper": "Section 2 definition. With α = −1/p, this gives the inverse root in Exercise 3."
+		},
+		"regret": {
+			"number": 4,
+			"caption": "Online convex optimization regret",
+			"tex": "\\htmlClass{s-RT}{\\mathcal{R}_T} = \\sum_{t=1}^T \\htmlClass{s-ft}{f_t}(\\htmlClass{s-wt}{w_t}) - \\min_{\\htmlClass{s-w}{w} \\in \\mathcal{W}} \\sum_{t=1}^T \\htmlClass{s-ft}{f_t}(\\htmlClass{s-w}{w})",
+			"plain": "Regret is total loss suffered minus the loss of the best single fixed vector in hindsight.",
+			"symbols": ["RT", "ft", "wt", "w"],
+			"inPaper": "Section 2.1 objective; O(√T) regret converts to O(1/√T) stochastic convergence."
+		},
+		"omd": {
+			"number": 5,
+			"caption": "Adaptive Online Mirror Descent update",
+			"tex": "\\htmlClass{s-wt}{w_{t+1}} = \\arg\\min_{\\htmlClass{s-w}{w} \\in \\mathcal{W}} \\left\\{ \\htmlClass{s-eta}{\\eta}\\,\\htmlClass{s-gt}{g_t}^{\\top}\\htmlClass{s-w}{w} + \\frac{1}{2}\\|\\htmlClass{s-w}{w} - \\htmlClass{s-wt}{w_t}\\|_{\\htmlClass{s-Ht}{H_t}}^2 \\right\\}",
+			"plain": "Minimize linearized loss plus a quadratic penalty measured in the H_t norm.",
+			"symbols": ["wt", "w", "eta", "gt", "Ht"],
+			"inPaper": "Section 2.2 equation (1); simplifies to w_(t+1) = w_t − η H_t^(−1) g_t when unconstrained."
+		},
+		"omdbound": {
+			"number": 6,
+			"caption": "Online Mirror Descent regret bound",
+			"tex": "\\htmlClass{s-RT}{\\mathcal{R}_T} \\le \\frac{1}{2\\htmlClass{s-eta}{\\eta}} \\sum_{t=1}^T \\left( \\|\\htmlClass{s-wt}{w_t}-\\htmlClass{s-wstar}{w^\\star}\\|_{\\htmlClass{s-Ht}{H_t}}^2 - \\|\\htmlClass{s-wt}{w_{t+1}}-\\htmlClass{s-wstar}{w^\\star}\\|_{\\htmlClass{s-Ht}{H_t}}^2 \\right) + \\frac{\\htmlClass{s-eta}{\\eta}}{2} \\sum_{t=1}^T \\left(\\|\\htmlClass{s-gt}{g_t}\\|_{\\htmlClass{s-Ht}{H_t}}^*\\right)^2",
+			"plain": "OMD regret splits into a telescoping distance sum and a sum of squared dual gradient norms.",
+			"symbols": ["RT", "eta", "wt", "wstar", "Ht", "gt"],
+			"inPaper": "OMD regret lemma in §2.2 (from Duchi et al., 2011)."
+		},
+		"adareg": {
+			"number": 7,
+			"caption": "Adaptive regularization inequality",
+			"tex": "\\htmlClass{s-Ht}{H_t} = \\arg\\min_{H \\succ 0} \\{ \\htmlClass{s-Mt}{M_t} \\bullet H^{-1} + \\htmlClass{s-Phi}{\\Phi}(H) \\} \\implies \\sum_{t=1}^T \\left(\\|\\htmlClass{s-gt}{g_t}\\|_{\\htmlClass{s-Ht}{H_t}}^*\\right)^2 \\le \\sum_{t=1}^T \\left(\\|\\htmlClass{s-gt}{g_t}\\|_{\\htmlClass{s-Ht}{H_T}}^*\\right)^2 + \\htmlClass{s-Phi}{\\Phi}(\\htmlClass{s-Ht}{H_T}) - \\htmlClass{s-Phi}{\\Phi}(\\htmlClass{s-Ht}{H_0})",
+			"plain": "Minimizing M_t • H^(−1) + Φ(H) at each step bounds the running dual-norm sum by the final H_T plus Φ(H_T) − Φ(H_0).",
+			"symbols": ["Ht", "Mt", "Phi", "gt"],
+			"inPaper": "Adaptive regularization lemma in §2.2 (from Gupta et al., 2017), proved in Appendix C."
+		},
+		"kronvec": {
+			"number": 8,
+			"caption": "Kronecker-vectorization identity",
+			"tex": "(\\htmlClass{s-L}{L} \\otimes \\htmlClass{s-R}{R}^{\\top})\\,\\overline{\\mathrm{vec}}(\\htmlClass{s-G}{G}) = \\overline{\\mathrm{vec}}(\\htmlClass{s-L}{L}\\htmlClass{s-G}{G}\\htmlClass{s-R}{R})",
+			"plain": "Two-sided matrix multiplication L G R equals multiplying row-major flattened G by L ⊗ R^T.",
+			"symbols": ["L", "R", "G"],
+			"inPaper": "Section 2.3 (proved in Appendix C). Symmetry of R_t drops the transpose, turning Algorithm 1 into vector OMD."
+		},
+		"regret2d": {
+			"number": 9,
+			"caption": "Matrix Shampoo regret bound",
+			"tex": "\\sum_{t=1}^T \\htmlClass{s-ft}{f_t}(\\htmlClass{s-W}{W_t}) - \\sum_{t=1}^T \\htmlClass{s-ft}{f_t}(\\htmlClass{s-Wstar}{W^\\star}) \\le \\sqrt{2\\htmlClass{s-r}{r}}\\,\\htmlClass{s-D}{D}\\,\\mathrm{Tr}(\\htmlClass{s-L}{L_T}^{1/4})\\,\\mathrm{Tr}(\\htmlClass{s-R}{R_T}^{1/4})",
+			"plain": "2D Shampoo regret is bounded by √(2r) D times the product of the traces of L_T^(1/4) and R_T^(1/4).",
+			"symbols": ["ft", "W", "Wstar", "r", "D", "L", "R"],
+			"inPaper": "Theorem 1 in §3. Both traces grow as O(T^(1/4)) under bounded gradients, yielding O(√T) regret."
+		},
+		"moolower": {
+			"number": 10,
+			"caption": "Kronecker lower bound on full-matrix second moments",
+			"tex": "\\htmlClass{s-eps}{\\epsilon} I_{mn} + \\frac{1}{\\htmlClass{s-r}{r}}\\sum_{t=1}^T \\htmlClass{s-gt}{g_t}\\htmlClass{s-gt}{g_t}^{\\top} \\preceq \\left(\\htmlClass{s-eps}{\\epsilon} I_m + \\sum_{t=1}^T \\htmlClass{s-G}{G_t}\\htmlClass{s-G}{G_t}^{\\top}\\right)^{1/2} \\otimes \\left(\\htmlClass{s-eps}{\\epsilon} I_n + \\sum_{t=1}^T \\htmlClass{s-G}{G_t}^{\\top}\\htmlClass{s-G}{G_t}\\right)^{1/2}",
+			"plain": "The Kronecker product of the square roots of the left and right statistics upper-bounds the full covariance (scaled by 1/r).",
+			"symbols": ["eps", "r", "gt", "G"],
+			"inPaper": "Core technical lemma in §3, showing Shampoo preserves the small eigenvalues of full-matrix AdaGrad."
+		},
+		"tensorcontr": {
+			"number": 11,
+			"caption": "Mode-i tensor self-contraction",
+			"tex": "\\htmlClass{s-A}{A}^{(i)} = \\mathrm{mat}_i(\\htmlClass{s-A}{A})\\,\\mathrm{mat}_i(\\htmlClass{s-A}{A})^{\\top}, \\qquad \\htmlClass{s-A}{A}^{(i)}_{j,j'} = \\sum_{\\alpha_{-i}} \\htmlClass{s-A}{A}_{j,\\alpha_{-i}} \\htmlClass{s-A}{A}_{j',\\alpha_{-i}}",
+			"plain": "Unfold tensor A along axis i and multiply by its transpose, summing over all other axes.",
+			"symbols": ["A"],
+			"inPaper": "Section 4.1. Generalizes G G^T and G^T G to order-k tensors."
+		},
+		"tensorstep": {
+			"number": 12,
+			"caption": "General order-k tensor Shampoo update",
+			"tex": "\\begin{aligned} \\htmlClass{s-Hi}{H_t^i} &= \\htmlClass{s-Hi}{H_{t-1}^i} + \\htmlClass{s-G}{G_t}^{(i)} \\quad (i = 1,\\dots,\\htmlClass{s-k}{k}), \\\\ \\htmlClass{s-W}{W_{t+1}} &= \\htmlClass{s-W}{W_t} - \\htmlClass{s-eta}{\\eta}\\left(\\htmlClass{s-G}{G_t} \\times_1 (\\htmlClass{s-Hi}{H_t^1})^{-1/(2\\htmlClass{s-k}{k})} \\cdots \\times_{\\htmlClass{s-k}{k}} (\\htmlClass{s-Hi}{H_t^k})^{-1/(2\\htmlClass{s-k}{k})}\\right) \\end{aligned}",
+			"plain": "Update one preconditioner per axis via self-contraction, then multiply each mode by its −1/(2k) power.",
+			"symbols": ["Hi", "G", "k", "W", "eta"],
+			"inPaper": "Algorithm 2 in §4.2. Mode products commute across distinct axes."
+		},
+		"regrettensor": {
+			"number": 13,
+			"caption": "General tensor Shampoo regret bound",
+			"tex": "\\sum_{t=1}^T \\htmlClass{s-ft}{f_t}(\\htmlClass{s-W}{W_t}) - \\sum_{t=1}^T \\htmlClass{s-ft}{f_t}(\\htmlClass{s-Wstar}{W^\\star}) \\le \\sqrt{2\\htmlClass{s-r}{r}}\\,\\htmlClass{s-D}{D} \\prod_{i=1}^{\\htmlClass{s-k}{k}} \\mathrm{Tr}\\!\\left((\\htmlClass{s-Hi}{H_T^i})^{1/(2\\htmlClass{s-k}{k})}\\right)",
+			"plain": "Order-k tensor regret is bounded by √(2r) D times the product of traces of the 1/(2k)-th powers of all k preconditioners.",
+			"symbols": ["ft", "W", "Wstar", "r", "D", "Hi", "k"],
+			"inPaper": "Theorem 2 in §4.3, with geometric-mean rank r = (r_1 ⋯ r_k)^(1/k). Product scales as O(√T)."
+		},
+		"mootensor": {
+			"number": 14,
+			"caption": "Tensor Kronecker lower bound",
+			"tex": "\\htmlClass{s-eps}{\\epsilon} I_n + \\sum_{t=1}^T \\htmlClass{s-gt}{g_t}\\htmlClass{s-gt}{g_t}^{\\top} \\preceq \\htmlClass{s-r}{r} \\bigotimes_{i=1}^{\\htmlClass{s-k}{k}} \\left(\\htmlClass{s-eps}{\\epsilon} I_{n_i} + \\sum_{t=1}^T \\htmlClass{s-G}{G_t}^{(i)}\\right)^{1/k}",
+			"plain": "The k-fold Kronecker product of k-th roots of per-axis statistics upper-bounds the full covariance divided by r.",
+			"symbols": ["eps", "gt", "r", "k", "G"],
+			"inPaper": "Section 4.3 (proved in Appendix B)."
+		},
+		"diagstep": {
+			"number": 15,
+			"caption": "Diagonal Shampoo update (matrix case)",
+			"tex": "\\begin{aligned} \\htmlClass{s-L}{L_t} &= \\htmlClass{s-L}{L_{t-1}} + \\mathrm{diag}(\\htmlClass{s-G}{G_t}\\htmlClass{s-G}{G_t}^{\\top}), \\qquad \\htmlClass{s-R}{R_t} = \\htmlClass{s-R}{R_{t-1}} + \\mathrm{diag}(\\htmlClass{s-G}{G_t}^{\\top}\\htmlClass{s-G}{G_t}), \\\\ \\htmlClass{s-W}{W_{t+1}} &= \\htmlClass{s-W}{W_t} - \\htmlClass{s-eta}{\\eta}\\,\\htmlClass{s-L}{L_t}^{-1/4}\\,\\htmlClass{s-G}{G_t}\\,\\htmlClass{s-R}{R_t}^{-1/4} \\end{aligned}",
+			"plain": "Keep only the diagonals of G G^T and G^T G, then scale each row and column by inverse fourth roots.",
+			"symbols": ["L", "G", "R", "W", "eta"],
+			"inPaper": "Appendix A (Algorithm 3). Costs O(m + n) memory and O(mn) time; Exercise 2 implements this scaling."
+		},
+		"regretdiag": {
+			"number": 16,
+			"caption": "Diagonal Shampoo regret bound",
+			"tex": "\\sum_{t=1}^T \\htmlClass{s-ft}{f_t}(\\htmlClass{s-W}{W_t}) - \\sum_{t=1}^T \\htmlClass{s-ft}{f_t}(\\htmlClass{s-Wstar}{W^\\star}) \\le \\sqrt{2\\htmlClass{s-r}{r}}\\,\\htmlClass{s-Dinf}{D_\\infty}\\,\\mathrm{Tr}(\\htmlClass{s-L}{L_T}^{1/4})\\,\\mathrm{Tr}(\\htmlClass{s-R}{R_T}^{1/4})",
+			"plain": "Diagonal Shampoo satisfies the matrix regret bound with Frobenius distance D replaced by entrywise l_∞ distance D_∞.",
+			"symbols": ["ft", "W", "Wstar", "r", "Dinf", "L", "R"],
+			"inPaper": "Appendix A (Theorem 3)."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: structure-aware preconditioning over tensors",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Full-matrix optimizers are too large for deep networks, so Shampoo keeps one small preconditioner matrix per tensor axis instead. It achieves convex regret guarantees and trains deep networks faster at similar step runtime.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{precond|Preconditioned}} gradient methods are powerful optimization tools, yet storing and inverting a full curvature matrix over all weights is prohibitively expensive. Gupta, Koren, and Singer (2018) propose Shampoo, a structure-aware preconditioning algorithm for stochastic optimization over {{tensor}} spaces."
+				},
+				{
+					"type": "p",
+					"text": "Instead of flattening weights into one vector, Shampoo maintains one preconditioner matrix per tensor dimension, contracting gradients over all other dimensions. The abstract makes four claims:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Per-axis preconditioning: one moderate-sized matrix per dimension replaces an intractable $O(d^2)$ full matrix over $d$ parameters.",
+						"Convex convergence guarantees: matrix trace inequalities yield {{oco|online}} and stochastic convex {{regret}} bounds.",
+						"Faster deep-learning training: Shampoo converges considerably faster than {{sgd|SGD}}, {{adagrad|AdaGrad}}, and {{adam|Adam}} on modern vision and language models.",
+						"Comparable runtime per step: amortized per-step GPU speed matches simple first-order optimizers."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Neural-network weights are matrices and 4D tensors, not flat vectors. Keeping that axis structure splits one impossible curvature matrix into small per-axis pieces."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: why parameter structure rescues preconditioning",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "First-order methods scale linearly but ignore curvature coupling, while full-matrix methods scale quadratically. Shampoo keeps each tensor's natural axes so every dimension gets its own full preconditioner.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Stochastic first-order methods dominate large-scale learning due to low memory and runtime. Preconditioned methods—such as Newton's method using the {{hessian|Hessian}}, {{quasinewton|quasi-Newton}} schemes, and full-matrix {{adagrad|AdaGrad}}—offer stronger convergence by rescaling gradients by curvature."
+				},
+				{
+					"type": "p",
+					"text": "Prior work mitigated {{fullmatrix|full-matrix}} costs via diagonal approximations (AdaGrad, {{adam|Adam}}), random sketching, or curvature estimation. Diagonal methods scale cleanly to large dimensions, whereas sketching and estimation typically still require super-linear memory or compute for accurate approximations."
+				},
+				{
+					"type": "p",
+					"text": "Shampoo instead exploits the native {{tensor}} structure of machine-learning parameters: $m \\times n$ matrices in multiclass models and dense layers ($n$ inputs by $m$ outputs), and 4D tensors (input-depth $\\times$ width $\\times$ height $\\times$ output-depth) in convolutional networks."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: Illustration of Shampoo for a 3-dimensional tensor G in ℝ^(3 × 4 × 5)",
+					"text": "A central 3 × 4 × 5 yellow cuboid represents the gradient G, flanked by three square preconditioners: a 5 × 5 blue matrix L, a 3 × 3 red matrix U, and a 4 × 4 green matrix R. Together they store 5² + 3² + 4² = 50 entries instead of a flattened 60 × 60 = 3600-entry matrix."
+				},
+				{
+					"type": "p",
+					"text": "A footnote explains the name: 'We call it Shampoo because it has to do with preconditioning.' Unlike architecture-aware methods, the TensorFlow implementation needs only tensor shapes and standard gradients, and its analysis merges {{oco|online convex optimization}} with matrix geometric-mean inequalities."
+				}
+			]
+		},
+		{
+			"id": "shampoo-matrices",
+			"title": "Shampoo for matrices",
+			"ref": "§1.1",
+			"depth": 2,
+			"simple": "For an m × n weight matrix, Algorithm 1 maintains an m × m left matrix and an n × n right matrix, multiplying the gradient on both sides by their inverse fourth roots.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For a matrix parameter $W_t \\in \\mathbb{R}^{m \\times n}$ with gradient $G_t = \\nabla f_t(W_t)$, Algorithm 1 initializes $W_1 = \\mathbf{0}_{m \\times n}$, $L_0 = \\epsilon I_m$, and $R_0 = \\epsilon I_n$. At each step $t$, it accumulates row and column {{gram|Gram matrices}}:"
+				},
+				{
+					"type": "eq",
+					"id": "matrixacc"
+				},
+				{
+					"type": "p",
+					"text": "It then preconditions $G_t$ on both sides using {{invroot|inverse fourth roots}}:"
+				},
+				{
+					"type": "eq",
+					"id": "matrixstep"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Sign convention note: §1.1 prose refers to L_t^(1/4) and R_t^(1/4) as the preconditioners because H_t = L_t^(1/4) ⊗ R_t^(1/4) is the OMD metric matrix. Inverting H_t for the gradient step produces the −1/4 exponents in Algorithm 1."
+				},
+				{
+					"type": "p",
+					"text": "Two $-1/4$ powers act together like an overall $-1/2$ power on accumulated gradient energy, matching the $O(1/\\sqrt{t})$ step-size decay of stochastic methods while cutting memory from $m^2 n^2$ to $m^2 + n^2$ and cubic root cost from $O(m^3 n^3)$ to $O(m^3 + n^3)$."
+				},
+				{
+					"type": "example",
+					"title": "Memory and compute savings on a 1000 × 1000 layer",
+					"steps": [
+						"With m = n = 1000, total parameters equal mn = 1,000,000.",
+						"Full-matrix AdaGrad stores (10^6)² = 10^12 entries and spends O((10^6)³) = 10^18 ops per inversion.",
+						"Shampoo stores m² + n² = 2 × 10^6 entries (500,000× less memory) and spends O(m³ + n³) = 2 × 10^9 ops (500 million times fewer)."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Accumulating and preconditioning by hand (Exercise 1 setup)",
+					"steps": [
+						"Exercise 1 hand case: G = [[1, 0]] gives G G^T = [[1]] and G^T G = [[1, 0], [0, 0]].",
+						"2 × 2 step with ε = 1 (L_0 = R_0 = I_2) and G_1 = [[2, 0], [0, 1]]: L_1 = R_1 = [[5, 0], [0, 2]].",
+						"Inverse fourth roots: 5^(−1/4) ≈ 0.6687 and 2^(−1/4) ≈ 0.8409.",
+						"Preconditioned gradient: G̃_1 = L_1^(−1/4) G_1 R_1^(−1/4) ≈ diag(2 × 0.6687², 1 × 0.8409²) ≈ diag(0.8944, 0.7071)."
+					]
+				}
+			]
+		},
+		{
+			"id": "related-work",
+			"title": "Related work: AdaGrad and K-FAC",
+			"ref": "§1.2",
+			"depth": 2,
+			"simple": "Shampoo bridges diagonal and full-matrix AdaGrad via an implicit Kronecker preconditioner. Unlike K-FAC, it needs no predictive-distribution sampling or knowledge of network internals.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Diagonal {{adagrad|AdaGrad}} is popular in practice, whereas full-matrix AdaGrad (Duchi et al., 2011) is rarely used because of its $O(d^2)$ storage and $O(d^3)$ computation. Shampoo implicitly tracks the full AdaGrad preconditioner via a {{kronecker|Kronecker-product}} bound."
+				},
+				{
+					"type": "p",
+					"text": "{{kfac|K-FAC}} (Martens and Grosse, 2015) also uses Kronecker factors to approximate each layer's {{fisher|Fisher information matrix}}, but it relies on neural-network backpropagation structure and samples from the predictive distribution. Shampoo applies to general online convex optimization with formal guarantees and requires only gradient tensors."
+				},
+				{
+					"type": "table",
+					"caption": "Comparing full-matrix AdaGrad, K-FAC, and Shampoo",
+					"head": ["Property", "Full-matrix AdaGrad", "K-FAC", "Shampoo"],
+					"rows": [
+						[
+							"Target matrix",
+							"Gradient covariance M_t^(1/2)",
+							"Layer Fisher matrix",
+							"Kronecker covariance bound"
+						],
+						["Architecture info", "None", "Activations & backprop structure", "Tensor shapes only"],
+						["Sampling needed", "No", "Yes", "No"],
+						["Convex guarantee", "Yes", "No general OCO proof", "Yes, O(√T) for order-k tensors"],
+						["Memory (m × n)", "O(m² n²)", "O(m² + n²)", "O(m² + n²)"]
+					]
+				}
+			]
+		},
+		{
+			"id": "background",
+			"title": "Background and technical tools",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Section 2 defines symmetric positive semidefinite matrices, spectral matrix powers, Mahalanobis norms, and matrix inner products.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Lowercase letters denote scalars and vectors; uppercase letters denote matrices and tensors. Writing $A \\succeq 0$ (or $A \\succ 0$) means $A$ is symmetric and {{psd|PSD}} (or PD), and $A \\succeq B$ denotes the {{loewner|Loewner order}} $A - B \\succeq 0$."
+				},
+				{
+					"type": "p",
+					"text": "Using the {{spectral|spectral decomposition}} $A = \\sum_i \\lambda_i u_i u_i^\\top$ of any $A \\succeq 0$, real powers $A^\\alpha$ act directly on the eigenvalues:"
+				},
+				{
+					"type": "eq",
+					"id": "matpow"
+				},
+				{
+					"type": "example",
+					"title": "Computing an inverse fourth root from eigenvalues (Exercise 3)",
+					"steps": [
+						"Take eigenvalues λ_1 = 16 and λ_2 = 81 with root order p = 4 (α = −1/4): 16^(−1/4) = 1/2 and 81^(−1/4) = 1/3.",
+						"Rotate with Q = [[1, 1], [1, −1]]/√2: A = Q diag(16, 81) Q^T = [[48.5, −32.5], [−32.5, 48.5]].",
+						"Recombine: A^(−1/4) = Q diag(1/2, 1/3) Q^T = [[5/12, 1/12], [1/12, 5/12]] ≈ [[0.4167, 0.0833], [0.0833, 0.4167]].",
+						"Check: (A^(−1/4))⁴ A = I_2, and the larger curvature direction (81) is damped more strongly (to 1/3 vs. 1/2)."
+					]
+				},
+				{
+					"type": "p",
+					"text": "For $A \\succ 0$, the {{mahalanobis|Mahalanobis norm}} is $\\|x\\|_A = \\sqrt{x^\\top A x}$ with dual norm $\\|x\\|_A^* = \\sqrt{x^\\top A^{-1} x}$. Matrix inner products use $A \\bullet B = \\mathrm{Tr}(A^\\top B)$, Frobenius norm is $\\|A\\|_F = \\sqrt{A \\bullet A}$, and spectral norm is $\\|A\\|_2 = \\max_{x\\ne 0} \\|Ax\\|/\\|x\\|$."
+				}
+			]
+		},
+		{
+			"id": "oco",
+			"title": "Online convex optimization",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "Training is modeled as an online convex game whose regret measures excess loss over the best fixed weights in hindsight.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In {{oco|Online Convex Optimization (OCO)}}, a learner predicts $w_t$ in a convex set $\\mathcal{W} \\subseteq \\mathbb{R}^d$ over rounds $t = 1, \\dots, T$, observes a convex loss $f_t$, and aims to minimize {{regret}}:"
+				},
+				{
+					"type": "eq",
+					"id": "regret"
+				},
+				{
+					"type": "p",
+					"text": "Stochastic convex optimization is a special case of OCO: via online-to-batch conversion (Cesa-Bianchi et al., 2004), regret $\\mathcal{R}_T$ yields stochastic convergence rate $O(\\mathcal{R}_T / T)$, so $O(\\sqrt{T})$ regret implies $O(1/\\sqrt{T})$ optimization error."
+				},
+				{
+					"type": "example",
+					"title": "Regret in a 2-round scalar game",
+					"steps": [
+						"Let W = [−2, 2], start at w_1 = 0, and observe f_1(w) = f_2(w) = (w − 1)².",
+						"Round 1 suffers (0 − 1)² = 1 and updates to w_2 = 1; round 2 suffers (1 − 1)² = 0 (total 1).",
+						"The hindsight optimum w⋆ = 1 suffers 0 + 0 = 0, so regret is R_2 = 1 − 0 = 1."
+					]
+				}
+			]
+		},
+		{
+			"id": "adaptive-regularization",
+			"title": "Adaptive regularization in online optimization",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Adaptive Online Mirror Descent bounds regret via a telescoping distance term and a dual gradient-norm sum controlled by a matrix regularizer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Given gradient $g_t = \\nabla f_t(w_t)$ and metric matrix $H_t \\succ 0$, adaptive {{omd|Online Mirror Descent}} updates:"
+				},
+				{
+					"type": "eq",
+					"id": "omd"
+				},
+				{
+					"type": "p",
+					"text": "When $\\mathcal{W} = \\mathbb{R}^d$, this is simply $w_{t+1} = w_t - \\eta H_t^{-1} g_t$; otherwise it projects onto $\\mathcal{W}$ in the $H_t$ norm. For any $H_1, \\dots, H_T \\succ 0$, OMD satisfies:"
+				},
+				{
+					"type": "eq",
+					"id": "omdbound"
+				},
+				{
+					"type": "example",
+					"title": "OMD step and dual gradient norm",
+					"steps": [
+						"With H_t = diag(4, 9), g_t = (2, 3)^T, and η = 1, the step is H_t^(−1) g_t = (0.5, 0.3333)^T.",
+						"The squared dual norm is g_t^T H_t^(−1) g_t = 4/4 + 9/9 = 2."
+					]
+				},
+				{
+					"type": "p",
+					"text": "To bound the second sum, the adaptive regularization lemma (Gupta et al., 2017) considers $M_t = \\sum_{s=1}^t g_s g_s^\\top$ and a matrix regularizer $\\Phi$:"
+				},
+				{
+					"type": "eq",
+					"id": "adareg"
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "With Φ(H) = Tr(H) + r ε Tr(H^(−1)), equation (7) is minimized by full-matrix AdaGrad's Ĥ_t = (r ε I + M_t)^(1/2), giving a clean 2 Tr(Ĥ_T) bound."
+				}
+			]
+		},
+		{
+			"id": "kronecker",
+			"title": "Kronecker products",
+			"ref": "§2.3",
+			"depth": 2,
+			"simple": "Row-major vectorization turns L G R into (L ⊗ R^T) vec(G), letting Shampoo's two-sided update act as a single OMD preconditioner.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For $A \\in \\mathbb{R}^{m \\times n}$ and $B \\in \\mathbb{R}^{m' \\times n'}$, the {{kronecker|Kronecker product}} $A \\otimes B$ is the $mm' \\times nn'$ block matrix with $(i,j)$ block $a_{ij} B$. Row-major {{vec|vectorization}} $\\overline{\\mathrm{vec}}(A) = (a_1 \\; \\cdots \\; a_m)^\\top$ stacks rows of $A$ (noted in a footnote as differing from column-major $\\mathrm{vec}$)."
+				},
+				{
+					"type": "p",
+					"text": "Row-major flattening turns two-sided matrix multiplication into a Kronecker matrix-vector product:"
+				},
+				{
+					"type": "eq",
+					"id": "kronvec"
+				},
+				{
+					"type": "example",
+					"title": "Verifying the vec-Kron identity on 2 × 2 matrices",
+					"steps": [
+						"Let L = [[2, 1], [0, 3]], R = [[1, 4], [2, 1]], and G = [[1, 2], [3, 4]], so vec̄(G) = (1, 2, 3, 4)^T.",
+						"Direct product: L G R = [[21, 28], [33, 48]], whose row-major flattening is (21, 28, 33, 48)^T.",
+						"Block product: (L ⊗ R^T) vec̄(G) multiplies [[2,4,1,2],[8,2,4,1],[0,0,3,6],[0,0,12,3]] by (1, 2, 3, 4)^T, giving (21, 28, 33, 48)^T."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Six standard Kronecker identities from Horn and Johnson (1991) underpin the proofs:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"$(A \\otimes B)(A' \\otimes B') = (AA') \\otimes (BB')$.",
+						"$(A \\otimes B)^\\top = A^\\top \\otimes B^\\top$.",
+						"For $A, B \\succeq 0$, $(A \\otimes B)^s = A^s \\otimes B^s$; if $A, B \\succ 0$, $(A \\otimes B)^{-1} = A^{-1} \\otimes B^{-1}$.",
+						"If $A \\succeq A' \\succeq 0$ and $B \\succeq B' \\succeq 0$, then $A \\otimes B \\succeq A' \\otimes B' \\succeq 0$.",
+						"$\\mathrm{Tr}(A \\otimes B) = \\mathrm{Tr}(A)\\mathrm{Tr}(B)$.",
+						"$\\overline{\\mathrm{vec}}(u v^\\top) = u \\otimes v$."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Note on item 4: the paper states A ⊗ B ⪰ A' ⊗ B' without writing A', B ⪰ 0. Without PSD factors, A = B = −I and A' = B' = −2I yield I ≺ 4I; Shampoo only applies this to positive definite L_t and R_t, where it holds."
+				}
+			]
+		},
+		{
+			"id": "matrix-inequalities",
+			"title": "Matrix inequalities",
+			"ref": "§2.4",
+			"depth": 2,
+			"simple": "Two Loewner-order tools—monotonicity of commuting geometric means and Löwner's theorem for x^α with α in [0, 1]—link Shampoo's factors to full-matrix AdaGrad.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To combine left and right matrix bounds into one Kronecker bound, the paper uses a commuting special case of Ando, Li, and Mathias (2004) alongside Löwner's theorem (1934):"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"{{geomean|Geometric mean monotonicity}}: if $0 \\preceq X_i \\preceq Y_i$ for $i = 1, \\dots, n$, all $X_i$ commute, all $Y_i$ commute, and $\\alpha_i \\ge 0$ sum to $1$, then $X_1^{\\alpha_1} \\cdots X_n^{\\alpha_n} \\preceq Y_1^{\\alpha_1} \\cdots Y_n^{\\alpha_n}$.",
+						"{{opmonotone|Operator monotonicity}} of roots: $0 \\preceq X \\preceq Y$ implies $X^\\alpha \\preceq Y^\\alpha$ for every $\\alpha \\in [0, 1]$."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Why commuting geometric means work here",
+					"steps": [
+						"Take commuting X_1 = Y_1 = diag(4, 1) and X_2 = diag(1, 9) ⪯ Y_2 = diag(4, 16) with α_1 = α_2 = 1/2.",
+						"Then X_1^(1/2) X_2^(1/2) = diag(2, 3) ⪯ diag(4, 4) = Y_1^(1/2) Y_2^(1/2).",
+						"In §3, Y_1 = I_m ⊗ B_n and Y_2 = A_m ⊗ I_n commute because both products equal A_m ⊗ B_n."
+					]
+				}
+			]
+		},
+		{
+			"id": "analysis-matrices",
+			"title": "Analysis of Shampoo for matrices",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Theorem 1 bounds 2D Shampoo's regret by √(2r) D Tr(L_T^(1/4)) Tr(R_T^(1/4)) = O(√T) when gradients have rank at most r, proved by lower-bounding L_t^(1/2) ⊗ R_t^(1/2) against full-matrix covariance.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Assume gradients $G_1, \\dots, G_T \\in \\mathbb{R}^{m \\times n}$ have rank at most $r$, and let $D = \\max_{t \\in [T]} \\|W_t - W^\\star\\|_F$. Theorem 1 bounds the regret of Algorithm 1:"
+				},
+				{
+					"type": "eq",
+					"id": "regret2d"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor typos in §3: Theorem 1 writes R_T = ε I_n + Σ_(t=0)^T G_t^T G_t (starting at t = 0 instead of t = 1), and the proof writes M_t = Σ_(s=1)^t g_t g_t^T (g_t instead of g_s). Both clearly mean t = 1..T and summand g_s."
+				},
+				{
+					"type": "p",
+					"text": "When losses are $1$-{{lipschitz|Lipschitz}} in spectral norm ($\\|G_t\\|_2 \\le 1$) and $\\epsilon = 0$, $G_t G_t^\\top \\preceq I_m$ and $G_t^\\top G_t \\preceq I_n$ imply $\\mathrm{Tr}(L_T^{1/4}) \\le m T^{1/4}$ and $\\mathrm{Tr}(R_T^{1/4}) \\le n T^{1/4}$, giving optimal $O(\\sqrt{T})$ regret. Projecting iterates onto a Frobenius ball of radius $D/2$ in the norm $\\mathrm{Tr}(A^\\top L_t^{1/4} A R_t^{1/4})$ would keep $D$ bounded, but Algorithm 1 omits projection for speed."
+				},
+				{
+					"type": "p",
+					"text": "The crux of the proof is showing that $L_T^{1/2} \\otimes R_T^{1/2}$ dominates the full $mn \\times mn$ second-moment matrix (scaled by $1/r$):"
+				},
+				{
+					"type": "eq",
+					"id": "moolower"
+				},
+				{
+					"type": "p",
+					"text": "Crucially, the small eigenvalues of full-matrix AdaGrad—the most important ones for boosting flat directions—do not collapse under Shampoo's factored approximation. The full proof takes four steps:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Rank-r {{svd|SVD}} bound: writing $G = \\sum_{i=1}^r \\sigma_i u_i v_i^\\top$ gives $g = \\sum_{i=1}^r \\sigma_i (u_i \\otimes v_i)$. Convexity of $\\alpha \\mapsto \\alpha^2$ and $v_i v_i^\\top \\preceq I_n$ yield $\\frac{1}{r} g g^\\top \\preceq (G G^\\top) \\otimes I_n$ and symmetrically $\\frac{1}{r} g g^\\top \\preceq I_m \\otimes (G^\\top G)$.",
+						"Commuting geometric mean: summing over $t$ and adding $\\epsilon I_{mn}$ bounds $\\epsilon I_{mn} + \\frac{1}{r}\\sum g_t g_t^\\top$ by both $A_m \\otimes I_n$ and $I_m \\otimes B_n$, whose geometric mean at $\\alpha = 1/2$ is $A_m^{1/2} \\otimes B_n^{1/2}$, proving equation (10).",
+						"Operator square root: by equation (8) and symmetry of $R_t$, Algorithm 1 is OMD with $H_t = L_t^{1/4} \\otimes R_t^{1/4}$. Taking the operator square root of $r$ times equation (10) gives $\\widehat{H}_t = (r\\epsilon I + \\sum_{s=1}^t g_s g_s^\\top)^{1/2} \\preceq \\sqrt{r} H_t$.",
+						"Bounding OMD terms: $0 \\prec H_1 \\preceq \\cdots \\preceq H_T$ telescopes the first term of equation (6) to $\\frac{D^2}{2\\eta} \\mathrm{Tr}(H_T)$. Using $\\widehat{H}_t \\preceq \\sqrt{r} H_t$ and equation (7) with $\\Phi(H) = \\mathrm{Tr}(H) + r\\epsilon \\mathrm{Tr}(H^{-1})$ bounds $\\sum (\\|g_t\\|_{H_t}^*)^2 \\le 2r \\mathrm{Tr}(H_T)$; choosing $\\eta = D/\\sqrt{2r}$ yields equation (9)."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Verifying the Kronecker lower bound on a rank-1 matrix",
+					"steps": [
+						"Take G = [[2, 4], [0, 0]] (rank r = 1), g = (2, 4, 0, 0)^T, and ε = 1.",
+						"I_4 + g g^T has top-left block [[5, 8], [8, 17]] and bottom-right block I_2, with eigenvalues (21, 1, 1, 1).",
+						"A_m = diag(21, 1) and B_n = [[5, 8], [8, 17]] give A_m^(1/2) ⊗ B_n^(1/2) with eigenvalues (21, √21, √21, 1) ≈ (21, 4.5826, 4.5826, 1).",
+						"Both matrices match 21 on the gradient direction (2, 4, 0, 0)^T/√20, while the Kronecker bound stays ≥ 1 everywhere else."
+					]
+				}
+			]
+		},
+		{
+			"id": "shampoo-tensors",
+			"title": "Shampoo for tensors",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Section 4 extends Shampoo from 2D matrices to arbitrary order-k tensors by assigning one preconditioner matrix to every axis.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Convolutional neural networks optimize 4-dimensional parameter tensors rather than 2D matrices. Section 4 generalizes Shampoo to order-$k$ tensors of arbitrary shape $n_1 \\times \\cdots \\times n_k$."
+				}
+			]
+		},
+		{
+			"id": "tensor-notation",
+			"title": "Tensors: notation and definitions",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Tensor operations—slices, recursive vectorization, mode-i matricization, mode-i multiplication, and self-contraction—turn multidimensional arrays into clean matrix products.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For an order-$k$ tensor $A$ of shape $n_1 \\times \\cdots \\times n_k$, write $n = \\prod_{i=1}^k n_i$ and $n_{-i} = \\prod_{j \\ne i} n_j$. Section 4.1 defines six building blocks:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Slice $A_j^i$: order-$(k-1)$ array formed by fixing index $j$ on axis $i$.",
+						"Rank-one outer product: $(u^1 \\circ \\cdots \\circ u^k)_{j_1,\\dots,j_k} = u^1_{j_1} \\cdots u^k_{j_k}$.",
+						"Recursive {{vec|vectorization}}: $\\overline{\\mathrm{vec}}(A)$ concatenates $\\overline{\\mathrm{vec}}(A_1^1), \\dots, \\overline{\\mathrm{vec}}(A_{n_1}^1)$ (with $\\overline{\\mathrm{vec}}(u) = u$ for $k=1$).",
+						"{{matricization|Matricization}}: $\\mathrm{mat}_i(A)$ is the $n_i \\times n_{-i}$ matrix whose $j$-th row is $\\overline{\\mathrm{vec}}(A_j^i)^\\top$.",
+						"Mode-$i$ product $A \\times_i M$: transforms axis $i$ by $M \\in \\mathbb{R}^{m \\times n_i}$ so $\\mathrm{mat}_i(A \\times_i M) = M \\,\\mathrm{mat}_i(A)$. Distinct modes commute: $A \\times_i M \\times_{i'} M' = A \\times_{i'} M' \\times_i M$ for $i \\ne i'$.",
+						"Self-{{contraction|contraction}} $A^{(i)}$: contracts $A$ with itself over all axes except $i$:"
+					]
+				},
+				{
+					"type": "eq",
+					"id": "tensorcontr"
+				},
+				{
+					"type": "example",
+					"title": "Matricizing and contracting a 2 × 2 × 2 tensor",
+					"steps": [
+						"Let A have mode-1 slices A_1^1 = [[1, 2], [3, 4]] and A_2^1 = [[5, 6], [7, 8]].",
+						"mat_1(A) = [[1, 2, 3, 4], [5, 6, 7, 8]] gives A^(1) = [[30, 70], [70, 174]].",
+						"mat_2(A) = [[1, 2, 5, 6], [3, 4, 7, 8]] gives A^(2) = [[66, 94], [94, 138]].",
+						"mat_3(A) = [[1, 3, 5, 7], [2, 4, 6, 8]] gives A^(3) = [[84, 100], [100, 120]].",
+						"Multiplying along mode 2 by M = [[1, 0], [1, 2]] gives M mat_2(A) = [[1, 2, 5, 6], [7, 10, 19, 22]]."
+					]
+				}
+			]
+		},
+		{
+			"id": "tensor-algorithm",
+			"title": "The general tensor algorithm",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Algorithm 2 maintains k axis matrices H_t^i updated by self-contraction and preconditions every mode i by (H_t^i)^(−1/(2k)).",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Over $\\mathcal{W} = \\mathbb{R}^{n_1 \\times \\cdots \\times n_k}$, Algorithm 2 initializes $W_1 = \\mathbf{0}$ and $H_0^i = \\epsilon I_{n_i}$ for $i = 1, \\dots, k$. On each step $t$, it updates all $k$ preconditioners and applies their $-1/(2k)$ powers:"
+				},
+				{
+					"type": "eq",
+					"id": "tensorstep"
+				},
+				{
+					"type": "p",
+					"text": "Because mode products on different axes commute, the order of axis multiplications does not matter. Setting $k = 2$ recovers Algorithm 1 ($-1/4$ on each of two sides)."
+				},
+				{
+					"type": "table",
+					"caption": "How Shampoo's exponent scales with tensor order k",
+					"head": ["Order k", "Example layer", "Preconditioners", "Axis exponent"],
+					"rows": [
+						["1", "Bias vector (m)", "1 (m × m)", "−1/2"],
+						["2", "Dense matrix (m × n)", "2 (m × m, n × n)", "−1/4"],
+						["3", "3D tensor (n_1 × n_2 × n_3)", "3", "−1/6"],
+						["4", "Conv2D kernel (c_in × w × h × c_out)", "4", "−1/8"]
+					]
+				}
+			]
+		},
+		{
+			"id": "tensor-analysis",
+			"title": "Analysis in the tensor case",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Theorem 2 generalizes the O(√T) regret bound to arbitrary order-k tensors using the geometric mean of mode-matricization ranks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Assuming $\\mathrm{rank}(\\mathrm{mat}_i(G_t)) \\le r_i$ for each $i \\in [k]$ and defining $r = (\\prod_{i=1}^k r_i)^{1/k}$, Theorem 2 proves:"
+				},
+				{
+					"type": "eq",
+					"id": "regrettensor"
+				},
+				{
+					"type": "p",
+					"text": "Each trace factor scales as $O(T^{1/(2k)})$ under standard bounded-gradient assumptions, so the $k$-fold product still scales as $(T^{1/(2k)})^k = O(\\sqrt{T})$. The proof parallels Theorem 1 via a $k$-way Kronecker lower bound:"
+				},
+				{
+					"type": "eq",
+					"id": "mootensor"
+				},
+				{
+					"type": "p",
+					"text": "Combined with the tensor vec-Kron identity $\\left(\\bigotimes_{i=1}^k M_i\\right)\\overline{\\mathrm{vec}}(G) = \\overline{\\mathrm{vec}}(G \\times_1 M_1 \\cdots \\times_k M_k)$, Algorithm 2 reduces to OMD with $H_t = \\bigotimes_{i=1}^k (H_t^i)^{1/(2k)}$ (written $(\\bigotimes_{i=1}^k H_t^i)^{1/(2k)}$ in the paper)."
+				}
+			]
+		},
+		{
+			"id": "implementation",
+			"title": "Implementation details",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Shampoo runs in Python and TensorFlow using tensordot and SVD, optimizing each parameter tensor independently and switching any axis larger than 1200 to diagonal preconditioning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The TensorFlow implementation follows Algorithm 2 nearly verbatim, using tensordot for contractions and mode products, and {{svd|SVD}} to compute fractional matrix powers (with PyTorch planned). Each tensor is preconditioned independently, forming a {{blockdiag|block-diagonal preconditioner}} across the model that ignores cross-tensor correlations."
+				},
+				{
+					"type": "p",
+					"text": "For any axis larger than a threshold—around $1200$ in the experiments—that single axis automatically switches to {{diagonal|diagonal Shampoo}} while smaller axes of the same tensor retain full preconditioners."
+				},
+				{
+					"type": "example",
+					"title": "Hybrid preconditioning on a 2000 × 256 layer",
+					"steps": [
+						"Axis 1 (size 2000 > 1200) uses diagonal Shampoo: 2000 entries instead of 4,000,000 (2000× smaller) and no 2000³ SVD.",
+						"Axis 2 (size 256 ≤ 1200) keeps a full 256 × 256 preconditioner (65,536 entries)."
+					]
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experimental results: heuristics and GPU speed",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "With batch size 128, delayed root updates every 20–100 steps, and 0.9 momentum, Shampoo matches first-order GPU throughput.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "All experiments use mini-batches of size $128$, updating preconditioners once per batch. Two heuristics improve speed and convergence: {{delayed|delayed root updates}} recomputing $(H_t^i)^{-1/(2k)}$ every $20$–$100$ steps, and {{momentum}} $\\overline{G}_t = \\alpha \\overline{G}_{t-1} + (1 - \\alpha) G_t$ with $\\alpha = 0.9$."
+				},
+				{
+					"type": "table",
+					"caption": "Table 1: Average steps per second (batch size 128) on a Tesla K40 GPU",
+					"head": ["Dataset (Model)", "SGD", "Adam", "AdaGrad", "Shampoo"],
+					"rows": [
+						["CIFAR-10 (ResNet-32)", "2.184", "2.184", "2.197", "2.151"],
+						["CIFAR-10 (Inception)", "3.638", "3.667", "3.682", "3.506"],
+						["CIFAR-100 (ResNet-55)", "1.210", "1.203", "1.210", "1.249"],
+						["LM1B (Attention)", "4.919", "4.871", "4.908", "3.509"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Amortized over 20–100 steps, Shampoo's step speed is close to SGD, AdaGrad, and Adam—and slightly faster on CIFAR-100 {{resnet|ResNet-55}} (1.249 vs. 1.210 steps/s)."
+				}
+			]
+		},
+		{
+			"id": "image-classification",
+			"title": "Image classification on CIFAR-10 and CIFAR-100",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "Shampoo converges substantially faster than AdaGrad, Adam, and Momentum on CIFAR-10 ResNet-32 and Inception and CIFAR-100 ResNet-55 without batch norm.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "On CIFAR-10, each optimizer tests 10 learning rates in $[0.01, 10.0]$ (rescaled for Adam) on a 32-layer {{resnet|ResNet}} (2.4M parameters, $5\\%$ test error) and a 20-layer small {{inception|Inception}} model (Zhang et al., 2016; 1.65M parameters, $7.5\\%$ test error)."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: Training loss over 250 epochs on CIFAR-10 (ResNet-32 left, Inception right)",
+					"text": "On ResNet-32, Shampoo drops from 0.64 at epoch 10 to 0.0833 at epoch 250, beating AdaGrad (0.114), Adam (0.114), and Momentum (0.121). On Inception, Shampoo drops from 0.260 at epoch 10 to 0.0243 at epoch 250, beating AdaGrad (0.0412), Momentum (0.0438), and Adam (0.0465)."
+				},
+				{
+					"type": "p",
+					"text": "On CIFAR-100, a 55-layer ResNet with $13.5\\text{M}$ parameters (all 4D conv tensors, largest $(256, 3, 3, 256)$) runs without batch norm or dropout, reaching $24\\%$ test error."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3: Training loss over 256 epochs on CIFAR-100 (ResNet-55 without batch norm)",
+					"text": "Without batch norm, AdaGrad stalls at 1.074 and Adam/Momentum finish at 0.421/0.400, whereas Shampoo reaches 0.205—roughly half the final loss."
+				}
+			]
+		},
+		{
+			"id": "language-models",
+			"title": "Language models on LM1B",
+			"ref": "§6.2",
+			"depth": 2,
+			"simple": "On LM1B with a 9.8M-parameter Attention model, untuned Shampoo at η = 1.0 beats tuned AdaGrad, Momentum, and Adam in test log-perplexity.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "On {{lm1b|LM1B}}, the authors train a $9.8\\text{M}$-parameter Attention model (Vaswani et al., 2017) with tensors of order $\\le 2$, the largest being $(2000, 256)$ (so the 2000-axis triggers diagonal fallback). Shampoo uses an untuned default $\\eta = 1.0$ while all baselines tune their learning rates to minimize test {{perplexity|log-perplexity}}."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 4: Test log-perplexity over 500,000 steps on LM1B",
+					"text": "From step 20,001 to 500,000, Shampoo stays lowest throughout, dropping from 4.507 to 4.177 vs. 4.239 (AdaGrad), 4.371 (Momentum), and 4.511 (Adam) at step 500k."
+				}
+			]
+		},
+		{
+			"id": "diagonal-shampoo",
+			"title": "Appendix A: Diagonal Shampoo",
+			"ref": "§A",
+			"depth": 1,
+			"simple": "Keeping only the diagonals of G G^T and G^T G cuts memory to O(m + n) and step time to O(mn) while preserving an O(√T) regret bound in terms of D_∞.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "When a dimension is too wide for a full matrix, Algorithm 3 keeps only the diagonal entries of $G_t G_t^\\top$ and $G_t^\\top G_t$:"
+				},
+				{
+					"type": "eq",
+					"id": "diagstep"
+				},
+				{
+					"type": "p",
+					"text": "This requires $O(m + n)$ memory and $O(mn)$ time per step, and can be mixed independently per axis with full preconditioners."
+				},
+				{
+					"type": "example",
+					"title": "Diagonal two-sided scaling by hand (Exercise 2)",
+					"steps": [
+						"Let diagonal vectors be L = [16, 1] and R = [1, 16], with G = [[0, 1], [1, 0]].",
+						"L^(−1/4) = [0.5, 1.0] and R^(−1/4) = [1.0, 0.5].",
+						"Entry [0, 1] scales by L[0]^(−1/4) R[1]^(−1/4) = 0.5 × 0.5 = 0.25; entry [1, 0] scales by 1.0 × 1.0 = 1.0.",
+						"Output: G̃ = [[0, 0.25], [1.0, 0]]."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Theorem 3 replaces $D$ with $D_\\infty = \\max_{t\\in[T]} \\|W_t - W^\\star\\|_\\infty$ using $v^\\top M v \\le \\|v\\|_\\infty^2 \\mathrm{Tr}(M)$ for diagonal PSD $M$ and taking $\\mathrm{diag}(\\cdot)$ of equation (10):"
+				},
+				{
+					"type": "eq",
+					"id": "regretdiag"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Theorem 3 repeats Theorem 1's two minor index typos: t = 0 in R_T and g_t inside the sum over s = 1..t for Ĥ_t."
+				}
+			]
+		},
+		{
+			"id": "tensor-proofs",
+			"title": "Appendix B: Tensor case technical proofs",
+			"ref": "§B",
+			"depth": 1,
+			"simple": "Appendix B proves the k-way Kronecker lower bound and tensor vec-Kron identity by aligning mode-i matricizations with canonical tensor flattening.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Appendix B first proves four tensor identities for outer products, $\\overline{\\mathrm{vec}}(\\cdot)$, $\\mathrm{mat}_i(\\cdot)$, and $\\times_i$:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"$\\overline{\\mathrm{vec}}(u^1 \\circ \\cdots \\circ u^k) = u^1 \\otimes \\cdots \\otimes u^k$.",
+						"$\\mathrm{mat}_i(u^1 \\circ \\cdots \\circ u^k) = u^i \\left(\\bigotimes_{i' \\ne i} u^{i'}\\right)^\\top$.",
+						"$\\overline{\\mathrm{vec}}(A) = \\overline{\\mathrm{vec}}(\\mathrm{mat}_1(A)) = \\overline{\\mathrm{vec}}(\\mathrm{mat}_k(A)^\\top)$.",
+						"$\\mathrm{mat}_i(A \\times_i M) = M \\,\\mathrm{mat}_i(A)$."
+					]
+				},
+				{
+					"type": "p",
+					"text": "A mode-permutation lemma then expands any test tensor $X$ in coordinate basis $e_{\\alpha_1} \\circ \\cdots \\circ e_{\\alpha_k}$ to show $x_i^\\top [B \\otimes \\bigotimes_{j \\ne i} I_{n_j}] x_i = x^\\top [(\\bigotimes_{j < i} I_{n_j}) \\otimes B \\otimes (\\bigotimes_{j > i} I_{n_j})] x$. Applying the 2D rank bound to $\\mathrm{mat}_i(G_t)$, summing over $t$, and applying Ando's geometric mean across all $k$ modes with weight $1/k$ yields equation (14)."
+				},
+				{
+					"type": "p",
+					"text": "Finally, the $k$-way vec-Kron identity follows by induction on $k \\ge 2$: rewrite $\\overline{\\mathrm{vec}}(G) = \\overline{\\mathrm{vec}}(\\mathrm{mat}_k(G)^\\top)$, apply the induction hypothesis to each mode-$k$ slice under $H = \\bigotimes_{i=1}^{k-1} M_i$, and fold mode $k$ back with $M_k$."
+				}
+			]
+		},
+		{
+			"id": "additional-proofs",
+			"title": "Appendix C: Additional proofs",
+			"ref": "§C",
+			"depth": 1,
+			"simple": "Appendix C proves the adaptive regularization lemma by induction and the 2D vec-Kron identity via rank-one matrices.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Equation (7) is proved by induction on $T$ using Follow-the-Leader / Be-the-Leader (Kalai and Vempala, 2005): $T = 0$ is trivial, and stepping from $T - 1$ to $T$ uses the optimality of $H_{T-1}$ for $\\sum_{t=1}^{T-1}(\\|g_t\\|_H^*)^2 + \\Phi(H)$ before adding $(\\|g_T\\|_{H_T}^*)^2$."
+				},
+				{
+					"type": "p",
+					"text": "Equation (8) is proved on rank-one matrices $G = u v^\\top$: $(L \\otimes R^\\top)\\overline{\\mathrm{vec}}(u v^\\top) = (Lu) \\otimes (R^\\top v) = \\overline{\\mathrm{vec}}(L u v^\\top R)$. Linearity extends this immediately to all $m \\times n$ matrices."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one Shampoo step, tensor by tensor",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "A step-by-step trace of one Shampoo update with tensor shapes, connecting directly to the three coding exercises.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "One complete Shampoo step on parameter tensor $W_t$ of shape $(m, n)$ or $(n_1, \\dots, n_k)$:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Initialize $L_0 = \\epsilon I_m$, $R_0 = \\epsilon I_n$ (or $H_0^i = \\epsilon I_{n_i}$ for each axis $i = 1, \\dots, k$).",
+						"Compute mini-batch gradient $G_t = \\nabla f_t(W_t)$, keeping its native tensor shape.",
+						"Accumulate per-axis statistics (Exercise 1): $L_t = L_{t-1} + G_t G_t^\\top$ of shape $(m, m)$ and $R_t = R_{t-1} + G_t^\\top G_t$ of shape $(n, n)$, or $H_t^i = H_{t-1}^i + G_t^{(i)}$ of shape $(n_i, n_i)$.",
+						"If any axis $n_i > 1200$, switch that axis to diagonal accumulation (Exercise 2), storing a length-$n_i$ vector.",
+						"Compute inverse roots (Exercise 3), amortized every 20–100 steps: raise eigenvalues of $H_t^i$ to $-1/(2k)$ ($-1/4$ for matrices, $-1/8$ for 4D conv kernels).",
+						"Precondition along every mode: $L_t^{-1/4} G_t R_t^{-1/4}$ in 2D, or $G_t \\times_1 (H_t^1)^{-1/(2k)} \\cdots \\times_k (H_t^k)^{-1/(2k)}$ in general.",
+						"Apply momentum if used and update $W_{t+1} = W_t - \\eta \\widetilde{G}_t$."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The three exercises implement the core mechanics: Exercise 1 builds the Gram accumulators (step 3), Exercise 2 applies diagonal two-sided scaling (steps 4 and 6), and Exercise 3 computes λ^(−1/p) on eigenvalues (step 5)."
+				}
+			]
+		}
+	]
+}

@@ -1,0 +1,985 @@
+{
+	"readMinutes": 28,
+	"level": "Beginner",
+	"summary": "Word2vec's CBOW and Skip-gram models learn a vector for each word from huge text corpora with very simple models, and the vectors capture meaning and grammar well enough to solve word analogies by vector arithmetic.",
+	"problem": "Earlier neural word models were too slow to train on billions of words, so word vectors were trained on small corpora with small vector sizes.",
+	"idea": "Drop the non-linear hidden layer and train a log-linear model whose only job is to predict a word from its neighbours (CBOW) or its neighbours from a word (Skip-gram), which makes training far cheaper.",
+	"result": "With 300-dimensional vectors trained on 783 million words, Skip-gram reaches 53.3 percent total accuracy on the paper's analogy test set, against 36.1 for CBOW and 50.8 for the best neural language model in that comparison, which was trained on 6 billion words.",
+	"prerequisites": [
+		{
+			"id": "onehot",
+			"title": "One-hot word codes",
+			"revision": "A word is written as a list with a single 1 at its position in the vocabulary. This list is very long and carries no notion of similarity between words.",
+			"context": null,
+			"sectionId": "intro"
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax and probabilities over words",
+			"revision": "Softmax turns scores into positive numbers that add up to 1. It is how a neural model gives a probability to each word in its vocabulary.",
+			"context": null,
+			"sectionId": "nnlm"
+		},
+		{
+			"id": "logs",
+			"title": "Logarithms in base 2",
+			"revision": "The logarithm in base 2 counts how many times you must halve a number to reach 1. A balanced binary tree with V leaves has about log base 2 of V levels, so a walk down it takes that many steps.",
+			"context": null,
+			"sectionId": "cbow"
+		},
+		{
+			"id": "cosine",
+			"title": "Cosine similarity",
+			"revision": "The cosine of the angle between two vectors is near 1 when they point the same way. Length does not matter, so it measures direction only.",
+			"context": null,
+			"sectionId": "task"
+		},
+		{
+			"id": "sgd",
+			"title": "Stochastic gradient descent",
+			"revision": "SGD updates parameters a small step at a time, using the gradient from a random batch of examples. Each step is cheap, so it scales to large data.",
+			"context": null,
+			"sectionId": "parallel"
+		}
+	],
+	"glossary": {
+		"word_vector": {
+			"term": "Word vector",
+			"abbr": null,
+			"definition": "A list of numbers, here a few hundred, that stands for one word. Similar words get similar lists.",
+			"why": "The paper's whole goal is to learn these vectors well."
+		},
+		"distributed": {
+			"term": "Distributed representation",
+			"abbr": null,
+			"definition": "A way of describing a word by many numbers at once, where each number contributes a little to the meaning.",
+			"why": "The alternative to one index per word in a vocabulary."
+		},
+		"onehot": {
+			"term": "1-of-V coding",
+			"abbr": "One-hot",
+			"definition": "A vector with a single 1 at the word's position in the vocabulary and zeros everywhere else.",
+			"why": "How the paper's neural models read words. Also called one-hot."
+		},
+		"vocab": {
+			"term": "Vocabulary",
+			"abbr": null,
+			"definition": "The list of distinct words the model knows, here V words.",
+			"why": "The paper uses the 30,000 or 1 million most frequent words in different experiments."
+		},
+		"nnlm": {
+			"term": "Feedforward neural network language model",
+			"abbr": "NNLM",
+			"definition": "A neural model that reads the N previous words, projects them into vectors, runs a hidden layer and predicts the next word.",
+			"why": "The model the paper uses as its main neural baseline."
+		},
+		"rnnlm": {
+			"term": "Recurrent neural network language model",
+			"abbr": "RNNLM",
+			"definition": "A language model whose hidden layer feeds back into itself, so it carries a memory of earlier words.",
+			"why": "The paper's second neural baseline."
+		},
+		"projection": {
+			"term": "Projection layer",
+			"abbr": null,
+			"definition": "A layer that looks up each input word's vector and places it in a shared space, usually by concatenation or averaging.",
+			"why": "CBOW averages this layer, which is the key simplification."
+		},
+		"cbow": {
+			"term": "Continuous bag-of-words",
+			"abbr": "CBOW",
+			"definition": "A model that predicts the middle word from the average of its surrounding word vectors, ignoring their order.",
+			"why": "One of the paper's two new models."
+		},
+		"skipgram": {
+			"term": "Skip-gram",
+			"abbr": "Skip-gram",
+			"definition": "A model that takes one word and predicts the words around it, one at a time.",
+			"why": "The paper's other new model. The name is used more often than the paper's own title."
+		},
+		"window": {
+			"term": "Context window",
+			"abbr": null,
+			"definition": "The set of words on either side of a centre word that count as its context.",
+			"why": "Both new models are defined by how they use this window."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "A function that turns a list of scores into probabilities that add up to 1, by exponentiating each score and dividing by the total.",
+			"why": "The output step of the neural baselines."
+		},
+		"hsoftmax": {
+			"term": "Hierarchical softmax",
+			"abbr": null,
+			"definition": "A softmax computed along a binary tree, so a word needs only about log base 2 of V decisions instead of V scores.",
+			"why": "The paper uses it to make the output step cheap."
+		},
+		"huffman": {
+			"term": "Huffman tree",
+			"abbr": null,
+			"definition": "A binary tree built from word frequencies, so frequent words get short paths.",
+			"why": "The paper's tree for the hierarchical softmax."
+		},
+		"cosine": {
+			"term": "Cosine distance",
+			"abbr": null,
+			"definition": "A measure of how far apart two vectors point. It depends on their angle, not their length.",
+			"why": "The paper uses it to find the nearest word to an answer vector."
+		},
+		"analogy": {
+			"term": "Word analogy",
+			"abbr": null,
+			"definition": "A question of the form a is to b as c is to what, answered by vector arithmetic on the word vectors.",
+			"why": "The paper's main test of learned structure."
+		},
+		"lsa": {
+			"term": "Latent Semantic Analysis",
+			"abbr": "LSA",
+			"definition": "A classical method that builds word vectors from counts of words in documents, using matrix factorisation.",
+			"why": "The paper says neural vectors preserve regularities better than LSA."
+		},
+		"sgd": {
+			"term": "Stochastic gradient descent",
+			"abbr": "SGD",
+			"definition": "An optimiser that moves parameters a small step against the gradient computed on a random batch of examples.",
+			"why": "The paper trains every model with SGD and backpropagation."
+		},
+		"adagrad": {
+			"term": "Adagrad",
+			"abbr": null,
+			"definition": "An optimiser that gives each parameter its own step size, based on how much its gradients have been.",
+			"why": "Used for the parallel training runs in the paper."
+		},
+		"backprop": {
+			"term": "Backpropagation",
+			"abbr": null,
+			"definition": "A method that computes the gradient of a loss with respect to every weight in a network by passing error signals backwards through the layers.",
+			"why": "How all the models in the paper are trained."
+		},
+		"distbelief": {
+			"term": "DistBelief",
+			"abbr": null,
+			"definition": "Google's framework for training large neural networks on many machines at once, where replicas share parameters through a central server.",
+			"why": "The paper's parallel training system."
+		},
+		"epoch": {
+			"term": "Epoch",
+			"abbr": null,
+			"definition": "One full pass through the training data.",
+			"why": "The paper compares models trained for one and for three epochs."
+		},
+		"msrsc": {
+			"term": "Microsoft Sentence Completion Challenge",
+			"abbr": "MSR Sentence Completion Challenge",
+			"definition": "A benchmark of sentences with one missing word and five candidate choices. The model picks the most coherent candidate.",
+			"why": "The paper's last test, where the Skip-gram model is combined with recurrent networks."
+		}
+	},
+	"symbols": {
+		"O": {
+			"name": "O: training cost",
+			"tex": "O",
+			"meaning": "The total training cost, proportional to E times T times Q.",
+			"shape": "scalar",
+			"analogy": "The total amount of work for training."
+		},
+		"E": {
+			"name": "E: epochs",
+			"tex": "E",
+			"meaning": "The number of passes over the training data. The paper says common choices are 3 to 50.",
+			"shape": "scalar",
+			"analogy": "How many times you read the book."
+		},
+		"T": {
+			"name": "T: training words",
+			"tex": "T",
+			"meaning": "The number of words in the training set, up to about one billion in the paper.",
+			"shape": "scalar",
+			"analogy": "The number of words in the book."
+		},
+		"Q": {
+			"name": "Q: cost per example",
+			"tex": "Q",
+			"meaning": "The cost of processing one training example for a given architecture.",
+			"shape": "scalar",
+			"analogy": "How much work each word needs."
+		},
+		"N": {
+			"name": "N: context size",
+			"tex": "N",
+			"meaning": "The number of context words the model reads: 10 for the NNLM, 8 for CBOW in the paper.",
+			"shape": "scalar",
+			"analogy": "How many neighbours you look at."
+		},
+		"D": {
+			"name": "D: vector size",
+			"tex": "D",
+			"meaning": "The dimensionality of the word vectors.",
+			"shape": "scalar",
+			"analogy": "How many numbers describe each word."
+		},
+		"H": {
+			"name": "H: hidden size",
+			"tex": "H",
+			"meaning": "The number of hidden units in a neural layer.",
+			"shape": "scalar",
+			"analogy": "The width of the middle layer."
+		},
+		"V": {
+			"name": "V: vocabulary size",
+			"tex": "V",
+			"meaning": "The number of distinct words the model can output.",
+			"shape": "scalar",
+			"analogy": "How many words are in the dictionary."
+		},
+		"C": {
+			"name": "C: maximum distance",
+			"tex": "C",
+			"meaning": "The largest distance from the centre word that counts as context in Skip-gram. The paper uses 10 in its experiments.",
+			"shape": "scalar",
+			"analogy": "How far away you look for neighbours."
+		}
+	},
+	"equations": {
+		"cost": {
+			"number": 1,
+			"caption": "Total training cost",
+			"tex": "\\htmlClass{s-O}{O} = \\htmlClass{s-E}{E} \\times \\htmlClass{s-T}{T} \\times \\htmlClass{s-Q}{Q}",
+			"plain": "The total cost is the number of epochs times the number of words times the cost per word.",
+			"symbols": ["O", "E", "T", "Q"],
+			"inPaper": "The paper's yardstick for comparing architectures. Each model is judged by its per-example cost Q, with the number of epochs and words fixed."
+		},
+		"nncost": {
+			"number": 2,
+			"caption": "Cost per example for the feedforward NNLM",
+			"tex": "\\htmlClass{s-Q}{Q} = \\htmlClass{s-N}{N} \\times \\htmlClass{s-D}{D} + \\htmlClass{s-N}{N} \\times \\htmlClass{s-D}{D} \\times \\htmlClass{s-H}{H} + \\htmlClass{s-H}{H} \\times \\htmlClass{s-V}{V}",
+			"plain": "Projection cost plus hidden layer cost plus output cost.",
+			"symbols": ["Q", "N", "D", "H", "V"],
+			"inPaper": "The paper's count for the feedforward NNLM. The paper says the hidden-to-output term dominates, and then argues that the N times D times H term is the one that remains after a hierarchical softmax."
+		},
+		"rnncost": {
+			"number": 3,
+			"caption": "Cost per example for the RNNLM",
+			"tex": "\\htmlClass{s-Q}{Q} = \\htmlClass{s-H}{H} \\times \\htmlClass{s-H}{H} + \\htmlClass{s-H}{H} \\times \\htmlClass{s-V}{V}",
+			"plain": "The recurrent hidden layer costs H times H, and the output costs H times V.",
+			"symbols": ["Q", "H", "V"],
+			"inPaper": "The paper's count for the RNNLM. With a hierarchical softmax the output term falls to H times log base 2 of V, leaving H times H as the main cost."
+		},
+		"cbowcost": {
+			"number": 4,
+			"caption": "Cost per example for CBOW",
+			"tex": "\\htmlClass{s-Q}{Q} = \\htmlClass{s-N}{N} \\times \\htmlClass{s-D}{D} + \\htmlClass{s-D}{D} \\times \\log_{2}\\htmlClass{s-V}{V}",
+			"plain": "Averaging the context costs N times D, and the output is a tree walk of log base 2 of V steps, each costing D.",
+			"symbols": ["Q", "N", "D", "V"],
+			"inPaper": "The paper's count for CBOW. There is no hidden layer, so the only costs are the projection and the tree output."
+		},
+		"sgcost": {
+			"number": 5,
+			"caption": "Cost per example for Skip-gram",
+			"tex": "\\htmlClass{s-Q}{Q} = \\htmlClass{s-C}{C} \\times \\big(\\htmlClass{s-D}{D} + \\htmlClass{s-D}{D} \\times \\log_{2}\\htmlClass{s-V}{V}\\big)",
+			"plain": "Each centre word triggers up to C context predictions, and each prediction costs a tree walk.",
+			"symbols": ["Q", "C", "D", "V"],
+			"inPaper": "The paper's count for Skip-gram. The paper also says the actual number of predictions per word is random, so the average is lower than the maximum."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper proposes two simple models for word vectors that train on very large corpora in about a day and give state-of-the-art accuracy on a word relationship test.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes two model architectures for computing continuous vector representations of words from very large datasets. Their quality is measured on a word similarity task and compared with earlier neural techniques."
+				},
+				{
+					"type": "p",
+					"text": "The authors make three claims:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Large accuracy gains at much lower computational cost, so that good {{word_vector|word vectors}} can be learned in less than a day from 1.6 billion words.",
+						"The vectors give state-of-the-art accuracy on the paper's new test for syntactic and semantic similarity.",
+						"The vectors can answer word {{analogy|relationship}} questions by vector arithmetic."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A simple picture (ours): give every word a short list of numbers, and arrange the lists so that words used in similar places end up pointing in similar directions. The two models in this paper are two cheap ways to train those lists."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction: why word vectors need huge data",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Simple models on huge text beat complex models on small text, and distributed word vectors are the best known way to use that. The paper asks how to train them on billions of words.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Many NLP systems still treat words as atomic symbols. There is then no notion of similarity between two words, because each is just an index in a {{vocab|vocabulary}}. The paper points out that simple models trained on huge amounts of data often beat complex systems trained on less data."
+				},
+				{
+					"type": "p",
+					"text": "Simple methods have limits. The amount of in-domain speech data is small, and most machine translation corpora have a few billion words at most. For those tasks, scaling up the basic methods does not help much, and better techniques are needed."
+				},
+				{
+					"type": "p",
+					"text": "{{distributed|Distributed representations}} of words are one such technique. Neural language models have been shown to beat N-gram models, and in earlier work the vectors learned on the way are useful on their own."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's central trade-off is cost against accuracy. Every design choice in the paper is a way of making the model cheaper per word so that more words can be used."
+				}
+			]
+		},
+		{
+			"id": "goals",
+			"title": "Goals of the paper",
+			"ref": "1.1",
+			"depth": 2,
+			"simple": "The aim is learning high-quality word vectors from billions of words and millions of vocabulary words, measured by a new test set of word relationships.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The main goal is to introduce techniques that learn high-quality {{word_vector|word vectors}} from huge data sets, with billions of words and millions of words in the {{vocab|vocabulary}}. The paper says that before this work, no architecture had been trained successfully on more than a few hundred million words with vectors of 50 to 100 dimensions."
+				},
+				{
+					"type": "p",
+					"text": "The authors want the vectors to show more than one kind of similarity. Earlier work found that a word can be similar to another in several ways, for example by its inflection. It also found that vector arithmetic can capture {{analogy|relationship}}s, such as king minus man plus woman landing near queen."
+				},
+				{
+					"type": "p",
+					"text": "The paper designs a comprehensive test set for syntactic and semantic regularities, and asks how accuracy depends on vector size and on the amount of training data."
+				}
+			]
+		},
+		{
+			"id": "previous",
+			"title": "Previous work",
+			"ref": "1.2",
+			"depth": 2,
+			"simple": "Earlier neural language models were effective but costly to train, and only one cheap version existed before this paper.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Continuous {{word_vector|word vectors}} have a long history. A well-known early neural model used a {{nnlm|feedforward}} network with a linear {{projection|projection layer}} and a non-linear hidden layer, and learned the vectors and the language model together."
+				},
+				{
+					"type": "p",
+					"text": "Another architecture learned the word vectors first with a single-hidden-layer network, and then trained the language model on top of them. This paper builds on that second idea, and focuses on the first step alone."
+				},
+				{
+					"type": "p",
+					"text": "The authors say that, as far as they know, most of the other architectures were much more expensive to train than the cheap one. The exception they name is a version of the log-bilinear model that uses diagonal weight matrices."
+				}
+			]
+		},
+		{
+			"id": "arch",
+			"title": "Model architectures: counting the cost",
+			"ref": "2",
+			"depth": 1,
+			"simple": "Each model is judged by how many parameters it touches per training word. The paper then shows where the cost comes from in neural models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares models by their computational complexity, defined as the number of parameters that must be accessed to train the model. The goal is to maximise accuracy while minimising this complexity."
+				},
+				{
+					"type": "p",
+					"text": "For all the models, the training complexity is proportional to the number of {{epoch|epochs}}, times the number of words, times a per-example cost that depends on the architecture."
+				},
+				{
+					"type": "eq",
+					"id": "cost"
+				},
+				{
+					"type": "p",
+					"text": "The paper says a common choice is between 3 and 50 epochs, with up to about one billion training words. All models are trained with stochastic gradient descent and {{backprop|backpropagation}}."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of Q as the price of one word and E times T as the number of words you buy. Only Q changes between models, so comparing Q is the fair comparison."
+				}
+			]
+		},
+		{
+			"id": "nnlm",
+			"title": "Feedforward neural network language model",
+			"ref": "2.1",
+			"depth": 2,
+			"simple": "The feedforward network reads N previous words, projects them into vectors and runs a hidden layer before predicting the next word. Its hidden layer is the costly part.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{nnlm|feedforward}} model reads N previous words, each given as a {{onehot|1-of-V}} code. The input layer is projected into a {{projection|projection layer}} of size N times D, using one projection matrix shared by all positions. Only N inputs are active, so this step is cheap."
+				},
+				{
+					"type": "p",
+					"text": "The expensive step is between the projection and the hidden layer, because the projected values are dense. For a common choice of N = 10, the projection layer may have 500 to 2000 units, and the hidden layer typically 500 to 1000. The hidden layer then feeds a {{softmax|softmax}} over all V words."
+				},
+				{
+					"type": "eq",
+					"id": "nncost"
+				},
+				{
+					"type": "p",
+					"text": "The paper says the hidden-to-output term H times V dominates. Two practical fixes exist: a {{hsoftmax|hierarchical softmax}}, or models that are not normalised during training. With a binary tree of the {{vocab|vocabulary}}, the number of output units to evaluate can fall to about log base 2 of V."
+				},
+				{
+					"type": "p",
+					"text": "Once the output is cheap, most of the remaining complexity is the N times D times H term. The paper says this is why the next models remove the hidden layer altogether."
+				},
+				{
+					"type": "example",
+					"title": "The output cost in numbers (ours, with the paper's typical sizes)",
+					"steps": [
+						"Take N = 10, D = 300, H = 1000 and V = 1,000,000.",
+						"The full softmax costs H times V, which is 1,000,000,000 operations per example.",
+						"With a hierarchical softmax the output cost becomes H times log base 2 of V, about 1000 times 19.93, or 19,932.",
+						"The N times D times H term is 10 times 300 times 1000, or 3,000,000, so it now dominates. This is the paper's point."
+					]
+				}
+			]
+		},
+		{
+			"id": "rnnlm",
+			"title": "Recurrent neural network language model",
+			"ref": "2.2",
+			"depth": 2,
+			"simple": "A recurrent model has no projection layer, and its hidden state feeds back into itself, so it carries a memory of earlier words.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A recurrent model was proposed to avoid fixing the context length N. Its hidden layer connects to itself through time-delayed links, so the state after each word depends on the current input and the previous state."
+				},
+				{
+					"type": "p",
+					"text": "The recurrent model has no {{projection|projection layer}}. It has only input, hidden and output layers, and its word representations have the same size as the hidden layer."
+				},
+				{
+					"type": "eq",
+					"id": "rnncost"
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that with a {{hsoftmax|hierarchical softmax}} the output term falls to H times log base 2 of V. What remains is H times H, the recurrent matrix."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "In this model the word representation size D equals the hidden size H, which is why the formula only needs H. Keep that in mind when you compare it with the {{nnlm|feedforward}} count."
+				}
+			]
+		},
+		{
+			"id": "parallel",
+			"title": "Parallel training of neural networks",
+			"ref": "2.3",
+			"depth": 2,
+			"simple": "The authors trained their models on Google's DistBelief framework, with many replicas updating shared parameters asynchronously using Adagrad.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To train on huge data sets, the authors implemented several models on {{distbelief|DistBelief}}. The framework runs many replicas of one model in parallel. Each replica synchronises its gradient updates through a central server that keeps all the parameters."
+				},
+				{
+					"type": "p",
+					"text": "They used mini-batch asynchronous gradient descent with the {{adagrad|Adagrad}} adaptive learning rate. The paper says that 100 or more replicas, each using many CPU cores in a data centre, are common in this setting."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's follow-up section mentions a single-machine C++ implementation of both models, which is the practical route for most readers."
+				}
+			]
+		},
+		{
+			"id": "loglinear",
+			"title": "New log-linear models",
+			"ref": "3",
+			"depth": 1,
+			"simple": "The two new models remove the hidden layer and so depend on a cheap output step. They are built on the same two-step idea as the earlier work.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The main observation from the previous section is that most of the cost comes from the non-linear hidden layer. The paper therefore explores simpler models that may represent the data less precisely but can be trained on far more data."
+				},
+				{
+					"type": "p",
+					"text": "The new architectures follow the earlier two-step idea. First the {{word_vector|word vectors}} are learned with a simple model. Then a language model is trained on top of them. The paper takes this first step as its focus."
+				}
+			]
+		},
+		{
+			"id": "cbow",
+			"title": "Continuous bag-of-words model",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "CBOW predicts the middle word from the average of the surrounding word vectors, using four words on each side. Word order does not matter.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first architecture is like the {{nnlm|feedforward}} model with the hidden layer removed. The {{projection|projection layer}} is shared for all positions, so all the context words are projected into the same place, and their vectors are averaged."
+				},
+				{
+					"type": "p",
+					"text": "The paper calls it a bag-of-words model, because the order of the history words does not affect the projection. It calls the model {{cbow|CBOW}} because, unlike a standard bag of words, it uses continuous vectors for the context."
+				},
+				{
+					"type": "p",
+					"text": "The model also uses words from the future. The paper says the best performance on its task came from a log-linear classifier with four future and four history words at the input, and with the middle word as the target to classify."
+				},
+				{
+					"type": "eq",
+					"id": "cbowcost"
+				},
+				{
+					"type": "p",
+					"text": "The cost is N times D for the averaged input, plus D times log base 2 of V for the output tree. The paper says the weight matrix between the input and projection layers is shared across positions, as in the NNLM."
+				},
+				{
+					"type": "figure",
+					"caption": "New model architectures (caption paraphrased)",
+					"text": "The CBOW architecture predicts the current word from its context, and the Skip-gram architecture predicts the surrounding words from the current word. The figure is only described by its caption."
+				},
+				{
+					"type": "example",
+					"title": "The CBOW cost in numbers (ours)",
+					"steps": [
+						"Take N = 8 (four history and four future words), D = 300 and V = 1,000,000.",
+						"The input cost is 8 times 300, or 2,400.",
+						"The output cost is 300 times log base 2 of V, about 300 times 19.93, or 5,979.",
+						"The total is about 8,379 operations per example, far below the 3,022,932 of the hierarchical NNLM in the previous section."
+					]
+				}
+			]
+		},
+		{
+			"id": "skipgram",
+			"title": "Continuous Skip-gram model",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "Skip-gram takes one word and predicts the words in a window around it. Distant words are sampled less, so they count for less.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The second architecture is like {{cbow|CBOW}}, but it reverses the prediction. It takes each current word as input to a log-linear classifier with a continuous {{projection|projection layer}}, and predicts the words within a certain range before and after it."
+				},
+				{
+					"type": "p",
+					"text": "The paper found that a wider range improves the quality of the vectors, but also increases the cost. Because distant words are usually less related to the current word, it samples fewer of them. The range is chosen at random for each word, so distant words appear less often as examples."
+				},
+				{
+					"type": "eq",
+					"id": "sgcost"
+				},
+				{
+					"type": "p",
+					"text": "Here C is the largest distance. For each training word the paper draws a random number R between 1 and C, and then uses R words from the history and R words from the future as the correct labels. This gives 2R word classifications per centre word."
+				},
+				{
+					"type": "p",
+					"text": "In the experiments the paper uses C = 10. With the random R, the average number of classifications per centre word is lower than the worst case."
+				},
+				{
+					"type": "example",
+					"title": "Skip-gram cost with the paper's C = 10 (ours)",
+					"steps": [
+						"Take D = 300 and V = 1,000,000, so log base 2 of V is about 19.93.",
+						"The worst case is C times (D + D times log base 2 of V), which is 10 times (300 + 5,979.6), about 62,796 operations per word.",
+						"If R is uniform from 1 to 10, its average is 5.5, so the average number of classifications is about 11 per centre word.",
+						"The average cost is therefore about 11 times 6,279.6, or roughly 69,000 operations per word. This is a rough estimate that uses the paper's formula, not a number the paper reports."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Exercise 1 in this paper's folder asks you to build the (centre, context) pairs for a {{window|window}}. It is the first step of {{skipgram|Skip-gram}} training, and you can check your pairs against the window rule above."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Exercise 3 asks you to compute the {{softmax|softmax}} probability of an observed context word. The paper does not write that formula; it is the standard full softmax, given in the exercise README. Treat it as the exercise's definition."
+				}
+			]
+		},
+		{
+			"id": "results",
+			"title": "Results",
+			"ref": "4",
+			"depth": 1,
+			"simple": "The paper tests its vectors with new analogy questions, sets the vector size and data size, compares architectures, and reports parallel results and a sentence completion test.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To compare word vector quality, previous work used a table of example words and their nearest neighbours. This paper instead uses a more demanding task based on questions of the form a is to b as c is to d."
+				}
+			]
+		},
+		{
+			"id": "task",
+			"title": "Task description",
+			"ref": "4.1",
+			"depth": 2,
+			"simple": "The test set has 19,544 questions in two groups, semantic and syntactic. A question counts as correct only if the nearest word is exactly the expected one.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To measure the quality of {{word_vector|word vectors}}, the paper defines a test set with five types of semantic questions and nine types of syntactic questions. There are 8,869 semantic and 10,675 syntactic questions in total."
+				},
+				{
+					"type": "p",
+					"text": "The questions are built in two steps. First a list of similar word pairs is written by hand. Then a large list of questions is formed by connecting two pairs. For example, the authors list 68 large American cities and the states they belong to, and form about 2.5 thousand questions by picking two pairs at random."
+				},
+				{
+					"type": "table",
+					"caption": "Examples of the five semantic and nine syntactic question types (from the paper's table)",
+					"head": [
+						"Type of relationship",
+						"Word pair 1",
+						"Word pair 1 (second)",
+						"Word pair 2",
+						"Word pair 2 (second)"
+					],
+					"rows": [
+						["Common capital city", "Athens", "Greece", "Oslo", "Norway"],
+						["All capital cities", "Astana", "Kazakhstan", "Harare", "Zimbabwe"],
+						["Currency", "Angola", "kwanza", "Iran", "rial"],
+						["City-in-state", "Chicago", "Illinois", "Stockton", "California"],
+						["Man-Woman", "brother", "sister", "grandson", "granddaughter"],
+						["Adjective to adverb", "apparent", "apparently", "rapid", "rapidly"],
+						["Opposite", "possibly", "impossibly", "ethical", "unethical"],
+						["Comparative", "great", "greater", "tough", "tougher"],
+						["Superlative", "easy", "easiest", "lucky", "luckiest"],
+						["Present Participle", "think", "thinking", "read", "reading"],
+						["Nationality adjective", "Switzerland", "Swiss", "Cambodia", "Cambodian"],
+						["Past tense", "walking", "walked", "swimming", "swam"],
+						["Plural nouns", "mouse", "mice", "dollar", "dollars"],
+						["Plural verbs", "work", "works", "speak", "speaks"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The vector answer is computed as X = vector(biggest) minus vector(big) plus vector(small). The word whose vector is closest to X by {{cosine|cosine distance}} is the answer, and the input question words are excluded from the search."
+				},
+				{
+					"type": "example",
+					"title": "The answer rule with toy 2-D vectors (ours)",
+					"steps": [
+						"Take big = (1, 0), biggest = (2, 1), small = (0, 1) and smallest = (1, 2).",
+						"X = (2, 1) minus (1, 0) plus (0, 1) = (1, 2).",
+						"X is exactly the vector of smallest, so its cosine with smallest is 1.",
+						"Real vectors have hundreds of dimensions and the match is only approximate, but the arithmetic is the same."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's rule counts a question as correct only on an exact match. Synonyms count as mistakes, so the paper says 100 percent accuracy is unlikely. Read the scores as a strict measure, not as a measure of usefulness."
+				}
+			]
+		},
+		{
+			"id": "accuracy",
+			"title": "Maximising accuracy",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "More data and bigger vectors both help, and they need to grow together. The paper uses a 30,000-word subset to choose the setting before its full run.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors train on a Google News corpus of about 6 billion tokens, with the {{vocab|vocabulary}} limited to the 1 million most frequent words. Both more data and larger vectors should help, so the problem is a time-limited optimisation."
+				},
+				{
+					"type": "p",
+					"text": "To choose a setting quickly, they first train {{cbow|CBOW}} models on subsets of the data with the vocabulary limited to the 30,000 most frequent words. The paper finds that after some point, more dimensions or more data gives smaller gains, so both must grow together."
+				},
+				{
+					"type": "table",
+					"caption": "Accuracy (percent) on a subset of the test set, CBOW with a 30k vocabulary, by vector size and training words",
+					"head": ["Dimensionality / Training words", "24M", "49M", "98M", "196M", "391M", "783M"],
+					"rows": [
+						["50", "13.4", "15.7", "18.6", "19.1", "22.5", "23.2"],
+						["100", "19.4", "23.1", "27.8", "28.7", "33.4", "32.2"],
+						["300", "23.2", "29.2", "35.3", "38.6", "43.7", "45.9"],
+						["600", "24.0", "30.1", "36.5", "40.8", "46.6", "50.4"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The experiments use three {{epoch|epochs}} of stochastic gradient descent with a starting learning rate of 0.025, decreased linearly to zero at the end of the last epoch."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A comment in the authors' LaTeX source, not the printed text, says the 600-dimension, 783M-word cell (50.4) was not recomputed with three epochs and should be about the same. Treat that single cell with care."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Doubling the training data costs about the same extra time as doubling the vector size, because the cost formula is linear in both. So the paper gives them equal weight."
+				}
+			]
+		},
+		{
+			"id": "comparison",
+			"title": "Comparison of model architectures",
+			"ref": "4.3",
+			"depth": 2,
+			"simple": "On the same data and with 640-dimensional vectors, CBOW wins on syntax and Skip-gram wins on semantics. Both beat the NNLM and RNNLM.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first comparison uses the same training data and the same 640-dimensional vectors for every architecture. The paper also reports results on an older syntactic test set from an earlier paper."
+				},
+				{
+					"type": "p",
+					"text": "The training data is several LDC corpora, about 320 million words with a {{vocab|vocabulary}} of 82,000 words. The {{rnnlm|RNN}}LM from earlier work took about eight weeks to train on one CPU, and the {{nnlm|feedforward}} NNLM used 640 hidden units and a history of 8 words."
+				},
+				{
+					"type": "table",
+					"caption": "Comparison of architectures on 640-dimensional vectors (accuracy in percent)",
+					"head": [
+						"Model",
+						"Semantic accuracy",
+						"Syntactic accuracy",
+						"MSR word relatedness test set"
+					],
+					"rows": [
+						["RNNLM", "9", "36", "35"],
+						["NNLM", "23", "53", "47"],
+						["CBOW", "24", "64", "61"],
+						["Skip-gram", "55", "59", "56"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper reads the table as follows. The RNN vectors do well mainly on syntax, while the NNLM vectors are better than the RNN because the RNN's {{word_vector|word vectors}} feed directly into a non-linear layer. {{cbow|CBOW}} beats the NNLM on syntax and matches it on semantics. {{skipgram|Skip-gram}} is slightly worse than CBOW on syntax, but much better on semantics than every other model."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's semantic results are the clearest argument for Skip-gram. Its syntactic results are the clearest argument for CBOW. A model choice should depend on which kind of question matters for the task."
+				}
+			]
+		},
+		{
+			"id": "largescale",
+			"title": "Large scale parallel training",
+			"ref": "4.4",
+			"depth": 2,
+			"simple": "On the 6-billion-word corpus with DistBelief, CBOW and Skip-gram reach 63.7 and 65.6 percent total accuracy at 1000 dimensions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors also trained several models on the 6-billion-word Google News corpus, using {{distbelief|DistBelief}} with mini-batch asynchronous gradient descent and {{adagrad|Adagrad}}. They used 50 to 100 model replicas. The paper says the number of CPU cores is an estimate, because the machines are shared with other production work."
+				},
+				{
+					"type": "table",
+					"caption": "Models trained with the DistBelief framework",
+					"head": [
+						"Model",
+						"Vector dimensionality",
+						"Semantic accuracy",
+						"Syntactic accuracy",
+						"Total accuracy",
+						"Training time (days times CPU cores)"
+					],
+					"rows": [
+						["NNLM", "100", "34.2", "64.5", "50.8", "14 times 180"],
+						["CBOW", "1000", "57.3", "68.9", "63.7", "2 times 140"],
+						["Skip-gram", "1000", "66.1", "65.1", "65.6", "2.5 times 125"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that training an NNLM with 1000-dimensional vectors would take too long to complete."
+				}
+			]
+		},
+		{
+			"id": "msr",
+			"title": "Microsoft Research Sentence Completion Challenge",
+			"ref": "4.5",
+			"depth": 2,
+			"simple": "Skip-gram scores 48.0 percent on the sentence completion challenge alone, and a weighted combination with RNN language models reaches 58.9 percent, a new best result at the time.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The Microsoft {{msrsc|Sentence Completion Challenge}} has 1040 sentences, each with one missing word and five reasonable choices. Earlier results include N-gram models, an {{lsa|LSA}}-based model, a log-bilinear model and a combination of recurrent networks that the paper says holds the state of the art at 55.4 percent."
+				},
+				{
+					"type": "p",
+					"text": "The authors train a 640-dimensional {{skipgram|Skip-gram}} model on 50 million words provided with the challenge. For each candidate sentence, the unknown word is put at the input, the model predicts the surrounding words, and the sentence score is the sum of those predictions."
+				},
+				{
+					"type": "table",
+					"caption": "Comparison and combination on the sentence completion challenge (accuracy in percent)",
+					"head": ["Architecture", "Accuracy"],
+					"rows": [
+						["4-gram", "39"],
+						["Average LSA similarity", "49"],
+						["Log-bilinear model", "54.8"],
+						["RNNLMs", "55.4"],
+						["Skip-gram", "48.0"],
+						["Skip-gram plus RNNLMs", "58.9"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says that Skip-gram alone does not beat LSA similarity on this task. Its scores are complementary to the {{rnnlm|RNN}}LM scores, and a weighted combination gives 58.9 percent, or 59.2 on the development part and 58.7 on the test part."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Read the table with the text: the paper highlights the combination, because Skip-gram alone does not beat LSA similarity on this task."
+				}
+			]
+		},
+		{
+			"id": "examples",
+			"title": "Examples of the learned relationships",
+			"ref": "5",
+			"depth": 1,
+			"simple": "The Skip-gram vectors give plausible answers to many analogies, with an exact-match accuracy of about 60 percent on the paper's examples.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper shows words that follow various {{analogy|relationship}}s, built by subtracting one word vector from another and adding the result to a third. For example, Paris minus France plus Italy gives Rome. The examples use the best model from the table on 783 million words with 300 dimensions."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the answers are quite good, though there is much room for improvement. Under its exact-match metric the examples would score about 60 percent."
+				},
+				{
+					"type": "p",
+					"text": "Using ten examples instead of one to form the relationship vector, by averaging the individual vectors, improved accuracy by about 10 points absolute on the semantic and syntactic test for the best models."
+				},
+				{
+					"type": "p",
+					"text": "The same arithmetic can pick the odd word out of a list. The paper averages the vectors in a list and finds the word farthest from that average."
+				},
+				{
+					"type": "table",
+					"caption": "Examples of relationship answers from the paper (best Skip-gram model, 783M words, 300 dimensions)",
+					"head": ["Relationship", "Example 1", "Example 2", "Example 3"],
+					"rows": [
+						["France minus Paris", "Italy: Rome", "Japan: Tokyo", "Florida: Tallahassee"],
+						["big minus bigger", "small: larger", "cold: colder", "quick: quicker"],
+						["Miami minus Florida", "Baltimore: Maryland", "Dallas: Texas", "Kona: Hawaii"],
+						[
+							"Einstein minus scientist",
+							"Messi: midfielder",
+							"Mozart: violinist",
+							"Picasso: painter"
+						],
+						["Sarkozy minus France", "Berlusconi: Italy", "Merkel: Germany", "Koizumi: Japan"],
+						["copper minus Cu", "zinc: Zn", "gold: Au", "uranium: plutonium"],
+						["Berlusconi minus Silvio", "Sarkozy: Nicolas", "Putin: Medvedev", "Obama: Barack"],
+						["Microsoft minus Windows", "Google: Android", "IBM: Linux", "Apple: iPhone"],
+						["Microsoft minus Ballmer", "Google: Yahoo", "IBM: McNealy", "Apple: Jobs"],
+						["Japan minus sushi", "Germany: bratwurst", "France: tapas", "USA: pizza"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The examples are hand-picked to show the arithmetic working. The paper itself says that under its exact-match metric they would score only about 60 percent, so not every example is right."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "6",
+			"depth": 1,
+			"simple": "Simple architectures can give high-quality word vectors, and their low cost allows far larger data.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper studied the quality of word vector representations from various models on syntactic and semantic tasks. It found that very simple architectures can give high-quality vectors, compared with {{nnlm|feedforward}} and recurrent neural models."
+				},
+				{
+					"type": "p",
+					"text": "Because the cost is low, very accurate high-dimensional vectors can be trained on much more data. The paper suggests that the models could train even on trillion-word corpora with {{distbelief|DistBelief}}, with an unlimited {{vocab|vocabulary}}, which is orders of magnitude more than earlier published work."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports that {{rnnlm|RNN}} {{word_vector|word vectors}}, combined with other techniques, gave a large gain on a relational similarity task. It adds that earlier neural word vectors were applied to sentiment analysis and paraphrase detection."
+				}
+			]
+		},
+		{
+			"id": "followup",
+			"title": "Follow-up work",
+			"ref": "7",
+			"depth": 1,
+			"simple": "The paper ends by noting that its authors released fast C++ code for both models, and that a further NIPS 2013 paper would follow.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "After the first version of the paper, the authors released a single-machine multi-threaded C++ implementation of {{cbow|CBOW}} and {{skipgram|Skip-gram}}. The paper says training speed is much higher than reported in the paper, of the order of billions of words per hour for typical settings."
+				},
+				{
+					"type": "p",
+					"text": "The authors also published more than 1.4 million vectors for named entities, trained on more than 100 billion words. Follow-up work was to appear at NIPS 2013."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Later people often call this software word2vec. The paper itself does not use that name in its text, so keep the two apart when you cite it."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one Skip-gram training step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One Skip-gram example, step by step, with the paper's sizes written next to each quantity.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Take a centre word and a {{window|window}} of C = 10. Use the paper's per-word cost formula to see how much work one word costs."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Pick the centre word w and draw R uniformly from 1 to C.",
+						"Take the R words before and the R words after w as the context words.",
+						"For each context word o, look up the centre vector of w and compute the score against the output vectors along the Huffman path of o.",
+						"Walk the {{huffman|Huffman tree}} from the root to o. At each node, a binary decision is made, and the cost is about log base 2 of V steps.",
+						"Update the vectors with {{sgd|SGD}}, using a learning rate that falls linearly to zero over the epoch.",
+						"Repeat for the next centre word. The average number of predictions per centre word is 2 times the average R."
+					]
+				},
+				{
+					"type": "example",
+					"title": "The cost of one Skip-gram centre word (ours)",
+					"steps": [
+						"With D = 300, V = 1,000,000 and C = 10, the worst case is about 62,796 operations.",
+						"With the average R of 5.5, the average is about 11 context predictions, which costs about 69,000 operations.",
+						"CBOW on the same vocabulary costs about 8,379 per example, so Skip-gram costs more per word, and the paper pays that for better semantic accuracy."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "{{cbow|CBOW}} asks, for each position, what word belongs here given the surroundings. {{skipgram|Skip-gram}} asks, for each word, what words surround it. The second question gives more training signal per word, which is why it does better on rare semantic relations."
+				}
+			]
+		}
+	]
+}

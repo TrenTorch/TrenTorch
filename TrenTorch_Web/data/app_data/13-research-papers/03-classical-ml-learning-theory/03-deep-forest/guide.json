@@ -1,0 +1,798 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "Deep Forest (gcForest) is a deep model built only from decision tree forests, with layers of forests that pass class-probability vectors upward and few settings to tune.",
+	"problem": "Deep learning works well, but it needs differentiable parts, careful tuning of many hyper-parameters, and often a GPU. The paper asks whether deep models can be built from non-differentiable tree ensembles.",
+	"idea": "Stack levels of random forests and completely-random forests into a cascade, where each level adds class vectors to the features of the next. Add multi-grained sliding-window scanning to create richer features for raw data.",
+	"result": "With one default setting, gcForest reaches 99.26 percent on MNIST, above LeNet-5 at 99.05 percent, and it beats a standard random forest on all the tasks shown.",
+	"prerequisites": [
+		{
+			"id": "ensemble_pre",
+			"title": "Ensembles",
+			"revision": "An ensemble combines several models to make one prediction. Its accuracy depends on both how good each member is and how differently they err.",
+			"context": null,
+			"sectionId": "inspiration"
+		},
+		{
+			"id": "rf_pre",
+			"title": "Random forests",
+			"revision": "A random forest is a set of decision trees trained on random samples and random feature subsets, then averaged. Averaging reduces the variance of single trees.",
+			"context": null,
+			"sectionId": "gcforest"
+		},
+		{
+			"id": "backprop_pre",
+			"title": "Backpropagation",
+			"revision": "Backpropagation computes how much each weight of a neural network contributes to the error. It needs every module in the model to be differentiable.",
+			"context": null,
+			"sectionId": "inspiration"
+		},
+		{
+			"id": "cv_pre",
+			"title": "Cross-validation",
+			"revision": "Cross-validation tests a model on data it did not train on. It gives an honest estimate of how well the model generalises.",
+			"context": null,
+			"sectionId": "cascade"
+		}
+	],
+	"glossary": {
+		"ens": {
+			"term": "Ensemble",
+			"abbr": null,
+			"definition": "A group of models whose predictions are combined, often by voting or averaging.",
+			"why": "Deep Forest is an ensemble of ensembles."
+		},
+		"diversity": {
+			"term": "Diversity",
+			"abbr": null,
+			"definition": "How differently the members of an ensemble make their mistakes.",
+			"why": "The paper says ensembles need diverse members, not just accurate ones."
+		},
+		"rf": {
+			"term": "Random forest",
+			"abbr": "Random Forest",
+			"definition": "An ensemble of decision trees, each trained on a bootstrap sample and random feature subsets.",
+			"why": "One of the two forest types in each level."
+		},
+		"ctrees": {
+			"term": "Completely-random forest",
+			"abbr": "Completely-random tree forest",
+			"definition": "A forest whose trees split on random features and random values, instead of the best split.",
+			"why": "The second forest type in each level; it adds diversity."
+		},
+		"cascade": {
+			"term": "Cascade",
+			"abbr": null,
+			"definition": "A chain of levels, where the output of each level is added to the input of the next.",
+			"why": "The layer-by-layer structure that gives the model its depth."
+		},
+		"cvec": {
+			"term": "Class vector",
+			"abbr": null,
+			"definition": "The average class distribution of a forest's leaves for one example. It has one number per class.",
+			"why": "The new features that each forest passes to the next level."
+		},
+		"mgs": {
+			"term": "Multi-grained scanning",
+			"abbr": "Multi-grained scanning",
+			"definition": "Sliding windows of several sizes slide over the raw features, and each window is turned into training examples for forests.",
+			"why": "The second component of gcForest, aimed at representation learning."
+		},
+		"kfold": {
+			"term": "K-fold cross-validation",
+			"abbr": "k-fold",
+			"definition": "Splitting the data into k parts, training on k minus 1 of them and testing on the held-out part, then repeating.",
+			"why": "The paper uses it to build class vectors without leakage."
+		},
+		"backprop": {
+			"term": "Backpropagation",
+			"abbr": null,
+			"definition": "The method that computes how each weight in a neural network should change, layer by layer.",
+			"why": "The training method the paper says is needed for DNNs."
+		},
+		"mnist": {
+			"term": "MNIST",
+			"abbr": null,
+			"definition": "A dataset of 60,000 training and 10,000 test images of handwritten digits.",
+			"why": "The first image test in the paper."
+		},
+		"lenet": {
+			"term": "LeNet-5",
+			"abbr": "LeNet-5",
+			"definition": "An early convolutional neural network for digit recognition.",
+			"why": "A baseline in the MNIST table."
+		},
+		"svm": {
+			"term": "Support vector machine",
+			"abbr": "SVM",
+			"definition": "A classifier that finds the widest margin between classes, optionally in a transformed space.",
+			"why": "A baseline in most tables."
+		},
+		"cnn": {
+			"term": "Convolutional neural network",
+			"abbr": "CNN",
+			"definition": "A neural network that shares weights across image positions, using small filters.",
+			"why": "A baseline on many tasks."
+		},
+		"mlp": {
+			"term": "Multilayer perceptron",
+			"abbr": "MLP",
+			"definition": "A plain neural network with fully connected layers.",
+			"why": "A baseline on most tasks."
+		},
+		"lstm": {
+			"term": "LSTM",
+			"abbr": "LSTM",
+			"definition": "Long short-term memory. A recurrent neural network with gates that help it keep information over long sequences.",
+			"why": "The sequence model the paper compares with on the sEMG data."
+		},
+		"cifar": {
+			"term": "CIFAR-10",
+			"abbr": null,
+			"definition": "A dataset of 60,000 colour images in 10 classes, with 50,000 for training and 10,000 for testing.",
+			"why": "The paper's hardest image task, where gcForest is weaker than ResNet."
+		}
+	},
+	"symbols": {
+		"E": {
+			"name": "E: ensemble error",
+			"tex": "E",
+			"meaning": "The error of the whole ensemble.",
+			"shape": "scalar",
+			"analogy": "The number of mistakes the team makes together."
+		},
+		"Eb": {
+			"name": "Ē: average error",
+			"tex": "\\bar{E}",
+			"meaning": "The average error of the individual members.",
+			"shape": "scalar",
+			"analogy": "How wrong each member is on average."
+		},
+		"Ab": {
+			"name": "Ā: average ambiguity",
+			"tex": "\\bar{A}",
+			"meaning": "The average disagreement among the members.",
+			"shape": "scalar",
+			"analogy": "How much the members disagree."
+		}
+	},
+	"equations": {
+		"ens": {
+			"number": 1,
+			"caption": "Error-ambiguity decomposition",
+			"tex": "\\htmlClass{s-E}{E} = \\htmlClass{s-Eb}{\\bar{E}} - \\htmlClass{s-Ab}{\\bar{A}}",
+			"plain": "The ensemble's error equals the average member error minus the average disagreement.",
+			"symbols": ["E", "Eb", "Ab"],
+			"inPaper": "The paper uses this identity to motivate diversity. It is not used as an objective, since the ambiguity term cannot be computed directly."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper builds a deep model from decision tree forests instead of neural networks, and shows it is competitive on many tasks with few settings to tune.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract says that deep learning models are built on differentiable neural networks trained by {{backprop|backpropagation}}. The authors explore whether deep models can be built from non-differentiable modules instead."
+				},
+				{
+					"type": "p",
+					"text": "They conjecture that the success of deep networks comes from three things: layer-by-layer processing, in-model feature transformation, and sufficient model complexity. The proposed gcForest approach holds these three characteristics and is an {{ens|ensemble}} of decision trees."
+				},
+				{
+					"type": "p",
+					"text": "The abstract claims that gcForest needs far fewer hyper-parameters than deep networks, that its complexity is set from the data, and that its performance is robust to the settings. It also says the same settings often work across different tasks."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A mental model (ours): instead of one deep network with many weights, the paper builds a deep stack of small voting committees. Each level sees the votes of the level before."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: can deep learning avoid differentiable modules?",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Deep networks need careful tuning and differentiable parts, so the paper asks whether deep learning can be realised with decision trees.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The introduction describes deep learning as a hot topic. The authors point out that deep neural networks have done well on visual and speech tasks. They also list weaknesses: many hyper-parameters, results that depend heavily on tuning, and a need for differentiable modules trained by {{backprop|backpropagation}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper asks whether deep learning can be realised with non-differentiable modules. If yes, deep models would not need to be neural networks. Training might not need backpropagation. And deep models might win on tasks where random forests or XGBoost are currently better."
+				},
+				{
+					"type": "p",
+					"text": "The paper extends an earlier preliminary study. That study proposed gcForest, a multi-grained {{cascade|cascade}} forest. The present text adds more analysis and experiments. "
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The arXiv LaTeX source is an updated version with the title Deep Forest. Its figures, tables and numbers may differ from an earlier arXiv version or from the journal version. This guide uses the source given."
+				}
+			]
+		},
+		{
+			"id": "inspiration",
+			"title": "Inspiration from deep learning and ensembles",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The paper argues that layer-by-layer feature transformation and large model capacity explain deep learning, and that ensembles need diverse members.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The section explains the design motivations. It asks what makes representation learning work in deep networks. The authors' answer is layer-by-layer processing, where features of higher abstraction emerge as the layers go up."
+				},
+				{
+					"type": "p",
+					"text": "Model capacity is not enough to explain deep networks. Shallow networks can be made larger but are less successful. Decision trees and boosting also process features layer by layer in a sense, but they always work on the original feature representation, not on new features built from the old ones."
+				},
+				{
+					"type": "p",
+					"text": "The paper concludes that three characteristics matter: layer-by-layer processing, in-model feature transformation, and sufficient model complexity. It then says it will try to give the non-neural model these three characteristics."
+				}
+			]
+		},
+		{
+			"id": "ensemble-diversity",
+			"title": "Inspiration from ensemble learning",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "A good ensemble needs members that are accurate and different, and the paper uses the error-ambiguity identity to say why.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "An {{ens|ensemble}} usually generalises better than a single learner. For a good ensemble, the members should be accurate and diverse. The paper says that combining some accurate members with some weaker ones can beat combining only accurate members, because complementarity matters more than accuracy alone."
+				},
+				{
+					"type": "p",
+					"text": "The error-ambiguity decomposition states the ensemble error as the average member error minus the average ambiguity, also called {{diversity|diversity}}. The paper shows this identity as equation 1."
+				},
+				{
+					"type": "eq",
+					"id": "ens"
+				},
+				{
+					"type": "example",
+					"title": "The identity with our numbers",
+					"steps": [
+						"Take average member error Ebar = 0.30 and average ambiguity Abar = 0.20.",
+						"Ensemble error E = 0.30 minus 0.20 = 0.10.",
+						"Adding more {{diversity|diversity}} (a larger Abar) lowers E, even when Ebar does not change."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says the identity gives general guidance, but it cannot be used directly as an objective, because the ambiguity term is defined in the derivation and cannot be computed on its own. Diversity measures were later proposed, but none is accepted as the right one."
+				},
+				{
+					"type": "p",
+					"text": "In practice, diversity is created by injecting randomness. The paper lists four families: data sample manipulation such as bootstrap sampling, input feature manipulation such as random subspaces, learning parameter manipulation, and output representation manipulation."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A mental model (ours): a jury works best when the jurors are good and also reason in different ways. Two copies of the same good juror add little."
+				}
+			]
+		},
+		{
+			"id": "gcforest",
+			"title": "The gcForest approach",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "gcForest has two parts: a cascade of forests that passes class vectors upward, and multi-grained scanning that builds features for raw inputs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The approach has two components. The {{cascade|cascade}} forest structure learns representations layer by layer. {{mgs|Multi-grained scanning}} turns raw features into richer training examples using sliding windows. Together they form the deep forest."
+				}
+			]
+		},
+		{
+			"id": "cascade",
+			"title": "Cascade forest structure",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "Each cascade level holds several forests, and their class vectors are added to the next level's input.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Each level of the cascade is an ensemble of forests, which the paper calls an ensemble of ensembles. The levels include both random forests and completely-random forests, because diversity matters. In the simplest form there are two forests of each type, with 500 trees each."
+				},
+				{
+					"type": "p",
+					"text": "Each forest gives a class distribution for an example. It counts the share of each class among the training examples in the leaf where the example falls, then averages across all trees in the forest. The result is a {{cvec|class vector}}."
+				},
+				{
+					"type": "p",
+					"text": "The {{cvec|class vector}} is concatenated with the original feature vector and sent to the next level. With three classes and four forests, each level adds 4 times 3 equals 12 features. The paper says such a small augmentation may be drowned out when the original features are high-dimensional, but its experiments show it still helps."
+				},
+				{
+					"type": "example",
+					"title": "Augmented features per level (our arithmetic)",
+					"steps": [
+						"Number of forests per level: 4 (two random, two completely-random).",
+						"Number of classes: 3.",
+						"Class-vector length per forest: 3.",
+						"Features added to the next level: 4 times 3 equals 12."
+					]
+				},
+				{
+					"type": "p",
+					"text": "To reduce overfitting, the class vector is generated by {{kfold|k-fold cross-validation}}. Each instance is used as training data k minus 1 times, which gives k minus 1 class vectors. These are averaged to produce the final augmented feature. The paper uses three folds in its experiments."
+				},
+				{
+					"type": "p",
+					"text": "After a new level is added, the performance of the whole cascade is estimated on validation data. The number of levels is set automatically, so the model's complexity follows the data."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep the validation split out of the class-vector step when you reproduce this. The paper's cascade stops growing when validation performance stops improving, so a leak there changes the number of levels."
+				}
+			]
+		},
+		{
+			"id": "mgs",
+			"title": "Multi-grained scanning",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Sliding windows of several sizes turn raw features, such as images or sequences, into training examples that keep local structure.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Deep networks exploit relationships among features, such as nearby pixels in an image or neighbouring points in a sequence. Inspired by this, the paper scans the raw features with sliding windows."
+				},
+				{
+					"type": "p",
+					"text": "Suppose there are 400 raw features and a window of 100 features. The window moves one feature at a time over the sequence. That gives 301 windows, each a 100-dimensional vector. If the raw features have a spatial layout, such as a 20 by 20 image panel, the window slides in two directions."
+				},
+				{
+					"type": "example",
+					"title": "Number of windows (our arithmetic)",
+					"steps": [
+						"Raw features: 400. Window sizes: 100, 200 and 300.",
+						"Windows of size 100: 400 - 100 + 1 = 301.",
+						"Windows of size 200: 400 - 200 + 1 = 201.",
+						"Windows of size 300: 400 - 300 + 1 = 101."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Each extracted window gets the label of the original example. Some labels are wrong: a window from a positive image of a car may show no car. The paper links this to a known issue in earlier work, and says the forests do not need perfectly clean labels."
+				},
+				{
+					"type": "p",
+					"text": "When the transformed vectors are too long, the paper suggests feature sampling. Completely-random trees do not depend on split selection, and random forests are insensitive to imprecise split choices, so sampling the windows is a safe way to reduce cost."
+				},
+				{
+					"type": "p",
+					"text": "Each window size produces a set of training examples. Each set trains a completely-{{rf|random forest}} and a {{rf|random forest}} of 500 trees. For three classes, a window of size 100 gives 301 windows times 2 forests times 3 classes, which equals 1806 features."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's explanation of label noise in windows is brief, and it is not tested on its own. Read it as a plausible design choice, not a measured effect."
+				}
+			]
+		},
+		{
+			"id": "overall",
+			"title": "Overall procedure and hyper-parameters",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Grains feed separate cascades, the final prediction averages the last level, and only a few settings need choosing.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "With three window sizes, the transformed features from each grain are used to train a separate cascade. For the window of 200 features, the paper gives 1,206 dimensions; for 300 features, 606 dimensions. These are the same arithmetic as above, using 201 and 101 windows."
+				},
+				{
+					"type": "example",
+					"title": "Dimension check for each grain (our arithmetic)",
+					"steps": [
+						"Window 100: 301 windows times 6 features per window equals 1806.",
+						"Window 200: 201 windows times 6 features per window equals 1206.",
+						"Window 300: 101 windows times 6 features per window equals 606."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Each grain's features, augmented by the class vector from the previous grain, feed the next cascade. This repeats until validation performance stops improving. The final model is a cascade of cascades."
+				},
+				{
+					"type": "p",
+					"text": "At test time, a new example goes through {{mgs|multi-grained scanning}}, then through the cascade to the last level. The four class vectors of the last level are added up, and the class with the largest total is the prediction."
+				},
+				{
+					"type": "p",
+					"text": "The paper's table of hyper-parameters contrasts a deep network, with many settings such as learning rate, dropout and layer sizes, against gcForest. For gcForest, the main settings are the number of forests and trees per level, the window sizes, and how far trees grow. Trees grow until the leaves are pure, or up to depth 100 in the scanning forests."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's defaults are: window sizes of d over 16, d over 8 and d over 4 for d raw features, 500 trees per forest, and 8 cascade forests per level."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The paper tests gcForest on image, face, music, text, low-dimensional and high-dimensional tasks, using the same settings throughout.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The goal of the experiments is to show that gcForest can compete with deep networks while being easier to tune across tasks. The paper uses the same cascade structure in all experiments: each level has four completely-random forests and four random forests, each with 500 trees."
+				}
+			]
+		},
+		{
+			"id": "config",
+			"title": "Configuration",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Deep networks are tuned per task, while gcForest keeps one configuration across all tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Three-fold cross-validation is used to generate class vectors. The number of cascade levels is determined automatically. The training set is split into a growing set and an estimating set, and performance on the estimating set is used to decide when to stop adding levels."
+				},
+				{
+					"type": "table",
+					"caption": "Default settings used across tasks (paper hyper-parameter table, selected rows)",
+					"head": ["Part", "gcForest default"],
+					"rows": [
+						["Forests per scanning window", "2 (one completely-random, one random)"],
+						["Trees per forest in scanning", "500"],
+						["Tree growth in scanning", "until pure leaves, or depth 100"],
+						["Sliding window sizes", "floor(d/16), floor(d/8), floor(d/4) for d raw features"],
+						["Forests per cascade level", "8 (4 completely-random, 4 random)"],
+						["Trees per forest in cascade", "500"],
+						["Tree growth in cascade", "until pure leaves"],
+						["Cross-validation for class vectors", "3-fold"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's worked example in section 3.3 uses window sizes of 100, 200 and 300 for 400 raw features. The default table lists floor(d/16), floor(d/8) and floor(d/4), which for d equal to 400 gives 25, 50 and 100. The two rules disagree, so check which one the released code uses."
+				},
+				{
+					"type": "p",
+					"text": "For the deep networks, the paper uses ReLU activations, cross-entropy loss, the adadelta optimizer, and dropout of 0.25 or 0.5, chosen by the size of the training data. The paper says the network structure could not be fixed across tasks. It reports that one architecture reached 80 percent on ADULT but only 30 percent on YEAST."
+				}
+			]
+		},
+		{
+			"id": "results-images",
+			"title": "Image categorization results",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "gcForest reaches 99.26 percent on MNIST, above LeNet-5, Deep Belief Nets, SVM and random forests.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{mnist|MNIST}} has 60,000 training images and 10,000 test images. The paper compares gcForest with a re-implemented {{lenet|LeNet-5}}, an RBF-kernel {{svm|SVM}}, a random forest of 2,000 trees, and a Deep Belief Net result from earlier work. gcForest uses its default settings."
+				},
+				{
+					"type": "table",
+					"caption": "Table: test accuracy on MNIST (as reported)",
+					"head": ["Method", "Accuracy"],
+					"rows": [
+						["gcForest", "99.26%"],
+						["LeNet-5", "99.05%"],
+						["Deep Belief Net", "98.75%"],
+						["SVM (rbf kernel)", "98.60%"],
+						["Random Forest", "96.80%"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Our arithmetic gives a gap of 0.21 points between gcForest and {{lenet|LeNet-5}}. The paper's own text calls the result competitive, and the margin is small. A single run, with no spread reported, cannot tell apart differences this small."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports results on {{cifar|CIFAR-10}}, where a variant named gcForest(gbdt) reaches 69.00 percent. The default gcForest reaches 61.78 percent, slightly below the Deep Belief Net's 62.20 percent."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper describes {{cifar|CIFAR-10}} images as 32 by 32 colour images with 8 gray-levels, which gives 8192 values per image (32 times 32 times 8). Colour images normally have three channels, so the input description is unclear. The paper does not resolve this, so check the released data pipeline."
+				}
+			]
+		},
+		{
+			"id": "results-other",
+			"title": "Face, music, text and sensor results",
+			"ref": "§4.2 (other tasks)",
+			"depth": 2,
+			"simple": "On the smaller tasks, gcForest is best on ORL, GTZAN, IMDB and sEMG against the deep and tree baselines.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "On the ORL face dataset, which has 400 grey images from 40 people, gcForest is compared with a {{cnn|CNN}}, a random forest and an RBF {{svm|SVM}} across three training-set settings. The paper reports gcForest at 97.50 percent in its best column. The table headers are not reproduced here, so the other columns should be read from the source."
+				},
+				{
+					"type": "p",
+					"text": "On GTZAN, a music-genre dataset with 700 training and 300 test clips using MFCC features, gcForest reaches 65.67 percent. The paper's baselines are a {{cnn|CNN}} at 59.20, an {{mlp|MLP}} at 58.00, a random forest at 50.33 and an RBF SVM at 18.33 percent."
+				},
+				{
+					"type": "p",
+					"text": "On the sEMG gesture data, gcForest reaches 71.30 percent, while the {{lstm|LSTM}} reaches 45.37, the {{mlp|MLP}} 38.52, and both the random forest and RBF SVM 29.62 percent."
+				},
+				{
+					"type": "p",
+					"text": "On IMDB sentiment, gcForest reaches 89.16 percent against a CNN at 89.02, an MLP at 88.04, a linear SVM at 87.56 and a random forest at 85.32 percent. The margin over the CNN is very small."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's tables mix baselines from earlier work with runs done by the authors. Where a number was copied from earlier work, the paper cites it, so check the citation before comparing numbers across papers."
+				}
+			]
+		},
+		{
+			"id": "results-uci",
+			"title": "Low-dimensional and high-dimensional data",
+			"ref": "§4.3 and §4.4",
+			"depth": 2,
+			"simple": "On three UCI datasets, gcForest beats random forests and MLPs; on CIFAR-10 it lands near DBNs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The UCI tasks have few features. LETTER has 16 features with 16,000 training and 4,000 test examples. ADULT has 14 features. The paper compares gcForest with a random forest and an MLP."
+				},
+				{
+					"type": "table",
+					"caption": "Table: test accuracy on low-dimensional UCI data (as reported)",
+					"head": ["Method", "LETTER", "ADULT", "YEAST"],
+					"rows": [
+						["gcForest", "97.40%", "86.40%", "63.45%"],
+						["Random Forest", "96.50%", "85.49%", "61.66%"],
+						["MLP", "95.70%", "85.25%", "55.60%"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says gcForest is about as good as the random forest on ADULT and better on YEAST. The biggest gap is with the MLP on YEAST, where it is 7.85 points ahead."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "For a student replication, the UCI datasets are small enough to run in a few minutes on a laptop, which makes them a good first test."
+				}
+			]
+		},
+		{
+			"id": "runtime",
+			"title": "Running time",
+			"ref": "§4.5",
+			"depth": 2,
+			"simple": "On IMDB, gcForest took about 40 minutes on a CPU, while a comparable MLP took about 78 minutes on CPU.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper ran experiments on a PC with two Intel E5-2695 v4 CPUs, listed as 18 cores in total. For IMDB (25,000 examples with 5,000 features), gcForest took 267.1 seconds per cascade level and stopped after 9 levels. That totals about 2,404 seconds, or 40 minutes."
+				},
+				{
+					"type": "p",
+					"text": "The paper's MLP on the same data needed 50 epochs of 93 seconds each, about 4,650 seconds or 77.5 minutes on CPU. On a GPU the MLP took 14 seconds per epoch, about 11.6 minutes. Multi-grained scanning adds cost to gcForest, as the paper acknowledges."
+				},
+				{
+					"type": "example",
+					"title": "Running-time arithmetic (our numbers)",
+					"steps": [
+						"gcForest: 267.1 seconds per level times 9 levels = 2403.9 seconds.",
+						"MLP on CPU: 93 seconds per epoch times 50 epochs = 4650 seconds.",
+						"The paper's two totals are consistent with these products."
+					]
+				}
+			]
+		},
+		{
+			"id": "ablation",
+			"title": "Influence of multi-grained scanning",
+			"ref": "§4.6",
+			"depth": 2,
+			"simple": "Removing multi-grained scanning costs a lot on MNIST, GTZAN and sEMG, showing that the scanning features matter.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares gcForest with a version that has only the cascade, without multi-grained scanning. The cascade-only version is clearly worse on the three tasks tested."
+				},
+				{
+					"type": "table",
+					"caption": "Table: gcForest with and without multi-grained scanning (as reported)",
+					"head": ["Method", "MNIST", "GTZAN", "sEMG"],
+					"rows": [
+						["gcForest", "99.26%", "65.67%", "71.30%"],
+						["CascadeForest", "98.02%", "52.33%", "48.15%"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper describes the cascade influence in figures that show accuracy as the numbers of grains, forests and trees grow. The authors report that larger models tend to help, but they did not try more grains, forests and trees because of compute limits."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "This ablation uses three tasks only, so it does not show how much multi-grained scanning helps on the others."
+				}
+			]
+		},
+		{
+			"id": "cascade-influence",
+			"title": "Influence of the cascade structure",
+			"ref": "§4.7",
+			"depth": 2,
+			"simple": "Concatenating the features from all grains into one vector is tested as an alternative, and it is lower than gcForest on most tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's final model is a cascade of cascades, where each cascade has several levels that each look at one grain of scanning. The paper asks whether there are other ways to use the features from several grains."
+				},
+				{
+					"type": "p",
+					"text": "The variant it tests, gcForest conc, concatenates all features from all grains into one vector. The paper's figure shows this for a three-class problem with 400 raw features and three sliding-window sizes. We describe the design from the caption only."
+				},
+				{
+					"type": "table",
+					"caption": "Test accuracy with features from several grains concatenated (paper table; ORL uses 9 training images per person)",
+					"head": ["Method", "MNIST", "ORL", "GTZAN", "sEMG", "IMDB", "LETTER", "ADULT", "YEAST"],
+					"rows": [
+						[
+							"gcForest",
+							"99.26%",
+							"97.50%",
+							"65.67%",
+							"71.30%",
+							"89.16%",
+							"97.40%",
+							"86.40%",
+							"63.45%"
+						],
+						[
+							"gcForest conc",
+							"98.96%",
+							"98.30%",
+							"65.67%",
+							"55.93%",
+							"89.32%",
+							"97.25%",
+							"86.17%",
+							"63.23%"
+						]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Counting the wins (ours, from the table)",
+					"steps": [
+						"Concatenation is lower on 5 tasks, equal on 1 task, and higher on 2 tasks.",
+						"The largest drop is on sEMG: 15.37 points.",
+						"The paper's claim that concatenation is not as good as its design holds on average, but not on every task."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says there might be other ways to combine the grains that do better, so this result is about one simple alternative only."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The text says the concatenated variant is not as good, but the table shows it is higher on ORL and IMDB. The conclusion is a judgement across tasks, not a rule that holds everywhere."
+				}
+			]
+		},
+		{
+			"id": "larger-models",
+			"title": "Influence of larger models",
+			"ref": "§4.8",
+			"depth": 2,
+			"simple": "The authors suggest that larger deep forests may generalise better, and they show this in appendix figures for CIFAR-10 and MNIST, though they did not push the size further.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The last experiment varies three sizes of the model: the number of grains, the number of forests per grade, and the number of trees per forest. The paper shows the effect on CIFAR-10 and {{mnist|MNIST}} in its appendix figures."
+				},
+				{
+					"type": "p",
+					"text": "The paper says its results suggest that larger models tend to offer better performance. It did not try more grains, forests and trees, because of limits on computing resources."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure (appendix): effect of model size on CIFAR-10 and MNIST",
+					"text": "Three rows of panels. Each shows accuracy against one size: (a) the number of grains, (b) the number of forests per grade, and (c) the number of trees per forest. We describe the figure from its caption and the text only; the plotted values are not read here."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that computing facilities are crucial for large models. GPUs have been key for deep networks, and the paper suggests that new many-core processors might help forests in a similar way, although some parts of gcForest may not map well to them."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Ours: a bigger forest is more accurate for a while, but it also needs more memory and time at both training and test time. The paper leaves that trade-off open, and it is the subject of its future-work section on speed and memory."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The paper places gcForest next to deep networks, ensembles and the earlier forest-based deep models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The related work discusses deep learning, ensemble learning and diversity methods. The paper notes that gcForest uses almost all the mechanisms for diversity at once, including data sampling, feature subspaces and different parameter settings."
+				}
+			]
+		},
+		{
+			"id": "future",
+			"title": "Future issues",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper lists open questions: theory, speed, and how far the approach can go beyond tree forests.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors raise open issues for future work. They point to theory for why the cascade works, reducing the computational cost of multi-grained scanning, and extending the approach beyond the forests used here."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "A deep model built from forests can match deep networks on many tasks with one setting.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that gcForest, a decision tree ensemble, can achieve results that are competitive with deep networks across many tasks, with much less tuning. It presents deep forests as a new direction for deep learning that does not depend on differentiable modules."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one gcForest prediction",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The steps of training and prediction, in order.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is a summary of how gcForest processes one example, using the paper's default structure."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Scan the raw features with sliding windows of three sizes. Each window gives one training example with the label of its source example.",
+						"For each window size, train a {{ctrees|completely-random forest}} and a random forest. Store the class vector from each.",
+						"At the first cascade level, concatenate the class vectors from the forests with the input features, and train the level's forests on that.",
+						"Generate augmented features for the next level with {{kfold|k-fold cross-validation}}, averaging the k minus 1 class vectors per example.",
+						"Keep adding levels while validation accuracy improves. The number of levels is set automatically.",
+						"At test time, pass the example through scanning and then through each cascade level. Add the four class vectors of the last level and pick the largest class."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Count the forests per level before you replicate: four forests times three classes gives the 12 augmented features that each level adds."
+				}
+			]
+		}
+	]
+}

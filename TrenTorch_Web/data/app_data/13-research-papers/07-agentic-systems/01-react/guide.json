@@ -1,0 +1,872 @@
+{
+	"readMinutes": 24,
+	"level": "Intermediate",
+	"summary": "Interleaves written reasoning steps with actions such as looking things up, so one language model can both plan and gather facts in the same loop.",
+	"problem": "Language models could reason in words or act in an environment, but these two skills were studied separately, so reasoning could not check facts and acting could not plan.",
+	"idea": "Prompt a frozen model with examples that alternate a Thought, an Action and an Observation, so each action is chosen with reasons written in words and each observation feeds the next thought.",
+	"result": "On ALFWorld the best ReAct trial reaches 71 percent success against 37 percent for the best imitation-learning baseline, and with only one or two examples it beats methods trained on far more data.",
+	"prerequisites": [
+		{
+			"id": "prompting",
+			"title": "Few-shot prompting",
+			"revision": "A few solved examples are placed in the prompt so the model copies the pattern, with no weights changed. The paper uses between one and six examples per task.",
+			"context": null,
+			"sectionId": "methods"
+		},
+		{
+			"id": "agent",
+			"title": "Agent and environment",
+			"revision": "An agent receives observations and chooses actions in a loop. The environment is whatever answers back, such as a web API or a game.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "cot_prereq",
+			"title": "Chain-of-thought",
+			"revision": "A model writes its reasoning in words before giving an answer. The paper uses this as the reasoning-only baseline.",
+			"context": null,
+			"sectionId": "results-fever-hotpot"
+		},
+		{
+			"id": "retrieval",
+			"title": "Retrieval from a knowledge base",
+			"revision": "A program looks up a page or passage and returns text. The model then reads that text before it answers.",
+			"context": null,
+			"sectionId": "setup"
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Large language model",
+			"abbr": "LLM",
+			"definition": "A neural network trained on huge amounts of text to predict the next word. It can follow instructions when given examples in the prompt.",
+			"why": "The paper uses PaLM-540B, a model of this kind, without changing its weights."
+		},
+		"react": {
+			"term": "ReAct",
+			"abbr": null,
+			"definition": "The paper's method. The model writes a thought, then an action, then reads an observation, and repeats this loop.",
+			"why": "The name comes from Reason and Act combined."
+		},
+		"cot": {
+			"term": "Chain-of-thought prompting",
+			"abbr": "Chain-of-thought",
+			"definition": "Prompting a model with worked examples that show its reasoning in words before the final answer.",
+			"why": "The reasoning-only baseline, written here as Reason-only."
+		},
+		"cotsc": {
+			"term": "Self-consistency",
+			"abbr": "CoT-SC",
+			"definition": "Sample many reasoning paths with some randomness, then keep the answer that most of the paths agree on.",
+			"why": "The paper's stronger reasoning-only baseline uses 21 samples."
+		},
+		"act_only": {
+			"term": "Act-only prompting",
+			"abbr": null,
+			"definition": "A baseline that keeps only the actions and observations from a ReAct example, with no written thoughts.",
+			"why": "Shows what happens when the thoughts are removed."
+		},
+		"few_shot": {
+			"term": "Few-shot prompting",
+			"abbr": null,
+			"definition": "Giving a model a handful of solved examples inside the prompt, with no change to its weights.",
+			"why": "All ReAct results here come from few-shot prompting."
+		},
+		"in_context": {
+			"term": "In-context example",
+			"abbr": null,
+			"definition": "One worked example placed inside the prompt so the model can copy its pattern.",
+			"why": "The paper uses between one and six of these."
+		},
+		"policy": {
+			"term": "Policy",
+			"abbr": null,
+			"definition": "A rule that gives the probability of each next action, given what the agent has seen so far.",
+			"why": "The paper writes the agent as a policy over actions."
+		},
+		"observation": {
+			"term": "Observation",
+			"abbr": null,
+			"definition": "What the environment returns after an action, such as a Wikipedia page excerpt or a room description.",
+			"why": "Observations enter the context and affect later thoughts."
+		},
+		"action_space": {
+			"term": "Action space",
+			"abbr": null,
+			"definition": "The full set of actions an agent is allowed to take.",
+			"why": "ReAct enlarges this set with thoughts."
+		},
+		"hallucination": {
+			"term": "Hallucination",
+			"abbr": null,
+			"definition": "A confident statement that is not true, made by a model without checking any source.",
+			"why": "The main failure mode the paper measures for chain-of-thought."
+		},
+		"hotpotqa": {
+			"term": "HotpotQA",
+			"abbr": "HotpotQA",
+			"definition": "A question answering dataset where the answer needs reasoning over two or more Wikipedia paragraphs.",
+			"why": "One of the two knowledge-based tasks in the paper."
+		},
+		"fever": {
+			"term": "FEVER",
+			"abbr": null,
+			"definition": "A fact checking dataset. Each claim is labelled as supported, refuted, or not enough information, based on Wikipedia.",
+			"why": "The second knowledge-based task."
+		},
+		"em": {
+			"term": "Exact match",
+			"abbr": "EM",
+			"definition": "A score that counts an answer as correct only if it matches the reference answer exactly after simple cleaning.",
+			"why": "The metric used on HotpotQA."
+		},
+		"wiki_api": {
+			"term": "Wikipedia API",
+			"abbr": null,
+			"definition": "A simple tool that lets a program search for a page, or look up a phrase in one, and read the text back.",
+			"why": "The paper gives the model three such actions: search, lookup and finish."
+		},
+		"alfworld": {
+			"term": "ALFWorld",
+			"abbr": "ALFWorld",
+			"definition": "A text-based household game in which an agent must find and move objects using text commands.",
+			"why": "The first decision-making benchmark in the paper."
+		},
+		"webshop": {
+			"term": "WebShop",
+			"abbr": null,
+			"definition": "A simulated online shop with real product pages, where the agent must buy the item that matches a written request.",
+			"why": "The second decision-making benchmark."
+		},
+		"imitation": {
+			"term": "Imitation learning",
+			"abbr": null,
+			"definition": "Training an agent to copy expert actions from recorded examples.",
+			"why": "BUTLER and the WebShop IL baseline use this idea."
+		},
+		"rl": {
+			"term": "Reinforcement learning",
+			"abbr": null,
+			"definition": "Training an agent by trying actions and learning from rewards.",
+			"why": "The IL+RL baseline on WebShop adds this on top of imitation."
+		},
+		"butler": {
+			"term": "BUTLER",
+			"abbr": null,
+			"definition": "An imitation-learning agent for ALFWorld, trained on a very large set of expert trajectories.",
+			"why": "The main trained baseline in the ALFWorld table."
+		},
+		"finetune": {
+			"term": "Finetuning",
+			"abbr": null,
+			"definition": "Updating a pretrained model's weights on new data, instead of only changing the prompt.",
+			"why": "The paper tests it on 3,000 successful trajectories."
+		},
+		"palm": {
+			"term": "PaLM",
+			"abbr": "Pathways Language Model",
+			"definition": "A large language model from Google, used here in sizes of 8 billion, 62 billion and 540 billion parameters.",
+			"why": "The base model for the prompting experiments."
+		},
+		"trajectory": {
+			"term": "Trajectory",
+			"abbr": null,
+			"definition": "The full record of one episode: every thought, action and observation in order.",
+			"why": "Each few-shot example is one trajectory."
+		},
+		"greedy": {
+			"term": "Greedy decoding",
+			"abbr": null,
+			"definition": "Choosing the single most likely next token at each step.",
+			"why": "Most ReAct runs use this, which the paper blames for some loops."
+		},
+		"gpt3": {
+			"term": "GPT-3",
+			"abbr": "GPT-3",
+			"definition": "A large language model from OpenAI, used in an appendix experiment.",
+			"why": "The paper reports that GPT-3 results outperform the PaLM-540B ones in its appendix."
+		}
+	},
+	"symbols": {
+		"pi": {
+			"name": "pi: policy",
+			"tex": "\\pi",
+			"meaning": "The rule that gives the probability of the next action given the context.",
+			"shape": "function",
+			"analogy": "The agent's habit for choosing a move."
+		},
+		"at": {
+			"name": "a_t: action at step t",
+			"tex": "a_t",
+			"meaning": "The action the agent takes at time step t.",
+			"shape": "element of the action space",
+			"analogy": "The move made at this turn."
+		},
+		"ahat": {
+			"name": "ahat: augmented action",
+			"tex": "\\hat{a}_t",
+			"meaning": "An action drawn from the augmented space, which may be a thought.",
+			"shape": "element of the augmented space",
+			"analogy": "A move that might be a sentence of reasoning."
+		},
+		"ot": {
+			"name": "o_t: observation at step t",
+			"tex": "o_t",
+			"meaning": "What the environment returns at time step t.",
+			"shape": "element of the observation set",
+			"analogy": "What you see after your move."
+		},
+		"ct": {
+			"name": "c_t: context at step t",
+			"tex": "c_t",
+			"meaning": "The full history the agent conditions on: observations, actions and thoughts so far.",
+			"shape": "sequence",
+			"analogy": "Everything you have written and seen so far."
+		},
+		"A": {
+			"name": "A: environment action set",
+			"tex": "\\mathcal{A}",
+			"meaning": "The actions that change the outside world.",
+			"shape": "set",
+			"analogy": "Things you can physically do."
+		},
+		"L": {
+			"name": "L: language space",
+			"tex": "\\mathcal{L}",
+			"meaning": "All free-form text thoughts the agent could write.",
+			"shape": "set",
+			"analogy": "Anything you could say to yourself."
+		},
+		"Ahat": {
+			"name": "A-hat: augmented action space",
+			"tex": "\\hat{\\mathcal{A}}",
+			"meaning": "The union of the environment actions and the language thoughts.",
+			"shape": "set",
+			"analogy": "Doing things and thinking things are both allowed moves."
+		},
+		"n": {
+			"name": "n: number of samples",
+			"tex": "n",
+			"meaning": "The number of sampled reasoning paths used by self-consistency.",
+			"shape": "scalar",
+			"analogy": "How many people you ask before you vote."
+		}
+	},
+	"equations": {
+		"policy": {
+			"number": 1,
+			"caption": "The agent's policy over actions",
+			"tex": "\\htmlClass{s-pi}{\\pi}\\big(\\htmlClass{s-at}{a_t} \\mid \\htmlClass{s-ct}{c_t}\\big)",
+			"plain": "The chance of each next action, given everything the agent has seen so far.",
+			"symbols": ["pi", "at", "ct"],
+			"inPaper": "The paper starts from the standard agent view: the policy picks an action from the context. It notes that learning this map is hard when the mapping is very implicit."
+		},
+		"context": {
+			"number": 2,
+			"caption": "The context as the full history",
+			"tex": "\\htmlClass{s-ct}{c_t} = (o_1, a_1, \\dots, o_{t-1}, \\htmlClass{s-at}{a_{t-1}}, \\htmlClass{s-ot}{o_t})",
+			"plain": "The context is the list of past observations and actions, plus the newest observation.",
+			"symbols": ["ct", "ot", "at"],
+			"inPaper": "Defines the input to the policy. Thoughts become part of this history too, which is why they can change later choices."
+		},
+		"augmented": {
+			"number": 3,
+			"caption": "The augmented action space",
+			"tex": "\\htmlClass{s-Ahat}{\\hat{\\mathcal{A}}} = \\htmlClass{s-A}{\\mathcal{A}} \\cup \\htmlClass{s-L}{\\mathcal{L}}",
+			"plain": "The new set of possible moves is the old set of actions plus all possible sentences.",
+			"symbols": ["Ahat", "A", "L"],
+			"inPaper": "This is the core idea of ReAct. A thought is an action in the language space that changes nothing outside the model."
+		},
+		"update": {
+			"number": 4,
+			"caption": "How a thought updates the context",
+			"tex": "\\htmlClass{s-ct}{c_{t+1}} = (\\htmlClass{s-ct}{c_t},\\, \\htmlClass{s-ahat}{\\hat{a}_t})",
+			"plain": "After a thought, the new context is the old context with that thought added to the end.",
+			"symbols": ["ct", "ahat"],
+			"inPaper": "A thought does not return an observation, so the next context is just the old context plus the thought. This is how reasoning stays in memory for later steps."
+		},
+		"backoff": {
+			"number": 5,
+			"caption": "The back-off rule for combining methods",
+			"tex": "\\text{count}\\big(\\text{majority answer}\\big) < \\frac{\\htmlClass{s-n}{n}}{2} \\;\\Rightarrow\\; \\text{use ReAct}",
+			"plain": "If the most common answer from many sampled runs is not common enough, switch to the acting method.",
+			"symbols": ["n"],
+			"inPaper": "The paper's rule for the reasoning-first combination. It is a plain threshold rule, not a learned one: the majority must occur at least n/2 times to be trusted."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper says reasoning and acting were studied separately, and it combines them in one prompt.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract makes four claims. Language models can reason in words, and they can act in interactive environments, but these skills were studied as separate topics. The paper asks what happens when a model does both in an interleaved way, with thoughts and actions alternating."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Thoughts can help a model plan, track progress, handle exceptions and decide what information it still needs.",
+						"Actions can fetch new information from outside sources, such as a {{wiki_api|Wikipedia API}} or a simulated room.",
+						"On {{hotpotqa|HotpotQA}} and {{fever|Fever}}, the method reduces {{hallucination|hallucination}} and error propagation compared with chain-of-thought alone.",
+						"On {{alfworld|ALFWorld}} and {{webshop|WebShop}}, one or two in-context examples are enough to beat imitation and {{rl|reinforcement learning}} methods trained on much more data."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The abstract gives the decision-making gains as 34 percent and 10 percent absolute success. The body of the paper shows where these numbers come from, and the tables in Sections 3 and 4 are the place to check them."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "People reason and act together, and the paper asks whether language models can do the same.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The introduction starts with a cooking example. While cooking, a person talks to themselves about the next step, changes plans when an ingredient is missing, and decides when to look something up. The paper calls this tight link between acting and reasoning a key part of human learning."
+				},
+				{
+					"type": "p",
+					"text": "Language models already show chain-of-thought reasoning, which is a static process that uses only the model's internal knowledge. The paper says this can lead to {{hallucination|hallucination}} and errors that build up over many steps. Earlier work used language models for acting, but it rarely used them to reason about goals or to keep a working memory."
+				},
+				{
+					"type": "p",
+					"text": "The authors name four contributions. They propose the prompting paradigm, compare it with strong baselines on four benchmarks, run ablations that test when acting and when reasoning matter, and test a small amount of {{finetune|finetuning}}. The four benchmarks are {{hotpotqa|HotpotQA}}, {{fever|Fever}}, {{alfworld|ALFWorld}} and {{webshop|WebShop}}."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of an open-book exam. Thinking alone can miss a fact, and looking things up alone can leave you without a plan. {{react|ReAct}} makes the student narrate the plan while looking things up."
+				},
+				{
+					"type": "p",
+					"text": "The paper describes one idea to keep in mind. ReAct does not add a new network or training step. It changes only the text the frozen model sees, so the whole approach is a prompting method."
+				}
+			]
+		},
+		{
+			"id": "react-method",
+			"title": "ReAct: Synergizing reasoning and acting",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Add thoughts to the set of allowed actions, so the agent can write a plan between moves.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper frames the agent as a loop. At each time step the agent gets an {{observation|observation}}, picks an action from a {{policy|policy}}, and the environment answers with a new observation. The context is the history of everything so far."
+				},
+				{
+					"type": "eq",
+					"id": "policy"
+				},
+				{
+					"type": "p",
+					"text": "Learning this policy directly can be hard. The paper's example is a question whose final answer needs reasoning across several earlier observations. The agent may skip that reasoning and produce a wrong action."
+				},
+				{
+					"type": "eq",
+					"id": "context"
+				},
+				{
+					"type": "p",
+					"text": "The key move is to enlarge the {{action_space|action space}}. The paper adds the space of all possible language strings to the usual action set. An action in the language space is called a thought or a reasoning trace."
+				},
+				{
+					"type": "eq",
+					"id": "augmented"
+				},
+				{
+					"type": "p",
+					"text": "A thought does not change the outside world, so it returns no new observation. Instead it updates the context, which then helps later reasoning and acting."
+				},
+				{
+					"type": "eq",
+					"id": "update"
+				},
+				{
+					"type": "p",
+					"text": "The paper lists several kinds of thoughts. They can break a goal into subgoals, add commonsense, pull out important parts of an observation, track progress, or handle an exception."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Students often ask why a thought is an action at all. The answer is only a bookkeeping choice: once thoughts are actions, one prompt format and one loop can handle both."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses the same idea in two ways. For reasoning tasks, the model alternates thoughts and actions many times, which the paper calls dense thoughts. For decision-making tasks with many actions, thoughts appear only sparsely, and the model chooses where to put them."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives four reasons for the design. It is easy to write prompts for it, it works across different tasks, it performs well with few examples, and humans can read and edit the trace."
+				}
+			]
+		},
+		{
+			"id": "knowledge-tasks",
+			"title": "Knowledge-intensive reasoning tasks",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "On fact-based question answering, ReAct looks up Wikipedia pages and reasons about what to look up next.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first group of tasks needs facts from outside the model. The paper uses {{hotpotqa|HotpotQA}} for multi-hop question answering and {{fever|FEVER}} for fact checking. In both cases the model sees only the question or claim, with no supporting paragraphs."
+				}
+			]
+		},
+		{
+			"id": "setup",
+			"title": "Setup",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The Wikipedia tool has three actions: search, lookup and finish.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{hotpotqa|HotpotQA}} asks a question that needs reasoning over two or more Wikipedia paragraphs. {{fever|FEVER}} gives a claim, and the answer is SUPPORTS, REFUTES or NOT ENOUGH INFO, based on whether a Wikipedia passage can verify it."
+				},
+				{
+					"type": "p",
+					"text": "The {{action_space|action space}} is deliberately simple. The search action returns the first five sentences of a page when it exists, and otherwise suggests five similar entities. The lookup action returns the next sentence that contains a given string, like Ctrl+F in a browser. The finish action ends the task with an answer."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says this action space can only fetch part of a passage by exact page name. It is much weaker than modern retrievers, and that is intentional: the authors wanted the model to work out its search queries through reasoning."
+				}
+			]
+		},
+		{
+			"id": "methods",
+			"title": "Methods",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "The paper builds ReAct prompts from 6 examples for HotpotQA and 3 for Fever, and compares them with three baselines.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For {{hotpotqa|HotpotQA}} the authors pick 6 training cases, and for {{fever|FEVER}} they pick 3. They write {{react|ReAct}} trajectories for them by hand. The paper says more examples did not improve performance."
+				},
+				{
+					"type": "p",
+					"text": "Each thought in these trajectories serves one purpose. Some thoughts split up the question, some pull facts out of an {{observation|observation}}, some add commonsense or arithmetic, some suggest a new search term, and some write the final answer."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Standard prompting (the paper writes this as {{palm|PaLM}}) removes all thoughts, actions and observations.",
+						"{{cot|Chain-of-thought prompting}} removes actions and observations, so it is reasoning only.",
+						"{{cotsc|Self-consistency}} is chain-of-thought sampled 21 times at temperature 0.7, with the majority answer kept.",
+						"{{act_only|Act-only prompting}} removes the thoughts and keeps the actions and observations."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper also combines the two methods. The first combination falls back from ReAct to chain-of-thought with self-consistency when ReAct does not answer within a step limit of 7 for HotpotQA and 5 for FEVER. The second falls back from self-consistency to ReAct when no answer is clearly the majority."
+				},
+				{
+					"type": "eq",
+					"id": "backoff"
+				},
+				{
+					"type": "example",
+					"title": "Checking the back-off rule by hand",
+					"steps": [
+						"Suppose 21 sampled answers give the top answer 8 times, so the rule compares 8 with 21 divided by 2, which is 10.5.",
+						"Since 8 is less than 10.5, the majority is not strong enough, so the method switches to ReAct.",
+						"If the top answer had appeared 11 times, 11 is not less than 10.5, and the method would keep the chain-of-thought answer."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Finally the paper tests {{finetune|finetuning}}. Manually writing reasoning traces at scale is hard, so the authors use a bootstrapping approach. They collect 3,000 trajectories with correct answers, and use them to finetune PaLM-8B and PaLM-62B to produce whole trajectories."
+				}
+			]
+		},
+		{
+			"id": "results-fever-hotpot",
+			"title": "Results and observations",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "ReAct beats act-only prompting on both tasks, and the best methods combine ReAct with self-consistency.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The main results use {{palm|PaLM}}-540B with {{few_shot|few-shot prompting}}. {{react|ReAct}} beats {{act_only|act-only prompting}} on both datasets, which shows that reasoning helps the model decide its actions and write the final answer."
+				},
+				{
+					"type": "table",
+					"caption": "PaLM-540B prompting results on HotpotQA and Fever",
+					"head": ["Method", "HotpotQA (EM)", "Fever (Acc)"],
+					"rows": [
+						["Standard", "28.7", "57.1"],
+						["Chain-of-thought", "29.4", "56.3"],
+						["Self-consistency", "33.4", "60.4"],
+						["Act-only", "25.7", "58.9"],
+						["ReAct", "27.4", "60.9"],
+						["Self-consistency to ReAct", "34.2", "64.6"],
+						["ReAct to self-consistency", "35.1", "62.0"],
+						["Supervised state of the art", "67.5", "89.5"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The table shows that the best prompting method on {{hotpotqa|HotpotQA}} is ReAct to {{cotsc|self-consistency}}, and the best on {{fever|Fever}} is self-consistency to ReAct. Both are well below the supervised state of the art on the same tasks."
+				},
+				{
+					"type": "example",
+					"title": "Reading the HotpotQA column",
+					"steps": [
+						"ReAct to self-consistency scores 35.1 and plain self-consistency scores 33.4, a gap of 1.7 points.",
+						"On Fever the combined method scores 64.6 against 60.4 for self-consistency, a gap of 4.2 points.",
+						"On Fever, ReAct alone scores 60.9 and chain-of-thought alone scores 56.3, so acting alone already helps there."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper then looks at the errors. It labelled 50 correct and 50 incorrect trajectories from each method by hand, for 200 in total. Its aim was to see how the two methods fail."
+				},
+				{
+					"type": "table",
+					"caption": "Success and failure types on HotpotQA, from a human study",
+					"head": ["Type", "Meaning", "ReAct", "Chain-of-thought"],
+					"rows": [
+						["Success: true positive", "Correct reasoning trace and facts", "94%", "86%"],
+						["Success: false positive", "Hallucinated reasoning trace or facts", "6%", "14%"],
+						["Failure: reasoning error", "Wrong reasoning trace, including loops", "47%", "16%"],
+						["Failure: search result error", "Search returns nothing useful", "23%", "–"],
+						["Failure: hallucination", "Hallucinated reasoning trace or facts", "0%", "56%"],
+						[
+							"Failure: label ambiguity",
+							"Right prediction but not matching the label",
+							"29%",
+							"28%"
+						]
+					]
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"{{hallucination|Hallucination}} is the main problem for chain-of-thought. It causes 56 percent of its failures, and its false positive rate is 14 percent against 6 percent for ReAct.",
+						"Interleaving limits flexibility. ReAct has more reasoning errors, 47 percent against 16 percent, and one common loop repeats earlier thoughts and actions.",
+						"For ReAct, a useful search is essential. Non-informative searches cause 23 percent of its failures."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table lists 0 percent hallucination for ReAct failures, but 6 percent false positives in its successful runs. ReAct is less prone to hallucination, not free of it."
+				},
+				{
+					"type": "p",
+					"text": "The authors also note that some HotpotQA labels may be outdated. A correct answer can be marked wrong when a fact changed after the dataset was built."
+				},
+				{
+					"type": "p",
+					"text": "On the scaling plot, the paper says chain-of-thought with self-consistency reaches the 21-sample result with only 3 to 5 samples when combined with ReAct. The plot is described only through this claim."
+				},
+				{
+					"type": "p",
+					"text": "For {{finetune|finetuning}}, the paper reports that ReAct becomes the best of the four methods once trained on 3,000 examples. PaLM-8B finetuned on ReAct outperforms all PaLM-62B prompting methods, and PaLM-62B finetuned on ReAct outperforms all 540B prompting methods."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Finetuning helps ReAct more than prompting because the model learns the habit of alternating thoughts and actions. With a few examples in the prompt, that habit is hard to learn."
+				}
+			]
+		},
+		{
+			"id": "decision-making",
+			"title": "Decision making tasks",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "ReAct is also tested in two interactive worlds, a household text game and a simulated online shop.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Decision-making tasks have large action spaces and sparse rewards. The agent may need many steps before it learns anything, so reasoning can help it explore and track subgoals."
+				}
+			]
+		},
+		{
+			"id": "alfworld",
+			"title": "ALFWorld",
+			"ref": "§4 (ALFWorld)",
+			"depth": 2,
+			"simple": "A text game where the agent moves objects around a house, and ReAct beats the trained baseline by about 34 points.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{alfworld|ALFWorld}} is a synthetic text game based on the ALFRED embodied benchmark. It has six task types, such as examining an object under a lamp. A single task can have more than 50 locations and may need more than 50 steps for an expert {{policy|policy}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives three annotated trajectories per task type. Each contains sparse thoughts that break down the goal, track which subgoal is done, pick the next subgoal, and use commonsense about where objects are usually found. The evaluation uses 134 unseen games."
+				},
+				{
+					"type": "p",
+					"text": "To make the comparison fair, the authors build six prompts for each task type. Each prompt uses two of the three annotated trajectories, in each permutation. The act-only prompts use the same trajectories with thoughts removed."
+				},
+				{
+					"type": "table",
+					"caption": "ALFWorld task-specific success rates in percent (summary columns)",
+					"head": ["Method", "Pick", "Clean", "Heat", "Cool", "Look", "Pick 2", "All"],
+					"rows": [
+						["Act (best of 6)", "88", "42", "74", "67", "72", "41", "45"],
+						["ReAct (average)", "65", "39", "83", "76", "55", "24", "57"],
+						["ReAct (best of 6)", "92", "58", "96", "86", "78", "41", "71"],
+						["ReAct-IM (average)", "55", "59", "60", "55", "23", "24", "48"],
+						["ReAct-IM (best of 6)", "62", "68", "87", "57", "39", "33", "53"],
+						["BUTLER-g (best of 8)", "33", "26", "70", "76", "17", "12", "22"],
+						["BUTLER (best of 8)", "46", "39", "74", "100", "22", "24", "37"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Working out the ALFWorld gaps",
+					"steps": [
+						"Best {{react|ReAct}} trial is 71 percent; best {{butler|BUTLER}} trial is 37 percent. The gap is 71 minus 37, which equals 34 points. This is the 34 percent in the abstract.",
+						"Best Act trial is 45 percent, so the relative gain over Act is (71 minus 45) divided by 45, which is about 57.8 percent.",
+						"The text says the average relative gain over six controlled trials is 62 percent. That average is over six pairs of trials, so it is a different number from this single best-to-best comparison."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that the act-only agent fails to split goals into subgoals and loses track of the state. Comparing the best trial of each method, ReAct is higher on five of the six task types and ties Act on Pick 2 at 41 percent."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's own table shows ReAct average 57 on All, which is not the same as the 71 best trial. Readers should compare like with like, and the paper's text gives both."
+				},
+				{
+					"type": "p",
+					"text": "The paper also tests an IM-style variant. It is a baseline that writes dense feedback like an inner monologue, instead of the sparse thoughts ReAct uses. The best IM trial reaches 53 percent against 71 for ReAct. The authors say IM struggles to tell when a subgoal is finished and lacks commonsense about where objects are."
+				}
+			]
+		},
+		{
+			"id": "webshop",
+			"title": "WebShop",
+			"ref": "§4 (WebShop)",
+			"depth": 2,
+			"simple": "A simulated shop with about 1.18 million products, where ReAct buys the right item more often than trained agents.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{webshop|WebShop}} is a simulated online shop built from real product pages. It has 1.18 million products and 12,000 human instructions. An agent must buy the product that fits an instruction, such as a nightstand with drawers, a nickel finish, and a price under 140 dollars."
+				},
+				{
+					"type": "p",
+					"text": "The paper evaluates on 500 test instructions and reports two numbers. The score is the share of desired attributes the chosen product covers, averaged over episodes. The success rate is the share of episodes where the product meets every requirement."
+				},
+				{
+					"type": "p",
+					"text": "The comparison group includes an imitation-learning agent trained on 1,012 human trajectories, and an imitation plus {{rl|reinforcement learning}} agent that also used 10,587 training instructions."
+				},
+				{
+					"type": "table",
+					"caption": "WebShop score and success rate",
+					"head": ["Method", "Score", "SR"],
+					"rows": [
+						["Act", "62.3", "30.1"],
+						["ReAct", "66.6", "40.0"],
+						["IL", "59.9", "29.1"],
+						["IL+RL", "62.4", "28.7"],
+						["Human expert", "82.1", "59.6"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "The 10-point claim",
+					"steps": [
+						"{{react|ReAct}}'s success rate is 40.0. The imitation baseline scores 29.1, so the gap is 10.9 points.",
+						"Against the imitation plus reinforcement learning agent, which scores 28.7, the gap is 11.3 points.",
+						"The text says 10 percent, which is a rounded version of these gaps. The paper does not give the exact comparison it means."
+					]
+				},
+				{
+					"type": "p",
+					"text": "On WebShop the paper finds that one-shot {{act_only|act-only prompting}} already matches the trained baselines. Adding sparse reasoning raises the success rate further. The authors show a thought that says a product's options look right and seems good to buy."
+				},
+				{
+					"type": "p",
+					"text": "Expert humans still do much better, because they explore more products and reformulate queries more often. The paper says these behaviours are still hard for prompting-based methods."
+				}
+			]
+		},
+		{
+			"id": "related-work",
+			"title": "Related work",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The paper places ReAct next to chain-of-thought, planning agents and an earlier embodied method called Inner Monologue.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The related work discusses chain-of-thought and its follow-ups, such as least-to-most prompting, zero-shot chain-of-thought and {{cotsc|self-consistency}}. It notes that some work studied the structure of chain-of-thought and found that symbols, patterns and text all matter."
+				},
+				{
+					"type": "p",
+					"text": "The closest prior work is Inner Monologue. In that method, actions of an embodied robot are explained by an inner monologue. The paper says this monologue only tracks the environment state and the goal, not general reasoning, so the reasoning in {{react|ReAct}} is more flexible."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper concludes that reasoning and acting are better together, and it points to reinforcement learning as a next step.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The conclusion says that interleaving thoughts and actions gives gains on knowledge tasks and decision tasks. The paper also says the approach can be extended, for example by combining it with {{rl|reinforcement learning}} or training on more tasks."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you reproduce {{react|ReAct}}, keep the trace format exact. The paper's gains depend on the model seeing the same Thought, Action, {{observation|Observation}} pattern in every example."
+				}
+			]
+		},
+		{
+			"id": "appendix",
+			"title": "Appendix: prompts, trajectories and finetuning details",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "The appendix lists the prompts, sample trajectories and the finetuning settings, so the results can be checked.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix contains the full prompts for each task, sample trajectories for {{hotpotqa|HotpotQA}}, {{fever|Fever}}, {{alfworld|ALFWorld}} and {{webshop|WebShop}}, and details of the {{finetune|finetuning}} runs. It also includes a {{gpt3|GPT-3}} experiment, which the paper says outperforms its {{palm|PaLM}}-540B results."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that most of its main experiments use PaLM, which was not openly available when it was written. Including the prompts is the authors' way of helping readers reproduce the work."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Several appendix results come from the same few trajectories. A reader who rebuilds the prompts should check that the trajectories used match the appendix, because small changes in examples can shift scores."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limits the paper reports",
+			"ref": "§3.3, §4",
+			"depth": 1,
+			"simple": "ReAct depends on good search results and can fall into loops, which the paper treats as its main weaknesses.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper names its own limits. The prompting setup supports only a fixed set of reasoning and acting behaviours, so the model can only do what the examples show. {{finetune|Finetuning}} helps, but it needs trajectories, and writing them by hand at scale is slow."
+				},
+				{
+					"type": "p",
+					"text": "The most common {{react|ReAct}} loop is a repeat. The model writes the same thought and action again and again instead of trying a new query. The paper suspects the {{greedy|greedy decoding}} it used is part of the cause, and it suggests that beam search or other decoding methods might help. This is a guess the authors label as future work, not a tested result."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Search quality limits ReAct. If a search returns an empty page, the model has to rebuild its plan, and the paper counts this as a separate failure type.",
+						"Step budgets are a design choice. The paper sets 7 steps for {{hotpotqa|HotpotQA}} and 5 for {{fever|Fever}}, and says more steps did not help much.",
+						"Few correct trajectories hit the cap: 0.84 percent of correct HotpotQA trajectories used 7 steps, and 1.33 percent of correct FEVER trajectories used 5 steps."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The step limits are fixed numbers chosen on these two datasets. A different model or task may need different limits, and the paper does not test that."
+				}
+			]
+		},
+		{
+			"id": "exercises",
+			"title": "Exercises: from paper to code",
+			"ref": "Ours",
+			"depth": 1,
+			"simple": "The three exercises build the parts of a ReAct loop: reading an action, building the prompt, and detecting the finish.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is our own, not from the paper. It connects the three exercises in this folder to the method above. Each exercise implements one small piece that a real {{react|ReAct}} runner needs."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Exercise 1, parse action. The model's text contains a line such as Action: Search[entity]. A parser must pull out the action name and the argument, and return nothing when no action line exists.",
+						"Exercise 2, build the trace prompt. The prompt is the question followed by every earlier thought, action and {{observation|observation}}. Each step takes three labelled lines, and the steps are joined in order.",
+						"Exercise 3, first finish. The loop stops when the model emits a Finish action. The exercise asks for the index of the first such action, which tells the runner where the episode ended."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The three pieces match the ReAct formulas. The parser turns text into an action, the prompt builder keeps the context, and the finish check ends the loop. The exercises use the names Search and Finish, which come from the paper's Wikipedia {{action_space|action space}}."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's finish action is written finish[answer]. The exercise checks only the action name, so a student should keep the answer in the argument and not confuse it with the name."
+				},
+				{
+					"type": "p",
+					"text": "Two small points are easy to miss. A regular expression that stops at the first closing bracket cannot handle a bracket inside the argument. And a prompt that grows with every step can become too long, so real systems truncate or summarise old steps."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The ReAct loop in short steps, from prompt to final answer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the core method, step by step. It applies to both knowledge tasks and decision tasks. Only the action set and the number of steps change."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Build a prompt with a few worked examples. Each example alternates a thought, an action and an {{observation|observation}}.",
+						"Add the question or the task at the end of the prompt, then ask the model to continue.",
+						"Read the model's next output. If it contains a thought, add it to the context. If it contains an action, run it in the environment.",
+						"Append the observation the environment returns, then repeat from the second step.",
+						"Stop when the model emits a finish action, or when the step limit is reached."
+					]
+				},
+				{
+					"type": "example",
+					"title": "One loop by hand",
+					"steps": [
+						"The model writes Thought: I need to find the year. Then it writes Action: Search[Colorado orogeny].",
+						"Our parser finds the action name Search and the argument Colorado orogeny, using the pattern for Action followed by name and bracketed argument.",
+						"The environment returns an observation, and the next thought uses it to decide the next lookup."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The loop is the whole method. Everything else in the paper is about which tasks to try it on and how to combine it with chain-of-thought when the loop does not finish."
+				}
+			]
+		}
+	]
+}

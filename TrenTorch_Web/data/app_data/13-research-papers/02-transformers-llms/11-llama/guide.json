@@ -1,0 +1,810 @@
+{
+	"readMinutes": 22,
+	"level": "Advanced",
+	"summary": "Touvron and colleagues train open foundation models from 7 billion to 65 billion parameters on publicly available text, aiming for the best performance at a given inference budget rather than a given training budget.",
+	"problem": "The strongest language models were trained on data that is not public, and most were sized for training compute alone, even though a deployed model is used far more than it is trained.",
+	"idea": "Train smaller models on many more tokens than the scaling laws suggest. Use only public data, and a standard transformer with a few known improvements, so the results can be reproduced and studied.",
+	"result": "The 13 billion parameter model outperforms GPT-3 on most benchmarks despite being about ten times smaller, and the 65 billion model is competitive with Chinchilla and PaLM. The paper also reports the energy and carbon cost of training.",
+	"prerequisites": [
+		{
+			"id": "scaling",
+			"title": "Scaling laws",
+			"revision": "A scaling law predicts loss from model size, data and compute. The paper's motivation comes from the Chinchilla result on training compute.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "transformer",
+			"title": "Transformer",
+			"revision": "A Transformer is a stack of self-attention and feed-forward layers. The paper's architecture is a standard decoder built this way, with a few known changes.",
+			"context": null,
+			"sectionId": "approach"
+		},
+		{
+			"id": "inference",
+			"title": "Inference cost",
+			"revision": "Inference is the cost of running a trained model on requests. For a model used many times, inference can outweigh the cost of training.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "pretraining",
+			"title": "Pretraining",
+			"revision": "Pretraining trains a model on a large general text corpus before any task-specific step. Every model in the paper is pretrained only.",
+			"context": null,
+			"sectionId": "approach"
+		},
+		{
+			"id": "bpe",
+			"title": "Byte pair encoding",
+			"revision": "Byte pair encoding is a tokenizer that merges frequent symbol pairs into a fixed vocabulary. The paper uses it, with digits split into single tokens.",
+			"context": null,
+			"sectionId": "data"
+		}
+	],
+	"glossary": {
+		"inference_budget": {
+			"term": "Inference budget",
+			"abbr": null,
+			"definition": "The total compute spent running a model after it is trained, summed over all uses.",
+			"why": "The paper's reason for training smaller models longer."
+		},
+		"pretraining": {
+			"term": "Pretraining",
+			"abbr": null,
+			"definition": "Training a model on a large general text corpus, before any task-specific step.",
+			"why": "All models in the paper are pretrained only."
+		},
+		"epoch": {
+			"term": "Epoch",
+			"abbr": null,
+			"definition": "One full pass over a dataset during training.",
+			"why": "The paper reports epochs per data source."
+		},
+		"bpe": {
+			"term": "Byte pair encoding",
+			"abbr": null,
+			"definition": "A tokenizer that merges frequent symbol pairs into a fixed vocabulary, with fallback to bytes for rare characters.",
+			"why": "The paper's tokenizer, from SentencePiece."
+		},
+		"rmsnorm": {
+			"term": "RMSNorm",
+			"abbr": null,
+			"definition": "A normalisation that scales each vector by its root mean square, without subtracting the mean.",
+			"why": "Used in place of standard layer normalisation."
+		},
+		"swiglu": {
+			"term": "SwiGLU",
+			"abbr": null,
+			"definition": "A gated activation function that multiplies a linear branch by a swish-activated branch.",
+			"why": "Used in place of ReLU."
+		},
+		"rope": {
+			"term": "Rotary position embedding",
+			"abbr": null,
+			"definition": "A way to encode position by rotating query and key vectors, so attention depends on relative distance.",
+			"why": "Added at every layer in the paper."
+		},
+		"pue": {
+			"term": "Power usage effectiveness",
+			"abbr": null,
+			"definition": "The ratio of total data-centre energy to the energy used by the computing equipment.",
+			"why": "Set to 1.1 in the paper's energy formula."
+		},
+		"carbon": {
+			"term": "Carbon intensity",
+			"abbr": null,
+			"definition": "The mass of carbon dioxide emitted per unit of electricity used.",
+			"why": "The paper uses a US national average."
+		},
+		"zero_shot": {
+			"term": "Zero-shot evaluation",
+			"abbr": null,
+			"definition": "Testing a model on a task with a description and no worked examples.",
+			"why": "One of the two settings the paper reports."
+		},
+		"few_shot": {
+			"term": "Few-shot evaluation",
+			"abbr": null,
+			"definition": "Testing a model on a task with a handful of worked examples in the prompt.",
+			"why": "The other setting, from one to 64 examples."
+		},
+		"exact_match": {
+			"term": "Exact match",
+			"abbr": null,
+			"definition": "A score that counts an answer as correct only if it matches the reference exactly.",
+			"why": "The metric for the question answering tasks."
+		},
+		"mmlu": {
+			"term": "MMLU",
+			"abbr": null,
+			"definition": "A benchmark of multiple-choice questions across 57 subjects.",
+			"why": "The paper's knowledge benchmark."
+		},
+		"pass_at_k": {
+			"term": "Pass at k",
+			"abbr": null,
+			"definition": "The chance that at least one of k sampled programs passes the tests.",
+			"why": "The metric for code generation."
+		},
+		"majority_vote": {
+			"term": "Majority voting",
+			"abbr": null,
+			"definition": "Choosing the answer that appears most often across several sampled solutions.",
+			"why": "The maj1@k setting for maths."
+		},
+		"cosine": {
+			"term": "Cosine learning rate schedule",
+			"abbr": null,
+			"definition": "A learning rate that falls along a cosine curve over training.",
+			"why": "The paper decays the rate to 10 percent of its peak with this schedule for every model size."
+		},
+		"warmup": {
+			"term": "Learning rate warmup",
+			"abbr": null,
+			"definition": "A period at the start of training when the learning rate rises gradually to its peak.",
+			"why": "The paper uses 2,000 warmup steps, which keeps early updates from being too large."
+		},
+		"adamw": {
+			"term": "AdamW",
+			"abbr": null,
+			"definition": "An optimiser that adapts step sizes per parameter and decays the weights directly.",
+			"why": "It is the optimiser behind every model in the paper."
+		},
+		"flash": {
+			"term": "FlashAttention",
+			"abbr": null,
+			"definition": "A method that computes attention in blocks on the GPU, avoiding storing the full attention matrix.",
+			"why": "The paper's efficient attention builds on its backward pass."
+		},
+		"clipping": {
+			"term": "Gradient clipping",
+			"abbr": null,
+			"definition": "Capping the size of the gradient before each update, so one large step cannot wreck training.",
+			"why": "The paper clips at 1.0 for stability."
+		},
+		"transformer": {
+			"term": "Transformer",
+			"abbr": null,
+			"definition": "A neural network built from self-attention and feed-forward layers.",
+			"why": "The architecture the paper modifies."
+		}
+	},
+	"symbols": {
+		"WH": {
+			"name": "Wh: energy",
+			"tex": "\\mathrm{Wh}",
+			"meaning": "Energy used to train, in watt-hours.",
+			"shape": "scalar",
+			"analogy": "The electricity bill for the run."
+		},
+		"GU": {
+			"name": "GPU-h: GPU hours",
+			"tex": "\\mathrm{GPU\\text{-}h}",
+			"meaning": "The number of GPU hours used.",
+			"shape": "scalar",
+			"analogy": "Hours times machines."
+		},
+		"GP": {
+			"name": "GPU power",
+			"tex": "P",
+			"meaning": "The power draw of one GPU.",
+			"shape": "scalar",
+			"analogy": "How hungry each machine is."
+		},
+		"PU": {
+			"name": "PUE: overhead factor",
+			"tex": "\\mathrm{PUE}",
+			"meaning": "The overhead factor of the data centre.",
+			"shape": "scalar",
+			"analogy": "Extra power for cooling and so on."
+		},
+		"TC": {
+			"name": "tCO2eq: emissions",
+			"tex": "\\mathrm{tCO_2eq}",
+			"meaning": "Tonnes of carbon dioxide equivalent.",
+			"shape": "scalar",
+			"analogy": "The climate cost in tonnes."
+		},
+		"MW": {
+			"name": "MWh: megawatt-hours",
+			"tex": "\\mathrm{MWh}",
+			"meaning": "Energy in megawatt-hours.",
+			"shape": "scalar",
+			"analogy": "The energy in thousands of kilowatt-hours."
+		},
+		"CI": {
+			"name": "c: carbon intensity",
+			"tex": "c",
+			"meaning": "The carbon intensity used for the estimate, 0.385 kg per kWh.",
+			"shape": "scalar",
+			"analogy": "How dirty the electricity is."
+		}
+	},
+	"equations": {
+		"wh": {
+			"number": 1,
+			"caption": "Energy estimate",
+			"tex": "\\htmlClass{s-WH}{\\mathrm{Wh}} = \\htmlClass{s-GU}{\\mathrm{GPU\\text{-}h}} \\times \\htmlClass{s-GP}{P} \\times \\htmlClass{s-PU}{\\mathrm{PUE}}",
+			"plain": "Energy is the GPU hours, times the power of one GPU, times the overhead factor of the data centre.",
+			"symbols": ["WH", "GU", "GP", "PU"],
+			"inPaper": "The paper's formula for watt-hours, with PUE set to 1.1. It follows a published method for estimating the energy of training."
+		},
+		"tco2": {
+			"number": 2,
+			"caption": "Carbon emissions estimate",
+			"tex": "\\htmlClass{s-TC}{\\mathrm{tCO_2eq}} = \\htmlClass{s-MW}{\\mathrm{MWh}} \\times \\htmlClass{s-CI}{c}",
+			"plain": "Tonnes of {{carbon|carbon}} dioxide equivalent are the energy in megawatt-hours times the carbon intensity.",
+			"symbols": ["TC", "MW", "CI"],
+			"inPaper": "The paper's second formula, with the US national average carbon intensity of 0.385 kg CO2eq per kWh. The unit change from kWh to MWh and kg to tonnes is what makes the result come out in tonnes."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The claim in one paragraph: smaller models trained on more public tokens can match much larger ones.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper introduces LLaMA, a family of foundation language models from 7 billion to 65 billion parameters. The models are trained on publicly available data, with the aim of getting the best performance at a given {{inference_budget|inference budget}}."
+				},
+				{
+					"type": "p",
+					"text": "The claim is that the 13 billion model beats GPT-3 on most benchmarks despite being about ten times smaller, and that the 65 billion model is competitive with the best large models of the time. The paper also reports the energy and carbon cost of the work."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: the inference budget",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Why the paper trains small models longer, and why that matters once a model is deployed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Large language models can perform new tasks from instructions or a few examples. These {{few_shot|few-shot}} abilities appeared when models were scaled up, and much work since then has focused on scaling further. The assumption behind that work is that more parameters give better performance."
+				},
+				{
+					"type": "p",
+					"text": "The paper points to the Chinchilla result, which shows that for a fixed training budget the best performance is reached by a smaller model trained on more data. But the Chinchilla objective counts only training compute. The paper argues that the {{inference_budget|inference budget}} matters just as much once a model is served at scale."
+				},
+				{
+					"type": "p",
+					"text": "The reasoning is simple. A model that will be used many times should be cheap to run. A smaller model that is trained longer can match a larger one at lower inference cost, even if it costs more to train. The paper gives an example: Chinchilla recommends a 10 billion model on 200 billion tokens, but the paper finds that a 7 billion model keeps improving past one trillion tokens."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of a shop that sells one product. Making the product takes a fixed effort, and each sale costs a little more the bigger the product is. If the shop sells millions of units, a smaller product that took longer to design is the cheaper one overall."
+				},
+				{
+					"type": "p",
+					"text": "The paper's models range from 7 to 65 billion parameters, trained on one to 1.4 trillion tokens. The paper says the 13 billion model runs on a single GPU, which the authors see as helpful for wider access to these models."
+				},
+				{
+					"type": "p",
+					"text": "A key design choice is that all the data is publicly available. The paper contrasts this with Chinchilla, PaLM and GPT-3, whose data is not public or is poorly documented. Public data makes the work reproducible and compatible with open release."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work on open models",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "The other open language models the paper compares with, and why the paper says they fall short.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes several models that are open, including OPT, GPT-NeoX, BLOOM and GLM. The paper says none of them is competitive with PaLM 62B or Chinchilla at the time of writing, so the gap that LLaMA aims to fill is one of performance, not only of openness."
+				},
+				{
+					"type": "p",
+					"text": "The paper's approach is similar to the training methods of GPT-3 and PaLM, and it is inspired by the Chinchilla scaling laws. What differs is the data and the decision to train beyond the usual token counts."
+				}
+			]
+		},
+		{
+			"id": "approach",
+			"title": "Approach: data, architecture and training",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The overall training recipe: a mixture of public sources, a standard {{transformer|transformer}}, and a {{cosine|cosine}} schedule.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The training approach is to train large transformers on a large quantity of text, with a standard optimiser. The paper's changes are in the data mixture and in a few architectural details that were shown to help in other models."
+				},
+				{
+					"type": "p",
+					"text": "The paper says its training approach is similar to the methods described for GPT-3 and PaLM, and that it is inspired by the Chinchilla scaling laws. So the recipe is not new; the paper's contribution is the choice of token budget and the public data."
+				},
+				{
+					"type": "p",
+					"text": "The paper describes its model as a decoder-only {{transformer|transformer}}, trained to predict the next token. It lists the sizes, learning rates, batch sizes and token counts for each model, and the training schedule for each."
+				}
+			]
+		},
+		{
+			"id": "data",
+			"title": "Pre-training data mixture",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "The seven sources and their sampling shares, with what each source went through.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The data is a mixture of several sources that cover many domains. The paper reuses sources that have been used for other models, with one restriction: only publicly available data, compatible with open release, is used."
+				},
+				{
+					"type": "p",
+					"text": "English CommonCrawl makes up 67 percent of the mixture. The paper uses five CommonCrawl dumps from 2017 to 2020, processed with the CCNet pipeline. That pipeline deduplicates at the line level, identifies language with a fastText classifier, and filters low quality pages with an n-gram language model. The paper also trains a classifier to keep pages that resemble Wikipedia references."
+				},
+				{
+					"type": "p",
+					"text": "C4 makes up 15 percent. The paper found that using diverse pre-processed CommonCrawl data improves performance, so it adds C4. C4 uses heuristics such as punctuation and word count for quality filtering, which differs from CCNet's filter."
+				},
+				{
+					"type": "p",
+					"text": "GitHub makes up 4.5 percent. The paper keeps only projects under Apache, BSD and MIT licences, filters low-quality files by line length and alphanumeric proportion, removes boilerplate, and deduplicates at the file level. Wikipedia also makes up 4.5 percent, from June to August 2022 dumps covering 20 languages that use Latin or Cyrillic scripts."
+				},
+				{
+					"type": "p",
+					"text": "Books make up 4.5 percent, from Gutenberg and Books3 in The Pile. The paper deduplicates at the book level and removes books with more than 90 percent content overlap. ArXiv makes up 2.5 percent, from LaTeX files with everything before the first section and the bibliography removed, and with comments and user macros expanded. Stack Exchange makes up 2 percent, from the 28 largest sites, with HTML removed and answers sorted by score."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The shares add to 100 percent. The top two sources, CommonCrawl and C4, together make up 82 percent of the mixture, so most of the model's general knowledge comes from web text."
+				}
+			]
+		},
+		{
+			"id": "epochs",
+			"title": "How many epochs each source gets",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "The paper's table of epochs, which shows that most data is seen once but some is repeated.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports the number of epochs each subset receives when training on 1.4 trillion tokens. CommonCrawl gets about 1.10 epochs, C4 about 1.06, GitHub 0.64, Wikipedia 2.45, Books 2.23, ArXiv 1.06 and Stack Exchange 1.03."
+				},
+				{
+					"type": "p",
+					"text": "Most of the data is seen about once. Wikipedia and Books are seen about twice or more. The paper's text notes that for most data each token is used only once, with the exception of Wikipedia and Books, which get about two epochs."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Repeated data can cause memorisation, which the paper does not test in this section. Readers who want to reuse the recipe on smaller corpora should check for this before copying the {{epoch|epoch}} counts."
+				}
+			]
+		},
+		{
+			"id": "tokenizer",
+			"title": "Tokenizer choices",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "The {{bpe|byte pair encoding}} setup, with numbers split into digits and fallback to bytes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tokenizes with {{bpe|byte pair encoding}}, using the SentencePiece implementation. Two choices stand out: all numbers are split into individual digits, and unknown UTF-8 characters fall back to bytes. The resulting training set contains roughly 1.4 trillion tokens."
+				},
+				{
+					"type": "p",
+					"text": "The paper's choice of splitting numbers into digits is stated without an ablation. The byte fallback decomposes unknown UTF-8 characters into bytes, so every character can still be represented."
+				}
+			]
+		},
+		{
+			"id": "architecture",
+			"title": "Architecture changes",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Pre-normalisation with {{rmsnorm|RMSNorm}}, {{swiglu|SwiGLU}} in place of ReLU, and {{rope|rotary}} embeddings at every layer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The network is a transformer, with three changes that the paper credits to other models. Each change is labelled with the model that inspired it. The changes are meant to improve training stability and performance."
+				},
+				{
+					"type": "p",
+					"text": "Pre-normalisation normalises the input of each sub-layer rather than its output, which the paper says improves training stability. It uses {{rmsnorm|RMSNorm}}, which scales by the root mean square and skips the mean subtraction."
+				},
+				{
+					"type": "p",
+					"text": "{{swiglu|SwiGLU}} replaces the ReLU non-linearity. The paper uses a dimension of two thirds of 4d, instead of 4d as in PaLM."
+				},
+				{
+					"type": "p",
+					"text": "Rotary embeddings replace the absolute positional embeddings, and are applied at every layer. The paper cites the RoFormer method for them. The effect is that attention scores depend on the offset between tokens."
+				},
+				{
+					"type": "example",
+					"title": "Model sizes in the paper's table",
+					"steps": [
+						"6.7 billion: dimension 4096, 32 heads, 32 layers, learning rate 3.0 times 10 to the minus 4, 1.0 trillion tokens.",
+						"13.0 billion: dimension 5120, 40 heads, 40 layers, learning rate 3.0 times 10 to the minus 4, 1.0 trillion tokens.",
+						"32.5 billion: dimension 6656, 52 heads, 60 layers, learning rate 1.5 times 10 to the minus 4, 1.4 trillion tokens.",
+						"65.2 billion: dimension 8192, 64 heads, 80 layers, learning rate 1.5 times 10 to the minus 4, 1.4 trillion tokens."
+					]
+				}
+			]
+		},
+		{
+			"id": "optimiser",
+			"title": "Optimiser and learning rate schedule",
+			"ref": "§2.3",
+			"depth": 2,
+			"simple": "{{adamw|AdamW}} with beta values, {{warmup|warmup}}, cosine decay to a tenth, and {{clipping|gradient clipping}}.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The models use {{adamw|AdamW}} with beta1 of 0.9 and beta2 of 0.95. The learning rate follows a cosine schedule that ends at 10 percent of the maximum. The weight decay is 0.1 and gradients are clipped at 1.0."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses 2000 warmup steps. The learning rate and batch size vary with model size, as the table shows. Every model uses a batch of about 4 million tokens."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "A cosine schedule has to match the total number of steps. If the schedule is set for a different length, the final learning rate will not be the intended tenth of the peak. Check this when you adapt the recipe to a new run length."
+				}
+			]
+		},
+		{
+			"id": "training-curves",
+			"title": "Training loss over the run",
+			"ref": "§3.7",
+			"depth": 2,
+			"simple": "The loss curves for the four models, and the token counts behind them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper plots training loss against training tokens for the 7, 13, 33 and 65 billion models. The 33 and 65 billion models were trained on 1.4 trillion tokens, and the two smaller models on 1.0 trillion. All four use a batch size of 4 million tokens."
+				},
+				{
+					"type": "p",
+					"text": "Because the curves are plotted against tokens, the paper's point is visible directly. The smaller models keep improving well past the token count the scaling law would suggest for their size, which is the behaviour the paper uses to justify its choice."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A training loss curve shows fit to the training data, not the downstream results. The paper's benchmark sections are the test of whether that loss translates into better task performance."
+				}
+			]
+		},
+		{
+			"id": "efficiency",
+			"title": "Efficient implementation",
+			"ref": "§2.4",
+			"depth": 2,
+			"simple": "Memory and speed improvements that come from not storing or computing masked attention scores.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses an efficient causal multi-head attention implementation, from the xformers library. It is inspired by earlier work and uses the backward pass from {{flash|FlashAttention}}."
+				},
+				{
+					"type": "p",
+					"text": "The saving comes from not storing the attention weights and not computing the query and key scores that causal masking would discard. The paper says this reduces memory use and runtime."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports that the training used a large cluster of GPUs for a period of months. The cost of that cluster is part of the carbon discussion later in the paper."
+				}
+			]
+		},
+		{
+			"id": "results",
+			"title": "Main results: the setup",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The evaluation plan: {{zero_shot|zero-shot}} and few-shot tasks across twenty benchmarks, with comparisons to closed and open models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports results on a total of 20 benchmarks, in zero-shot and few-shot settings. In the zero-shot setting the model receives a textual description of the task and a test example. In the few-shot setting it receives between one and 64 examples before the test example."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares LLaMA with GPT-3, Gopher, Chinchilla and PaLM, which are not publicly available, and with the open models OPT, GPT-J and GPT-Neo. It also compares with instruction-tuned models, OPT-IML and Flan-PaLM, in a later section."
+				},
+				{
+					"type": "p",
+					"text": "For multiple-choice tasks the model selects the completion with the highest likelihood. The paper normalises by completion length, following a published evaluation harness, except for OpenBookQA and BoolQ, which follow the GPT-3 normalisation."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper takes many competitor numbers from the original papers, so the competitors were evaluated under their own settings. Small differences in prompts and normalisation can move scores by a point or two."
+				}
+			]
+		},
+		{
+			"id": "commonsense",
+			"title": "Common sense reasoning",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "Zero-shot results on eight common sense benchmarks, against Chinchilla, PaLM and GPT-3.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates eight standard common sense benchmarks, including BoolQ, PIQA, SIQA, HellaSwag and WinoGrande, in the zero-shot setting. These mix Cloze-style and Winograd-style tasks with multiple-choice question answering."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the 65 billion model outperforms Chinchilla 70B on all reported benchmarks but BoolQ, and surpasses PaLM 540B everywhere except BoolQ and WinoGrande. The 13 billion model outperforms GPT-3 on most benchmarks despite being about ten times smaller."
+				},
+				{
+					"type": "p",
+					"text": "These comparisons use numbers from the competitors' own papers. The paper does not rerun those models, so the comparison depends on the reported settings."
+				}
+			]
+		},
+		{
+			"id": "qa",
+			"title": "Closed-book question answering",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Natural Questions and TriviaQA, with {{exact_match|exact match}} scores and the 13 billion model's efficiency.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares on Natural Questions and TriviaQA in a closed-book setting, where the model has no document with evidence. The metric is {{exact_match|exact match}}. On Natural Questions, the 65 billion model reaches 23.8 zero-shot, 31.0 one-shot, 35.0 five-shot and 39.9 at 64-shot, setting state-of-the-art results for zero-shot and few-shot."
+				},
+				{
+					"type": "p",
+					"text": "The paper's Natural Questions table gives Chinchilla 16.6 zero-shot and 35.5 at 64-shot, and GPT-3 14.6 zero-shot and 29.9 at 64-shot. The 33 billion model reaches 24.9 zero-shot, the best zero-shot score in that table. The 13 billion model is competitive with GPT-3 and Chinchilla, which the paper says is despite being five to ten times smaller."
+				},
+				{
+					"type": "p",
+					"text": "On TriviaQA the 65 billion model reaches 68.2 zero-shot and 73.0 at 64-shot on the filtered dev set. Gopher scores 43.5 zero-shot and Chinchilla 55.4, so the LLaMA gap on this task is large."
+				},
+				{
+					"type": "p",
+					"text": "The paper also makes a practical point here. The 13 billion model runs on a single V100 GPU during inference, so the closed-book results are available on modest hardware as well as on large clusters."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Compare answers to the same split. The paper's TriviaQA figures are on the filtered dev set, and the numbers are not comparable with unfiltered test results from other papers."
+				}
+			]
+		},
+		{
+			"id": "reading",
+			"title": "Reading comprehension on RACE",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "RACE middle and high school results, where the 65 billion model is close to PaLM 540B.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates reading comprehension on RACE, a set of English exams for Chinese middle and high school students. It uses the GPT-3 evaluation setup and reports zero-shot accuracy."
+				},
+				{
+					"type": "p",
+					"text": "The paper's reading comprehension table has four LLaMA rows and one row each for GPT-3 and PaLM at three sizes, which lets the reader see how the gains scale with the parameter count within the family."
+				},
+				{
+					"type": "p",
+					"text": "On RACE-middle the 65 billion model scores 67.9, close to PaLM 540B's 68.1. On RACE-high it scores 51.6, the best in the table. The 13 billion model scores 61.6 and 47.2, and the paper says it outperforms GPT-3 by a few percent."
+				}
+			]
+		},
+		{
+			"id": "maths",
+			"title": "Mathematical reasoning",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "MATH and GSM8k, with and without {{majority_vote|majority voting}}, and a comparison with Minerva.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates on MATH, a dataset of 12 thousand middle and high school problems in LaTeX, and GSM8k, a set of middle school problems. It compares with PaLM and Minerva, which are PaLM models fine-tuned on 38.5 billion tokens of arXiv and maths web pages."
+				},
+				{
+					"type": "p",
+					"text": "LLaMA is not fine-tuned on maths data. On GSM8k the 65 billion model reaches 50.9 with greedy decoding, and 69.7 with {{majority_vote|majority voting}} over sampled solutions. The paper says this outperforms Minerva 62B, which is fine-tuned on maths."
+				},
+				{
+					"type": "p",
+					"text": "On MATH the 65 billion model reaches 10.6, and 20.5 with majority voting. Minerva 540B reaches 33.6 on MATH, and PaLM 540B reaches 56.5 on GSM8k, so the maths result is not uniformly ahead of the larger models. The paper reports these gaps without hiding them."
+				},
+				{
+					"type": "p",
+					"text": "The maj1 at k setting means the model generates k samples for each problem and takes a majority vote over the answers. The paper follows the setup of the Minerva study for MATH, which uses k equal to 256 samples, and for GSM8k with a separate value of k. The numbers for PaLM and Minerva are taken from the Minerva paper, not rerun."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Majority voting spends more compute per answer. A score with majority voting is not the same as a single-sample score, so compare like with like when you read the table."
+				}
+			]
+		},
+		{
+			"id": "code",
+			"title": "Code generation",
+			"ref": "§3.5",
+			"depth": 2,
+			"simple": "HumanEval and MBPP, with {{pass_at_k|pass at one}} and pass at many, and the limits of a model not tuned on code.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates code generation on HumanEval and MBPP. In HumanEval the model gets a function signature and a docstring with tests, and must write a Python program. In MBPP it gets a description and a few examples, with three-shot prompts."
+				},
+				{
+					"type": "p",
+					"text": "The pass at one scores use sampling at temperature 0.1, and the pass at 100 and pass at 80 metrics use temperature 0.8. The 65 billion model reaches 23.7 pass at one on HumanEval and 79.3 pass at 100. On MBPP it reaches 37.7 at pass at one and 76.8 at pass at 80."
+				},
+				{
+					"type": "p",
+					"text": "For a similar parameter count, LLaMA outperforms the general models LaMDA and PaLM, and the 13 billion model and above outperforms LaMDA 137B on both benchmarks. The paper says the 65 billion model also outperforms PaLM 62B, even when it is trained for longer."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that code-specific tuning does better. PaLM-Coder raises PaLM's HumanEval score from 26.2 percent to 36 percent. The paper says fine-tuning on code is beyond the scope of its work."
+				}
+			]
+		},
+		{
+			"id": "mmlu",
+			"title": "MMLU: where the model trails",
+			"ref": "§3.6",
+			"depth": 2,
+			"simple": "The five-shot {{mmlu|MMLU}} results by domain, and the paper's explanation for why it trails Chinchilla and PaLM.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates on {{mmlu|MMLU}} in the five-shot setting using the examples the benchmark provides. The 65 billion model averages 63.4, behind Chinchilla 70B at 67.5 and PaLM 540B at 69.3, by a few percent in most domains."
+				},
+				{
+					"type": "p",
+					"text": "The paper's explanation is that its pre-training data has a limited amount of books and academic papers, namely ArXiv, Gutenberg and Books3, compared with Gopher, Chinchilla and PaLM. It suggests this may also explain why Gopher beats GPT-3 on MMLU while the two are comparable on other tasks."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper states a plausible explanation, not a tested one. Readers should treat the book-data story as a hypothesis, since the paper does not run the ablation that would confirm it."
+				}
+			]
+		},
+		{
+			"id": "instruct",
+			"title": "A brief instruction fine-tune",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "A small instruction fine-tuning run that improves MMLU and instruction following.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The instruction data follows the same protocol as the earlier study, so the paper's result can be compared with that work. The paper's own wording is that a small amount of fine-tuning is enough to improve the model on a benchmark it was not trained for."
+				},
+				{
+					"type": "p",
+					"text": "The paper briefly fine-tunes the 65 billion model on instruction data, following the protocol of an earlier instruction-tuning study. The result is called LLaMA-I. The paper says a very small amount of fine-tuning improves MMLU and further improves the model's ability to follow instructions."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the non-fine-tuned 65 billion model already follows basic instructions. The instruction run is not the focus of the paper, and it is a single experiment, so the MMLU gain should be read as an early result."
+				}
+			]
+		},
+		{
+			"id": "bias",
+			"title": "Bias, toxicity and misinformation",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "What the paper measures on toxicity and stereotypes, and where the 65 billion model gets worse.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates toxic content and stereotypes. For toxicity it uses RealToxicityPrompts, about 100 thousand prompts the model must complete, with a toxicity score from an automatic classifier. The model greedily generates a completion for each prompt."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports the basic prompt and a respectful prompt. For the 7 billion model, the score falls from 0.106 to 0.081 when the respectful prompt is used. For the 65 billion model it rises from 0.128 to 0.141. So for the largest model the respectful prompt does not reduce toxicity, and the paper reports this without a full explanation."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Higher scores mean more toxic outputs. The rise for the 65 billion model is small in absolute terms, but it runs opposite to the other sizes, which is the kind of result a reader should check before trusting a single prompt setting."
+				},
+				{
+					"type": "p",
+					"text": "The paper treats bias and misinformation as part of the responsible AI evaluation. It notes that large models can reproduce and amplify biases in training data, and it uses benchmarks from that community to examine the models."
+				}
+			]
+		},
+		{
+			"id": "carbon",
+			"title": "Carbon footprint",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The energy and carbon estimate for training, using the paper's formulas and assumptions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper estimates the total energy and carbon footprint of training, following published methods. It uses a formula for the watt-hours needed to train, as equation 1 shows, with a {{pue|power usage effectiveness}} of 1.1."
+				},
+				{
+					"type": "eq",
+					"id": "wh"
+				},
+				{
+					"type": "p",
+					"text": "The carbon depends on where the data centre is. The paper gives two examples: a grid that emits 0.057 kg CO2eq per kWh gives 27 tonnes for BLOOM, and a grid that emits 0.231 kg gives 82 tonnes for OPT. To compare models trained in the same place, the paper uses the US national average of 0.385 kg per kWh for all of them."
+				},
+				{
+					"type": "eq",
+					"id": "tco2"
+				},
+				{
+					"type": "p",
+					"text": "For OPT the paper assumes 34 days on 992 A100 GPUs, from its logs. For LLaMA it estimates 2048 A100 80GB GPUs for about five months. Under its assumptions the development cost about 2,638 MWh and a total of 1,015 tonnes of CO2eq."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Check the arithmetic yourself. 2,638 MWh times 0.385 is about 1,015.6 tonnes, and the paper rounds the result down to 1,015. Small differences like this come from the paper's rounding, not from a different method."
+				},
+				{
+					"type": "p",
+					"text": "The paper hopes that releasing the models will reduce future emissions, because the training has already been done, and some of the models are small enough to run on a single GPU."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "What the paper does not claim",
+			"ref": "§8",
+			"depth": 1,
+			"simple": "The boundaries of the results: no task tuning, a fixed data mixture, and results from one set of benchmarks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper also does not claim that its models are aligned or safe. Its own bias and toxicity section shows that the models can produce toxic outputs, and that the largest model responds to a respectful prompt in an unexpected way. Any deployment would need its own evaluation and mitigation."
+				},
+				{
+					"type": "p",
+					"text": "The paper's models are base models. They are not tuned for dialogue or for safety, and the instruction run is a brief side experiment. The results describe what {{pretraining|pretraining}} on this mixture achieves, not what a deployed assistant would do."
+				},
+				{
+					"type": "p",
+					"text": "The paper's comparisons rely on numbers from other papers for most competitors. The data mixture is also fixed for all sizes, so the paper cannot separate the effect of the mixture from the effect of size."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: the trade-off in one line",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "A short recipe for what the paper did and why it matters.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Choose a training budget that is small enough to repeat across model sizes.",
+						"Train each model far beyond the compute-optimal token count, on public data only.",
+						"Expect a smaller model to be cheaper to serve, and check its performance against larger models.",
+						"Report the energy and carbon cost alongside the results."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's lesson is that when a model will be used many times, the cheapest model to run may not be the one that is cheapest to train. Keep that in mind when you compare model sizes."
+				}
+			]
+		}
+	]
+}

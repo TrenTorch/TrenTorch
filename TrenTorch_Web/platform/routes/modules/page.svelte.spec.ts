@@ -14,7 +14,17 @@ vi.mock('$processes/progress-tracking/solved.svelte', () => ({
 }));
 vi.mock('$processes/progress-tracking/recent.svelte', () => ({ recent: { get: () => undefined } }));
 
-const props = { data: { cudaIds: ['cuda-a', 'cuda-b'], cudaChapters: 3 }, params: {}, form: null };
+const props = {
+	data: {
+		cudaIds: ['cuda-a', 'cuda-b'],
+		cudaChapters: 3,
+		paperTracks: 10,
+		paperCount: 120,
+		paperExerciseIds: ['paper-a']
+	},
+	params: {},
+	form: null
+};
 
 describe('modules hub', () => {
 	beforeEach(() => {
@@ -22,7 +32,7 @@ describe('modules hub', () => {
 	});
 	afterEach(cleanup);
 
-	it('lists the three live domains as links into their pages', () => {
+	it('lists the four live domains as links into their pages', () => {
 		render(ModulesPage, props);
 		expect(screen.getByRole('link', { name: /AI Systems/ })).toHaveAttribute(
 			'href',
@@ -36,6 +46,10 @@ describe('modules hub', () => {
 			'href',
 			'/modules/software'
 		);
+		expect(screen.getByRole('link', { name: /Research Papers/ })).toHaveAttribute(
+			'href',
+			'/papers'
+		);
 	});
 
 	it('shows the planned domains as soon, without links', () => {
@@ -47,13 +61,13 @@ describe('modules hub', () => {
 
 	it('tells a guest that opening a domain needs sign-in', () => {
 		render(ModulesPage, props);
-		expect(screen.getAllByText('Sign in to open')).toHaveLength(3);
+		expect(screen.getAllByText('Sign in to open')).toHaveLength(4);
 	});
 
 	it('does not show the sign-in tag to a signed-in user', () => {
 		auth.session.user = {};
 		render(ModulesPage, props);
 		expect(screen.queryByText('Sign in to open')).toBeNull();
-		expect(screen.getAllByText('Open')).toHaveLength(3);
+		expect(screen.getAllByText('Open')).toHaveLength(4);
 	});
 });

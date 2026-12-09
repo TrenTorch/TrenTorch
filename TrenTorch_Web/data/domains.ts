@@ -3,7 +3,7 @@ import { curriculum } from './questions';
 
 // The domains /modules is organised by. A domain without an href is planned
 // and shows as "soon" on the hub.
-export type DomainId = 'aisys' | 'gpu' | 'software' | 'system-design' | 'robotics';
+export type DomainId = 'aisys' | 'gpu' | 'software' | 'papers' | 'system-design' | 'robotics';
 
 export interface Domain {
 	id: DomainId;
@@ -30,6 +30,12 @@ export const domains: Domain[] = [
 		title: 'Software Engineering',
 		blurb: 'From data structures and algorithms, towards the craft of shipping real software',
 		href: 'modules/software'
+	},
+	{
+		id: 'papers',
+		title: 'Research Papers',
+		blurb: 'Read foundational ML papers guided line by line, then code the core ideas',
+		href: '/papers'
 	},
 	{
 		id: 'system-design',

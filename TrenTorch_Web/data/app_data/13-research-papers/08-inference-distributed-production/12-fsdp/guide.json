@@ -1,0 +1,670 @@
+{
+	"readMinutes": 20,
+	"level": "Advanced",
+	"summary": "FSDP is PyTorch's built-in way to shard a model's parameters, gradients and optimizer state across GPUs, so each GPU holds only a slice of the model at rest.",
+	"problem": "Data parallel training copies the whole model to every GPU, so models larger than one GPU's memory cannot be trained that way. Model parallel methods often need changes to the model code.",
+	"idea": "Split the model into units, flatten and shard each unit's parameters, and gather a unit's full parameters only just before it runs, then free them again. Overlap the communication with computation.",
+	"result": "The paper reports that FSDP runs models that DDP cannot, that it matches DDP on small models, and that it reaches about 173 to 186 TFLOPS per GPU on 175B-parameter training, with close to linear scaling from 128 to 512 GPUs.",
+	"prerequisites": [
+		{
+			"id": "ddp",
+			"title": "Data parallel training",
+			"revision": "Data parallel training gives each GPU a copy of the model and a different batch, then averages gradients. It works only if one copy fits on one GPU.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "collectives",
+			"title": "Collective operations",
+			"revision": "All-reduce, all-gather and reduce-scatter are operations where many GPUs exchange data together. Their cost and timing decide how fast training runs.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "zero",
+			"title": "Sharded optimizer state",
+			"revision": "Sharding splits model state across devices so each one stores a fraction of it. The idea is the same as ZeRO.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "streams",
+			"title": "CUDA streams",
+			"revision": "A CUDA stream is a queue of GPU work. Work on different streams can overlap, but it needs care with memory reuse.",
+			"context": null,
+			"sectionId": "design"
+		}
+	],
+	"glossary": {
+		"ddp": {
+			"term": "DistributedDataParallel",
+			"abbr": "DDP",
+			"definition": "PyTorch's data parallel training, where every GPU holds a full copy of the model and the gradients are averaged with an all-reduce.",
+			"why": "The baseline the paper compares with."
+		},
+		"fsdp": {
+			"term": "Fully Sharded Data Parallel",
+			"abbr": "FSDP",
+			"definition": "PyTorch's sharded data parallel method. Parameters, gradients and optimizer state are split across GPUs.",
+			"why": "The method this paper describes."
+		},
+		"shard": {
+			"term": "Shard",
+			"abbr": null,
+			"definition": "One part of a tensor that is split across several devices.",
+			"why": "Each GPU keeps one shard of each unit at rest."
+		},
+		"allgather": {
+			"term": "All-gather",
+			"abbr": null,
+			"definition": "A collective operation where each device sends its piece and every device ends with the full tensor.",
+			"why": "FSDP uses it to rebuild a unit's parameters before it runs."
+		},
+		"reducescatter": {
+			"term": "Reduce-scatter",
+			"abbr": null,
+			"definition": "A collective operation that sums data across devices and leaves each device with one shard of the sum.",
+			"why": "FSDP uses it to sum and shard the gradients."
+		},
+		"allreduce": {
+			"term": "All-reduce",
+			"abbr": null,
+			"definition": "A collective operation that sums data across devices so that every device gets the full sum.",
+			"why": "DDP uses it for gradients. It equals a reduce-scatter followed by an all-gather."
+		},
+		"flat": {
+			"term": "FlatParameter",
+			"abbr": null,
+			"definition": "One large one-dimensional tensor that holds all parameters of one FSDP unit, so they can be communicated in one call.",
+			"why": "The unit FSDP shards and communicates."
+		},
+		"factor": {
+			"term": "Sharding factor",
+			"abbr": null,
+			"definition": "The number of ranks over which one unit's parameters are sharded. A factor of 1 means full replication.",
+			"why": "The paper's F."
+		},
+		"prefetch": {
+			"term": "Prefetching",
+			"abbr": null,
+			"definition": "Starting the next communication before the current computation needs it, so it runs in the background.",
+			"why": "Used in the forward and backward passes."
+		},
+		"allocator": {
+			"term": "Caching allocator",
+			"abbr": null,
+			"definition": "PyTorch's layer that reuses GPU memory blocks instead of freeing and allocating them each time.",
+			"why": "Its behaviour under fast communication is what the rate limiter manages."
+		},
+		"nccl": {
+			"term": "NCCL",
+			"abbr": "NVIDIA Collective Communications Library",
+			"definition": "NVIDIA's library for collective communication between GPUs.",
+			"why": "The backend FSDP's collectives run on."
+		},
+		"backward": {
+			"term": "Backward pass",
+			"abbr": null,
+			"definition": "The pass that computes gradients, run after the forward pass.",
+			"why": "FSDP prefetches in the backward pass."
+		},
+		"forward": {
+			"term": "Forward pass",
+			"abbr": null,
+			"definition": "The pass that computes outputs from inputs.",
+			"why": "FSDP gathers each unit before its forward pass."
+		},
+		"rank": {
+			"term": "Rank",
+			"abbr": null,
+			"definition": "One process, usually one GPU, in a distributed job.",
+			"why": "Sharding factors count ranks."
+		},
+		"fullshard": {
+			"term": "Full sharding",
+			"abbr": null,
+			"definition": "The sharding strategy where every rank holds one shard of each unit.",
+			"why": "The lowest-memory strategy in the paper."
+		}
+	},
+	"symbols": {
+		"Psi": {
+			"name": "Psi: total parameters",
+			"tex": "\\Psi",
+			"meaning": "The total number of model parameters.",
+			"shape": "scalar",
+			"analogy": "The full size of the model."
+		},
+		"W": {
+			"name": "W: world size",
+			"tex": "W",
+			"meaning": "The total number of GPUs in the job.",
+			"shape": "scalar",
+			"analogy": "How many people share the work."
+		},
+		"F": {
+			"name": "F: sharding factor",
+			"tex": "F",
+			"meaning": "The number of ranks over which one unit is sharded.",
+			"shape": "scalar",
+			"analogy": "How many people share one unit."
+		},
+		"psi": {
+			"name": "psi_i: unit size",
+			"tex": "\\psi_i",
+			"meaning": "The number of parameters in FSDP unit i.",
+			"shape": "scalar",
+			"analogy": "How big one unit is."
+		},
+		"pad": {
+			"name": "pad: padding",
+			"tex": "p",
+			"meaning": "Extra numbers appended so the flat parameter divides evenly by F.",
+			"shape": "scalar",
+			"analogy": "Filler at the end of a shelf."
+		},
+		"mem": {
+			"name": "M: peak parameter memory",
+			"tex": "M",
+			"meaning": "Parameter memory a GPU holds at the peak of a pass.",
+			"shape": "scalar",
+			"analogy": "The most space needed at one time."
+		},
+		"grp": {
+			"name": "G: number of groups",
+			"tex": "G",
+			"meaning": "The number of sharding groups under hybrid sharding, equal to W over F.",
+			"shape": "scalar",
+			"analogy": "How many teams there are."
+		}
+	},
+	"equations": {
+		"peak": {
+			"number": 1,
+			"caption": "Peak parameter memory with sharding",
+			"tex": "\\htmlClass{s-mem}{M} = O\\Big(\\sum_{i=1}^{N} \\frac{\\htmlClass{s-psi}{\\psi_i}}{\\htmlClass{s-F}{F}} + \\max_{i} \\htmlClass{s-psi}{\\psi_i}\\Big)",
+			"plain": "Peak memory is the sum of every unit's shard, plus the single largest unit that is fully unsharded at one time.",
+			"symbols": ["mem", "psi", "F"],
+			"inPaper": "The paper's memory bound for the parameters. The first term is fixed by the model and the sharding factor; the second depends only on the largest unit, which is why unit boundaries matter."
+		},
+		"pad": {
+			"number": 2,
+			"caption": "Padding of a flat parameter",
+			"tex": "\\htmlClass{s-pad}{p} \\le \\htmlClass{s-F}{F} - 1",
+			"plain": "The filler added to make a flat parameter divisible by F is never more than F minus 1 numbers.",
+			"symbols": ["pad", "F"],
+			"inPaper": "The paper's padding bound. The concatenation puts each original parameter in the flat buffer with arbitrary shape."
+		},
+		"volume": {
+			"number": 3,
+			"caption": "Communication volume relative to DDP",
+			"tex": "\\frac{\\text{FSDP volume}}{\\text{DDP volume}} = \\frac{3\\htmlClass{s-Psi}{\\Psi}}{2\\htmlClass{s-Psi}{\\Psi}} = 1.5",
+			"plain": "FSDP moves about one and a half times as many numbers per step as DDP, with the ring algorithm.",
+			"symbols": ["Psi"],
+			"inPaper": "The paper's 1.5x full-sharding overhead. Our derivation: DDP's all-reduce is about 2 Psi, and FSDP's two all-gathers and one reduce-scatter are about 3 Psi."
+		},
+		"hybrid": {
+			"number": 4,
+			"caption": "Hybrid sharding groups",
+			"tex": "\\htmlClass{s-grp}{G} = \\frac{\\htmlClass{s-W}{W}}{\\htmlClass{s-F}{F}}",
+			"plain": "With a sharding factor between 1 and W, the GPUs form W over F sharding groups, and each group is replicated.",
+			"symbols": ["grp", "W", "F"],
+			"inPaper": "The paper's hybrid strategy. The example in the paper uses 16 GPUs with 2 sharding groups of 8."
+		},
+		"shardstate": {
+			"number": 5,
+			"caption": "Persistent shard per GPU",
+			"tex": "\\frac{\\htmlClass{s-Psi}{\\Psi}}{\\htmlClass{s-W}{W}}",
+			"plain": "Under full sharding, each GPU keeps about one W-th of the parameters at rest.",
+			"symbols": ["Psi", "W"],
+			"inPaper": "Our arithmetic from the paper's description of full sharding. It ignores the padding and the one unit that is temporarily full size."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: shard the model, gather on demand",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "FSDP shards a model's parameters across GPUs and gathers each unit's full parameters only while it runs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents {{fsdp|Fully Sharded Data Parallel}} (FSDP), PyTorch's implementation of sharded data parallel training. It breaks a model into units, flattens and shards each unit's parameters, and communicates them on demand. It reports results on language and recommendation models using up to 512 A100 GPUs."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of a group project where each person keeps only one part of the report. Before a section is written, the team briefly shares that part. After the section is done, each person throws away the shared copy."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: why models outgrow one GPU",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Models with billions to trillions of parameters need sharding, and FSDP is built to be generic, close to local training in its API, and fast.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Large models such as GPT-3 with 175 billion parameters, and recommendation models with over a trillion parameters, are now common. Methods that split a model across devices include pipeline parallelism, tensor parallelism and ZeRO-style sharding. The paper says some of these are tied to a particular model architecture, which limits them as a general solution."
+				},
+				{
+					"type": "p",
+					"text": "FSDP is motivated by DeepSpeed's ZeRO optimizer, but its design is aligned with the rest of PyTorch. It breaks a model into units, flattens and shards each unit's parameters, and recovers them on demand before computation. Because only one unit is fully materialized at a time, peak memory drops sharply."
+				},
+				{
+					"type": "p",
+					"text": "The paper names four design challenges. User experience matters because large models may not fit on one GPU, so they cannot even be initialized the usual way. Hardware is heterogeneous, with fast links inside a machine and slower links across machines. Resource utilization means keeping GPUs busy, so communication should not block computation. Memory planning matters because running close to the GPU's memory limit triggers costly defragmentation."
+				},
+				{
+					"type": "table",
+					"caption": "How the paper answers each challenge",
+					"head": ["Challenge", "FSDP's response"],
+					"rows": [
+						[
+							"User experience",
+							"Deferred initialization: record the model's setup on a dummy device, then replay it unit by unit on the real GPU"
+						],
+						[
+							"Hardware heterogeneity",
+							"Configurable sharding strategies that match the cluster's topology"
+						],
+						[
+							"Resource utilization",
+							"Overlap communication with computation through reordering and prefetching"
+						],
+						[
+							"Memory planning",
+							"Limit how many unsharded units are in flight, and pause the CPU when needed"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that FSDP matches {{ddp|DDP}} on small models, and that it scales to much larger models with near-linear TFLOPS. It was a beta feature in PyTorch 2.0."
+				}
+			]
+		},
+		{
+			"id": "background",
+			"title": "Background: replication, partitioning and sharding",
+			"ref": "2",
+			"depth": 1,
+			"simple": "DDP replicates the whole model, pipeline and tensor parallelism partition it, and FSDP shards it while communicating parameters rather than activations.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A PyTorch tensor stores values on a device, and a Module's {{forward|forward pass}} uses its tensor parameters. The paper's background explains the three families of distributed training that FSDP is compared with."
+				},
+				{
+					"type": "p",
+					"text": "Replication, as in DDP, puts a full copy on each GPU and averages gradients with {{allreduce|all-reduce}} during the {{backward|backward pass}}. DDP overlaps that communication with backward computation. Its limit is that parameters, gradients and optimizer state must all fit on one GPU. The paper says that for models above one billion parameters on a 40 GB GPU, DDP is likely to run out of memory."
+				},
+				{
+					"type": "p",
+					"text": "Partitioning splits the model into stages, as pipeline parallelism does, or lets the user run computations on remote devices, as Tensor RPC does. Both can work at scale, but they either restrict the model to a sequence of stages or require changes to the model code. Many training infrastructures only support the single-program multi-data style, which needs a simpler entry point."
+				},
+				{
+					"type": "p",
+					"text": "Sharding splits each parameter across ranks. Then a {{rank|rank}} can compute with its {{shard|shard}} in one of two ways. It can communicate activations, which lie on the critical path and are hard to overlap. Or it can communicate the parameters themselves just before they are used. Parameter communication has no dependency on the preceding computation, so it can overlap with it. FSDP takes the second route, which the paper says is sufficient for most large models today."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The key trade-off is between what you send and when. Sending parameters early hides the wait. It only works if one whole unit fits on a GPU at once."
+				}
+			]
+		},
+		{
+			"id": "design",
+			"title": "System design overview",
+			"ref": "3",
+			"depth": 1,
+			"simple": "A model is split into units, and only the unit that is running has its full parameters on the GPU.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "FSDP decomposes the model into units and handles each one independently. During forward and backward computation it materializes the unsharded parameters and gradients of one unit at a time. Everything else stays sharded, and so do the optimizer states throughout training."
+				},
+				{
+					"type": "p",
+					"text": "The memory needed is proportional to the sharded model plus the largest fully materialized unit. Equation 1 gives this bound, where psi_i is the size of unit i and F is the {{factor|sharding factor}}."
+				},
+				{
+					"type": "eq",
+					"id": "peak"
+				},
+				{
+					"type": "p",
+					"text": "The paper illustrates this with a six-layer model split into three units. Before the forward pass enters a unit, FSDP gathers that unit's parameters from all ranks, runs the layers, and then frees the gathered copy. The unit boundaries are user-controllable with functions."
+				}
+			]
+		},
+		{
+			"id": "flat",
+			"title": "Flat parameters: one buffer per unit",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "All parameters of a unit are concatenated into one FlatParameter, so one collective call moves them all.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper argues that communicating each small tensor separately is slow. Its measurements show that {{nccl|NCCL}} {{allgather|all-gather}} and {{reducescatter|reduce-scatter}} need even input sizes across ranks, and that fewer, larger collectives are faster. Once the all-gather size falls below about 33 million elements, the total communication time rises quickly."
+				},
+				{
+					"type": "p",
+					"text": "So FSDP puts all parameters of one unit into a single one-dimensional {{flat|FlatParameter}}. It concatenates the flattened originals, pads the right end so the length divides evenly by the sharding factor, and cuts it into equal chunks. The chunks then have exactly the layout that all-gather and reduce-scatter expect, so no extra copy is needed."
+				},
+				{
+					"type": "eq",
+					"id": "pad"
+				},
+				{
+					"type": "example",
+					"title": "Padding example with F = 8",
+					"steps": [
+						"A unit whose parameters total 1,000,003 numbers needs padding to a multiple of 8.",
+						"The next multiple of 8 is 1,000,008, so the padding is 5 numbers.",
+						"That is within the bound of F minus 1, which is 7."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that a unit's parameter boundary sets when communication happens. Ideally unit boundaries follow the model's execution order. FSDP uses the static nn.Module structure to pick them, because model authors usually nest modules in the order they run."
+				}
+			]
+		},
+		{
+			"id": "sharding",
+			"title": "Sharding strategies",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "The sharding factor moves FSDP between full replication, which is plain data parallelism, and full sharding, which saves the most memory and costs the most communication.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The sharding factor F is the number of ranks over which parameters are sharded. With F = 1, FSDP replicates the model and behaves like vanilla data parallelism with all-reduce. With F equal to the world size W, it is {{fullshard|full sharding}}. Anything between is hybrid sharding."
+				},
+				{
+					"type": "p",
+					"text": "Full sharding gives the lowest memory footprint, but the paper says it has 1.5 times the communication volume of DDP with a bandwidth-optimal ring algorithm (equation 3). So FSDP has to organize communication carefully under this strategy."
+				},
+				{
+					"type": "eq",
+					"id": "volume"
+				},
+				{
+					"type": "p",
+					"text": "Hybrid sharding shards within groups and replicates across groups. With W ranks and sharding factor F, the ranks form W over F sharding groups, and each group is replicated F ways (equation 4). The paper's example uses 16 GPUs with sharding factor 8, which gives two sharding groups."
+				},
+				{
+					"type": "eq",
+					"id": "hybrid"
+				},
+				{
+					"type": "p",
+					"text": "Under full sharding each GPU keeps about one W-th of the parameters at rest (equation 5). With 175 billion parameters and 512 GPUs that is about 342 million parameters per GPU."
+				},
+				{
+					"type": "eq",
+					"id": "shardstate"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The per-GPU numbers above are our arithmetic from the formulas. The paper's figures for throughput are not reproduced in this guide."
+				}
+			]
+		},
+		{
+			"id": "init",
+			"title": "Model initialization",
+			"ref": "3.3",
+			"depth": 2,
+			"simple": "Deferred initialization lets a model too large for one GPU be created, then initialized and sharded one unit at a time.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Before FSDP, PyTorch required the full model to exist on one device. Users could place different submodules on different devices, but that meant editing the model code, which is not always possible."
+				},
+				{
+					"type": "p",
+					"text": "FSDP uses deferred initialization. The model is created on a dummy device, and the operations used to build its tensors are recorded. Then, on the real GPU, the recorded operations are replayed unit by unit, and each unit is sharded immediately. This keeps the user's code close to local training while the full model never has to be materialized on one GPU."
+				},
+				{
+					"type": "p",
+					"text": "The paper also states the accuracy requirement: the sharded initialization must match what the user's own implementation would produce, even when the model is too large for one device. The paper addresses this with the replayed operations."
+				}
+			]
+		},
+		{
+			"id": "overlap",
+			"title": "Communication optimizations: overlap and prefetching",
+			"ref": "3.4",
+			"depth": 2,
+			"simple": "FSDP overlaps all-gathers with computation, and prefetches the next unit's parameters in both the forward and backward passes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Overlap works because FSDP runs collectives on a separate CUDA stream and returns Work objects that wait on completion. DDP overlaps its gradient all-reduce with the backward pass. FSDP's forward pass is harder: it issues the all-gather after the computation it could overlap with, because in eager execution FSDP cannot know in advance which FlatParameter to gather next."
+				},
+				{
+					"type": "p",
+					"text": "In the backward pass, FSDP's single process group runs reduce-scatter and all-gather sequentially on one NCCL stream. If the reduce-scatter for the current unit goes first, the next all-gather waits behind it, which blocks the next gradient computation. Backward {{prefetch|prefetching}} issues the next all-gather before the current reduce-scatter. FSDP knows the order by recording the reverse of the forward execution order, which is re-recorded each iteration so it still works when the model changes between iterations."
+				},
+				{
+					"type": "p",
+					"text": "Forward prefetching helps when the CPU is slow to issue work. If the model's execution order is static across iterations, FSDP can assume the order from the previous iteration and issue the next all-gather before the current unit computes."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Prefetching is like starting to boil water before you need the tea. The wait happens while you are doing something else."
+				}
+			]
+		},
+		{
+			"id": "accum",
+			"title": "Gradient accumulation",
+			"ref": "3.5",
+			"depth": 2,
+			"simple": "FSDP can accumulate gradients with or without communication, trading memory for fewer collective calls.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "With communication, FSDP still reduces gradients across ranks at each iteration, and each rank keeps its sharded gradients. Running several iterations without clearing gradients gives this behaviour."
+				},
+				{
+					"type": "p",
+					"text": "Without communication, FSDP does not reduce gradients across ranks, and each rank keeps the full unsharded gradients. This uses more memory but fewer collectives, which the paper says can increase end-to-end throughput."
+				}
+			]
+		},
+		{
+			"id": "memory",
+			"title": "Memory management: the caching allocator and the rate limiter",
+			"ref": "3.6",
+			"depth": 2,
+			"simple": "When communication runs too far ahead of computation, the caching allocator cannot reuse blocks, so FSDP limits the number of in-flight all-gathers to two.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "PyTorch's {{allocator|caching allocator}} keeps GPU memory blocks instead of calling cudaMalloc and cudaFree each time, because cudaFree forces a device synchronization. The allocator runs on the CPU thread, so it must decide which block to use when the CPU processes the allocation, not when the GPU runs it."
+				},
+				{
+					"type": "p",
+					"text": "The problem appears with separate streams. FSDP allocates the all-gather output on a producer stream, and the computation that uses it runs on the default consumer stream. If the CPU runs far ahead, the allocator cannot reuse blocks that still have pending kernels on the consumer stream. Blocks are also tied to their stream, so memory reserved for the producer cannot serve the consumer. The result can be a cudaMalloc retry, which is a blocking sequence of frees that greatly slows training."
+				},
+				{
+					"type": "p",
+					"text": "FSDP's rate limiter intentionally blocks the CPU thread so that block reuse works. It allows at most two in-flight all-gathers. The paper says two is the minimum that still lets communication and computation overlap."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The rate limiter is not always a win. The paper reports that it helps on some models and adds overhead on others, as discussed in the evaluation."
+				}
+			]
+		},
+		{
+			"id": "impl",
+			"title": "Implementation notes",
+			"ref": "4",
+			"depth": 1,
+			"simple": "The paper's implementation section covers the FlatParameter class and its handle, which separate the public API from the flat buffer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The FlatParameter inherits from nn.Parameter and behaves like one. An accompanying FlatParamHandle manages each FlatParameter, and the frontend interacts with the flat parameters only through this handle. One FlatParameter stores all parameters of one unit, and the unit boundary decides when all-gather and reduce-scatter happen."
+				},
+				{
+					"type": "p",
+					"text": "The paper also describes a dynamic alternative. It starts from small flat parameters, observes the execution order in a first iteration, and then coalesces the small buffers in that observed order. The paper explored this but the guide's source text gives it less detail, so treat it as a side note."
+				}
+			]
+		},
+		{
+			"id": "evaluation",
+			"title": "Evaluation: setup and model scale",
+			"ref": "5",
+			"depth": 1,
+			"simple": "FSDP matches DDP on 611 million and 2.28 billion parameter models, runs 11 billion parameter T5 where DDP runs out of memory, and gains about 18 percent from backward prefetching on GPT-175B.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares FSDP with DDP on T5 models from 611 million to 175 billion parameters, plus RegNet, DeepViT and DHEN recommendation models. The clusters use 80 GB A100 GPUs, eight per machine."
+				},
+				{
+					"type": "p",
+					"text": "On T5 models, FSDP and DDP perform similarly at 611 million and 2.28 billion parameters. DDP runs out of memory above 2.28 billion. FSDP handles the 11 billion parameter model and reaches higher TFLOPS when BF16 is on."
+				},
+				{
+					"type": "p",
+					"text": "For GPT-175B, where communication costs are larger, the paper measures about 18 percent speedup from backward prefetching, and that gain holds across cluster sizes. Backward prefetching is therefore on in the remaining experiments."
+				},
+				{
+					"type": "table",
+					"caption": "Evaluation highlights from the text",
+					"head": ["Experiment", "Result reported in the text"],
+					"rows": [
+						["T5 at 611M and 2.28B", "Similar to DDP"],
+						["T5 at 11B", "Runs with FSDP, DDP out of memory"],
+						["GPT-175B backward prefetching", "About 18 percent speedup"],
+						["GPT-175B TFLOPS per GPU", "More than 173 and 186 at batch sizes 1 and 2"],
+						["GPT-175B hardware use", "About 55 and 60 percent of the A100 BF16 peak of 312 TFLOPS"]
+					]
+				}
+			]
+		},
+		{
+			"id": "throttle",
+			"title": "Evaluation: throttling communication",
+			"ref": "5.2",
+			"depth": 2,
+			"simple": "The rate limiter helps a lot on T5 but not on RegNet, and it adds about 5 percent overhead on DeepViT.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper studies throttling on RegNet at 9 billion parameters, T5 at 11 billion, and DeepViT at 8 billion. Throttling is not consistent. It gives no speedup on RegNet and slows DeepViT, which the paper expects, since throttling only helps when the CPU thread aggressively allocates blocks and causes defragmentation."
+				},
+				{
+					"type": "p",
+					"text": "On T5, the rate limiter yields up to 5 times speedup. On DeepViT, it adds about 5 percent overhead, because delaying the all-gather can block the computation that needs those parameters."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "This is the lesson of the section: a memory fix can help one model and hurt another. Measure before you turn it on."
+				}
+			]
+		},
+		{
+			"id": "production",
+			"title": "Evaluation: scaling to production sizes",
+			"ref": "5.3",
+			"depth": 2,
+			"simple": "On GPT-175B the paper reports near-linear TFLOPS from 128 to 512 GPUs, with a 7 percent regression per GPU from 8 to 512 GPUs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports DHEN throughput in samples per GPU per second, GPT-175B TFLOPS and T5-11B TFLOPS. With GPT-175B, the paper reports over 173 TFLOPS per GPU at batch size 1 and over 186 at batch size 2."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the model scales linearly in TFLOPS from 128 to 512 GPUs. A 7 percent regression in per-GPU TFLOPS is still visible as the GPU count goes from 8 to 512. With 128 GPUs and batch size 2 the per-GPU TFLOPS is lower, because each GPU holds a larger shard and is more likely to trigger defragmentation."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "6",
+			"depth": 1,
+			"simple": "Gradient compression, mixed precision and tensor rematerialization are orthogonal to FSDP and can be combined with it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper groups related methods into families. Orthogonal memory-saving techniques include gradient compression and mixed-precision training, which can be used together with FSDP. Other sharded and pipeline systems are discussed with the same trade-offs described in the background."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limitations and open issues",
+			"ref": "7",
+			"depth": 1,
+			"simple": "Shared parameters need care, because FSDP must not flatten them into several FlatParameters.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's discussion section notes that for shared parameters, FSDP must not flatten them into multiple FlatParameters, and must make sure they are unsharded properly. It also says FSDP interoperates with other PyTorch features, and it lists areas where that work is ongoing."
+				},
+				{
+					"type": "p",
+					"text": "The paper is a 2023 description of a beta feature. The numbers it reports depend on the specific hardware and models, so readers should not assume identical results on other clusters."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "8",
+			"depth": 1,
+			"simple": "FSDP shows that a generic, PyTorch-native sharding method can train very large models with a user experience close to local training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that FSDP lets large models be trained with a user experience close to local training, with near-linear TFLOPS scaling on large clusters, and that it is battle-tested in industry and research use."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one FSDP unit, step by step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One unit is gathered, computed and freed, and its gradients are reduced and sharded, while the next unit's gather is already in flight.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Before the unit runs in forward, all-gather its FlatParameter from all ranks.",
+						"Run the unit's layers, while the next unit's all-gather is prefetched in the background.",
+						"Free the gathered copy, keeping only the local shard.",
+						"In backward, all-gather the unit again, run its gradient computation, and prefetch the next gather before the reduce-scatter.",
+						"Reduce-scatter the gradients so each rank keeps one shard of the sum (equation 3 explains the cost).",
+						"Keep at most two all-gathers in flight, so the caching allocator can reuse memory."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The main idea: at any moment, only one unit is fully on the GPU, and everything else is a shard."
+				}
+			]
+		}
+	]
+}

@@ -1,0 +1,1033 @@
+{
+	"readMinutes": 28,
+	"level": "Intermediate",
+	"summary": "Stacking many 3 by 3 convolutions to 16 to 19 weight layers makes a plain convolutional network much more accurate on ImageNet, and the same features transfer to other datasets.",
+	"problem": "Earlier winning ImageNet networks used large first-layer filters and shallow stacks, and it was unclear how much depth alone would help.",
+	"idea": "Keep every filter at 3 by 3 with stride 1, and add more layers of that kind. Depth then grows the non-linearities and the receptive field while the design stays simple.",
+	"result": "The 16 and 19 weight-layer configurations reach 7.5 and 7.5 percent top-5 error on the validation set with multi-scale testing, and the two-model ensemble reaches 6.8 percent top-5 error on the test set.",
+	"prerequisites": [
+		{
+			"id": "convnet",
+			"title": "Convolutional networks",
+			"revision": "A convolution slides a small filter across an image and stacking convolutions builds features from edges to parts. Each layer is followed by a non-linearity such as ReLU.",
+			"context": null,
+			"sectionId": "convnet-configs"
+		},
+		{
+			"id": "receptive",
+			"title": "Receptive field",
+			"revision": "The receptive field of an output is the square of input pixels it depends on. It grows as layers are stacked.",
+			"context": null,
+			"sectionId": "discussion"
+		},
+		{
+			"id": "sgdm",
+			"title": "Mini-batch gradient descent",
+			"revision": "Gradient descent updates the weights with the gradient of a batch of examples. Momentum keeps a running average of past updates to smooth them.",
+			"context": null,
+			"sectionId": "training"
+		},
+		{
+			"id": "ensemble",
+			"title": "Model fusion",
+			"revision": "Averaging the predictions of several models usually lowers the error of a single model. The gain depends on how different the models are.",
+			"context": null,
+			"sectionId": "fusion"
+		}
+	],
+	"glossary": {
+		"convnet": {
+			"term": "Convolutional network",
+			"abbr": "ConvNet",
+			"definition": "A network whose layers slide small learned filters over the image.",
+			"why": "Every model in the paper is one."
+		},
+		"receptive": {
+			"term": "Receptive field",
+			"abbr": null,
+			"definition": "The square of input pixels that one output value depends on.",
+			"why": "The paper's key trick is that stacked small filters give a large field."
+		},
+		"relu": {
+			"term": "ReLU",
+			"abbr": null,
+			"definition": "A function that keeps positive values and sets negative values to zero.",
+			"why": "The non-linearity after every hidden layer."
+		},
+		"lrn": {
+			"term": "Local response normalisation",
+			"abbr": null,
+			"definition": "An older normalisation layer that rescales each activation using its neighbours across channels.",
+			"why": "Tested in one configuration and dropped because it did not help."
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "A regulariser that randomly switches off units during training.",
+			"why": "Applied to the first two fully connected layers at a rate of 0.5."
+		},
+		"sgd": {
+			"term": "Mini-batch gradient descent with momentum",
+			"abbr": null,
+			"definition": "Updating the weights with the gradient of a small batch, plus a running average of past updates.",
+			"why": "The optimiser used for training, with a batch size of 256."
+		},
+		"wd": {
+			"term": "Weight decay",
+			"abbr": null,
+			"definition": "A penalty that pulls weights towards zero at each update.",
+			"why": "Set to a multiplier of 5 times 10 to the minus 4."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "Turns scores into positive values that sum to 1.",
+			"why": "The last layer turns class scores into probabilities."
+		},
+		"multicrop": {
+			"term": "Multi-crop evaluation",
+			"abbr": null,
+			"definition": "Averaging predictions over many fixed-size crops of a test image.",
+			"why": "Compared with dense evaluation in the paper."
+		},
+		"dense": {
+			"term": "Dense evaluation",
+			"abbr": null,
+			"definition": "Running a fully convolutional network once over the whole image to get a score map.",
+			"why": "The paper's main test procedure."
+		},
+		"jitter": {
+			"term": "Scale jittering",
+			"abbr": null,
+			"definition": "Rescaling each image by a random size from a range, during training or testing.",
+			"why": "Improves accuracy over fixed-size training."
+		},
+		"fusion": {
+			"term": "Model fusion",
+			"abbr": null,
+			"definition": "Averaging the softmax outputs of several models.",
+			"why": "Used to build the 7-net and 2-net results."
+		},
+		"ilsvrc": {
+			"term": "ILSVRC",
+			"abbr": "ImageNet Large Scale Visual Recognition Challenge",
+			"definition": "The ImageNet Large Scale Visual Recognition Challenge, a yearly contest on 1000 classes.",
+			"why": "The main benchmark of the paper."
+		},
+		"top1": {
+			"term": "Top-1 error",
+			"abbr": null,
+			"definition": "The fraction of images where the best guess is wrong.",
+			"why": "Reported alongside top-5 error."
+		},
+		"top5": {
+			"term": "Top-5 error",
+			"abbr": null,
+			"definition": "The fraction of images where the correct class is outside the five best guesses.",
+			"why": "The main criterion of the challenge."
+		},
+		"iou": {
+			"term": "Intersection over union",
+			"abbr": null,
+			"definition": "The overlap of two boxes divided by the area they cover together.",
+			"why": "A box counts as correct above 0.5."
+		},
+		"pcr": {
+			"term": "Per-class regression",
+			"abbr": null,
+			"definition": "A box predictor that gives one box for each of the 1000 classes.",
+			"why": "Compared with a single shared box."
+		},
+		"scr": {
+			"term": "Single-class regression",
+			"abbr": null,
+			"definition": "A box predictor that gives one shared box for all classes.",
+			"why": "The alternative to per-class regression."
+		},
+		"voc": {
+			"term": "PASCAL VOC",
+			"abbr": "PASCAL Visual Object Classes",
+			"definition": "A set of image benchmarks for classification and detection.",
+			"why": "Used in the generalisation experiments."
+		},
+		"caltech": {
+			"term": "Caltech-101 and Caltech-256",
+			"abbr": null,
+			"definition": "Image classification benchmarks with 101 and 256 object classes.",
+			"why": "Used in the generalisation experiments."
+		},
+		"svm": {
+			"term": "Linear SVM",
+			"abbr": null,
+			"definition": "A linear classifier that finds the widest margin between classes.",
+			"why": "Used on the features in one generalisation experiment."
+		},
+		"glorot": {
+			"term": "Glorot initialisation",
+			"abbr": null,
+			"definition": "A rule that scales random initial weights by the number of inputs and outputs.",
+			"why": "Found after submission to remove the need for pre-training."
+		},
+		"pretrain": {
+			"term": "Pre-initialisation",
+			"abbr": null,
+			"definition": "Starting some layers from the weights of a smaller trained network.",
+			"why": "Used to start the deeper models from configuration A."
+		},
+		"gpu": {
+			"term": "GPU",
+			"abbr": null,
+			"definition": "A graphics processor that runs many arithmetic operations in parallel.",
+			"why": "Four of these trained each net in 2 to 3 weeks."
+		}
+	},
+	"symbols": {
+		"C": {
+			"name": "Channel count",
+			"tex": "\\htmlClass{s-C}{C}",
+			"meaning": "The number of channels, the same in and out.",
+			"shape": "scalar",
+			"analogy": "The number of colour layers in a stack of transparencies."
+		},
+		"W": {
+			"name": "Weight count",
+			"tex": "\\htmlClass{s-W}{W}",
+			"meaning": "The number of learned weights in a block of layers.",
+			"shape": "scalar",
+			"analogy": "How many dials a block has to set."
+		},
+		"S": {
+			"name": "Training scale",
+			"tex": "\\htmlClass{s-S}{S}",
+			"meaning": "The smallest side of a rescaled training image.",
+			"shape": "scalar",
+			"analogy": "The size the photo is printed at before you cut a window from it."
+		},
+		"Q": {
+			"name": "Test scale",
+			"tex": "\\htmlClass{s-Q}{Q}",
+			"meaning": "The smallest side of a rescaled test image.",
+			"shape": "scalar",
+			"analogy": "The size the test photo is printed at before scoring."
+		},
+		"Smin": {
+			"name": "Lower scale",
+			"tex": "\\htmlClass{s-Smin}{S_{\\min}}",
+			"meaning": "The smallest training scale used when jittering.",
+			"shape": "scalar",
+			"analogy": "The smallest printing size in a range."
+		},
+		"Smax": {
+			"name": "Upper scale",
+			"tex": "\\htmlClass{s-Smax}{S_{\\max}}",
+			"meaning": "The largest training scale used when jittering.",
+			"shape": "scalar",
+			"analogy": "The largest printing size in a range."
+		},
+		"Npc": {
+			"name": "Number of classes",
+			"tex": "\\htmlClass{s-Npc}{N}",
+			"meaning": "The number of classes in the dataset, here 1000.",
+			"shape": "scalar",
+			"analogy": "The number of boxes on a shelf label."
+		}
+	},
+	"equations": {
+		"stack": {
+			"number": 1,
+			"caption": "Weights of three stacked 3 by 3 layers",
+			"tex": "\\htmlClass{s-W}{W}_{3} = 3\\left(3^{2}\\htmlClass{s-C}{C}^{2}\\right) = 27\\,\\htmlClass{s-C}{C}^{2}",
+			"plain": "Three 3 by 3 layers that keep the channel count C need 27 times C squared weights.",
+			"symbols": ["W", "C"],
+			"inPaper": "The paper uses this to argue for the stack over one large filter. It assumes the input and output both have C channels."
+		},
+		"single": {
+			"number": 2,
+			"caption": "Weights of one 7 by 7 layer",
+			"tex": "\\htmlClass{s-W}{W}_{7} = 7^{2}\\htmlClass{s-C}{C}^{2} = 49\\,\\htmlClass{s-C}{C}^{2}",
+			"plain": "A single 7 by 7 layer with the same channels needs 49 times C squared weights.",
+			"symbols": ["W", "C"],
+			"inPaper": "The stack and the single layer see the same 7 by 7 input area, so the paper compares their weights directly."
+		},
+		"jitter": {
+			"number": 3,
+			"caption": "Test scale for jittered training",
+			"tex": "\\htmlClass{s-Q}{Q} = 0.5\\left(\\htmlClass{s-Smin}{S_{\\min}} + \\htmlClass{s-Smax}{S_{\\max}}\\right)",
+			"plain": "For jittered training, the test scale is the midpoint of the training range.",
+			"symbols": ["Q", "Smin", "Smax"],
+			"inPaper": "The paper sets the test scale to the midpoint of 256 and 512, which is 384."
+		},
+		"multiscale": {
+			"number": 4,
+			"caption": "Test scales around a fixed training scale",
+			"tex": "\\htmlClass{s-Q}{Q} \\in \\{\\htmlClass{s-S}{S} - 32, \\htmlClass{s-S}{S}, \\htmlClass{s-S}{S} + 32\\}",
+			"plain": "A model trained at a fixed scale is tested at three sizes close to that scale.",
+			"symbols": ["Q", "S"],
+			"inPaper": "This is the paper's multi-scale test for fixed-scale models. For S equal to 256 it gives 224, 256 and 288."
+		},
+		"pcr": {
+			"number": 5,
+			"caption": "Length of the localisation output",
+			"tex": "\\htmlClass{s-Npc}{N} \\times 4 = 4000",
+			"plain": "Per-class regression gives 4 numbers for each of the 1000 classes, so 4000 numbers in total.",
+			"symbols": ["Npc"],
+			"inPaper": "The paper gives the 4-D and 4000-D output sizes in words. The multiplication is a restatement."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper shows that adding depth with small 3 by 3 filters makes an ImageNet network much more accurate.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper studies how the depth of a convolutional network affects accuracy on large-scale image recognition. Its main contribution is a careful test of networks of increasing depth, all built from very small 3 by 3 filters."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Pushing the depth to 16 to 19 weight layers gives a clear gain over earlier configurations.",
+						"These models were the basis of the authors' ImageNet 2014 entry, which placed first in localisation and second in classification.",
+						"The representations transfer to other datasets, where they reach state-of-the-art results in the paper's tests.",
+						"The two best models were released publicly."
+					]
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: depth as the variable to test",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Earlier winners changed the first layers, and this paper keeps everything else fixed and only adds depth.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{convnet|Convolutional networks}} had recently done well on large image and video recognition. Two things made this possible: large public image sets such as ImageNet, and fast hardware such as GPUs and computing clusters."
+				},
+				{
+					"type": "p",
+					"text": "The ILSVRC challenge served as a testbed. Its winners moved from shallow feature encodings in 2011 to deep convolutional networks in 2012. Then the 2013 entries tried smaller first-layer windows and smaller strides, and dense multi-scale testing."
+				},
+				{
+					"type": "p",
+					"text": "This paper addresses a different aspect of design: depth. It fixes the other parameters and adds more convolutional layers, which is practical because every layer uses very small 3 by 3 filters."
+				},
+				{
+					"type": "p",
+					"text": "The paper says its models achieve state-of-the-art accuracy on ILSVRC classification and localisation, and also work well as feature extractors on other image datasets. It also describes the localisation system and the generalisation tests in appendices."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The paper asks a plain question: if you change only the depth, what happens to accuracy? Holding everything else fixed is what lets the answer be about depth."
+				}
+			]
+		},
+		{
+			"id": "convnet-configs",
+			"title": "ConvNet configurations",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "All configurations use the same principles, and they differ only in how many layers they stack.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper builds all configurations from one generic layout, inspired by earlier work. This section describes the layout, then the specific configurations, then the design choices compared with earlier entries."
+				}
+			]
+		},
+		{
+			"id": "architecture",
+			"title": "Architecture: the generic layout",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "A fixed-size input passes through stacks of 3 by 3 convolutions, five max pools, and three fully connected layers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The input is a fixed 224 by 224 RGB image, and the only pre-processing is subtracting the mean RGB value computed on the training set. The image then passes through a stack of convolutional layers with very small 3 by 3 receptive fields."
+				},
+				{
+					"type": "p",
+					"text": "One configuration also uses 1 by 1 convolutions, which act as a linear map of the channels followed by a non-linearity. The convolution stride is fixed to 1 pixel, and the padding is 1 pixel for 3 by 3 layers, so the spatial size is preserved."
+				},
+				{
+					"type": "p",
+					"text": "Five max-pooling layers follow some of the convolutional layers. Each pooling uses a 2 by 2 window with stride 2. A stack of convolutional layers is then followed by three fully connected layers, where the first two have 4096 channels and the third has 1000, with a softmax at the end."
+				},
+				{
+					"type": "p",
+					"text": "All hidden layers use the {{relu|ReLU}} non-linearity. Except for one configuration, the networks have no {{lrn|local response normalisation}}, because the paper's tests show it does not improve ILSVRC results and it costs memory and time."
+				}
+			]
+		},
+		{
+			"id": "configurations",
+			"title": "The configurations A to E",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Six configurations go from 11 weight layers to 19, and the deeper ones add 1 by 1 or extra 3 by 3 layers to the later stages.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The configurations are called A to E. They differ only in depth. Configuration A has 11 weight layers, with 8 convolutional and 3 fully connected layers. Configuration E has 19 weight layers, with 16 convolutional and 3 fully connected layers."
+				},
+				{
+					"type": "p",
+					"text": "The width starts at 64 channels in the first layer and doubles after each max pool, until it reaches 512. The paper says that despite the depth, the number of weights is not greater than that of a shallower net with wider layers and larger receptive fields."
+				},
+				{
+					"type": "table",
+					"caption": "Convolutional layers per stage in each configuration (from the paper's configuration table)",
+					"head": [
+						"Configuration",
+						"Weight layers",
+						"Stage 1 (64)",
+						"Stage 2 (128)",
+						"Stage 3 (256)",
+						"Stage 4 (512)",
+						"Stage 5 (512)"
+					],
+					"rows": [
+						["A", "11", "1", "1", "2", "2", "2"],
+						["A-LRN", "11", "1", "1", "2", "2", "2"],
+						["B", "13", "2", "2", "2", "2", "2"],
+						[
+							"C",
+							"16",
+							"2",
+							"2",
+							"3 (one of them 1 by 1)",
+							"3 (one of them 1 by 1)",
+							"3 (one of them 1 by 1)"
+						],
+						["D", "16", "2", "2", "3", "3", "3"],
+						["E", "19", "2", "2", "4", "4", "4"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The table shows the convolution counts, and the three fully connected layers are the same in all six. The paper marks the added layers in bold in its table, and it lists the parameter count of each configuration in millions."
+				},
+				{
+					"type": "table",
+					"caption": "Number of parameters per configuration (millions, from the paper)",
+					"head": ["A and A-LRN", "B", "C", "D", "E"],
+					"rows": [["133", "133", "134", "138", "144"]]
+				},
+				{
+					"type": "example",
+					"title": "Where the parameters sit (ours)",
+					"steps": [
+						"The feature map after the fifth pool is 7 by 7 by 512, which is 25088 values.",
+						"The first fully connected layer maps these to 4096 units, which needs 25088 times 4096, about 102.8 million weights.",
+						"That is most of the roughly 138 million weights of configuration D, so the convolutional layers are cheap by comparison.",
+						"These counts are our arithmetic, not numbers printed in the paper."
+					]
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "Discussion: why small filters",
+			"ref": "§2.3",
+			"depth": 2,
+			"simple": "A stack of 3 by 3 layers covers the same area as one large layer, with more non-linearities and fewer weights.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Earlier top entries used large first-layer filters, such as 11 by 11 with stride 4, or 7 by 7 with stride 2. The paper uses 3 by 3 filters at every pixel with stride 1 instead."
+				},
+				{
+					"type": "p",
+					"text": "Two stacked 3 by 3 layers have an effective receptive field of 5 by 5, and three such layers have 7 by 7. The {{receptive|receptive field}} grows by 2 pixels per layer, so the count is 1 plus n times (k minus 1) for stride 1."
+				},
+				{
+					"type": "eq",
+					"id": "stack"
+				},
+				{
+					"type": "eq",
+					"id": "single"
+				},
+				{
+					"type": "p",
+					"text": "The paper gives the comparison in words. The stack has 27 times C squared weights, and the single 7 by 7 layer has 49 times C squared. The paper expresses the gap as 81 percent more weights for the single layer."
+				},
+				{
+					"type": "example",
+					"title": "Receptive field and weights for C = 512 (ours)",
+					"steps": [
+						"Receptive field of three 3 by 3 layers: 1 plus 3 times 2, which is 7.",
+						"Weights of the stack with 512 channels: 27 times 262144, which is 7077888.",
+						"Weights of one 7 by 7 layer: 49 times 262144, which is 12845056.",
+						"The ratio is 12845056 divided by 7077888, about 1.81, so the single layer has 81 percent more weights."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Three stacked layers also insert three rectifications instead of one, which makes the decision function more discriminative. The paper says the stack regularises the large filter by forcing it to factor through small filters, with non-linearity between them."
+				},
+				{
+					"type": "p",
+					"text": "The 1 by 1 convolutions in configuration C add non-linearity without changing the receptive field. The paper notes that configuration C is worse than D, which uses 3 by 3 layers throughout, so spatial context matters too."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's 81 percent figure is a ratio of weight counts for one input and output width. Real networks mix widths, so do not expect this ratio for every layer of a trained model."
+				}
+			]
+		},
+		{
+			"id": "classification-framework",
+			"title": "Classification framework",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Training uses mini-batch gradient descent with random crops and scale jittering, and testing runs densely over the full image.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section covers how the classification networks are trained and evaluated. It follows the procedure of earlier work, except for the multi-scale crop sampling explained below."
+				}
+			]
+		},
+		{
+			"id": "training",
+			"title": "Training procedure",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The learning rate starts at 0.01, falls three times, and training stops after 74 epochs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Training optimises the multinomial logistic regression objective using {{sgd|mini-batch gradient descent with momentum}}, with gradients from back-propagation. The batch size is 256 and the momentum is 0.9."
+				},
+				{
+					"type": "p",
+					"text": "The training is regularised by {{wd|weight decay}} with a multiplier of 5 times 10 to the minus 4, and by {{dropout|dropout}} with a ratio of 0.5 on the first two fully connected layers. The learning rate starts at 0.01 and is divided by 10 when validation accuracy stops improving. It was lowered three times, and training stopped after 370 thousand iterations, which the paper says is 74 epochs."
+				},
+				{
+					"type": "example",
+					"title": "Iterations per epoch (ours)",
+					"steps": [
+						"The paper reports 370 thousand iterations for 74 epochs.",
+						"Dividing gives 5000 iterations per epoch.",
+						"With a batch of 256 images, 5000 iterations is 1.28 million images, which matches the size of the ILSVRC training set."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The deeper nets converge in fewer epochs than the earlier net of Krizhevsky and colleagues, despite having more parameters and depth. The paper suggests two reasons: an implicit regularisation from depth and small filters, and the pre-initialisation of some layers."
+				},
+				{
+					"type": "p",
+					"text": "Initialisation matters because a bad start can stall learning in deep nets. The paper therefore starts with configuration A, which is shallow enough to train from random weights. For deeper models, it copies the first four convolutional layers and the last three fully connected layers from A, and it randomly initialises the middle layers. This is {{pretrain|pre-initialisation}} of some layers."
+				},
+				{
+					"type": "p",
+					"text": "The random weights are drawn from a normal distribution with zero mean and variance 0.01, and the biases start at zero. The paper says that after submission it found that the {{glorot|Glorot}} rule works without pre-training."
+				},
+				{
+					"type": "p",
+					"text": "Training crops are cut at random from the rescaled images, one per image per iteration. The crops also get random horizontal flips and a random RGB colour shift."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Copy the pre-initialisation idea if you rebuild configuration E from scratch. Start from a shallower model, copy its first and last layers, and let the middle layers train from random values."
+				},
+				{
+					"type": "p",
+					"text": "The paper sets the training scale S as the smallest side of the rescaled image. With fixed S, it trains at S equal to 256 and at S equal to 384. With jittering, it samples S from a range of 256 to 512, which is the paper's multi-scale training."
+				},
+				{
+					"type": "eq",
+					"id": "jitter"
+				},
+				{
+					"type": "p",
+					"text": "{{jitter|Scale jittering}} means each training image is rescaled to a random size in that range. The paper says this acts as augmentation by scale jittering, so a single model learns objects across a wide range of scales. For speed, the multi-scale models were fine-tuned from a single-scale model trained at S equal to 384."
+				}
+			]
+		},
+		{
+			"id": "testing",
+			"title": "Testing procedure",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "A test image is rescaled and run through the network once, with the fully connected layers turned into convolutions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "At test time an image is rescaled so its smallest side is Q, and the {{dense|dense}} procedure below runs on that rescaled image. The test scale Q need not equal the training scale S, and using several values of Q for each S improves results."
+				},
+				{
+					"type": "p",
+					"text": "The network is then applied densely over the whole rescaled image. The first fully connected layer becomes a 7 by 7 convolution, and the last two become 1 by 1 convolutions. The output is a score map, which is spatially averaged to give one score per class."
+				},
+				{
+					"type": "p",
+					"text": "The test set is also flipped horizontally, and the {{softmax|softmax}} outputs for the original and flipped images are averaged. The paper also tests {{multicrop|multi-crop evaluation}} with 50 crops per scale for reference, which gives 150 crops over three scales."
+				},
+				{
+					"type": "p",
+					"text": "Because the network runs over the whole image, multi-crop evaluation is not needed for speed. The paper says the two methods are complementary, since they treat the padding at the image border differently, and combining them helps."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Dense evaluation is the paper's default and is the cheaper of the two. Multi-crop is the slower option that adds a small gain when combined with dense evaluation."
+				}
+			]
+		},
+		{
+			"id": "implementation",
+			"title": "Implementation details",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "The code is based on Caffe, extended to train on several GPUs, and one net took 2 to 3 weeks on four GPUs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The implementation derives from the public C++ Caffe toolbox, with changes that allow training on several GPUs in one system, and training on full-size images at several scales."
+				},
+				{
+					"type": "p",
+					"text": "Multi-GPU training splits each batch across the GPUs, computes the gradients in parallel, and averages them. The gradient is synchronous, so the result matches single-GPU training exactly."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports a speed-up of 3.75 times on a four-GPU system compared with one GPU. On four Titan Black {{gpu|GPUs}}, one net took 2 to 3 weeks depending on the architecture."
+				},
+				{
+					"type": "example",
+					"title": "Parallel efficiency (ours)",
+					"steps": [
+						"A speed-up of 3.75 times on 4 GPUs is 3.75 divided by 4.",
+						"That is about 93.75 percent of the ideal speed-up.",
+						"The paper does not state this efficiency; it is our reading of the 3.75 figure."
+					]
+				}
+			]
+		},
+		{
+			"id": "classification-experiments",
+			"title": "Classification experiments",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The experiments use the ILSVRC 2012 data, with the validation set used as the test set for most results.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The data are the {{ilsvrc|ILSVRC}} 2012 set, with 1000 classes, 1.3 million training images, 50 thousand validation images and 100 thousand test images. Results are given as {{top1|top-1}} and {{top5|top-5}} error, and top-5 is the main criterion of the challenge."
+				},
+				{
+					"type": "p",
+					"text": "For most experiments the validation set is used as the test set. Some experiments were also run on the official test set and submitted to the ILSVRC server as the VGG team entry."
+				}
+			]
+		},
+		{
+			"id": "single-scale",
+			"title": "Single-scale evaluation",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Deeper configurations do better, and scale jittering during training gives the biggest gain at a single test scale.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Single-scale tests use Q equal to S for fixed S, and Q equal to the midpoint of the range for jittered S. The first finding is that local response normalisation does not improve on A, so the deeper models do not use it."
+				},
+				{
+					"type": "p",
+					"text": "The error falls as depth grows from 11 layers in A to 19 layers in E. Configuration C, with three 1 by 1 layers, is worse than D, which uses 3 by 3 layers throughout. The paper concludes that extra non-linearity helps, but spatial context from larger receptive fields helps more."
+				},
+				{
+					"type": "table",
+					"caption": "Single-scale results on ILSVRC validation (top-1 and top-5 error, %)",
+					"head": ["Config", "Train S", "Test Q", "Top-1 error", "Top-5 error"],
+					"rows": [
+						["A", "256", "256", "29.6", "10.4"],
+						["A-LRN", "256", "256", "29.7", "10.5"],
+						["B", "256", "256", "28.7", "9.9"],
+						["C", "256", "256", "28.1", "9.4"],
+						["C", "384", "384", "28.1", "9.3"],
+						["C", "[256;512]", "384", "27.3", "8.8"],
+						["D", "256", "256", "27.0", "8.8"],
+						["D", "384", "384", "26.8", "8.7"],
+						["D", "[256;512]", "384", "25.6", "8.1"],
+						["E", "256", "256", "27.3", "9.0"],
+						["E", "384", "384", "26.9", "8.7"],
+						["E", "[256;512]", "384", "25.5", "8.0"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Scale jittering during training gives significantly better results than fixed training scales, even though only one scale is used at test time. The paper says this confirms that scale augmentation helps capture multi-scale image statistics."
+				},
+				{
+					"type": "p",
+					"text": "The paper also compares net B with a shallow net that replaces each pair of 3 by 3 layers with one 5 by 5 layer. The paper reports that the stack of small filters does better, and that matches the earlier argument about receptive fields."
+				}
+			]
+		},
+		{
+			"id": "multi-scale",
+			"title": "Multi-scale evaluation",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Testing at several scales near the training scale lowers the error further, and configurations D and E reach 7.5 percent top-5 error.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Multi-scale testing runs a model at several rescaled versions of each test image and averages the class posteriors. Models trained at fixed S are tested at S minus 32, S and S plus 32. Jittered models are tested over a wider range, using the smallest, middle and largest test sizes."
+				},
+				{
+					"type": "eq",
+					"id": "multiscale"
+				},
+				{
+					"type": "p",
+					"text": "Scale jittering at test time beats testing at a single scale. Configurations D and E perform best, and jittering beats a fixed training scale for every configuration."
+				},
+				{
+					"type": "table",
+					"caption": "Multi-scale results on ILSVRC validation (top-1 and top-5 error, %)",
+					"head": ["Config", "Train S", "Test Q", "Top-1 error", "Top-5 error"],
+					"rows": [
+						["B", "256", "224, 256, 288", "28.2", "9.6"],
+						["C", "256", "224, 256, 288", "27.7", "9.2"],
+						["C", "384", "352, 384, 416", "27.8", "9.2"],
+						["C", "[256;512]", "256, 384, 512", "26.3", "8.2"],
+						["D", "256", "224, 256, 288", "26.6", "8.6"],
+						["D", "384", "352, 384, 416", "26.5", "8.6"],
+						["D", "[256;512]", "256, 384, 512", "24.8", "7.5"],
+						["E", "256", "224, 256, 288", "26.9", "8.7"],
+						["E", "384", "352, 384, 416", "26.7", "8.6"],
+						["E", "[256;512]", "256, 384, 512", "24.8", "7.5"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The best single-network validation result with multi-scale dense testing is 24.8 top-1 and 7.5 top-5 error, reached by both D and E."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table lists the same numbers for D and E with jittered training. The paper's text does not separate them further, so treat the two rows as equal in this table."
+				}
+			]
+		},
+		{
+			"id": "multi-crop",
+			"title": "Multi-crop and dense evaluation compared",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Combining dense and multi-crop evaluation gives the best single-model result, with top-5 error of 7.1 percent on validation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares dense evaluation with multi-crop evaluation, and then averages the two soft-max outputs. Dense evaluation of D and E gives 24.8 top-1 and 7.5 top-5. Multi-crop gives 24.6 top-1 and 7.5 or 7.4 top-5. Averaging the two gives 24.4 top-1 and 7.2 or 7.1 top-5."
+				},
+				{
+					"type": "table",
+					"caption": "Dense versus multi-crop evaluation on ILSVRC validation (top-1 and top-5 error, %)",
+					"head": ["Config", "Evaluation", "Top-1 error", "Top-5 error"],
+					"rows": [
+						["D", "dense", "24.8", "7.5"],
+						["D", "multi-crop", "24.6", "7.5"],
+						["D", "multi-crop and dense", "24.4", "7.2"],
+						["E", "dense", "24.8", "7.5"],
+						["E", "multi-crop", "24.6", "7.4"],
+						["E", "multi-crop and dense", "24.4", "7.1"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The two methods are complementary, because they handle the padding at the image border differently. The paper says the extra time of multi-crop does not justify its gain on its own, but the combination is useful."
+				}
+			]
+		},
+		{
+			"id": "fusion",
+			"title": "Combining several models",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "Averaging several trained models gives a 7.3 percent top-5 test error for the 7-net submission, and 6.8 percent after the two-net combination.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{fusion|Averaging}} the soft-max posteriors of several models improves results because the models are complementary. Earlier top ILSVRC submissions in 2012 and 2013 also used this idea."
+				},
+				{
+					"type": "p",
+					"text": "By the submission time the team had trained only single-scale networks, and one multi-scale model D with only its fully connected layers fine-tuned. The ensemble of 7 networks reaches 7.3 percent top-5 error on the test set."
+				},
+				{
+					"type": "p",
+					"text": "After the submission the team combined only the two best multi-scale models, D and E. This reduced the test error to 7.0 percent. With multi-crop and dense evaluation together, the two-model combination reaches 6.8 percent top-5 error on test."
+				},
+				{
+					"type": "table",
+					"caption": "Model fusion results (top-1 and top-5 error on validation, top-5 on test, %)",
+					"head": ["Combined models", "Top-1 val", "Top-5 val", "Top-5 test"],
+					"rows": [
+						["ILSVRC submission (7 nets, dense)", "24.7", "7.5", "7.3"],
+						["D and E, dense", "24.0", "7.1", "7.0"],
+						["D and E, multi-crop", "23.9", "7.2", "–"],
+						["D and E, multi-crop and dense", "23.7", "6.8", "6.8"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Fusion helps most when the models differ. The paper's submission used several scales and two configurations, which is one reason the ensemble beats any single model."
+				}
+			]
+		},
+		{
+			"id": "state-of-the-art",
+			"title": "Comparison with the state of the art",
+			"ref": "§4.5",
+			"depth": 2,
+			"simple": "The two-model combination beats the 2013 winner Clarifai and comes close to the GoogLeNet 7-net result.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In the ILSVRC 2014 classification task, the VGG team placed second with 7.3 percent top-5 error for the 7-model ensemble. After submission the error fell to 6.8 percent with two models."
+				},
+				{
+					"type": "p",
+					"text": "The paper says its very deep networks clearly beat the previous generation of winners. It reports that its result is competitive with GoogLeNet, which reached 6.7 percent with 7 models, and that it beats the 2013 winner Clarifai, which reached 11.2 percent with outside training data and 11.7 percent without it."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that its best result combines just two models, which is fewer than most ILSVRC submissions. Its best single network reaches 7.0 percent top-5 error on the test set."
+				},
+				{
+					"type": "table",
+					"caption": "Classification comparison on ILSVRC, top-5 test error (%) with entries from the paper",
+					"head": ["Method", "Top-5 test error"],
+					"rows": [
+						["VGG (2 nets, multi-crop and dense)", "6.8"],
+						["VGG (1 net, multi-crop and dense)", "7.0"],
+						["VGG (7-net submission)", "7.3"],
+						["GoogLeNet (1 net)", "7.9"],
+						["GoogLeNet (7 nets)", "6.7"],
+						["MSRA (11 nets)", "8.1"],
+						["Clarifai (multiple nets)", "11.7"],
+						["Zeiler and Fergus (6 nets)", "14.8"],
+						["Krizhevsky and colleagues (5 nets)", "16.4"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper ends its classification section by saying it did not depart from the classical ConvNet architecture of earlier work, but improved it by increasing depth substantially."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Depth helps accuracy, and a conventional architecture with much more depth reaches state-of-the-art ImageNet results.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluated very deep convolutional networks with up to 19 weight layers for large-scale classification. It shows representation depth helps accuracy, and that state-of-the-art ImageNet results follow from a conventional architecture made much deeper."
+				},
+				{
+					"type": "p",
+					"text": "The appendices show the models also generalise to a wide range of tasks and datasets. The paper says its results again confirm the importance of depth in visual representations."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The paper's lesson is simple. Keep the design rule fixed, make the stack deeper, and check whether accuracy follows. In this case it did."
+				}
+			]
+		},
+		{
+			"id": "appendix-localisation",
+			"title": "Appendix A: localisation",
+			"ref": "Appendix A",
+			"depth": 1,
+			"simple": "The localisation system adapts the very deep networks to predict boxes, and it wins the 2014 localisation track with 25.3 percent top-5 error.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's localisation system is a special case of object detection. It predicts a single bounding box for each of the top five classes, whatever the actual number of objects. The paper follows the approach of the 2013 localisation winners, with a few changes."
+				}
+			]
+		},
+		{
+			"id": "loc-network",
+			"title": "Localisation ConvNet",
+			"ref": "A.1",
+			"depth": 2,
+			"simple": "The last fully connected layer predicts boxes instead of class scores, and per-class regression beats one shared box.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The localisation network is a very deep ConvNet whose last fully connected layer predicts the box, rather than the class scores. A box is a 4-number vector of centre coordinates, width and height."
+				},
+				{
+					"type": "p",
+					"text": "The box can be shared across all classes, called single-class regression, which gives a 4-number output. Or it can be per-class, called {{pcr|per-class regression}}, which gives a 4000-number output for the 1000 classes. The shared version is {{scr|single-class regression}}."
+				},
+				{
+					"type": "eq",
+					"id": "pcr"
+				},
+				{
+					"type": "p",
+					"text": "The localisation network uses configuration D, with 16 weight layers, and it was the best classifier in the paper. Training is like classification, except that a Euclidean loss replaces the logistic regression objective."
+				},
+				{
+					"type": "p",
+					"text": "Two localisation models were trained, at training scales of 256 and 384. Training is initialised from the matching classification models with a learning rate of 0.001. The paper tried fine-tuning all layers and fine-tuning only the first two fully connected layers, and the team used the first."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses two testing protocols. The first considers only the box for the ground-truth class on a central crop. The second applies the network densely to the whole image, and merges the predicted boxes with a greedy procedure that uses the classification scores."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The fully-fledged protocol is the one that matters for the reported score. The first protocol is only for comparing choices, because it uses the ground-truth class."
+				}
+			]
+		},
+		{
+			"id": "loc-experiments",
+			"title": "Localisation experiments",
+			"ref": "A.2",
+			"depth": 2,
+			"simple": "Per-class regression with all layers fine-tuned gives the best setting, and the full protocol gives 25.3 percent top-5 localisation error on test.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The localisation criterion counts a box as correct when its {{iou|intersection over union}} with the ground truth is above 0.5."
+				},
+				{
+					"type": "p",
+					"text": "Per-class regression beats single-class regression, which differs from the earlier finding of the 2013 winners, who found the opposite. Fine-tuning all layers also beats fine-tuning only the fully connected layers."
+				},
+				{
+					"type": "table",
+					"caption": "Localisation error with the simplified protocol (ground-truth class, central crop)",
+					"head": ["Fine-tuned layers", "Regression type", "Localisation error (%)"],
+					"rows": [["All", "PCR", "33.1"]]
+				},
+				{
+					"type": "p",
+					"text": "With the full protocol, the team uses the top-5 predicted classes and densely merged boxes. Averaging over scales and networks improves results, as in classification."
+				},
+				{
+					"type": "table",
+					"caption": "Top-5 localisation error with the full protocol (%)",
+					"head": ["Training S", "Test Q", "Validation", "Test"],
+					"rows": [
+						["256", "256", "29.5", "–"],
+						["384", "384", "28.2", "26.7"],
+						["384", "352, 384", "27.5", "–"],
+						["fusion of 256 and 384", "–", "26.9", "25.3"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's best localisation result is 25.3 percent top-5 error on the test set. It is better than the 2013 winner Overfeat, which reached 29.9 on test, even though the paper used fewer scales and no resolution enhancement."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The GoogLeNet figure of 26.7 is taken from the paper's comparison table and is not reproduced here. Check the testing protocol of each entry before you compare them."
+				}
+			]
+		},
+		{
+			"id": "generalisation",
+			"title": "Appendix B: generalisation of very deep features",
+			"ref": "Appendix B",
+			"depth": 1,
+			"simple": "The ILSVRC-trained networks, used as fixed feature extractors, reach state-of-the-art results on VOC and Caltech benchmarks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests whether networks pre-trained on ILSVRC work as feature extractors on other datasets, including the {{voc|PASCAL VOC}} and {{caltech|Caltech}} benchmarks. It removes the final 1000-way layer and uses the 4096-dimensional activations of the last hidden layer as features."
+				},
+				{
+					"type": "p",
+					"text": "Features are extracted over several scales, and the paper says averaging multi-scale features works about as well as stacking them on the VOC data. On the Caltech datasets, stacking the multi-scale features works better than averaging or max pooling."
+				},
+				{
+					"type": "table",
+					"caption": "Test results on VOC and Caltech benchmarks (from the paper's comparison table)",
+					"head": ["Model", "VOC-2007 mAP", "VOC-2012 mAP", "Caltech-101", "Caltech-256"],
+					"rows": [
+						["VGG Net-D (16 layers)", "89.3", "89.0", "91.8 ± 1.0", "85.0 ± 0.2"],
+						["VGG Net-E (19 layers)", "89.3", "89.0", "92.3 ± 0.5", "85.1 ± 0.3"],
+						["VGG Net-D and Net-E", "89.7", "89.3", "92.7 ± 0.5", "86.2 ± 0.3"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that on Caltech-101, the best entry of its comparison is a different method at 93.4 ± 0.5. The paper says its features are competitive without fine-tuning, using a simple {{svm|linear SVM}} on the extracted features."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table's VOC numbers are mean average precision and the Caltech numbers are average recognition accuracy. They are not directly comparable across the two datasets."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: configuration D, layer by layer",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Configuration D, with 16 weight layers, in the order the data flows, with shapes at each stage.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the forward pass of configuration D, which has 13 convolutional layers and 3 fully connected layers, for a 224 by 224 RGB input."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Subtract the training-set mean from each pixel. The input is 224 by 224 by 3.",
+						"Block 1: two 3 by 3 convolutions with 64 channels, each followed by ReLU, then a 2 by 2 max pool. The output is 112 by 112 by 64.",
+						"Block 2: two 3 by 3 convolutions with 128 channels, then a max pool. The output is 56 by 56 by 128.",
+						"Block 3: three 3 by 3 convolutions with 256 channels, then a max pool. The output is 28 by 28 by 256.",
+						"Block 4: three 3 by 3 convolutions with 512 channels, then a max pool. The output is 14 by 14 by 512.",
+						"Block 5: three 3 by 3 convolutions with 512 channels, then a max pool. The output is 7 by 7 by 512.",
+						"Flatten to 25088 values, then a fully connected layer with 4096 units and ReLU, then another with 4096 units and ReLU.",
+						"A final fully connected layer with 1000 units, then softmax over the classes."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Shape check (ours)",
+					"steps": [
+						"Five max pools halve the side each time: 224, 112, 56, 28, 14, 7.",
+						"Counting the convolutions gives 2 plus 2 plus 3 plus 3 plus 3, which is 13.",
+						"Adding the three fully connected layers gives 16 weight layers, which matches the name of configuration D."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Every block does the same job at half the resolution and twice the channels. The stack of small filters is the engine, and the depth is the only thing the paper changes."
+				}
+			]
+		}
+	]
+}

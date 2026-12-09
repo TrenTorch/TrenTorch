@@ -1,0 +1,790 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "Explains Tree of Thoughts, a way for a language model to explore many partial solutions, score them and backtrack, instead of writing one answer left to right.",
+	"problem": "A language model writes its answer one token at a time and cannot look ahead, back up or compare options, so it fails on tasks that need planning.",
+	"idea": "Treat problem solving as a search over a tree of thoughts. The model proposes next steps, scores each partial state, and keeps the best ones with breadth-first or depth-first search.",
+	"result": "On Game of 24, ToT reaches 74 percent success with a breadth of 5, against 7.3 percent for standard prompting and 9.0 percent for self-consistency with chains of thought.",
+	"prerequisites": [
+		{
+			"id": "lm_prereq",
+			"title": "Language model sampling",
+			"revision": "A language model gives a probability for each next token and can sample from it. Different samples give different text.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "cot_prereq",
+			"title": "Chain-of-thought prompting",
+			"revision": "A chain-of-thought prompt asks the model to write steps before the answer. It helps when the answer depends on a sequence of reasoning steps.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "tree_prereq",
+			"title": "Search trees",
+			"revision": "A search tree has a root, branches for each option, and leaves for finished solutions. Algorithms walk the tree to find a good leaf.",
+			"context": null,
+			"sectionId": "tot-framework"
+		},
+		{
+			"id": "heur_prereq",
+			"title": "Heuristics",
+			"revision": "A heuristic scores a partial solution so that a search can focus on promising ones first. Good heuristics save time.",
+			"context": null,
+			"sectionId": "evaluation-design"
+		}
+	],
+	"glossary": {
+		"lm": {
+			"term": "Language model",
+			"abbr": "LM",
+			"definition": "A model that predicts the next token of text, trained on large amounts of language.",
+			"why": "The solver the paper wraps in a search."
+		},
+		"tot": {
+			"term": "Tree of Thoughts",
+			"abbr": "ToT",
+			"definition": "The paper's framework, in which a model searches a tree of intermediate thoughts.",
+			"why": "The method the paper proposes."
+		},
+		"thought": {
+			"term": "Thought",
+			"abbr": null,
+			"definition": "A coherent piece of language that is one intermediate step toward a solution.",
+			"why": "The unit of the tree: a few words, an equation, or a paragraph."
+		},
+		"state": {
+			"term": "State",
+			"abbr": null,
+			"definition": "A partial solution: the input plus the thoughts written so far.",
+			"why": "A node in the tree."
+		},
+		"io": {
+			"term": "Input-output prompting",
+			"abbr": "IO",
+			"definition": "Asking the model for the answer directly, with examples, and no intermediate steps.",
+			"why": "The simplest baseline."
+		},
+		"cot": {
+			"term": "Chain of thought",
+			"abbr": "CoT",
+			"definition": "Writing intermediate steps before the final answer, in one line of reasoning.",
+			"why": "A stronger baseline that still follows one path."
+		},
+		"cotsc": {
+			"term": "Self-consistency",
+			"abbr": "Self-consistency",
+			"definition": "Sampling many chains of thought and taking the most common final answer.",
+			"why": "A stronger baseline that still follows one path per sample."
+		},
+		"generator": {
+			"term": "Thought generator",
+			"abbr": null,
+			"definition": "The step that proposes several candidate next thoughts for a state.",
+			"why": "The G function in the paper."
+		},
+		"evaluator": {
+			"term": "State evaluator",
+			"abbr": null,
+			"definition": "The step that scores how promising a state is, as a heuristic for the search.",
+			"why": "The V function in the paper."
+		},
+		"heuristic": {
+			"term": "Heuristic",
+			"abbr": null,
+			"definition": "A rule of thumb that guides a search toward likely good options.",
+			"why": "The evaluator acts as one."
+		},
+		"bfs": {
+			"term": "Breadth-first search",
+			"abbr": "BFS",
+			"definition": "A search that keeps the best few states at each level of the tree.",
+			"why": "Used for Game of 24 and Creative Writing."
+		},
+		"dfs": {
+			"term": "Depth-first search",
+			"abbr": "DFS",
+			"definition": "A search that explores one path as far as it goes before trying others.",
+			"why": "Used for Mini Crosswords."
+		},
+		"backtrack": {
+			"term": "Backtracking",
+			"abbr": null,
+			"definition": "Returning to an earlier state to try a different option after a dead end.",
+			"why": "Removed in one of the paper's ablations."
+		},
+		"prune": {
+			"term": "Pruning",
+			"abbr": null,
+			"definition": "Cutting off a branch of the tree that the evaluator says cannot succeed.",
+			"why": "Saves time, but can cut off a valid solution."
+		},
+		"lookahead": {
+			"term": "Lookahead",
+			"abbr": "Lookahead",
+			"definition": "Trying a few steps ahead before judging a state.",
+			"why": "The paper's evaluator checks whether 24 is reachable this way."
+		},
+		"vote": {
+			"term": "Voting",
+			"abbr": null,
+			"definition": "Comparing several states and choosing the most promising one.",
+			"why": "Used when success is hard to score directly."
+		},
+		"system12": {
+			"term": "System 1 and System 2",
+			"abbr": "System 1",
+			"definition": "Two modes of thinking: a fast automatic one, and a slow deliberate one.",
+			"why": "The paper's motivation."
+		},
+		"game24": {
+			"term": "Game of 24",
+			"abbr": "Game of 24",
+			"definition": "A puzzle: use four numbers with the four basic operations to make 24.",
+			"why": "One of the three tasks."
+		},
+		"crossword": {
+			"term": "Mini crossword",
+			"abbr": "Mini crossword",
+			"definition": "A five by five crossword with clues, where the answer is a grid of letters.",
+			"why": "The hardest of the three tasks."
+		},
+		"coherence": {
+			"term": "Coherence",
+			"abbr": null,
+			"definition": "How well the parts of a text connect and make sense together.",
+			"why": "The quality the writing task measures."
+		},
+		"temperature": {
+			"term": "Temperature",
+			"abbr": "Temperature",
+			"definition": "A setting that controls how random a model's samples are.",
+			"why": "The paper samples at 0.7."
+		},
+		"bandit": {
+			"term": "Best of k",
+			"abbr": null,
+			"definition": "Taking the best result from k independent samples, when the right answer can be checked.",
+			"why": "The oracle baseline in the Game of 24 study."
+		},
+		"alpha": {
+			"term": "Monte Carlo tree search",
+			"abbr": "MCTS",
+			"definition": "A search method that plans by many random rollouts.",
+			"why": "The paper mentions it as future work."
+		},
+		"gpt4": {
+			"term": "GPT-4",
+			"abbr": "GPT-4",
+			"definition": "A large language model from OpenAI, used as the solver in all experiments.",
+			"why": "The model the paper tests."
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "x: input",
+			"tex": "x",
+			"meaning": "The problem input.",
+			"shape": "text",
+			"analogy": "The question."
+		},
+		"y": {
+			"name": "y: output",
+			"tex": "y",
+			"meaning": "The final answer.",
+			"shape": "text",
+			"analogy": "The answer."
+		},
+		"z": {
+			"name": "z: thought",
+			"tex": "z",
+			"meaning": "One intermediate thought.",
+			"shape": "text",
+			"analogy": "One step on the way."
+		},
+		"s": {
+			"name": "s: state",
+			"tex": "s",
+			"meaning": "A partial solution: the input and thoughts so far.",
+			"shape": "text",
+			"analogy": "A position in the search."
+		},
+		"S": {
+			"name": "S: set of states",
+			"tex": "S",
+			"meaning": "A collection of states at one level.",
+			"shape": "set",
+			"analogy": "The current shortlist."
+		},
+		"k": {
+			"name": "k: candidate count",
+			"tex": "k",
+			"meaning": "The number of candidates or samples.",
+			"shape": "integer",
+			"analogy": "How many options are tried."
+		},
+		"v": {
+			"name": "v: value",
+			"tex": "v",
+			"meaning": "A score for a state, such as a number from 1 to 10.",
+			"shape": "number or label",
+			"analogy": "How promising the state looks."
+		},
+		"theta": {
+			"name": "theta: model",
+			"tex": "\\theta",
+			"meaning": "The parameters of the language model.",
+			"shape": "parameters",
+			"analogy": "The model itself."
+		}
+	},
+	"equations": {
+		"io": {
+			"number": 1,
+			"caption": "Input-output prompting",
+			"tex": "\\htmlClass{s-y}{y} \\sim p_{\\htmlClass{s-theta}{\\theta}}\\big(\\htmlClass{s-y}{y} \\mid \\texttt{prompt}(\\htmlClass{s-x}{x})\\big)",
+			"plain": "The model writes an output from the prompt built from the input.",
+			"symbols": ["y", "theta", "x"],
+			"inPaper": "The paper's formula for input-output prompting, written in the paper's own notation."
+		},
+		"cot": {
+			"number": 2,
+			"caption": "A chain of thoughts",
+			"tex": "\\htmlClass{s-z}{z_i} \\sim p_{\\htmlClass{s-theta}{\\theta}}\\big(\\htmlClass{s-z}{z_i} \\mid \\htmlClass{s-x}{x}, \\htmlClass{s-z}{z_{1\\cdots i-1}}\\big)",
+			"plain": "Each thought is sampled from the input and the thoughts before it.",
+			"symbols": ["z", "theta", "x"],
+			"inPaper": "The paper's chain-of-thought formula. Each step depends on all earlier steps."
+		},
+		"sc": {
+			"number": 3,
+			"caption": "Self-consistency by majority",
+			"tex": "\\arg\\max_{y} \\#\\{ i \\mid \\htmlClass{s-y}{y}^{(i)} = \\htmlClass{s-y}{y} \\}",
+			"plain": "The answer chosen is the one that appears most often among the sampled chains.",
+			"symbols": ["y"],
+			"inPaper": "The paper's majority-vote formula for self-consistency over k samples."
+		},
+		"gen": {
+			"number": 4,
+			"caption": "Thought generation from a state",
+			"tex": "\\htmlClass{s-z}{z^{(j)}} \\sim p_{\\htmlClass{s-theta}{\\theta}}\\big(\\htmlClass{s-z}{z_{i+1}} \\mid \\htmlClass{s-s}{s}\\big), \\quad j = 1, \\ldots, \\htmlClass{s-k}{k}",
+			"plain": "From one state, the model samples k candidate next thoughts.",
+			"symbols": ["z", "theta", "s", "k"],
+			"inPaper": "The paper's sampling form of the thought generator. The propose form is a single prompt that returns k thoughts."
+		},
+		"value": {
+			"number": 5,
+			"caption": "State value",
+			"tex": "\\htmlClass{s-v}{v} \\sim p_{\\htmlClass{s-theta}{\\theta}}^{\\mathrm{value}}\\big(\\htmlClass{s-v}{v} \\mid \\htmlClass{s-s}{s}\\big) \\quad \\forall \\htmlClass{s-s}{s} \\in \\htmlClass{s-S}{S}",
+			"plain": "The model gives each state in a set a value, which the search uses to rank them.",
+			"symbols": ["v", "theta", "s", "S"],
+			"inPaper": "The paper's value formula for independently scored states."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Tree of Thoughts lets a language model explore several reasoning paths, score them and backtrack, rather than commit to one left-to-right answer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract argues that language models are often used to solve problems one token at a time, which limits what they can do when planning is needed. The paper proposes {{tot|Tree of Thoughts}}, a framework that lets a model keep many partial solutions and choose among them."
+				},
+				{
+					"type": "p",
+					"text": "The paper tests three tasks that are hard even for {{gpt4|GPT-4}}: {{game24|Game of 24}}, a creative writing task, and mini crosswords. {{tot|Tree of Thoughts}} improves on standard prompting in all three."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Language models decide token by token, and the paper asks whether a deliberate planning step, like the human System 2, can make them better problem solvers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The introduction asks whether the simple left-to-right mechanism of language models is enough for a general problem solver. It draws on dual-process research, which describes a fast automatic mode and a slow deliberate mode in people."
+				},
+				{
+					"type": "p",
+					"text": "The model's token-by-token choices look like the fast mode. The paper suggests adding a deliberate planning process that keeps several options alive, judges its progress, and looks ahead or backtracks when needed."
+				},
+				{
+					"type": "p",
+					"text": "The paper draws on the planning work of Newell, Shaw and Simon from the 1950s, which treated problem solving as search through a tree of partial solutions. {{tot|Tree of Thoughts}} applies that view to language models."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A chess player does not play the first move that comes to mind. They imagine a few moves ahead and judge the positions they reach. Tree of Thoughts asks the {{lm|language model}} to do the same with words."
+				}
+			]
+		},
+		{
+			"id": "background",
+			"title": "Background: IO, CoT and self-consistency",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Three standard ways to prompt a model are formalised, and each one is a special case of the tree search that follows.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper writes a {{lm|language model}} as a function with parameters theta. {{io|Input-output prompting}} turns an input into an output with a prompt that holds the instructions and some examples."
+				},
+				{
+					"type": "eq",
+					"id": "io"
+				},
+				{
+					"type": "p",
+					"text": "Chain-of-{{thought|thought}} prompting adds intermediate thoughts between the input and the output. Each {{thought|thought}} depends on the input and the thoughts before it. This helps when the path from input to answer has several steps."
+				},
+				{
+					"type": "eq",
+					"id": "cot"
+				},
+				{
+					"type": "p",
+					"text": "{{cotsc|Self-consistency}} with chains of thought samples several chains and takes the answer that appears most often. It improves on one chain, because different thought paths may reach the same answer by different routes. It still does not explore alternatives within one chain."
+				},
+				{
+					"type": "eq",
+					"id": "sc"
+				}
+			]
+		},
+		{
+			"id": "tot-framework",
+			"title": "The Tree of Thoughts framework",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Each node is a state, and a Tree of Thoughts answers four design questions: what a thought is, how to generate thoughts, how to score states, and how to search.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper frames any problem as a search over a tree. Each node is a {{state|state}}, which holds the input and the thoughts so far. The root is the input, and each branch adds a {{thought|thought}}."
+				},
+				{
+					"type": "p",
+					"text": "To build a {{tot|Tree of Thoughts}}, the designer answers four questions. First, how to split the process into thought steps. Second, how to generate candidate thoughts from a {{state|state}}. Third, how to score states. Fourth, which search algorithm to use."
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that its framework has four advantages. It is general, because {{io|input-output prompting}}, {{cot|chain of thought}}, {{cotsc|self-consistency}} and self-refinement are special cases with limited depth and breadth. It is modular, because each part can change. It is adaptable to the problem and to resource limits, and it needs no extra training."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The four design questions are a checklist. When you apply the idea to a new task, answer each question in writing before you write any code."
+				}
+			]
+		},
+		{
+			"id": "decomposition",
+			"title": "Thought decomposition",
+			"ref": "§3 (Decomposition)",
+			"depth": 2,
+			"simple": "A thought should be small enough for the model to produce good, varied samples, but large enough to judge.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{thought|thought}} size depends on the task. In crosswords a thought may be a couple of words. In {{game24|Game of 24}} it is one line of equation. In creative writing it may be a whole paragraph plan."
+				},
+				{
+					"type": "p",
+					"text": "A thought must be small enough that the model can generate promising and diverse samples. Generating a whole book in one step is too big to be coherent. It must also be big enough that the model can judge whether the thought is on track."
+				}
+			]
+		},
+		{
+			"id": "generation",
+			"title": "Thought generation",
+			"ref": "§3 (Generator)",
+			"depth": 2,
+			"simple": "Candidate thoughts are generated either as independent samples or one at a time in a single propose prompt.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper gives two ways to generate k candidate thoughts. The first samples thoughts independently from a chain-of-{{thought|thought}} prompt. This suits rich thought spaces, such as paragraphs, because independent samples are diverse."
+				},
+				{
+					"type": "p",
+					"text": "The second proposes thoughts sequentially in one prompt. This suits constrained thought spaces, such as a word or a line of equation, because proposing several thoughts in the same context avoids duplicates."
+				},
+				{
+					"type": "eq",
+					"id": "gen"
+				}
+			]
+		},
+		{
+			"id": "evaluation-design",
+			"title": "State evaluation",
+			"ref": "§3 (Evaluator)",
+			"depth": 2,
+			"simple": "The model itself scores states, either one at a time with a value, or by voting among a set of states.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{state|state}} evaluator is a {{heuristic|heuristic}} that tells the search which states to keep exploring. Heuristics are usually written by hand, as in Deep Blue, or learned, as in AlphaGo. The paper uses the {{lm|language model}} to reason about the states instead."
+				},
+				{
+					"type": "p",
+					"text": "There are two strategies. Value scores each state on its own, for example from 1 to 10, or with a label such as sure, likely or impossible. Vote compares several states together and picks the most promising one, which is like step-wise {{cotsc|self-consistency}}."
+				},
+				{
+					"type": "eq",
+					"id": "value"
+				},
+				{
+					"type": "p",
+					"text": "For {{game24|Game of 24}} the value uses a {{lookahead|lookahead}}. The model checks whether a few steps could reach 24. For crosswords it checks whether each remaining clue can still be filled with the letters already known."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The evaluator is the model judging its own partial work. A wrong value can prune a good branch, so the paper's ablation about {{prune|pruning}} matters."
+				}
+			]
+		},
+		{
+			"id": "search",
+			"title": "Search algorithms",
+			"ref": "§3 (Search)",
+			"depth": 2,
+			"simple": "Breadth-first search keeps the best few states per level, and depth-first search follows one path and backtracks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses two simple search algorithms and leaves better ones, such as A star and {{alpha|Monte Carlo tree search}}, for future work."
+				},
+				{
+					"type": "p",
+					"text": "{{bfs|Breadth-first search}} keeps the b most promising states at each step. It is used for {{game24|Game of 24}} and creative writing, where the tree is shallow, at most three steps, and the first thoughts can be scored and pruned to a small set."
+				},
+				{
+					"type": "p",
+					"text": "{{dfs|Depth-first search}} explores the most promising {{state|state}} first, until it reaches the final output or the evaluator says the state cannot succeed. A state that fails is pruned, and the search backtracks to its parent. It is used for mini crosswords."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Breadth-first is like trying several first moves and keeping the best few. Depth-first is like following one plan until it fails, then going back to try another."
+				}
+			]
+		},
+		{
+			"id": "bfs-example",
+			"title": "A breadth-first step (our example)",
+			"ref": "Ours",
+			"depth": 1,
+			"simple": "At each step only the best b candidates survive, so the search stays small.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The example is our own, with invented scores. It shows how {{bfs|breadth-first search}} keeps a short list at each step."
+				},
+				{
+					"type": "example",
+					"title": "One step with breadth b equal to 2",
+					"steps": [
+						"Three candidate thoughts are generated from the same {{state|state}}, with values 0.2, 0.9 and 0.5.",
+						"Sorted by value, the best two are kept: the value 0.9 {{thought|thought}} and the value 0.5 thought.",
+						"The value 0.2 thought is dropped, and the next step only expands the two kept states."
+					]
+				}
+			]
+		},
+		{
+			"id": "dfs-pruning",
+			"title": "Depth-first search and pruning",
+			"ref": "§3 (DFS)",
+			"depth": 2,
+			"simple": "Depth-first search prunes a state whose value is below a threshold, then backtracks to try the next thought.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In the depth-first algorithm, candidates are tried in sorted order. A candidate is only explored if its value passes a threshold, which is {{prune|pruning}}. If the search reaches the final step or a dead end, it backtracks to the parent {{state|state}} and tries the next {{thought|thought}}."
+				},
+				{
+					"type": "p",
+					"text": "{{prune|Pruning}} trades exploration for exploitation. It saves time, but if the evaluator is wrong, a valid solution can be cut off. The paper's crossword ablation shows this trade-off directly."
+				}
+			]
+		},
+		{
+			"id": "game24-task",
+			"title": "Game of 24: task and setup",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Game of 24 asks for an equation that makes 24 from four numbers, and the paper tests on hard puzzles from a public site.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{game24|Game of 24}} is a math puzzle. Given four numbers, such as 4, 9, 10 and 13, the goal is to use each number once with the four basic operations to make 24. One answer is 10 minus 4, times 13 minus 9."
+				},
+				{
+					"type": "p",
+					"text": "The data comes from 1,362 puzzles sorted from easy to hard by human solving time. The paper tests on puzzles 901 to 1,000, which are relatively hard. An output counts as a success only if it is a valid equation that equals 24 and uses each input number exactly once."
+				},
+				{
+					"type": "p",
+					"text": "For the baselines, {{io|input-output prompting}} uses five examples. Chain-of-{{thought|thought}} prompting adds three intermediate equations, each using two of the remaining numbers. Each baseline is sampled 100 times per game, and the paper reports the average."
+				},
+				{
+					"type": "p",
+					"text": "For {{tot|Tree of Thoughts}}, the thoughts are the three intermediate equations. At each node the model proposes possible next steps, and it judges each candidate as sure, maybe or impossible. Candidates marked impossible are dropped, and the search keeps the best five per step."
+				}
+			]
+		},
+		{
+			"id": "game24-results",
+			"title": "Game of 24: results",
+			"ref": "§4.1 (Results)",
+			"depth": 2,
+			"simple": "Tree of Thoughts reaches 74 percent with breadth 5, against 7.3 percent for input-output prompting and 9.0 percent for self-consistency.",
+			"blocks": [
+				{
+					"type": "table",
+					"caption": "Game of 24 success rates (percent)",
+					"head": ["Method", "Success"],
+					"rows": [
+						["IO prompt", "7.3"],
+						["CoT prompt", "4.0"],
+						["CoT self-consistency (100 samples)", "9.0"],
+						["ToT with breadth 1", "45"],
+						["ToT with breadth 5", "74"],
+						["IO with refinement (k = 10)", "27"],
+						["IO best of 100", "33"],
+						["CoT best of 100", "49"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Comparing the results (our arithmetic)",
+					"steps": [
+						"ToT with breadth 5 scores 74 minus 9.0, so it is 65.0 points above the best sampled baseline.",
+						"The ratio of 74 to 7.3 is about 10.1, so ToT is about ten times the input-output prompt.",
+						"The best of 100 chain-of-{{thought|thought}} samples reaches 49 percent. That is above ToT with breadth 1 (45 percent) but well below ToT with breadth 5 (74 percent)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The best-of-100 baselines use the correct answer to choose the sample, so they are an oracle. They are useful as an upper bound, but not as a method a user could run."
+				}
+			]
+		},
+		{
+			"id": "game24-errors",
+			"title": "Game of 24: error analysis",
+			"ref": "§4.1 (Error analysis)",
+			"depth": 2,
+			"simple": "About 60 percent of chain-of-thought samples fail at the first step, which shows the cost of committing left to right.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The error analysis finds where each method fails. About 60 percent of chain-of-{{thought|thought}} samples already fail after the first step, which is the first few words, such as four plus nine."
+				},
+				{
+					"type": "p",
+					"text": "The authors read this as evidence of the problems with direct left-to-right decoding. Once a poor first step is written, the model cannot go back and try another."
+				}
+			]
+		},
+		{
+			"id": "writing-task",
+			"title": "Creative writing: task and setup",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "The writing task gives four random sentences, and the output must be four paragraphs that end with those sentences.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper invents a creative writing task. The input is four random sentences, and the output is a coherent passage of four paragraphs, each ending in one of the input sentences. The task has no single correct passage, so it tests planning and creativity."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses 100 inputs. {{io|Input-output prompting}} and chain-of-{{thought|thought}} prompting are zero-shot. {{cot|Chain of thought}} first makes a brief plan, then writes the passage. Each baseline generates 10 samples per task."
+				},
+				{
+					"type": "p",
+					"text": "The {{tot|Tree of Thoughts}} version has depth two. The model first proposes five plans and votes for the best one. It then writes five passages from that plan and votes again. The breadth limit is one, because one choice is kept at each step."
+				}
+			]
+		},
+		{
+			"id": "writing-results",
+			"title": "Creative writing: results",
+			"ref": "§4.2 (Results)",
+			"depth": 2,
+			"simple": "GPT-4 scores ToT highest for coherence, and people prefer ToT to chain of thought in 41 of 100 pairs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper scores {{coherence|coherence}} with a {{gpt4|GPT-4}} zero-shot prompt that gives a score from 1 to 10. Average scores are 7.56 for ToT, 6.93 for chain of {{thought|thought}} and 6.19 for {{io|input-output prompting}}."
+				},
+				{
+					"type": "p",
+					"text": "Because automatic scores can be noisy, the authors also ran a human comparison of passage pairs. People preferred ToT over {{cot|chain of thought}} in 41 pairs, preferred {{cot|chain of thought}} in 21, and found 38 similarly coherent."
+				},
+				{
+					"type": "example",
+					"title": "Reading the writing results (our arithmetic)",
+					"steps": [
+						"ToT is 0.63 points above chain of thought on the {{gpt4|GPT-4}} score, since 7.56 minus 6.93 is 0.63.",
+						"The human pair counts add to 100, which is the number of pairs compared.",
+						"Among pairs where people had a clear view, ToT won 41 and lost 21, so ToT was preferred by about two to one."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The GPT-4 {{coherence|coherence}} score is an automatic judgment, which the paper itself calls possibly noisy. The human comparison supports the direction of the result but uses fewer clear judgments."
+				}
+			]
+		},
+		{
+			"id": "crossword-task",
+			"title": "Mini crosswords: task and setup",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "The crossword task is harder, because the search has to try clues, change its mind and backtrack.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Mini crosswords are five by five grids with five horizontal and five vertical clues, and the answer is a grid of 25 letters. The paper's data comes from 156 games. It tests on 20 games and uses five others for prompting."
+				},
+				{
+					"type": "p",
+					"text": "Success is measured three ways: the share of correct letters out of 25, the share of correct words out of 10, and the share of whole games solved."
+				},
+				{
+					"type": "p",
+					"text": "{{tot|Tree of Thoughts}} uses {{dfs|depth-first search}}. Each {{state|state}} is translated into letter constraints for the remaining clues. Thoughts are proposed as candidate words, and any state with a clue that the model judges impossible is pruned. The search takes at most 100 steps."
+				}
+			]
+		},
+		{
+			"id": "crossword-results",
+			"title": "Mini crosswords: results and ablations",
+			"ref": "§4.3 (Results)",
+			"depth": 2,
+			"simple": "Tree of Thoughts solves 4 of 20 games and reaches 60 percent word success, while removing pruning or backtracking lowers it.",
+			"blocks": [
+				{
+					"type": "table",
+					"caption": "Mini crossword results (percent)",
+					"head": ["Method", "Letter", "Word", "Game"],
+					"rows": [
+						["IO", "38.7", "14", "0"],
+						["CoT", "40.6", "15.6", "1"],
+						["ToT", "78", "60", "20"],
+						["ToT with best state as output", "82.4", "67.5", "35"],
+						["ToT without pruning", "65.4", "41.5", "5"],
+						["ToT without backtracking", "54.6", "20", "5"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Reading the crossword table (our arithmetic)",
+					"steps": [
+						"Word-level success is 60 percent for ToT and 14 percent for {{io|IO}}, a gap of 46 points.",
+						"ToT solves 4 of 20 games, which is 20 percent, while IO solves none.",
+						"The best-{{state|state}} output solves 7 of 20 games, which is 35 percent."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper finds that the {{evaluator|state evaluator}} is an imperfect {{prune|pruning}} {{heuristic|heuristic}}. Removing pruning lowers results, but it finds a correct solution in 4 of 20 games, 3 of which ToT with pruning cannot solve within 100 steps."
+				},
+				{
+					"type": "p",
+					"text": "Removing {{backtrack|backtracking}}, and only filling the most promising clue for up to 20 steps, gives a word-level success of only 20 percent. The authors read this as evidence that {{backtrack|backtracking}} matters."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The best-state oracle output solves 7 of 20 games, against 4 of 20 for the {{heuristic|heuristic}} output. The heuristic that picks the final output therefore loses solved games, as the authors note."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "Discussion and broader impact",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper links Tree of Thoughts to search and planning work, and names next steps such as better search algorithms and training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The discussion says the framework is a general way to combine language models with search. The authors point out that heuristics can be programmed, learned or reasoned about by the model, and that the last option is more flexible than the first and more sample-efficient than the second."
+				},
+				{
+					"type": "p",
+					"text": "Future work could add more advanced search such as A star or {{alpha|Monte Carlo tree search}}, train models for planning, and connect the tree to external environments or humans."
+				},
+				{
+					"type": "p",
+					"text": "On the broader impact, the authors say that more autonomous {{lm|language model}} decisions could be misused. They also say that readable, high-level reasoning makes model decisions easier to inspect than low-level token values."
+				}
+			]
+		},
+		{
+			"id": "game24-scaling",
+			"title": "Game of 24: scaling analysis",
+			"ref": "§4.1 (Scaling)",
+			"depth": 2,
+			"simple": "The paper compares methods by how many nodes they visit, and chain of thought scales better than input-output prompting.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper also asks how success grows with effort. For input-output and chain-of-{{thought|thought}} prompting, it uses the {{bandit|best of k}} samples, for k from 1 to 100. It treats each sample as one node visited. For {{tot|Tree of Thoughts}}, it counts the tree nodes visited for breadths from 1 to 5, and places both on the same chart."
+				},
+				{
+					"type": "p",
+					"text": "The authors say that {{cot|chain of thought}} scales better than {{io|input-output prompting}}. The best of 100 chain-of-thought samples reaches 49 percent. The paper still reports that ToT with breadth 5 reaches 74 percent, which is well above the best of 100 chain-of-thought samples."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's chart plots the success rates against tree nodes visited, but the exact node counts are not given in the text. This guide does not read node counts off the chart."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The Tree of Thoughts loop in steps, from a state to a chosen answer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the loop in steps."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Start from the input as the root {{state|state}}.",
+						"Generate candidate thoughts from the current state, either by sampling or by one propose prompt.",
+						"Score the new states with the evaluator, using a value or a vote.",
+						"Keep the best states with {{bfs|breadth-first search}}, or follow the best one with {{dfs|depth-first search}}, {{prune|pruning}} and {{backtrack|backtracking}} as needed.",
+						"When a path reaches a final output, return its answer."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The model writes many partial answers, judges them, and goes back when one fails. That is the difference from writing one answer straight through."
+				}
+			]
+		}
+	]
+}

@@ -1,0 +1,1250 @@
+{
+	"readMinutes": 36,
+	"level": "Intermediate",
+	"summary": "LAMB combines Adam's per-coordinate normalization with LARS's layerwise trust ratio, scaling batch sizes to 64K to train BERT in 76 minutes and ResNet-50 to state-of-the-art accuracy.",
+	"problem": "Large-batch SGD relies on fragile step-size heuristics, LARS fails on attention models like BERT, and Adam loses accuracy or diverges at huge batch sizes.",
+	"idea": "Apply a general layerwise adaptation strategy to Adam: form the bias-corrected Adam direction with decoupled weight decay, normalize each layer's update to unit L2 norm, and rescale by its weight norm.",
+	"result": "Trains BERT-Large in 76.19 minutes with 64K/32K mixed batches (90.584 SQuAD-v1 F1) on 1024 TPUv3 chips, and hits 76.66% (16K) and 76.42% (32K) top-1 on ImageNet ResNet-50.",
+	"prerequisites": [
+		{
+			"id": "sgd-minibatch",
+			"title": "SGD and minibatch variance",
+			"revision": "SGD steps opposite the gradient averaged over b random samples. Larger b cuts gradient noise variance by b, permitting larger learning rates.",
+			"context": "Large-batch training trades more parallel compute per step for fewer sequential steps.",
+			"sectionId": "preliminaries"
+		},
+		{
+			"id": "adam-optimizer",
+			"title": "Adam and decoupled weight decay (AdamW)",
+			"revision": "Adam divides a bias-corrected gradient average by the root of a bias-corrected squared-gradient average. AdamW adds weight decay directly to the step.",
+			"context": "LAMB uses the AdamW direction inside each layer before applying layerwise trust scaling.",
+			"sectionId": "lamb"
+		},
+		{
+			"id": "l2-norm",
+			"title": "L1/L2 norms and unit vectors",
+			"revision": "The L2 norm is the square root of summed squared entries; dividing a vector by its L2 norm gives a unit vector of length 1.",
+			"context": "LARS and LAMB normalize each layer's update to unit length and scale by its weight norm.",
+			"sectionId": "general-strategy"
+		},
+		{
+			"id": "smoothness",
+			"title": "Lipschitz-continuous gradients (L-smoothness)",
+			"revision": "A function is L-smooth if its gradient changes by at most L times the parameter move, bounding safe step sizes.",
+			"context": "Convergence bounds show SGD is limited by max L_i while layerwise methods depend on average L_avg.",
+			"sectionId": "lars"
+		},
+		{
+			"id": "warmup-schedule",
+			"title": "Learning-rate warm-up and decay",
+			"revision": "Warm-up ramps the learning rate from zero early in training before decaying it, preventing unstable early jumps.",
+			"context": "LAMB pairs square-root LR scaling with linear-epoch warm-up, polynomial decay, and stage-2 re-warm-up.",
+			"sectionId": "bert-training"
+		}
+	],
+	"glossary": {
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "An optimizer that updates parameters opposite to the gradient estimated on a random minibatch.",
+			"why": "The baseline whose sequential step count large-batch methods reduce."
+		},
+		"minibatch": {
+			"term": "Minibatch",
+			"abbr": null,
+			"definition": "A random subset of training examples used for one gradient estimate and weight update.",
+			"why": null
+		},
+		"async": {
+			"term": "Asynchronous SGD",
+			"abbr": null,
+			"definition": "Distributed training where workers push updates without waiting for each other, introducing stale gradients.",
+			"why": null
+		},
+		"syncsgd": {
+			"term": "Synchronous SGD",
+			"abbr": null,
+			"definition": "Distributed training where all workers average their minibatch gradients before each shared weight update.",
+			"why": "Avoids gradient staleness at large batch sizes."
+		},
+		"lars": {
+			"term": "LARS",
+			"abbr": "Layer-wise Adaptive Rate Scaling",
+			"definition": "A large-batch momentum optimizer that scales each layer's unit-norm update by a bounded function of its weight norm.",
+			"why": "Fast on ResNet-50, but fails on attention models like BERT."
+		},
+		"lamb": {
+			"term": "LAMB",
+			"abbr": "Layer-wise Adaptive Moments optimizer for Batch training",
+			"definition": "The paper's optimizer: it takes the Adam direction with decoupled weight decay, normalizes each layer to unit L2 norm, and scales by its weight norm.",
+			"why": "Works across both BERT and ResNet-50."
+		},
+		"bert": {
+			"term": "BERT",
+			"abbr": "Bidirectional Encoder Representations from Transformers",
+			"definition": "A Transformer language model pretrained on masked text and fine-tuned on NLP benchmarks.",
+			"why": "Pretraining took 3 days on 16 TPUv3 chips; LAMB cuts it to 76 minutes."
+		},
+		"resnet": {
+			"term": "ResNet-50",
+			"abbr": "Residual Network (50 layers)",
+			"definition": "A deep convolutional image classifier with skip connections, standard on ImageNet.",
+			"why": null
+		},
+		"tpuv3": {
+			"term": "TPUv3 Pod",
+			"abbr": "Tensor Processing Unit v3 Pod",
+			"definition": "A 1024-chip accelerator cluster delivering over 100 petaflops of mixed-precision compute.",
+			"why": null
+		},
+		"linearscale": {
+			"term": "Linear LR scaling",
+			"abbr": null,
+			"definition": "Multiplying the learning rate by k whenever the batch size grows by k.",
+			"why": null
+		},
+		"sqrtscale": {
+			"term": "Square-root LR scaling",
+			"abbr": null,
+			"definition": "Multiplying the learning rate by the square root of k when batch size grows by k.",
+			"why": "Used by LAMB to scale from 512 to 32K without per-batch tuning."
+		},
+		"warmup": {
+			"term": "Warm-up",
+			"abbr": null,
+			"definition": "Ramping the learning rate up from zero during early steps before decaying it.",
+			"why": null
+		},
+		"smoothness": {
+			"term": "L-smoothness",
+			"abbr": null,
+			"definition": "A Lipschitz bound on how fast the gradient changes between two parameter points.",
+			"why": null
+		},
+		"stationary": {
+			"term": "Stationary point",
+			"abbr": null,
+			"definition": "A parameter point where the gradient of the objective is zero in expectation.",
+			"why": null
+		},
+		"trustratio": {
+			"term": "Trust ratio",
+			"abbr": null,
+			"definition": "A layer's bounded weight norm divided by the L2 norm of its proposed update direction.",
+			"why": "The core mechanism tested in Exercises 1 and 2."
+		},
+		"momentum": {
+			"term": "Heavy-ball momentum",
+			"abbr": null,
+			"definition": "An exponential moving average of past gradients that smooths noisy steps.",
+			"why": null
+		},
+		"adam": {
+			"term": "Adam",
+			"abbr": "Adaptive Moment Estimation",
+			"definition": "An optimizer dividing bias-corrected gradient averages by the root of squared-gradient averages.",
+			"why": null
+		},
+		"adamw": {
+			"term": "AdamW",
+			"abbr": null,
+			"definition": "Adam with weight decay added directly to the update rather than inside the adaptive denominator.",
+			"why": "The standard BERT baseline."
+		},
+		"weightdecay": {
+			"term": "Weight decay",
+			"abbr": null,
+			"definition": "Shrinking parameters slightly toward zero at each step for regularization.",
+			"why": null
+		},
+		"signsgd": {
+			"term": "SignSGD",
+			"abbr": null,
+			"definition": "An optimizer stepping each coordinate by only the sign (+1 or -1) of its gradient.",
+			"why": "LAMB reduces to layerwise SignSGD when beta_1 = beta_2 = 0."
+		},
+		"squad": {
+			"term": "SQuAD-v1",
+			"abbr": "Stanford Question Answering Dataset v1",
+			"definition": "A reading comprehension benchmark scored by F1 and Exact Match on Wikipedia passages.",
+			"why": null
+		},
+		"mixedbatch": {
+			"term": "Mixed-batch training",
+			"abbr": null,
+			"definition": "Using batch 64K in BERT's short-sequence stage and 32K in its long-sequence stage to saturate memory.",
+			"why": "Cuts BERT training from 101.2 minutes to 76.19 minutes."
+		},
+		"rewarmup": {
+			"term": "Re-warm-up",
+			"abbr": null,
+			"definition": "Resetting the learning rate to zero and ramping up again when shrinking the batch size mid-training.",
+			"why": null
+		},
+		"nesterov": {
+			"term": "Nesterov momentum",
+			"abbr": null,
+			"definition": "A look-ahead momentum update blending the current gradient into the velocity estimate.",
+			"why": null
+		},
+		"biascorr": {
+			"term": "Bias correction",
+			"abbr": null,
+			"definition": "Dividing moving averages by 1 - beta^t to remove zero-initialization bias.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "x: model parameters (or x_t^(i) for layer i)",
+			"tex": "x",
+			"meaning": "All trainable weights stacked into a d-dimensional vector, or the parameter block of layer i at step t.",
+			"shape": "vector of length d (or d_i per layer)",
+			"analogy": "The current position of every weight in the network."
+		},
+		"f": {
+			"name": "f(x): regularized objective",
+			"tex": "f",
+			"meaning": "Expected data loss plus L2 regularization penalty.",
+			"shape": "scalar function",
+			"analogy": "The landscape height the optimizer wants to minimize."
+		},
+		"ell": {
+			"name": "l(x, s): sample loss",
+			"tex": "\\ell",
+			"meaning": "Smooth (possibly nonconvex) loss on a single example s drawn from data distribution P.",
+			"shape": "scalar function",
+			"analogy": "How wrong the model is on one training item."
+		},
+		"lam": {
+			"name": "lambda: weight decay rate",
+			"tex": "\\lambda",
+			"meaning": "Coefficient controlling how strongly weights are pulled toward zero. Default 0.01 in LAMB.",
+			"shape": "scalar",
+			"analogy": "A gentle spring pulling weights back toward the origin."
+		},
+		"Li": {
+			"name": "L_i: layer smoothness",
+			"tex": "L_i",
+			"meaning": "Lipschitz constant bounding how fast layer i's gradient changes as layer i's weights move.",
+			"shape": "scalar per layer",
+			"analogy": "How sharply curved the loss is along layer i."
+		},
+		"nablai": {
+			"name": "nabla_i: layer gradient operator",
+			"tex": "\\nabla_i",
+			"meaning": "Partial gradient with respect to layer i's parameter block x^(i).",
+			"shape": "vector of length d_i",
+			"analogy": "The slope pointing uphill for layer i alone."
+		},
+		"eta": {
+			"name": "eta_t: learning rate at step t",
+			"tex": "\\eta_t",
+			"meaning": "Global step-size schedule multiplier at iteration t.",
+			"shape": "scalar",
+			"analogy": "The global throttle setting at step t."
+		},
+		"St": {
+			"name": "S_t: minibatch",
+			"tex": "\\mathcal{S}_t",
+			"meaning": "Set of b random training samples drawn at step t.",
+			"shape": "set of size b",
+			"analogy": "The stack of flashcards reviewed on step t."
+		},
+		"g": {
+			"name": "g_t: minibatch gradient",
+			"tex": "g_t",
+			"meaning": "Average sample gradient over minibatch S_t at step t (or g_t^(i) for layer i).",
+			"shape": "vector of length d (or d_i)",
+			"analogy": "The noisy compass reading averaged over b samples."
+		},
+		"phi": {
+			"name": "phi: layer scaling function",
+			"tex": "\\phi",
+			"meaning": "Positive function of a layer's weight norm, typically clipped between gamma_l and gamma_u.",
+			"shape": "scalar function",
+			"analogy": "A safety-rail gauge converting layer size into target step length."
+		},
+		"gammal": {
+			"name": "gamma_l: lower scaling bound",
+			"tex": "\\gamma_l",
+			"meaning": "Minimum value returned by phi so layers with tiny weights still make progress.",
+			"shape": "scalar",
+			"analogy": "The floor on a layer's step scale."
+		},
+		"gammau": {
+			"name": "gamma_u: upper scaling bound",
+			"tex": "\\gamma_u",
+			"meaning": "Maximum value returned by phi so layers with huge weights do not take destabilizing jumps.",
+			"shape": "scalar",
+			"analogy": "The ceiling on a layer's step scale."
+		},
+		"m": {
+			"name": "m_t: first moment",
+			"tex": "m_t",
+			"meaning": "Exponential moving average of gradients (plus weight decay in LARS; raw gradients in LAMB).",
+			"shape": "vector of length d",
+			"analogy": "Smoothed velocity tracking where gradients consistently point."
+		},
+		"v": {
+			"name": "v_t: second moment",
+			"tex": "v_t",
+			"meaning": "Exponential moving average of elementwise squared gradients.",
+			"shape": "vector of length d",
+			"analogy": "A coordinate-by-coordinate roughness meter."
+		},
+		"mh": {
+			"name": "m_hat_t: bias-corrected first moment",
+			"tex": "\\hat{m}_t",
+			"meaning": "First moment divided by 1 - beta_1^t to undo zero initialization.",
+			"shape": "vector of length d",
+			"analogy": "The de-biased velocity estimate."
+		},
+		"vh": {
+			"name": "v_hat_t: bias-corrected second moment",
+			"tex": "\\hat{v}_t",
+			"meaning": "Second moment divided by 1 - beta_2^t to undo zero initialization.",
+			"shape": "vector of length d",
+			"analogy": "The de-biased roughness estimate."
+		},
+		"beta1": {
+			"name": "beta_1: first-moment decay",
+			"tex": "\\beta_1",
+			"meaning": "Decay factor for the gradient moving average. Default 0.9 in LAMB.",
+			"shape": "scalar in (0, 1)",
+			"analogy": "How much memory the velocity keeps from past steps."
+		},
+		"beta2": {
+			"name": "beta_2: second-moment decay",
+			"tex": "\\beta_2",
+			"meaning": "Decay factor for the squared-gradient moving average. Default 0.999 in LAMB.",
+			"shape": "scalar in (0, 1)",
+			"analogy": "How slowly the roughness meter forgets old gradients."
+		},
+		"r": {
+			"name": "r_t: Adam direction",
+			"tex": "r_t",
+			"meaning": "Per-coordinate normalized direction m_hat_t / (sqrt(v_hat_t) + eps) before adding weight decay.",
+			"shape": "vector of length d (or d_i per layer)",
+			"analogy": "The raw Adam step proposal for each weight."
+		},
+		"eps": {
+			"name": "epsilon: stability constant",
+			"tex": "\\epsilon",
+			"meaning": "Small constant added to the denominator to avoid division by zero. Default 1e-6 in LAMB.",
+			"shape": "scalar",
+			"analogy": "A tiny cushion preventing divide-by-zero blowups."
+		},
+		"h": {
+			"name": "h: number of layers",
+			"tex": "h",
+			"meaning": "Number of parameter blocks (layers) into which the d-dimensional parameter vector is partitioned.",
+			"shape": "scalar (integer)",
+			"analogy": "How many distinct groups get their own trust ratio."
+		},
+		"d": {
+			"name": "d: total parameter count",
+			"tex": "d",
+			"meaning": "Total number of scalar parameters in the model (sum of layer sizes d_i).",
+			"shape": "scalar (integer)",
+			"analogy": "Total degrees of freedom in the network."
+		},
+		"T": {
+			"name": "T: total iterations",
+			"tex": "T",
+			"meaning": "Total number of optimizer steps over training.",
+			"shape": "scalar (integer)",
+			"analogy": "The length of the training run in steps."
+		},
+		"Lavg": {
+			"name": "L_avg: average layer smoothness",
+			"tex": "L_{\\text{avg}}",
+			"meaning": "Arithmetic mean of the layer smoothness constants: (1/h) sum L_i.",
+			"shape": "scalar",
+			"analogy": "Typical curvature across layers rather than the worst spike."
+		},
+		"Lnorm": {
+			"name": "||L||_1: sum of layer smoothnesses",
+			"tex": "\\|L\\|_1",
+			"meaning": "Sum of all layer smoothness constants L_1 + ... + L_h = h * L_avg.",
+			"shape": "scalar",
+			"analogy": "Total curvature budget summed across all layers."
+		},
+		"sigma": {
+			"name": "sigma: layerwise noise vector",
+			"tex": "\\sigma",
+			"meaning": "h-dimensional vector of stochastic gradient standard deviations per layer.",
+			"shape": "vector of length h",
+			"analogy": "How noisy each layer's gradient estimate is."
+		},
+		"sigmatilde": {
+			"name": "sigma_tilde: coordinatewise noise vector",
+			"tex": "\\tilde{\\sigma}",
+			"meaning": "d-dimensional vector of stochastic gradient standard deviations per individual weight.",
+			"shape": "vector of length d",
+			"analogy": "How noisy each single coordinate's slope is."
+		},
+		"G": {
+			"name": "G: gradient magnitude bound",
+			"tex": "G",
+			"meaning": "Upper bound on the magnitude of every coordinate of the sample gradient.",
+			"shape": "scalar",
+			"analogy": "The steepest slope allowed on any single coordinate."
+		},
+		"eta0": {
+			"name": "eta_0: base learning rate",
+			"tex": "\\eta_0",
+			"meaning": "Starting or peak learning rate used by the polynomial decay schedule.",
+			"shape": "scalar",
+			"analogy": "Top cruising speed before linearly slowing down."
+		},
+		"psig": {
+			"name": "psi_g: gradient density factor",
+			"tex": "\\psi_g",
+			"meaning": "Lower bound measuring how evenly gradient energy is spread across layers and coordinates.",
+			"shape": "scalar in [1/d, 1]",
+			"analogy": "How spread out vs. spiky the gradient vector is."
+		}
+	},
+	"equations": {
+		"obj": {
+			"number": 1,
+			"caption": "Nonconvex stochastic optimization problem",
+			"tex": "\\min_{\\htmlClass{s-x}{x} \\in \\mathbb{R}^{\\htmlClass{s-d}{d}}} \\htmlClass{s-f}{f}(\\htmlClass{s-x}{x}) := \\mathbb{E}_{s \\sim \\mathbb{P}}[\\htmlClass{s-ell}{\\ell}(\\htmlClass{s-x}{x}, s)] + \\frac{\\htmlClass{s-lam}{\\lambda}}{2}\\|\\htmlClass{s-x}{x}\\|^2",
+			"plain": "Minimize the expected sample loss plus a quadratic L2 weight penalty over all d parameters.",
+			"symbols": ["x", "d", "f", "ell", "lam"],
+			"inPaper": "Equation (1) of Section 2 defines the general nonconvex learning objective analyzed throughout the paper. When lambda is zero, only the expected loss remains; when lambda is positive, the quadratic term encourages smaller weights."
+		},
+		"lsmooth": {
+			"number": 2,
+			"caption": "Layerwise L_i-smoothness condition",
+			"tex": "\\|\\htmlClass{s-nablai}{\\nabla_i} \\htmlClass{s-ell}{\\ell}(\\htmlClass{s-x}{x}, s) - \\htmlClass{s-nablai}{\\nabla_i} \\htmlClass{s-ell}{\\ell}(y, s)\\| \\le \\htmlClass{s-Li}{L_i} \\|\\htmlClass{s-x}{x}^{(i)} - y^{(i)}\\|",
+			"plain": "Changing layer i's weights moves layer i's gradient by at most L_i times the weight change.",
+			"symbols": ["nablai", "ell", "x", "Li"],
+			"inPaper": "Equation (2) of Section 2 gives each layer i its own smoothness constant L_i instead of forcing one global constant everywhere. This distinction is why SGD's bound depends on max L_i while LARS and LAMB depend on the average L_avg."
+		},
+		"sgd": {
+			"number": 3,
+			"caption": "Minibatch SGD with L2 regularization",
+			"tex": "\\htmlClass{s-x}{x_{t+1}} = \\htmlClass{s-x}{x_t} - \\htmlClass{s-eta}{\\eta_t}\\left(\\frac{1}{|\\htmlClass{s-St}{\\mathcal{S}_t}|}\\sum_{s_t \\in \\htmlClass{s-St}{\\mathcal{S}_t}} \\nabla \\htmlClass{s-ell}{\\ell}(\\htmlClass{s-x}{x_t}, s_t) + \\htmlClass{s-lam}{\\lambda}\\htmlClass{s-x}{x_t}\\right)",
+			"plain": "Step opposite to the minibatch-averaged gradient plus weight decay, scaled by the learning rate.",
+			"symbols": ["x", "eta", "St", "ell", "lam"],
+			"inPaper": "Corrected form of the SGD update in Section 2. Here S_t is a minibatch of b samples; making b larger cuts gradient variance by b, yet SGD still applies one global learning rate to every layer."
+		},
+		"genupd": {
+			"number": 4,
+			"caption": "General layerwise normalized update (SGD base)",
+			"tex": "\\htmlClass{s-x}{x_{t+1}^{(i)}} = \\htmlClass{s-x}{x_t^{(i)}} - \\htmlClass{s-eta}{\\eta_t} \\frac{\\htmlClass{s-phi}{\\phi}(\\|\\htmlClass{s-x}{x_t^{(i)}}\\|)}{\\|\\htmlClass{s-g}{g_t^{(i)}}\\|} \\htmlClass{s-g}{g_t^{(i)}}",
+			"plain": "For each layer i, normalize the update vector to unit length and rescale it by eta_t times phi of the layer's weight norm.",
+			"symbols": ["x", "eta", "phi", "g"],
+			"inPaper": "Equation (3) in Section 3 illustrates the two-part adaptation strategy using SGD as the base rule. Dividing g_t^(i) by its norm yields a unit direction that ignores gradient explosion or vanishing plateaus, while phi keeps the step proportional to the layer's parameter scale."
+		},
+		"phiclip": {
+			"number": 5,
+			"caption": "Clipped layer-norm scaling function",
+			"tex": "\\htmlClass{s-phi}{\\phi}(z) = \\min\\{\\max\\{z, \\htmlClass{s-gammal}{\\gamma_l}\\},\\ \\htmlClass{s-gammau}{\\gamma_u}\\}",
+			"plain": "Pass the weight norm z through unchanged unless it falls below gamma_l or rises above gamma_u, in which case clamp it.",
+			"symbols": ["phi", "gammal", "gammau"],
+			"inPaper": "Section 3 notes that this clipped identity works well in practice and satisfies the boundedness assumption alpha_l <= phi(z) <= alpha_u needed for the convergence proofs in Theorems 2 and 3."
+		},
+		"larsupd": {
+			"number": 6,
+			"caption": "LARS momentum and layerwise update",
+			"tex": "\\begin{aligned}\\htmlClass{s-m}{m_t} &= \\htmlClass{s-beta1}{\\beta_1} \\htmlClass{s-m}{m_{t-1}} + (1 - \\htmlClass{s-beta1}{\\beta_1})(\\htmlClass{s-g}{g_t} + \\htmlClass{s-lam}{\\lambda}\\htmlClass{s-x}{x_t}) \\\\ \\htmlClass{s-x}{x_{t+1}^{(i)}} &= \\htmlClass{s-x}{x_t^{(i)}} - \\htmlClass{s-eta}{\\eta_t} \\frac{\\htmlClass{s-phi}{\\phi}(\\|\\htmlClass{s-x}{x_t^{(i)}}\\|)}{\\|\\htmlClass{s-m}{m_t^{(i)}}\\|} \\htmlClass{s-m}{m_t^{(i)}}\\end{aligned}",
+			"plain": "Update heavy-ball momentum on the regularized gradient, then move each layer along its unit momentum direction scaled by phi(||x^(i)||).",
+			"symbols": ["m", "beta1", "g", "lam", "x", "eta", "phi"],
+			"inPaper": "Algorithm 1 in Section 3.1 instantiates the general strategy with heavy-ball momentum as the base optimizer. Because momentum only smooths gradients globally, coordinates with very different curvatures inside a single layer still share one step size."
+		},
+		"larsrate": {
+			"number": 7,
+			"caption": "Nonconvex convergence rate of LARS (Theorem 2)",
+			"tex": "\\left(\\mathbb{E}\\left[\\frac{1}{\\sqrt{\\htmlClass{s-h}{h}}}\\sum_{i=1}^{\\htmlClass{s-h}{h}} \\|\\htmlClass{s-nablai}{\\nabla_i} \\htmlClass{s-f}{f}(x_a)\\|\\right]\\right)^2 \\le O\\!\\left(\\frac{(\\htmlClass{s-f}{f}(x_1) - \\htmlClass{s-f}{f}(x^*))\\htmlClass{s-Lavg}{L_{\\text{avg}}}}{\\htmlClass{s-T}{T}} + \\frac{\\|\\htmlClass{s-sigma}{\\sigma}\\|_1^2}{\\htmlClass{s-T}{T}\\htmlClass{s-h}{h}}\\right)",
+			"plain": "With batch size T and tuned constant step size, expected layer-gradient norms shrink at O(1/T) proportional to average smoothness L_avg.",
+			"symbols": ["h", "nablai", "f", "Lavg", "T", "sigma"],
+			"inPaper": "Theorem 2 in Section 3.1 proves convergence for simplified LARS (beta_1 = 0, lambda = 0). Replacing SGD's L_infinity with L_avg explains why layerwise normalization helps when one layer is much steeper than the rest."
+		},
+		"adammoments": {
+			"number": 8,
+			"caption": "Adam exponential moving averages and bias correction",
+			"tex": "\\begin{aligned}\\htmlClass{s-m}{m_t} &= \\htmlClass{s-beta1}{\\beta_1}\\htmlClass{s-m}{m_{t-1}} + (1-\\htmlClass{s-beta1}{\\beta_1})\\htmlClass{s-g}{g_t}, & \\htmlClass{s-mh}{\\hat{m}_t} &= \\frac{\\htmlClass{s-m}{m_t}}{1-\\htmlClass{s-beta1}{\\beta_1}^t} \\\\ \\htmlClass{s-v}{v_t} &= \\htmlClass{s-beta2}{\\beta_2}\\htmlClass{s-v}{v_{t-1}} + (1-\\htmlClass{s-beta2}{\\beta_2})\\htmlClass{s-g}{g_t}^2, & \\htmlClass{s-vh}{\\hat{v}_t} &= \\frac{\\htmlClass{s-v}{v_t}}{1-\\htmlClass{s-beta2}{\\beta_2}^t}\\end{aligned}",
+			"plain": "Smooth the gradient and its elementwise square with decay rates beta_1 and beta_2, then divide out startup zero bias.",
+			"symbols": ["m", "beta1", "g", "mh", "v", "beta2", "vh"],
+			"inPaper": "The first half of Algorithm 2 in Section 3.2. Written here with separate m_hat_t and v_hat_t so the running averages m_t and v_t are not corrupted across steps."
+		},
+		"lambupd": {
+			"number": 9,
+			"caption": "LAMB direction and layerwise trust-ratio update",
+			"tex": "\\begin{aligned}\\htmlClass{s-r}{r_t} &= \\frac{\\htmlClass{s-mh}{\\hat{m}_t}}{\\sqrt{\\htmlClass{s-vh}{\\hat{v}_t}} + \\htmlClass{s-eps}{\\epsilon}} \\\\ \\htmlClass{s-x}{x_{t+1}^{(i)}} &= \\htmlClass{s-x}{x_t^{(i)}} - \\htmlClass{s-eta}{\\eta_t}\\frac{\\htmlClass{s-phi}{\\phi}(\\|\\htmlClass{s-x}{x_t^{(i)}}\\|)}{\\|\\htmlClass{s-r}{r_t^{(i)}} + \\htmlClass{s-lam}{\\lambda}\\htmlClass{s-x}{x_t^{(i)}}\\|}(\\htmlClass{s-r}{r_t^{(i)}} + \\htmlClass{s-lam}{\\lambda}\\htmlClass{s-x}{x_t^{(i)}})\\end{aligned}",
+			"plain": "Form Adam's per-coordinate ratio r_t, add decoupled weight decay lambda * x_t^(i) per layer, normalize the combined vector to unit length, and scale by eta_t * phi(||x_t^(i)||).",
+			"symbols": ["r", "mh", "vh", "eps", "x", "eta", "phi", "lam"],
+			"inPaper": "The core update of Algorithm 2 in Section 3.2. It combines coordinatewise adaptivity (via r_t) with layerwise norm normalization (via the trust ratio)."
+		},
+		"lambrate": {
+			"number": 10,
+			"caption": "Nonconvex convergence bounds of LAMB (Theorem 3)",
+			"tex": "\\begin{aligned}\\beta_2 = 0:\\quad &\\left(\\mathbb{E}\\left[\\frac{1}{\\sqrt{\\htmlClass{s-d}{d}}}\\|\\nabla \\htmlClass{s-f}{f}(x_a)\\|_1\\right]\\right)^2 \\le O\\!\\left(\\frac{(\\htmlClass{s-f}{f}(x_1) - \\htmlClass{s-f}{f}(x^*))\\htmlClass{s-Lavg}{L_{\\text{avg}}}}{\\htmlClass{s-T}{T}} + \\frac{\\|\\htmlClass{s-sigmatilde}{\\tilde{\\sigma}}\\|_1^2}{\\htmlClass{s-T}{T}\\htmlClass{s-h}{h}}\\right) \\\\ \\beta_2 > 0:\\quad &\\mathbb{E}[\\|\\nabla \\htmlClass{s-f}{f}(x_a)\\|^2] \\le O\\!\\left(\\sqrt{\\frac{\\htmlClass{s-G}{G}^2 \\htmlClass{s-d}{d}}{\\htmlClass{s-h}{h}(1-\\htmlClass{s-beta2}{\\beta_2})}}\\left[\\sqrt{\\frac{2(\\htmlClass{s-f}{f}(x_1)-\\htmlClass{s-f}{f}(x^*))\\htmlClass{s-Lnorm}{\\|L\\|_1}}{\\htmlClass{s-T}{T}}} + \\frac{\\|\\htmlClass{s-sigmatilde}{\\tilde{\\sigma}}\\|_1}{\\sqrt{\\htmlClass{s-T}{T}}}\\right]\\right)\\end{aligned}",
+			"plain": "For beta_2 = 0, LAMB matches LARS's O(1/T) rate in L1 gradient norm; for beta_2 > 0, the proof yields an O(1/sqrt(T)) bound in squared L2 gradient norm.",
+			"symbols": ["d", "f", "Lavg", "T", "sigmatilde", "h", "G", "beta2", "Lnorm"],
+			"inPaper": "Theorem 3 in Section 3.2 (proved for beta_1 = 0, lambda = 0, and equal layer sizes d_i = d/h). The authors note that although the beta_2 > 0 bound is looser on paper, beta_2 > 0 works better empirically."
+		},
+		"polydecay": {
+			"number": 11,
+			"caption": "Polynomial learning-rate decay schedule",
+			"tex": "\\htmlClass{s-eta}{\\eta_t} = \\htmlClass{s-eta0}{\\eta_0}\\left(1 - \\frac{t}{\\htmlClass{s-T}{T}}\\right)",
+			"plain": "Linearly decay the learning rate from eta_0 down to zero as step t progresses from 0 to T.",
+			"symbols": ["eta", "eta0", "T"],
+			"inPaper": "Section 4 applies this linear-polynomial decay (power 1) after linear warm-up across BERT and other experiments, matching the BERT baseline schedule."
+		},
+		"density": {
+			"number": 12,
+			"caption": "Gradient density ratio for rate comparison",
+			"tex": "\\left(\\sum_{i=1}^{\\htmlClass{s-h}{h}} \\|\\htmlClass{s-nablai}{\\nabla_i} \\htmlClass{s-f}{f}(\\htmlClass{s-x}{x_t})\\|\\right)^2 = \\frac{\\psi(\\nabla \\htmlClass{s-f}{f}(\\htmlClass{s-x}{x_t}))\\,\\htmlClass{s-d}{d}\\,\\|\\nabla \\htmlClass{s-f}{f}(\\htmlClass{s-x}{x_t})\\|^2}{\\htmlClass{s-h}{h}} \\ge \\frac{\\htmlClass{s-psig}{\\psi_g}\\,\\htmlClass{s-d}{d}\\,\\|\\nabla \\htmlClass{s-f}{f}(\\htmlClass{s-x}{x_t})\\|^2}{\\htmlClass{s-h}{h}}",
+			"plain": "Relates the squared sum of layer gradient norms to the squared total gradient norm via a density factor psi between 0 and 1.",
+			"symbols": ["h", "nablai", "f", "x", "d", "psig"],
+			"inPaper": "Appendix C defines density factors psi_g, psi_L, and psi_sigma to compare LARS/LAMB bounds directly against SGD's Theorem 1 bound."
+		},
+		"adamcorr": {
+			"number": 13,
+			"caption": "Effective step-size scaling from Adam bias correction",
+			"tex": "\\eta_t^{\\text{eff}} = \\htmlClass{s-eta}{\\eta_t} \\frac{\\sqrt{1 - \\htmlClass{s-beta2}{\\beta_2}^t}}{1 - \\htmlClass{s-beta1}{\\beta_1}^t}",
+			"plain": "Dividing m_t by 1 - beta_1^t and v_t by 1 - beta_2^t multiplies the raw moment ratio by a time-varying scalar that starts small and approaches 1.",
+			"symbols": ["eta", "beta2", "beta1"],
+			"inPaper": "Appendix E studies removing Adam's bias correction in LAMB because explicit warm-up already plays this early damping role."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "LARS trained ResNet on ImageNet in minutes with huge batches, but it fails on attention models like BERT. This paper introduces LAMB, a layerwise adaptive Adam optimizer that cuts BERT pretraining from 3 days to 76 minutes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Training large neural networks on massive datasets takes days on standard setups. Scaling up the {{minibatch}} size lets thousands of parallel accelerator chips work at once, cutting wall-clock time if the optimizer stays stable."
+				},
+				{
+					"type": "p",
+					"text": "Earlier work introduced {{lars}}, which uses layerwise adaptive learning rates to train {{resnet}} on ImageNet in minutes. However, the authors show that LARS performs poorly on attention models such as {{bert}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper makes four central claims, tested theoretically and empirically across NLP and vision:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Principled layerwise adaptation: a general recipe that normalizes each layer's update to unit L2 norm and scales it by a function of the layer's weight norm.",
+						"New optimizer ({{lamb}}): applying that layerwise recipe on top of {{adam}} / {{adamw}} yields two-level adaptivity, per-coordinate and per-layer.",
+						"Convergence theory: nonconvex proofs showing convergence to a {{stationary}} for both LARS and LAMB, explaining when they beat {{sgd}}.",
+						"State-of-the-art speed and accuracy: scaling BERT pretraining to batch size 32K (and 64K/32K {{mixedbatch}}) cuts training time from 3 days to 76 minutes on a {{tpuv3}}, while LAMB also achieves state-of-the-art accuracy on ImageNet ResNet-50."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor typo in the paper's Abstract: it prints batch size '32868', whereas Table 1 and Section 4.1 use 32768 (which is 2^15, or 32K)."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: why large-batch training matters",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Standard SGD is sequential across steps, and asynchronous workers suffer from stale gradients. Large-batch synchronous SGD avoids staleness and cuts gradient noise, but requires an adaptive layerwise mechanism to stay stable.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "State-of-the-art models require huge training runs: {{bert}} took 3 days on 16 TPUv3 chips, and {{resnet}} took 29 hours on 8 Tesla P100 GPUs. Because {{sgd}} updates parameters sequentially step after step, faster wall-clock time requires parallelizing across many devices."
+				},
+				{
+					"type": "p",
+					"text": "Historically, {{async}} let workers push updates without waiting for each other, but gradient staleness degraded accuracy. Modern clusters instead favor {{syncsgd}}, computing gradients across a huge {{minibatch}} in parallel and averaging them before each update."
+				},
+				{
+					"type": "p",
+					"text": "Larger batches shrink the variance of the stochastic gradient estimate, allowing much bigger learning rates—theoretically scaling with the square root of batch size, and empirically even linearly up to a point. Yet linear scaling runs into two well-known barriers:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Early instability: large learning rates blow up initial steps unless paired with a hand-tuned {{warmup}} phase.",
+						"Batch-size ceiling: beyond a problem-dependent batch size, linear scaling hurts generalization or diverges entirely."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Layerwise methods like {{lars}} broke through this ceiling for ResNet-50, reaching 1-hour or even 2-minute training, yet LARS failed to generalize to attention models like BERT and lacked formal convergence proofs. This paper supplies both a unifying theory and {{lamb}}, the first adaptive solver to reach state-of-the-art accuracy on both BERT and ResNet-50."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Why do big batches even need bigger learning rates? If you double the batch size and keep the learning rate fixed, you do twice the work per step and take half as many steps per epoch, so the weights only move half as far per epoch unless you raise the step size."
+				}
+			]
+		},
+		{
+			"id": "related-work",
+			"title": "Related work: from linear scaling to LARS",
+			"ref": "§1.1",
+			"depth": 2,
+			"simple": "Earlier theory predicted square-root learning-rate scaling, while vision practitioners used linear scaling plus warm-up up to batch 8K. Later adaptive methods pushed ResNet-50 to 32K batches, but failed to transfer to BERT.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Classical convex analysis showed that increasing batch size reduces variance, giving a $\\sqrt{b}$ speedup with an appropriately larger learning rate. In nonconvex deep learning, however, very large batches often converged to worse test accuracy unless hyperparameters were painstakingly tuned."
+				},
+				{
+					"type": "p",
+					"text": "Krizhevsky (2014) and Goyal et al. (2017) popularized {{linearscale}} paired with a gradual {{warmup}} over the first few epochs before switching to standard decay. That recipe trained ResNet-50 at batch size 8192 in 1 hour with no accuracy loss, though Shallue et al. (2018) later showed no single scaling heuristic works across all tasks and batch sizes."
+				},
+				{
+					"type": "p",
+					"text": "To cut manual tuning, researchers turned to layerwise and second-order adaptive methods. Prior to this paper, the fastest ResNet-50 result used {{lars}} at batch size 32K on a TPUv3 Pod, finishing ImageNet in 2.2 minutes above 76% top-1 accuracy—but those gains did not carry over to Transformer training like BERT."
+				}
+			]
+		},
+		{
+			"id": "preliminaries",
+			"title": "Preliminaries: problem setup and SGD baseline",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The paper partitions network parameters into h layer blocks, each with its own smoothness constant L_i. Standard SGD's convergence rate is bottlenecked by the worst layer smoothness L_infinity.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To analyze layerwise optimizers, the paper decomposes the $d \\times d$ identity matrix into $h$ column blocks $\\mathbb{I} = [\\mathbb{I}_1, \\dots, \\mathbb{I}_h]$ of widths $d_1, \\dots, d_h$. Parameter vector $x \\in \\mathbb{R}^d$ splits into layer blocks $x^{(i)} = \\mathbb{I}_i^\\top x \\in \\mathbb{R}^{d_i}$, with layer gradient $\\nabla_i f(x)$ for $i \\in [h]$."
+				},
+				{
+					"type": "p",
+					"text": "Elementwise squares $u^2$ and divisions $u/v$ apply coordinate by coordinate, while $\\|\\cdot\\|$ denotes the Euclidean $L_2$ norm and $\\|\\cdot\\|_1$ denotes the $L_1$ norm. Training minimizes a regularized nonconvex expected loss:"
+				},
+				{
+					"type": "eq",
+					"id": "obj"
+				},
+				{
+					"type": "p",
+					"text": "Rather than assuming one global curvature bound, the paper assigns each layer $i$ its own {{smoothness|L_i-smoothness}} constant $L_i$:"
+				},
+				{
+					"type": "eq",
+					"id": "lsmooth"
+				},
+				{
+					"type": "p",
+					"text": "Let $L = (L_1, \\dots, L_h)^\\top$, with $L_{\\infty} = \\max_i L_i$ and $L_{\\text{avg}} = \\frac{1}{h}\\sum_{i=1}^h L_i$. Three boundedness assumptions complete the setup: layerwise gradient variance $\\mathbb{E}\\|\\nabla_i \\ell(x, s) - \\nabla_i f(x)\\|^2 \\le \\sigma_i^2$, coordinatewise variance $\\mathbb{E}|[\\nabla \\ell(x, s)]_j - [\\nabla f(x)]_j|^2 \\le \\tilde{\\sigma}_j^2$, and coordinatewise gradient bound $|[\\nabla \\ell(x, s)]_j| \\le G$."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Two small typos in Section 2 of the paper: the gradient bound writes [nabla l(x,s)]_j <= G without absolute value bars (Appendix B requires the magnitude bound |[nabla l(x,s)]_j| <= G), and the SGD equation prints + lambda x_t instead of - eta_t * lambda x_t."
+				},
+				{
+					"type": "p",
+					"text": "The corrected minibatch {{sgd}} update with $L_2$ regularization over a batch $\\mathcal{S}_t$ of $b$ random samples is:"
+				},
+				{
+					"type": "eq",
+					"id": "sgd"
+				},
+				{
+					"type": "p",
+					"text": "Theorem 1 (citing Ghadimi & Lan, 2013) states that for large batch $b = T$ and a tuned step size, a uniformly sampled SGD iterate $x_a$ satisfies $\\mathbb{E}[\\|\\nabla f(x_a)\\|^2] \\le O\\left(\\frac{(f(x_1) - f(x^*))L_{\\infty}}{T} + \\frac{\\|\\sigma\\|^2}{T}\\right)$. Notice that the worst smoothness $L_{\\infty}$ across all layers slows down the entire network."
+				},
+				{
+					"type": "example",
+					"title": "Why L_infinity hurts SGD and how batch size cuts variance",
+					"steps": [
+						"Suppose a 2-layer network has smoothness L_1 = 2 in layer 1 and L_2 = 50 in layer 2.",
+						"Then L_infinity = max(2, 50) = 50, while L_avg = (2 + 50) / 2 = 26, nearly twice as gentle.",
+						"SGD must pick one global learning rate bounded by 1 / L_infinity = 0.02, forcing the gentle first layer to crawl.",
+						"Meanwhile, if single-sample gradient variance is sigma^2 = 16, averaging b = 64 samples drops variance to 16 / 64 = 0.25 (std 0.5), and b = 32768 drops it to 16 / 32768 = 0.000488 (std 0.0221)."
+					]
+				}
+			]
+		},
+		{
+			"id": "general-strategy",
+			"title": "General strategy: layerwise normalization and trust scaling",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Take any base optimizer's update u_t, normalize each layer's block to unit L2 length, and multiply by a bounded function phi of that layer's weight norm. Every layer then moves a controlled fraction of its own size.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Suppose a small-batch base optimizer $\\mathcal{A}$ (like SGD, momentum, or Adam) proposes an update $x_{t+1} = x_t + \\eta_t u_t$. To adapt $\\mathcal{A}$ for large batches in an $h$-layer network, Section 3 applies two layerwise modifications:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Unit $L_2$ normalization per layer: replace each layer's update block $u_t^{(i)}$ with the unit vector $u_t^{(i)} / \\|u_t^{(i)}\\|$.",
+						"Weight-norm scaling per layer: multiply the learning rate $\\eta_t$ for layer $i$ by $\\phi(\\|x_t^{(i)}\\|)$ for a positive scaling function $\\phi : \\mathbb{R}^+ \\to \\mathbb{R}^+$."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Applying these two rules to plain SGD as the base algorithm gives the prototype layerwise update:"
+				},
+				{
+					"type": "eq",
+					"id": "genupd"
+				},
+				{
+					"type": "p",
+					"text": "Normalizing $g_t^{(i)} / \\|g_t^{(i)}\\|$ discards gradient magnitude altogether and keeps only its direction. That makes the step immune to exploding gradients and flat gradient plateaus—a slight bias in theory, yet small in large batches where the batch gradient direction is accurate."
+				},
+				{
+					"type": "p",
+					"text": "Multiplying by $\\phi(\\|x_t^{(i)}\\|)$ ensures the step size matches the scale of each layer's weights. In practice, the paper uses a clipped identity function:"
+				},
+				{
+					"type": "eq",
+					"id": "phiclip"
+				},
+				{
+					"type": "p",
+					"text": "Consider the unclipped case $\\phi(z) = z$: the effective multiplier on $g_t^{(i)}$ becomes $\\eta_t \\frac{\\|x_t^{(i)}\\|}{\\|g_t^{(i)}\\|}$. Because $\\|x_t^{(i)}\\| / \\|g_t^{(i)}\\|$ scales inversely with how big the gradient is relative to the weights, the paper notes it acts like an automatic estimate of the inverse layerwise Lipschitz constant $1/L_i$."
+				},
+				{
+					"type": "example",
+					"title": "Two layers with mismatched scales",
+					"steps": [
+						"Layer 1 has weights x^(1) = (3, 4) with ||x^(1)|| = 5, and tiny gradient g^(1) = (0.03, 0.04) with ||g^(1)|| = 0.05.",
+						"Layer 2 has weights x^(2) = (0.6, 0.8) with ||x^(2)|| = 1, and huge gradient g^(2) = (6, 8) with ||g^(2)|| = 10.",
+						"Vanilla SGD with eta = 0.1 moves layer 1 by 0.1 * 0.05 = 0.005 (0.1% of its weight norm), while layer 2 moves by 0.1 * 10 = 1.0 (100% of its weight norm, risking divergence).",
+						"With phi(z) = z, layer 1's trust ratio is 5 / 0.05 = 100 and its step length is 0.1 * 5 = 0.5 (10% of ||x^(1)||); layer 2's trust ratio is 1 / 10 = 0.1 and its step length is 0.1 * 1 = 0.1 (10% of ||x^(2)||).",
+						"Clipping with gamma_l = 0.01 and gamma_u = 10 prevents extremes: a tiny weight norm 0.002 clamps up to 0.01, and a huge weight norm 25 clamps down to 10."
+					]
+				}
+			]
+		},
+		{
+			"id": "lars",
+			"title": "The LARS algorithm and its convergence",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "LARS plugs heavy-ball momentum into the general layerwise strategy. Theorem 2 proves its nonconvex convergence depends on average smoothness L_avg instead of L_infinity, but it still treats all coordinates inside a layer alike.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first instantiation of the general framework is {{lars}}, obtained by picking {{momentum|heavy-ball momentum}} on the $L_2$-regularized gradient as the base optimizer $\\mathcal{A}$. Momentum lowers stochastic gradient variance across iterations at the cost of a small lag."
+				},
+				{
+					"type": "eq",
+					"id": "larsupd"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "In Algorithm 1 of Section 3.1, the pseudocode lists epsilon > 0 in its Inputs line, yet never uses epsilon anywhere inside the LARS loop (unlike LAMB's denominator)."
+				},
+				{
+					"type": "example",
+					"title": "One LARS step by hand",
+					"steps": [
+						"Take beta_1 = 0.9, lambda = 0.01, eta_1 = 0.1, phi(z) = z, initial m_0 = (0, 0), layer weights x_1 = (3, 4), and gradient g_1 = (0.6, 0.8).",
+						"Regularized gradient: g_1 + lambda x_1 = (0.6 + 0.03, 0.8 + 0.04) = (0.63, 0.84).",
+						"Momentum update: m_1 = 0.9 * (0, 0) + 0.1 * (0.63, 0.84) = (0.063, 0.084), with norm ||m_1|| = 0.105.",
+						"Since ||x_1|| = 5, the trust ratio is 5 / 0.105 = 47.6190, giving step 0.1 * 47.6190 * (0.063, 0.084) = (0.3, 0.4) and x_2 = (2.7, 3.6)."
+					]
+				},
+				{
+					"type": "p",
+					"text": "To analyze convergence cleanly, Theorem 2 sets $\\beta_1 = 0$, $\\lambda = 0$, batch size $b = T$, bounded scaling $0 < \\alpha_l \\le \\phi(v) \\le \\alpha_u$, and constant step size $\\eta = \\sqrt{\\frac{2(f(x_1) - f(x^*))}{\\alpha_u^2 \\|L\\|_1 T}}$:"
+				},
+				{
+					"type": "eq",
+					"id": "larsrate"
+				},
+				{
+					"type": "p",
+					"text": "Comparing Theorem 2 against SGD's Theorem 1 reveals two shifts: the convergence metric becomes the squared average of layer $L_2$ norms, and the worst-case $L_{\\infty}$ is replaced by $L_{\\text{avg}} = \\|L\\|_1 / h$. When a single layer has a steep curvature spike, LARS isolates that layer instead of slowing down the whole network."
+				}
+			]
+		},
+		{
+			"id": "lamb",
+			"title": "The LAMB algorithm and its convergence",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "LAMB replaces momentum with Adam as the base optimizer, giving two-level adaptivity: per-coordinate variance normalization inside each layer, plus per-layer trust-ratio scaling across layers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Attention models like {{bert}} have wildly different gradient magnitudes across individual coordinates (for example, rare token embeddings vs. layer-norm gains), so LARS's single scalar per layer is not enough. {{lamb}} solves this by choosing {{adam}} as the base algorithm $\\mathcal{A}$, creating two layers of adaptivity."
+				},
+				{
+					"type": "p",
+					"text": "First, LAMB tracks the gradient moving average $m_t$ and squared-gradient moving average $v_t$, applying bias correction to counter zero initialization:"
+				},
+				{
+					"type": "eq",
+					"id": "adammoments"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Pseudocode subtlety in Algorithm 2: the paper writes m_t = m_t / (1 - beta_1^t) and v_t = v_t / (1 - beta_2^t) in-place. In actual code (and in Exercise 3), you must store bias-corrected m_hat_t and v_hat_t in separate variables so m_t and v_t remain unbiased exponential averages for step t + 1."
+				},
+				{
+					"type": "p",
+					"text": "Next, LAMB forms the per-coordinate {{adam}} ratio $r_t$, adds decoupled {{weightdecay}} $\\lambda x_t^{(i)}$ per layer, normalizes the combined layer direction to unit $L_2$ norm, and scales by $\\eta_t \\phi(\\|x_t^{(i)}\\|)$:"
+				},
+				{
+					"type": "eq",
+					"id": "lambupd"
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Connecting to the three exercises: Exercise 3 folds decoupled weight decay directly into the returned direction r_t = m_hat_t / (sqrt(v_hat_t) + eps) + wd * w_t. Exercise 1 then computes the {{trustratio}} ||w_l|| / ||r_l|| (using unclipped phi(z) = z), and Exercise 2 applies w <- w - lr * phi_l * r_l."
+				},
+				{
+					"type": "example",
+					"title": "Hand check matching Exercises 1, 2, and 3",
+					"steps": [
+						"Exercise 3 (Adam direction with decay): take m_hat = 1, v_hat = 1, eps = 0, w = 2, and weight decay wd = 0.5, giving r = 1 / (sqrt(1) + 0) + 0.5 * 2 = 2.",
+						"Exercise 1 (Trust ratio): take layer weights w = (3.0, 4.0) with ||w|| = 5.0 and unit direction r = (0.6, 0.8) with ||r|| = 1.0, giving phi_l = 5.0 / 1.0 = 5.0.",
+						"Exercise 2 (LAMB update): with lr = 0.1, the step is lr * phi_l * r = 0.1 * 5.0 * (0.6, 0.8) = (0.3, 0.4), updating w to (3.0, 4.0) - (0.3, 0.4) = (2.7, 3.6).",
+						"Notice that the step length ||w_new - w|| = ||(-0.3, -0.4)|| = 0.5 equals lr * ||w|| = 0.1 * 5.0, regardless of how large or small the raw gradient was."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Two full LAMB iterations from scratch (beta_1 = 0.9, beta_2 = 0.999, eps = 1e-6, lambda = 0.01, eta = 0.1)",
+					"steps": [
+						"Initialize x_1 = (3.0, 4.0) (||x_1|| = 5.0), m_0 = (0, 0), v_0 = (0, 0), and observe g_1 = (0.2, -0.5).",
+						"Step 1 moments: m_1 = (0.02, -0.05) -> m_hat_1 = (0.2, -0.5); v_1 = (0.00004, 0.00025) -> v_hat_1 = (0.04, 0.25). Notice m_hat_1 = g_1 and v_hat_1 = g_1^2 at t = 1, so r_1 = (1.0, -1.0) (up to eps), just like SignSGD.",
+						"Add decay: u_1 = r_1 + 0.01 * x_1 = (1.03, -0.96), with norm ||u_1|| = 1.40801 and trust ratio 5.0 / 1.40801 = 3.55112.",
+						"Update: x_2 = (3.0, 4.0) - 0.1 * 3.55112 * (1.03, -0.96) = (2.63424, 4.34091), moving exactly 0.5 in L2 norm.",
+						"Step 2 with g_2 = (0.4, -0.1): m_hat_2 = (0.30526, -0.28947), v_hat_2 = (0.10003, 0.12994), so r_2 = (0.96518, -0.80304) now differs from +/-1; adding 0.01 * x_2 gives u_2 = (0.99152, -0.75963), ||u_2|| = 1.24906, trust ratio 5.07766 / 1.24906 = 4.06519, and x_3 = (2.23116, 4.64971)."
+					]
+				},
+				{
+					"type": "p",
+					"text": "When $\\beta_1 = 0$ and $\\beta_2 = 0$, the ratio $r_t$ reduces to $\\mathrm{sign}(g_t)$, so LAMB becomes {{signsgd}} with the learning rate scaled by $\\sqrt{d_i}$ via layerwise normalization. Theorem 3 proves nonconvex convergence for $\\beta_1 = 0$, $\\lambda = 0$, equal block widths $d_i = d/h$, and $b = T$:"
+				},
+				{
+					"type": "eq",
+					"id": "lambrate"
+				},
+				{
+					"type": "p",
+					"text": "For $\\beta_2 = 0$, LAMB achieves the same $O(1/T)$ rate structure as LARS, trading layer $L_2$ norms for coordinatewise $L_1$ norms and layerwise $\\sigma$ for coordinatewise $\\tilde{\\sigma}$. For $\\beta_2 > 0$, the proof gives a slower $O(1/\\sqrt{T})$ bound, though the authors note that $\\beta_2 > 0$ behaves better in practice and leave tightening that bound to future work."
+				}
+			]
+		},
+		{
+			"id": "experiments-setup",
+			"title": "Experiments: setup and hardware",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Across BERT and ResNet-50, LAMB fixes beta_1 = 0.9 and beta_2 = 0.999, scales the learning rate with the square root of batch size, uses linear-epoch warm-up, and decays linearly on a 1024-chip TPUv3 Pod.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To highlight LAMB's robustness, the authors keep hyperparameters fixed across experiments: $\\beta_1 = 0.9$, $\\beta_2 = 0.999$, and weight decay $\\lambda = 0.01$ (with $\\epsilon = 10^{-6}$ noted in the Appendix). Only the peak learning rate $\\eta_0$ is chosen for the baseline batch size."
+				},
+				{
+					"type": "p",
+					"text": "After {{warmup}}, the learning rate follows a linear polynomial decay matching the {{bert}} baseline:"
+				},
+				{
+					"type": "eq",
+					"id": "polydecay"
+				},
+				{
+					"type": "p",
+					"text": "As the batch size increases, the authors do not re-tune LAMB. Instead, they apply {{sqrtscale|square-root LR scaling}} and linear-epoch warm-up automatically across all batch sizes."
+				},
+				{
+					"type": "p",
+					"text": "All experiments run on {{tpuv3|TPUv3}} hardware; a full TPUv3 Pod connects 1024 chips with over 100 petaflops of mixed-precision compute. Baselines ({{adam}}, Adagrad, {{adamw}}, and {{lars}}) are grid-searched over learning rates (and weight decay for AdamW) so comparisons are competitive."
+				}
+			]
+		},
+		{
+			"id": "bert-training",
+			"title": "BERT pretraining in 76 minutes",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "LAMB scales BERT-Large from batch 512 to 32K in 101.2 minutes with zero F1 loss, and mixed-batch 64K/32K training with a second-stage re-warm-up finishes in 76.19 minutes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "BERT-Large is pretrained on the concatenation of English Wikipedia (2.5 billion words) and BooksCorpus (800 million words). Following Devlin et al. (2018), the first 90% of training epochs use sequence length 128 and the final 10% switch to sequence length 512."
+				},
+				{
+					"type": "p",
+					"text": "Quality is measured by fine-tuning on {{squad}} using the exact same fine-tuning hyperparameters as the baseline, which scored 90.395 F1 after 1,000,000 steps (81.4 hours) on 16 TPUv3 chips at batch size 512."
+				},
+				{
+					"type": "table",
+					"caption": "Table 1: BERT-Large pretraining wall time and SQuAD-v1 dev F1 across batch sizes (untuned LAMB)",
+					"head": ["Solver", "Batch size", "Steps", "SQuAD-v1 F1", "TPUv3 chips", "Wall time"],
+					"rows": [
+						["Baseline (AdamW)", "512", "1,000,000", "90.395", "16", "81.4 h"],
+						["LAMB", "512", "1,000,000", "91.752", "16", "82.8 h"],
+						["LAMB", "1K", "500,000", "91.761", "32", "43.2 h"],
+						["LAMB", "2K", "250,000", "91.946", "64", "21.4 h"],
+						["LAMB", "4K", "125,000", "91.137", "128", "693.6 m"],
+						["LAMB", "8K", "62,500", "91.263", "256", "390.5 m"],
+						["LAMB", "16K", "31,250", "91.345", "512", "200.0 m"],
+						["LAMB", "32K", "15,625", "91.475", "1024", "101.2 m"],
+						["LAMB (mixed)", "64K / 32K", "8,599", "90.584", "1024", "76.19 m"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "At batch size 32K (14,063 steps at length 128 and 1,562 steps at length 512), LAMB finishes in 101.2 minutes on 1024 chips with 91.475 F1 in Table 1—higher than the 81.4-hour baseline. The authors note slightly tuning the fine-tuning learning rate lifts 16K F1 even higher, from 91.345 to 91.688."
+				},
+				{
+					"type": "p",
+					"text": "To push past 101 minutes, the paper introduces {{mixedbatch}}. Sequence length 512 caps Pod memory at batch 32K, so the shorter length-128 stage was under-utilizing memory; raising stage 1 to batch 64K (65,536) saturates the Pod without wasting communication (going to 128K gave no further speedup)."
+				},
+				{
+					"type": "p",
+					"text": "However, cutting the batch size from 64K down to 32K when entering stage 2 destabilized optimization. The authors solved this with {{rewarmup}}: instead of continuing to decay the learning rate, stage 2 ramps the learning rate back up from zero before decaying, finishing in 8,599 total steps and 76.19 minutes."
+				},
+				{
+					"type": "table",
+					"caption": "Table 2: SQuAD-v1 dev F1 comparison between LARS and LAMB on BERT-Large",
+					"head": ["Optimizer", "512", "1K", "2K", "4K", "8K", "16K", "32K"],
+					"rows": [
+						["LARS", "90.717", "90.369", "90.748", "90.537", "90.548", "89.589", "diverge"],
+						["LAMB", "91.752", "91.761", "91.946", "91.137", "91.263", "91.345", "91.475"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Both baselines break well before 32K: tuned {{adamw}} stalls at 88.540 F1 at batch 16K (versus the 90.395 target) and fails to produce any reasonable model on 64K/32K, while {{lars}} drops to 89.589 at 16K and diverges at 32K."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Small numerical discrepancies in Section 4.1: Table 1 and Table 4 list 91.475 F1 for 32K LAMB while the text says 91.460; Table 2's caption prints baseline F1 as 90.390 instead of 90.395; and the 49.1x speedup (76.7% scaling efficiency) and 65.2x speedup (101.8% in Appendix H vs. 100.2% in main text) divide LAMB's 512-batch runtime (82.8 h = 4968 m) by 101.2 m and 76.19 m."
+				}
+			]
+		},
+		{
+			"id": "imagenet-resnet",
+			"title": "ImageNet training with ResNet-50",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Standard adaptive optimizers like Adam and Adagrad fall short on ImageNet ResNet-50 even with heavy tuning. LAMB reaches 76.66% at batch 16K and 76.42% at 32K, beating momentum SGD and matching or beating LARS.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "On ImageNet ResNet-50 (90 epochs, MLPerf standard), momentum SGD sets the 76.3% top-1 accuracy target at moderate batch sizes. Previously, adaptive methods like Adagrad, Adam, and AdamW failed to match momentum SGD on this benchmark."
+				},
+				{
+					"type": "p",
+					"text": "At batch size 16K (16,384), even comprehensive tuning only pushed Adagrad, Adam, and AdamW to 55.38%, 66.04%, and 67.27%. Adding Goyal et al.'s (2017) learning-rate recipe—5-epoch warm-up plus 0.1 decays at epochs 30, 60, and 80 (denoted with '+')—raised them to 72.0%, 73.48%, and 73.07%, still well short of 76.3%."
+				},
+				{
+					"type": "table",
+					"caption": "Table 3: ImageNet ResNet-50 top-1 validation accuracy at batch size 16K (90 epochs)",
+					"head": ["Optimizer", "Default / Tuned", "With Goyal LR recipe (+)", "Notes"],
+					"rows": [
+						["Adagrad", "0.5538", "0.7201", "tuned LR"],
+						["Adam", "0.6604", "0.7348", "tuned LR"],
+						["AdamW", "0.6727", "0.7307", "tuned LR and decay"],
+						["Momentum SGD", "0.7520", "–", "Goyal et al. (2017) baseline"],
+						["LAMB", "0.7666", "–", "untuned across batch sizes"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "LAMB outperforms momentum SGD beyond batch size 8K and edges out LARS across batches: at batch 2K, LAMB reaches 77.11% vs. LARS's 76.6%; at batch 32K, LAMB reaches 76.42% (reported as 76.4% in text) vs. LARS's 76.3%. To the authors' knowledge, LAMB is the first Adam-family adaptive optimizer to hit state-of-the-art ImageNet accuracy."
+				}
+			]
+		},
+		{
+			"id": "batch-scaling-rules",
+			"title": "Scaling hyperparameters without per-batch tuning",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Instead of grid-searching every batch size, LAMB scales the learning rate by the square root of the batch size and doubles the warm-up fraction whenever the batch size doubles.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A practical strength of LAMB is that Tables 1 through 3 did not retune hyperparameters at each new batch size. Starting from a single base setting at batch 512, every larger batch size uses two deterministic rules:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Square-root learning-rate scaling: doubling the batch size multiplies the learning rate by $\\sqrt{2}$.",
+						"Linear-epoch warm-up: doubling the batch size halves total training steps (for fixed epochs), so doubling the warm-up ratio (or warm-up epochs) keeps the absolute number of warm-up steps constant."
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Table 4: Untuned LAMB schedule and accuracy on BERT across batch sizes",
+					"head": [
+						"Batch size",
+						"Learning rate formula",
+						"LR (decimal)",
+						"Warmup ratio",
+						"F1",
+						"Exact Match"
+					],
+					"rows": [
+						["512", "5 / (2^3.0 * 10^3)", "0.000625", "1 / 320", "91.752", "85.090"],
+						["1K", "5 / (2^2.5 * 10^3)", "0.000884", "1 / 160", "91.761", "85.260"],
+						["2K", "5 / (2^2.0 * 10^3)", "0.001250", "1 / 80", "91.946", "85.355"],
+						["4K", "5 / (2^1.5 * 10^3)", "0.001768", "1 / 40", "91.137", "84.172"],
+						["8K", "5 / (2^1.0 * 10^3)", "0.002500", "1 / 20", "91.263", "84.901"],
+						["16K", "5 / (2^0.5 * 10^3)", "0.003536", "1 / 10", "91.345", "84.816"],
+						["32K", "5 / (2^0.0 * 10^3)", "0.005000", "1 / 5", "91.475", "84.939"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Checking BERT's warm-up step count",
+					"steps": [
+						"At batch size 512, BERT runs 1,000,000 steps and warms up for 1/320 of training = 3,125 steps.",
+						"At batch size 32K (64 times larger), total steps drop by 64 to 15,625, and the warm-up ratio grows by 64 to 1/5 = 0.2.",
+						"Total warm-up steps at 32K are 0.2 * 15,625 = 3,125 steps—identical in step count, though covering 64 times more epochs."
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Table 5: Untuned LAMB schedule and accuracy on ImageNet ResNet-50 (90 epochs)",
+					"head": [
+						"Batch size",
+						"Learning rate formula",
+						"LR (decimal)",
+						"Warmup epochs",
+						"Top-5 Acc",
+						"Top-1 Acc"
+					],
+					"rows": [
+						["512", "4 / (2^3.0 * 100)", "0.005000", "0.3125", "0.9335", "0.7696"],
+						["1K", "4 / (2^2.5 * 100)", "0.007071", "0.625", "0.9349", "0.7706"],
+						["2K", "4 / (2^2.0 * 100)", "0.010000", "1.25", "0.9353", "0.7711"],
+						["4K", "4 / (2^1.5 * 100)", "0.014142", "2.5", "0.9332", "0.7692"],
+						["8K", "4 / (2^1.0 * 100)", "0.020000", "5", "0.9331", "0.7689"],
+						["16K", "4 / (2^0.5 * 100)", "0.028284", "10", "0.9322", "0.7666"],
+						["32K", "4 / (2^0.0 * 100)", "0.040000", "20", "0.9308", "0.7642"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "On ImageNet, every single batch size from 512 to 32K clears both the 76.3% top-1 baseline and the 93% DAWNBench top-5 threshold without per-batch retuning."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "LAMB unifies elementwise Adam adaptivity with layerwise trust scaling, proving nonconvex convergence and speeding up both BERT and ResNet-50 without sacrificing accuracy.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that layerwise adaptive learning rates combined with elementwise moment normalization make {{lamb}} an effective general-purpose optimizer for both small and massive batches."
+				},
+				{
+					"type": "p",
+					"text": "Backed by nonconvex convergence analysis showing improvements over standard {{sgd}}, LAMB scales {{bert}} pretraining to batch size 64K/32K in 76 minutes and becomes the first adaptive solver to match state-of-the-art accuracy on ImageNet {{resnet}}."
+				}
+			]
+		},
+		{
+			"id": "appendix-proofs",
+			"title": "Appendix A & B: convergence proof sketches for LARS and LAMB",
+			"ref": "App. A–B",
+			"depth": 1,
+			"simple": "Both proofs start from the quadratic descent bound of L-smoothness, decompose the inner product into a helpful gradient norm term minus a sign-mismatch or noise error, and telescope over T steps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Appendices A and B prove Theorems 2 and 3 in the simplified setting $\\beta_1 = 0$, $\\lambda = 0$, and $0 < \\alpha_l \\le \\phi(v) \\le \\alpha_u$. Because $f$ is $L$-smooth, expanding $f(x_{t+1})$ around $x_t$ and plugging in $\\|x_{t+1}^{(i)} - x_t^{(i)}\\| = \\eta_t \\phi(\\|x_t^{(i)}\\|) \\le \\eta_t \\alpha_u$ gives a quadratic curvature penalty $\\frac{\\eta_t^2 \\alpha_u^2}{2} \\|L\\|_1$."
+				},
+				{
+					"type": "p",
+					"text": "In Appendix A (LARS), the first-order term is split using the gradient noise $\\Delta_t^{(i)} = g_t^{(i)} - \\nabla_i f(x_t)$. Applying Cauchy-Schwarz bounds the alignment error by $2 \\eta_t \\alpha_u \\mathbb{E}[\\|\\Delta_t^{(i)}\\|] \\le 2 \\eta_t \\alpha_u \\sigma_i / \\sqrt{b}$, and summing from $t=1$ to $T$ yields Theorem 2."
+				},
+				{
+					"type": "p",
+					"text": "In Appendix B (LAMB), each coordinate's descent term splits into coordinates where $\\mathrm{sign}(r_{t,j}^{(i)}) = \\mathrm{sign}([\\nabla_i f(x_t)]_j)$ and coordinates where signs disagree. Using $\\|r_t^{(i)}\\| \\le \\sqrt{d_i / (1 - \\beta_2)}$ and $|[\\nabla \\ell]_j| \\le G$ bounds the helpful term, while Markov/Chebyshev-style sign-flip probabilities bound the error by $\\eta_t \\alpha_u \\|\\tilde{\\sigma}\\|_1 / \\sqrt{b}$, telescoping to Theorem 3."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Typo check in Appendix B: line 90 writes a minus sign before the sign-mismatch probability term even though it is an upper bound (+), and the final rearrangement omits the alpha_u^2 factor on ||L||_1 in the intermediate line before restoring it in the next line."
+				}
+			]
+		},
+		{
+			"id": "appendix-rates",
+			"title": "Appendix C: when layerwise methods beat SGD",
+			"ref": "App. C",
+			"depth": 2,
+			"simple": "Writing L1 norms in terms of L2 norms via density factors psi_g, psi_L, and psi_sigma shows LARS and LAMB beat SGD when gradients are denser than curvature and stochastic noise.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Theorem 1 bounds $\\mathbb{E}[\\|\\nabla f\\|^2]$, whereas Theorem 2 bounds $(\\mathbb{E}[\\sum_{i=1}^h \\|\\nabla_i f\\|])^2 / h$. To compare apples to apples, Appendix C defines gradient density $\\psi_g$ (alongside analogous curvature density $\\psi_L$ and noise density $\\psi_{\\sigma}$):"
+				},
+				{
+					"type": "eq",
+					"id": "density"
+				},
+				{
+					"type": "p",
+					"text": "By Cauchy-Schwarz, $\\psi$ lies between $h/d$ (or $1/d$ for coordinatewise norms) when all energy sits in one block and $1$ when energy is spread uniformly. Substituting $\\psi_g, \\psi_L, \\psi_{\\sigma}$ into Theorem 2 shows LARS's effective bound shrinks relative to SGD whenever $\\psi_L \\ll \\psi_g^2$ and $\\psi_{\\sigma} \\ll \\psi_g^2$—that is, when gradients are denser across layers than curvature spikes or noise spikes."
+				},
+				{
+					"type": "example",
+					"title": "Dense vs. sparse vector density (d = 4, h = 1)",
+					"steps": [
+						"Consider a uniform gradient g_dense = (1, 1, 1, 1): ||g_dense||_1 = 4 and ||g_dense||^2 = 4, so density psi = 4^2 / (4 * 4) = 1.0.",
+						"Now consider a spiky vector g_sparse = (2, 0, 0, 0) with the same L2 norm ||g_sparse||^2 = 4: ||g_sparse||_1 = 2, so psi = 2^2 / (4 * 4) = 0.25.",
+						"If gradients look like g_dense (psi_g near 1) while curvature L is spiky like g_sparse (psi_L = 0.25), LARS/LAMB gain a 4x factor over SGD's L_infinity dependence."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor exponent inconsistency in Appendix C: the displayed rate puts psi_sigma^2 in the numerator of the noise term, whereas the sentence right underneath compares psi_sigma (without the square) against psi_g^2."
+				}
+			]
+		},
+		{
+			"id": "appendix-nlamb",
+			"title": "Appendix D: N-LAMB and NN-LAMB (Nesterov momentum)",
+			"ref": "App. D",
+			"depth": 2,
+			"simple": "Replacing Adam's first-moment average (or both first and second moments) with Nesterov look-ahead momentum gives N-LAMB and NN-LAMB, which match LAMB on 32K ImageNet ResNet-50.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Inspired by Dozat's (2016) Nadam optimizer, Appendix D tests {{nesterov}} inside LAMB. N-LAMB applies Nesterov look-ahead to the first moment only, setting $\\hat{m} = \\frac{\\beta_1^{t+1} m_t}{1 - \\prod_{i=1}^{t+1}\\beta_1^i} + \\frac{(1 - \\beta_1^t) g_t}{1 - \\prod_{i=1}^t \\beta_1^i}$ while keeping the standard second moment $\\hat{v} = \\frac{\\beta_2 v_t}{1 - \\beta_2^t}$."
+				},
+				{
+					"type": "p",
+					"text": "NN-LAMB goes one step further and applies the same Nesterov look-ahead formula to the second moment $v_t$ as well. Following Nadam's recommended hyperparameters, both variants use $\\beta_1 = 0.975$, $\\beta_2 = 0.999$, and $\\epsilon = 10^{-8}$."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (Appendix D): N-LAMB and NN-LAMB vs. LAMB, Nadam, and Momentum SGD on ImageNet ResNet-50 (batch size 32K)",
+					"text": "Validation accuracy curves over 90 epochs show N-LAMB and NN-LAMB tracking LAMB closely around the 76.3% target accuracy, while both outperform tuned Nadam and Momentum SGD at 32K batch size."
+				}
+			]
+		},
+		{
+			"id": "appendix-ablation-norms",
+			"title": "Appendix E & F: bias correction as warm-up and norm sensitivity",
+			"ref": "App. E–F",
+			"depth": 2,
+			"simple": "Removing Adam's bias correction does not hurt accuracy when explicit warm-up is present, and swapping the L2 layer norm for other norms changes ResNet-50 accuracy by less than 0.1%.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In Adam, dividing $m_t$ by $1 - \\beta_1^t$ and $v_t$ by $1 - \\beta_2^t$ rescales the uncorrected moment ratio $m_t / \\sqrt{v_t}$ by a time-dependent multiplier:"
+				},
+				{
+					"type": "eq",
+					"id": "adamcorr"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Subtle algebra note in Appendix E: the paper prints sqrt((1 - beta_2^t) / (1 - beta_1^t)), accidentally placing (1 - beta_1^t) inside the square root instead of outside as in Kingma and Ba (2014). Moreover, when weight decay lambda = 0, any global scalar multiplying r_t cancels inside LAMB's unit normalization anyway; when lambda > 0, it shifts the relative weight between r_t and lambda * x_t."
+				},
+				{
+					"type": "example",
+					"title": "How bias correction behaves like warm-up (beta_1 = 0.9, beta_2 = 0.999)",
+					"steps": [
+						"At step t = 1: sqrt(1 - 0.999) / (1 - 0.9) = 0.3162 (or 0.1000 under the paper's square-root expression).",
+						"At step t = 10: 0.1532 (0.1236 under the paper's formula); by t = 100, 1 - 0.9^100 is about 1, so both expressions give 0.3086.",
+						"At t = 1000 both reach 0.7952, and by t = 5000 both reach 0.9966, tapering smoothly into full step size just like explicit warm-up."
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2 (Appendix E): LAMB with vs. without Adam bias correction",
+					"text": "Empirical curves on BERT and ImageNet show virtually identical test/validation accuracy when {{biascorr}} is removed, confirming that explicit learning-rate warm-up already supplies the needed startup damping."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3 (Appendix F): LAMB with different tensor norms on ImageNet ResNet-50",
+					"text": "Comparing L2 norm against alternative matrix/tensor norms for computing the layer trust ratio shows validation accuracy varies by less than 0.1%, so the paper keeps L2 norm as default."
+				}
+			]
+		},
+		{
+			"id": "appendix-small-baselines",
+			"title": "Appendix G & H: small datasets, trust-ratio plots, and tuning baselines",
+			"ref": "App. G–H",
+			"depth": 2,
+			"simple": "LAMB also beats tuned AdamW and momentum SGD on small-batch CIFAR-10 and MNIST, while Appendix H explains why validation loss can mislead and documents exhaustive baseline tuning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To confirm LAMB is not purely a mega-batch trick, Appendix G tests standard batch sizes on CIFAR-10 (DavidNet, a 9-layer residual ConvNet trained for 24 epochs at batch 512) and MNIST (LeNet trained for 30 epochs at batch 1024, averaged over 5 runs)."
+				},
+				{
+					"type": "table",
+					"caption": "Tables 6 & 7 (Appendix G): Regular-batch test accuracy on CIFAR-10 (DavidNet) and MNIST (LeNet)",
+					"head": ["Dataset (Model)", "Adagrad", "Adam", "AdamW", "Momentum SGD", "LAMB"],
+					"rows": [
+						["CIFAR-10 (DavidNet, bs=512)", "0.9074", "0.9225", "0.9271", "0.9372", "0.9408"],
+						["MNIST (LeNet, bs=1024)", "0.9928", "0.9936", "0.9941", "0.9933", "0.9945"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Appendix H documents default parameters ($\\lambda = 0.01$, $\\beta_1 = 0.9$, $\\beta_2 = 0.999$, $\\epsilon = 10^{-6}$) and highlights an important practical pitfall: in large-batch training, validation loss does not track downstream validation accuracy reliably, so the authors evaluate optimizers using validation accuracy or SQuAD F1 directly."
+				},
+				{
+					"type": "figure",
+					"caption": "Figures 4–8 (Appendix H): Validation loss pitfall, BERT scaling, and ImageNet trust ratios",
+					"text": "Loss curves for BERT across batch sizes 512 through 64K/32K overlap almost identically, scaling to 76.8% efficiency at 32K and 101.8% with mixed-batching. On ResNet-50, layerwise trust-ratio snapshots at iterations 1, 4, 10, 50, 100, and 200 show trust ratios vary dramatically across layers, automatically accelerating slow-learning layers."
+				},
+				{
+					"type": "p",
+					"text": "To prove the baselines were not weak, Appendix H also logs full grid-search tables: on 16K BERT, tuned AdamW diverges at 0.05 warm-up and tops out at 88.540 F1 (at LR 0.0002, 0.10 warm-up); on 16K ImageNet, 160+ tuning runs across Adagrad, Adam, and AdamW (with and without L2 regularization and Goyal's LR schedule) peak at 73.48%."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one LAMB step, layer by layer",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Every LAMB iteration computes gradients on a large batch, updates Adam moments, adds decoupled weight decay, and rescales each layer's direction so its step size equals eta_t times its bounded weight norm.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is one complete LAMB iteration at step $t$ for a network partitioned into $h$ layers $i = 1, \\dots, h$, linking the paper's equations directly to the three coding exercises:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Sample minibatch $\\mathcal{S}_t$ of size $b$ (up to 32K or 64K) and average the layer gradients $g_t^{(i)}$ (shape $d_i$).",
+						"Update first and second moments $m_t = \\beta_1 m_{t-1} + (1-\\beta_1) g_t$ and $v_t = \\beta_2 v_{t-1} + (1-\\beta_2) g_t^2$, then compute separate bias-corrected estimates $\\hat{m}_t = m_t / (1-\\beta_1^t)$ and $\\hat{v}_t = v_t / (1-\\beta_2^t)$.",
+						"Compute the per-coordinate Adam direction with decoupled weight decay $r_t^{(i)} = \\frac{\\hat{m}_t^{(i)}}{\\sqrt{\\hat{v}_t^{(i)}} + \\epsilon} + \\lambda x_t^{(i)}$ (Exercise 3: lamb_direction).",
+						"Measure the layer weight norm $\\|x_t^{(i)}\\|$ and direction norm $\\|r_t^{(i)}\\|$ (scalar per layer), and form the {{trustratio}} $\\phi_i = \\phi(\\|x_t^{(i)}\\|) / \\|r_t^{(i)}\\|$ (Exercise 1: lamb_trust_ratio uses $\\phi(z) = z$).",
+						"Apply the layerwise step $x_{t+1}^{(i)} = x_t^{(i)} - \\eta_t \\phi_i r_t^{(i)}$ (Exercise 2: lamb_update), where $\\eta_t$ follows linear-epoch warm-up, square-root batch scaling, and linear polynomial decay."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Why does this work so well? Adam's denominator tames wildly different coordinate curvatures inside each attention or convolutional layer, while the trust ratio guarantees that no layer jumps too far or stalls relative to its own weight norm when you crank the batch size up to tens of thousands."
+				}
+			]
+		}
+	]
+}

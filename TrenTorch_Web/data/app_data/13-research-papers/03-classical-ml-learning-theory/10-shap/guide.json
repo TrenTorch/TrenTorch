@@ -1,0 +1,804 @@
+{
+	"readMinutes": 22,
+	"level": "Intermediate",
+	"summary": "SHAP gives each feature a number for one prediction. The numbers add up to the gap between that prediction and a baseline, and they follow Shapley values from game theory.",
+	"problem": "A complex model can make good predictions, but a single prediction is hard to explain. Users need to know which features pushed the result up or down.",
+	"idea": "Treat the model as a team game in which features are players. Each feature gets its average fair share of the change in prediction, which is its Shapley value. SHAP is a family of methods that estimate these values.",
+	"result": "The paper shows that exactly one attribution method satisfies three desired properties: local accuracy, missingness and consistency. Its values are the Shapley values, and for linear models they reduce to a simple formula.",
+	"prerequisites": [
+		{
+			"id": "model_pre",
+			"title": "Models as functions",
+			"revision": "A model maps an input to an output. Explaining it means saying which parts of the input caused the output to change.",
+			"context": null,
+			"sectionId": "intro"
+		},
+		{
+			"id": "sv_pre",
+			"title": "Shapley values",
+			"revision": "A Shapley value is a fair share of a shared payoff in a game with several players. It averages each player's contribution over all orders of joining.",
+			"context": null,
+			"sectionId": "shapley"
+		},
+		{
+			"id": "lin_pre",
+			"title": "Linear models",
+			"revision": "A linear model adds weighted inputs and a constant. Its weights say how much each input moves the output.",
+			"context": null,
+			"sectionId": "linear-shap"
+		},
+		{
+			"id": "exp_pre",
+			"title": "Expected values",
+			"revision": "An expected value is the average result over many possible inputs. Background data gives an estimate of it.",
+			"context": null,
+			"sectionId": "kernel-shap"
+		}
+	],
+	"glossary": {
+		"lime": {
+			"term": "LIME",
+			"abbr": "LIME",
+			"definition": "Local Interpretable Model-agnostic Explanations. It explains one prediction by fitting a simple linear model to the black box near that input.",
+			"why": "Its objective is the starting point for Kernel SHAP."
+		},
+		"missing": {
+			"term": "Missingness",
+			"abbr": null,
+			"definition": "The property that a feature absent from the input gets zero attribution.",
+			"why": "Stops features that are not present from getting credit."
+		},
+		"consist": {
+			"term": "Consistency",
+			"abbr": null,
+			"definition": "The property that if a model relies more on a feature, that feature's attribution does not go down.",
+			"why": "Keeps the attributions fair when a model changes."
+		},
+		"kernel": {
+			"term": "Shapley kernel",
+			"abbr": null,
+			"definition": "A weighting rule for samples that makes the linear fit recover Shapley values.",
+			"why": "Used by Kernel SHAP to estimate the values with fewer model calls."
+		},
+		"deeplift": {
+			"term": "DeepLIFT",
+			"abbr": "DeepLIFT",
+			"definition": "A method for deep networks that credits each input by its effect when set to a reference value instead of its original value.",
+			"why": "The paper's second additive method."
+		},
+		"lrp": {
+			"term": "Layer-wise relevance propagation",
+			"abbr": "LRP",
+			"definition": "A method that passes relevance backward through a deep network, layer by layer.",
+			"why": "The paper shows it matches DeepLIFT with zero references."
+		},
+		"blackbox": {
+			"term": "Black-box model",
+			"abbr": null,
+			"definition": "A model whose inner workings are not used by the explanation method, only its inputs and outputs.",
+			"why": "SHAP is model-agnostic, so it treats the model as a black box."
+		},
+		"coalition": {
+			"term": "Coalition",
+			"abbr": null,
+			"definition": "A subset of features that are present, used as one of the team's members in the Shapley game.",
+			"why": "The sum in the Shapley formula runs over coalitions."
+		},
+		"multicollinear": {
+			"term": "Multicollinearity",
+			"abbr": null,
+			"definition": "A situation where input features are strongly correlated with each other.",
+			"why": "Shapley regression values were designed for this case."
+		},
+		"sampling": {
+			"term": "Sampling approximation",
+			"abbr": null,
+			"definition": "An estimate made by averaging over randomly drawn samples instead of all cases.",
+			"why": "How Shapley sampling values and Kernel SHAP estimate the values."
+		},
+		"regularization": {
+			"term": "Regularization",
+			"abbr": null,
+			"definition": "A penalty added to a fit that discourages complicated or large coefficients.",
+			"why": "The paper's penalty term Omega."
+		},
+		"mturk": {
+			"term": "User study",
+			"abbr": null,
+			"definition": "An experiment where people judge or assign credit, here to compare explanations with human intuition.",
+			"why": "The paper's Mechanical Turk test of consistency with humans."
+		},
+		"maxfn": {
+			"term": "Max function",
+			"abbr": null,
+			"definition": "A function that returns the largest of its inputs.",
+			"why": "The paper's human test used a max allocation problem."
+		},
+		"superpixel": {
+			"term": "Superpixel",
+			"abbr": null,
+			"definition": "A small group of neighbouring image pixels treated as one unit.",
+			"why": "LIME's mapping treats images this way."
+		},
+		"bagwords": {
+			"term": "Bag of words",
+			"abbr": null,
+			"definition": "A text representation that counts how often each word appears, ignoring order.",
+			"why": "An input space LIME handles through its mapping."
+		},
+		"conditional": {
+			"term": "Conditional expectation",
+			"abbr": null,
+			"definition": "The average of a function when some inputs are fixed to observed values, using their conditional distribution.",
+			"why": "Equations 9 to 12 of the paper use it."
+		},
+		"mnist": {
+			"term": "MNIST",
+			"abbr": "MNIST",
+			"definition": "A data set of handwritten digit images used to test image classifiers.",
+			"why": "The paper's image example for comparing SHAP with DeepLIFT and LIME."
+		}
+	},
+	"symbols": {
+		"phi": {
+			"name": "phi_i: attribution",
+			"tex": "\\phi_i",
+			"meaning": "The SHAP value of feature i for one prediction.",
+			"shape": "scalar per feature",
+			"analogy": "One player's fair share."
+		},
+		"phi0": {
+			"name": "phi0: base value",
+			"tex": "\\phi_0",
+			"meaning": "The average model output used as a baseline.",
+			"shape": "scalar",
+			"analogy": "The score before any player joins."
+		},
+		"ff": {
+			"name": "f: model",
+			"tex": "f",
+			"meaning": "The model being explained.",
+			"shape": "function",
+			"analogy": "The machine that gives a prediction."
+		},
+		"gg": {
+			"name": "g: explanation",
+			"tex": "g",
+			"meaning": "A simpler model that approximates f near one input.",
+			"shape": "function",
+			"analogy": "A simple stand-in for the complicated machine."
+		},
+		"xx": {
+			"name": "x: input",
+			"tex": "x",
+			"meaning": "The input whose prediction is explained.",
+			"shape": "vector of length M",
+			"analogy": "The one case being explained."
+		},
+		"zz": {
+			"name": "z: simplified input",
+			"tex": "z'",
+			"meaning": "A 0 or 1 vector that says which features are present.",
+			"shape": "vector of length M",
+			"analogy": "A list of which players are on the team."
+		},
+		"MM": {
+			"name": "M: features",
+			"tex": "M",
+			"meaning": "The number of input features.",
+			"shape": "integer",
+			"analogy": "The number of players."
+		},
+		"wj": {
+			"name": "w_j: weight",
+			"tex": "w_j",
+			"meaning": "The coefficient of feature j in a linear model.",
+			"shape": "scalar",
+			"analogy": "How strongly a feature pushes the output."
+		},
+		"kw": {
+			"name": "pi: kernel weight",
+			"tex": "\\pi",
+			"meaning": "The weight of a sampled coalition in the Shapley kernel.",
+			"shape": "scalar",
+			"analogy": "How much a sample counts in the fit."
+		}
+	},
+	"equations": {
+		"additive": {
+			"number": 1,
+			"caption": "Additive feature attribution model (paper Eq. 1)",
+			"tex": "\\htmlClass{s-gg}{g}(\\htmlClass{s-zz}{z'}) = \\htmlClass{s-phi0}{\\phi_0} + \\sum_{\\htmlClass{s-MM}{M}} \\htmlClass{s-phi}{\\phi_i}\\, \\htmlClass{s-zz}{z'_i}",
+			"plain": "The explanation is a constant plus one attribution for each feature that is present. The form that every method in the family shares. The paper's first equation.",
+			"symbols": ["gg", "zz", "phi0", "MM", "phi"],
+			"inPaper": "Additive feature attribution model (paper Eq. 1)"
+		},
+		"local": {
+			"number": 2,
+			"caption": "Local accuracy (paper Eq. 5)",
+			"tex": "\\htmlClass{s-ff}{f}(\\htmlClass{s-xx}{x}) = \\htmlClass{s-gg}{g}(\\htmlClass{s-xx}{x'}) = \\htmlClass{s-phi0}{\\phi_0} + \\sum_{i=1}^{\\htmlClass{s-MM}{M}} \\htmlClass{s-phi}{\\phi_i} \\htmlClass{s-xx}{x'_i}",
+			"plain": "At the input x, the explanation adds up exactly to the model output. Property 1. The attributions must account for the full prediction.",
+			"symbols": ["ff", "xx", "gg", "phi0", "MM", "phi"],
+			"inPaper": "Local accuracy (paper Eq. 5)"
+		},
+		"missing": {
+			"number": 3,
+			"caption": "Missingness (paper Eq. 6)",
+			"tex": "\\htmlClass{s-xx}{x'_i} = 0 \\implies \\htmlClass{s-phi}{\\phi_i} = 0",
+			"plain": "If a feature is absent, it gets no credit. Property 2 in the paper.",
+			"symbols": ["xx", "phi"],
+			"inPaper": "Missingness (paper Eq. 6)"
+		},
+		"consist": {
+			"number": 4,
+			"caption": "Consistency (paper Eq. 7)",
+			"tex": "\\htmlClass{s-ff}{f'_x}(\\htmlClass{s-zz}{z'}) - \\htmlClass{s-ff}{f'_x}(\\htmlClass{s-zz}{z'} \\setminus i) \\ge \\htmlClass{s-ff}{f_x}(\\htmlClass{s-zz}{z'}) - \\htmlClass{s-ff}{f_x}(\\htmlClass{s-zz}{z'} \\setminus i)",
+			"plain": "If a new model depends more on feature i, its attribution does not fall. Property 3. The paper's fairness condition for changed models.",
+			"symbols": ["ff", "zz"],
+			"inPaper": "Consistency (paper Eq. 7)"
+		},
+		"shapley": {
+			"number": 5,
+			"caption": "Shapley value for feature i (paper Eq. 8)",
+			"tex": "\\htmlClass{s-phi}{\\phi_i}(f, x) = \\sum_{\\htmlClass{s-zz}{z'} \\subseteq x'} \\frac{|\\htmlClass{s-zz}{z'}|!\\,(\\htmlClass{s-MM}{M} - |\\htmlClass{s-zz}{z'}| - 1)!}{\\htmlClass{s-MM}{M}!} \\left[ f_x(\\htmlClass{s-zz}{z'}) - f_x(\\htmlClass{s-zz}{z'} \\setminus i) \\right]",
+			"plain": "Add up the change caused by feature i in every coalition, weighted by how often that coalition occurs in a random order. The paper says this is the only attribution that meets the three properties.",
+			"symbols": ["phi", "zz", "MM"],
+			"inPaper": "Shapley value for feature i (paper Eq. 8)"
+		},
+		"kernel": {
+			"number": 6,
+			"caption": "Shapley kernel weight (paper Theorem 2)",
+			"tex": "\\htmlClass{s-kw}{\\pi_{x'}}(\\htmlClass{s-zz}{z'}) = \\frac{\\htmlClass{s-MM}{M} - 1}{\\binom{\\htmlClass{s-MM}{M}}{|\\htmlClass{s-zz}{z'}|}\\, |\\htmlClass{s-zz}{z'}|\\, (\\htmlClass{s-MM}{M} - |\\htmlClass{s-zz}{z'}|)}",
+			"plain": "Coalitions with one or very many features get the largest weight. This is the weight that makes a weighted linear fit return Shapley values. Theorem 2 of the paper. It uses Omega equal to zero, so no extra penalty is added.",
+			"symbols": ["kw", "zz", "MM"],
+			"inPaper": "Shapley kernel weight (paper Theorem 2)"
+		},
+		"linear": {
+			"number": 7,
+			"caption": "Linear SHAP (paper Corollary 1)",
+			"tex": "\\htmlClass{s-phi}{\\phi_j}(f, x) = \\htmlClass{s-wj}{w_j}\\,(x_j - \\mathbb{E}[x_j]), \\qquad \\htmlClass{s-phi0}{\\phi_0}(f, x) = b",
+			"plain": "For a linear model, each feature's attribution is its weight times how far its value is from its average. Corollary 1 of the paper. The paper writes the formula with index j.",
+			"symbols": ["phi", "wj", "phi0"],
+			"inPaper": "Linear SHAP (paper Corollary 1)"
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: one number per feature",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "SHAP explains a prediction by giving each feature one number, and it unifies several earlier methods.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract says that predictions from complex models are hard to explain. The paper proposes SHAP values as a unified measure of feature importance for one prediction."
+				},
+				{
+					"type": "p",
+					"text": "It states that several earlier methods, such as {{lime|LIME}} and {{lrp|layer-wise relevance propagation}}, fit into one family. The paper shows which member of the family has the desirable properties."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: a bill split between friends. SHAP tries to say how much each item added to the total, fairly."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction: why explain one prediction",
+			"ref": "1. Introduction",
+			"depth": 1,
+			"simple": "Users want to know why a model gave a particular answer, and the paper seeks one principled way to say it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes that many tasks need explanations, for example a doctor reading a risk score or a lender checking a decision. A single number per feature is easy to read."
+				},
+				{
+					"type": "p",
+					"text": "The paper's aim is to find an explanation method that is accurate, has clear properties, and can be computed in practice."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep the goal in mind while reading. Each later section either states a property or shows a way to compute the numbers."
+				}
+			]
+		},
+		{
+			"id": "family",
+			"title": "2. Additive feature attribution methods",
+			"ref": "2. Additive Feature Attribution Methods",
+			"depth": 1,
+			"simple": "Many explanation methods use the same additive form, so the paper compares them in one framework.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper defines an explanation model g. It is a simple function of simplified binary inputs z', where each entry says whether a feature is present. The explanation is a constant plus one attribution per feature."
+				},
+				{
+					"type": "eq",
+					"id": "additive"
+				},
+				{
+					"type": "p",
+					"text": "Earlier methods named in the paper include LIME, {{deeplift|DeepLIFT}}, layer-wise relevance propagation and classic Shapley value estimation. The paper says each of them can be written in this form."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The explanation must match the model when all features are present.",
+						"Absent features must get zero attribution.",
+						"A feature that matters more in a changed model must not get a smaller attribution."
+					]
+				}
+			]
+		},
+		{
+			"id": "properties",
+			"title": "2. Properties: the three desired conditions",
+			"ref": "2. Additive Feature Attribution Methods",
+			"depth": 2,
+			"simple": "Three properties pin down the explanation: it must add up, ignore absent features, and be consistent.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Local accuracy means the explanation must add up to the model output at the input being explained."
+				},
+				{
+					"type": "eq",
+					"id": "local"
+				},
+				{
+					"type": "p",
+					"text": "{{missing|Missingness}} means a feature that is absent from the input gets no credit."
+				},
+				{
+					"type": "eq",
+					"id": "missing"
+				},
+				{
+					"type": "p",
+					"text": "{{consist|Consistency}} means that if a model changes so that a feature contributes more, its attribution must not drop."
+				},
+				{
+					"type": "eq",
+					"id": "consist"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's Theorem 1 says there is only one explanation that meets all three properties. The paper proves it, so you do not need to check the claim yourself."
+				}
+			]
+		},
+		{
+			"id": "shapley",
+			"title": "3. The Shapley value and its formula",
+			"ref": "Theorem 1",
+			"depth": 1,
+			"simple": "The only attribution that meets the three properties is the Shapley value, which averages each feature's contribution over coalitions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A Shapley value compares the model output with and without feature i, over all subsets of the other features. Each subset gets a weight that depends on its size."
+				},
+				{
+					"type": "eq",
+					"id": "shapley"
+				},
+				{
+					"type": "p",
+					"text": "The paper's Theorem 1 says this formula is the unique explanation model that meets the three properties. The result is a theorem in game theory, applied to explanations."
+				},
+				{
+					"type": "example",
+					"title": "Our two-feature worked example (our arithmetic, not from the paper)",
+					"steps": [
+						"Take a linear model f(x) equals 2 times x1 plus 3 times x2.",
+						"The average inputs are 1 for x1 and 2 for x2, so the base value is 8.",
+						"The point being explained is x equals (3, 5), with prediction 21.",
+						"Feature 1 gets an attribution of 4, because 2 times (3 minus 1) is 4.",
+						"Feature 2 gets an attribution of 9, because 3 times (5 minus 2) is 9.",
+						"Check: 8 plus 4 plus 9 equals 21, which matches the prediction."
+					]
+				}
+			]
+		},
+		{
+			"id": "kernel-shap",
+			"title": "4. Kernel SHAP: estimating the values",
+			"ref": "4. Model-Agnostic Approximations",
+			"depth": 1,
+			"simple": "Exact Shapley values need an exponential number of model calls, so the paper gives a faster estimate with a weighted linear fit.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says exact Shapley values need the model to be run on many feature subsets. Kernel SHAP estimates them by fitting a linear model on sampled subsets, with weights chosen so the fit returns the Shapley values."
+				},
+				{
+					"type": "eq",
+					"id": "kernel"
+				},
+				{
+					"type": "p",
+					"text": "The paper calls this estimator Kernel SHAP. It combines LIME's idea of a local linear model with Shapley values."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our way of thinking: sample a few teams, see how the score changes, and fit a line that weights small and large teams most. The paper proves the weights give the right answer."
+				}
+			]
+		},
+		{
+			"id": "lime",
+			"title": "2.1 LIME: a local linear explanation",
+			"ref": "2.1 LIME",
+			"depth": 2,
+			"simple": "LIME explains one prediction by fitting a simple linear model to the {{blackbox|black-box model}} near that input.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says {{lime|LIME}} interprets an individual prediction by locally approximating the model around it. Its local linear explanation model follows the additive form of Equation 1, so LIME is an additive feature attribution method."
+				},
+				{
+					"type": "p",
+					"text": "LIME calls its simplified inputs interpretable inputs. A mapping h of x' converts a binary vector into the original input space. For {{bagwords|bag-of-words}} text, a 1 keeps the word count and a 0 removes the word. For images, the image is split into {{superpixel|superpixels}}, and a 0 replaces a {{superpixel|superpixel}} with the average of its neighbours, which stands for missing."
+				},
+				{
+					"type": "p",
+					"text": "To find the explanation, LIME minimizes a loss over samples in the simplified space, weighted by a local kernel, plus a complexity penalty. The paper notes that because the explanation is linear and the loss is squared, the problem can be solved with penalized linear regression. The penalty is a {{regularization|regularization}} term."
+				},
+				{
+					"type": "example",
+					"title": "A reading of LIME's objective (our summary)",
+					"steps": [
+						"Pick one input and sample many binary simplified inputs near it.",
+						"Map each sample back to the original space and ask the model for its output.",
+						"Weight each sample by how close it is to the original input.",
+						"Fit a linear model with a penalty, and read its coefficients as the attributions."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says the heuristic choices of loss, weights and penalty in LIME do not recover Shapley values, so local accuracy or consistency can be violated."
+				}
+			]
+		},
+		{
+			"id": "deeplift",
+			"title": "2.2 DeepLIFT: effects against a reference",
+			"ref": "2.2 DeepLIFT",
+			"depth": 2,
+			"simple": "DeepLIFT credits each input with its effect when set to a reference value, and its explanation also matches Equation 1.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper describes {{deeplift|DeepLIFT}} as a recursive explanation method for deep learning. It assigns each input a value that measures the effect of setting that input to a reference value, rather than to its original value."
+				},
+				{
+					"type": "p",
+					"text": "The reference is chosen by the user and stands for a typical uninformative background value. The method uses a summation-to-delta property: the attributions add up to the change in output between the input and the reference."
+				},
+				{
+					"type": "p",
+					"text": "If the attribution of input i is written phi_i and the base value phi_0 is the output at the reference, DeepLIFT's explanation matches Equation 1. The paper therefore counts it as another additive feature attribution method."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: to judge a chef, you compare the dish with the same recipe made with a plain ingredient. The difference is each ingredient's credit."
+				}
+			]
+		},
+		{
+			"id": "lrp",
+			"title": "2.3 Layer-wise relevance propagation",
+			"ref": "2.3 Layer-Wise Relevance Propagation",
+			"depth": 2,
+			"simple": "{{lrp|Layer-wise relevance propagation}} is described as equivalent to DeepLIFT with the reference activations of all neurons fixed to zero.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says layer-wise relevance propagation interprets the predictions of deep networks. Citing Shrikumar and colleagues, it states that this method equals DeepLIFT with all reference activations fixed at zero."
+				},
+				{
+					"type": "p",
+					"text": "Under that mapping, a 1 means an input keeps its original value and a 0 means it takes the zero value. Its explanation model, like DeepLIFT's, matches Equation 1, so it also belongs to the additive family."
+				}
+			]
+		},
+		{
+			"id": "classic",
+			"title": "2.4 Classic Shapley value estimation",
+			"ref": "2.4 Classic Shapley Value Estimation",
+			"depth": 2,
+			"simple": "Three earlier methods already used Shapley values from game theory, and each has a cost.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper names three earlier uses of cooperative game theory: Shapley regression values, Shapley sampling values, and Quantitative Input Influence. Each one approximates the Shapley formula in a different way."
+				},
+				{
+					"type": "p",
+					"text": "Shapley regression values are feature importances for linear models with {{multicollinear|multicollinearity}}. This method retrains the model on all feature subsets. For each subset, it compares the predictions of a model with the feature present and one with it withheld."
+				},
+				{
+					"type": "p",
+					"text": "Because the effect of withholding a feature depends on the others, the differences are computed for every {{coalition|coalition}} of the remaining features. The Shapley values are then a weighted average of these differences."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Retraining on every subset is very expensive. The paper's point is that later methods avoid this by estimating the values from the trained model."
+				}
+			]
+		},
+		{
+			"id": "sampling",
+			"title": "4.1 Model-agnostic approximations",
+			"ref": "4.1 Model-Agnostic Approximations",
+			"depth": 2,
+			"simple": "If features are treated as independent, the values can be estimated by {{sampling|sampling}} permutations of the Shapley formula.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says that if we assume feature independence when approximating {{conditional|conditional expectations}}, SHAP values can be estimated directly with Shapley sampling values or Quantitative Input Influence. Both sample permutations of the Shapley formula, and each feature gets its own separate estimate."
+				},
+				{
+					"type": "p",
+					"text": "The paper calls this reasonable for a small number of inputs. It then argues that Kernel SHAP needs fewer evaluations of the original model to reach similar accuracy."
+				}
+			]
+		},
+		{
+			"id": "kernel-theory",
+			"title": "4.1 Kernel SHAP: linear LIME meets Shapley values",
+			"ref": "4.1 Model-Agnostic Approximations",
+			"depth": 2,
+			"simple": "Linear LIME can recover Shapley values, if its loss, weights and penalty are chosen in a specific way.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes that the regression form of LIME looks different from the classical Shapley formula. Yet linear LIME is an additive method, so the Shapley values are the only solution that meets Properties 1 to 3."
+				},
+				{
+					"type": "p",
+					"text": "The {{kernel|Shapley kernel}} is one of the three choices. The answer depends on the loss, the weighting kernel and the {{regularization|regularization}} term. The paper shows which choices recover the Shapley values, instead of choosing them heuristically as LIME does."
+				},
+				{
+					"type": "p",
+					"text": "The resulting estimator is Kernel SHAP. It fits a weighted linear model on sampled coalitions, using the {{kernel|Shapley kernel}} weights from Theorem 2, and it needs fewer model calls than sampling."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Read Theorem 2 as the bridge between LIME and game theory. The weights make the regression answer the same question as the Shapley formula."
+				}
+			]
+		},
+		{
+			"id": "deep-shap",
+			"title": "4.2 Deep SHAP: a compositional estimate",
+			"ref": "4.2 Deep SHAP",
+			"depth": 2,
+			"simple": "Deep SHAP uses DeepLIFT's layer-by-layer structure to approximate SHAP values for deep networks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says DeepLIFT's compositional approach suggests a compositional approximation of SHAP values, called Deep SHAP. Its insights also improve DeepLIFT itself, and a new version of DeepLIFT is described in the paper."
+				},
+				{
+					"type": "p",
+					"text": "The paper treats Deep SHAP as one of four model-type-specific approximations, each made for a family of models. This guide describes only the idea, not the update rules."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "We have not transcribed the Deep SHAP update rules. Read the paper's section 4.2 before implementing them."
+				}
+			]
+		},
+		{
+			"id": "efficiency",
+			"title": "5.1 Computational efficiency",
+			"ref": "5.1 Computational Efficiency",
+			"depth": 2,
+			"simple": "Kernel SHAP gives more accurate estimates with fewer model calls than earlier sampling estimates.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper states that Theorem 2 links Shapley values to weighted linear regression. Kernel SHAP uses this link to compute feature importance, and it is more accurate with fewer evaluations than earlier sampling-based estimates."
+				},
+				{
+					"type": "p",
+					"text": "The gain is largest when {{regularization|regularization}} is added to the linear model. In practice, this means fewer calls to the {{blackbox|black-box model}} for the same accuracy. The paper compares Shapley sampling, SHAP and LIME on dense and sparse decision tree models, and reports that LIME's values can differ a lot from SHAP values that satisfy local accuracy and consistency."
+				},
+				{
+					"type": "example",
+					"title": "Our way to count the cost (ours, not a number from the paper)",
+					"steps": [
+						"With M features there are 2 to the power M possible coalitions.",
+						"For M equals 10 that is 1024 coalitions, so exact enumeration is cheap.",
+						"For M equals 30 it is about one billion, so an estimate is needed."
+					]
+				}
+			]
+		},
+		{
+			"id": "human",
+			"title": "5.2 Consistency with human intuition",
+			"ref": "5.2 Consistency with Human Intuition",
+			"depth": 2,
+			"simple": "A user study on simple models shows SHAP values agree with human credit assignment more than LIME or DeepLIFT.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares LIME, DeepLIFT and SHAP with explanations from people, collected through Amazon Mechanical Turk. The assumption is that a good explanation should match what a person who understands the model would say."
+				},
+				{
+					"type": "p",
+					"text": "The first setting is a sickness score. The score is 2 when fever and cough are both present, 5 when only one is present, and 0 otherwise. The second is a story about three men who made money from the maximum score any of them achieved, which is a {{maxfn|max function}}."
+				},
+				{
+					"type": "p",
+					"text": "In both settings the paper reports much stronger agreement between human explanations and SHAP than with the other methods. It says SHAP's performance on max functions addresses an open problem for DeepLIFT's max pooling."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A {{mturk|user study}} with 30 and 52 people is a small test. The paper presents it as evidence, not as proof."
+				}
+			]
+		},
+		{
+			"id": "mnist",
+			"title": "5.3 Explaining class differences on MNIST",
+			"ref": "5.3 Explaining Class Differences",
+			"depth": 2,
+			"simple": "The paper uses {{mnist|MNIST}} digit images to compare SHAP with DeepLIFT and LIME on class differences.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses {{mnist|MNIST}} digit classification to compare SHAP with DeepLIFT and LIME. Its section title says the goal is explaining class differences, which is how one digit class differs from another in the model's predictions."
+				},
+				{
+					"type": "p",
+					"text": "This guide describes these results only in general terms, based on the paper's text and captions. Read the paper's figures for the exact pictures."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "6. Conclusion",
+			"ref": "6. Conclusion",
+			"depth": 1,
+			"simple": "The paper says SHAP values are the only additive attribution that meets its three properties, and the framework unifies earlier methods.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The conclusion restates the main claim. Among additive feature attribution methods, the Shapley values are the only ones that satisfy local accuracy, missingness and consistency. Kernel SHAP and linear SHAP make the values practical to compute."
+				},
+				{
+					"type": "p",
+					"text": "The paper also places LIME, DeepLIFT and layer-wise relevance propagation in one framework. This lets users compare them on the same footing."
+				}
+			]
+		},
+		{
+			"id": "checks",
+			"title": "Worked checks of the three properties (ours)",
+			"ref": "Properties 1-3",
+			"depth": 2,
+			"simple": "Using our linear example, we check that the attributions behave as the three properties require.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "These checks are our own arithmetic on the linear model from the worked example, not results from the paper. They test the {{missing|missingness}} and {{consist|consistency}} properties on a case we can compute by hand."
+				},
+				{
+					"type": "p",
+					"text": "Each check uses the same model, the same averages and the same input. Changing only one thing at a time makes it clear which property is being tested."
+				},
+				{
+					"type": "example",
+					"title": "Missingness and consistency with the linear formula (ours)",
+					"steps": [
+						"Missingness: if feature 2 takes its average value of 2, its attribution is 3 times (2 minus 2), which equals 0.",
+						"Consistency: if the weight of feature 2 rises from 3 to 4, its attribution goes from 3 times 3 equals 9 to 4 times 3 equals 12.",
+						"The attribution did not fall, which is what consistency asks for when the model relies more on a feature."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Our rule of thumb: when you check a new explanation method, try a missing feature and a small change in the model, and see whether these two checks pass."
+				}
+			]
+		},
+		{
+			"id": "practice",
+			"title": "Reading SHAP values in practice (ours)",
+			"ref": "Recap",
+			"depth": 2,
+			"simple": "Our notes on how to read a set of SHAP values for one prediction, which go beyond the paper.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is our own guidance, not from the paper. Its purpose is to help a reader use the numbers the paper defines."
+				},
+				{
+					"type": "p",
+					"text": "First, check the base value. It is the average model output over the background data, so the attributions measure movement away from that average. A feature with a large positive value pushed the prediction up, and a negative value pushed it down."
+				},
+				{
+					"type": "p",
+					"text": "Second, check the sum. Local accuracy says the base value plus the attributions gives the prediction. If the numbers do not add up, the explanation is not a SHAP explanation, whatever method produced it."
+				},
+				{
+					"type": "p",
+					"text": "Third, remember that the background data changes the values. A different reference set gives a different base value and different attributions. The paper's expected values are taken over a chosen background, so the choice is part of the explanation."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Our note, labelled as later practice: a SHAP value is an explanation of the model, not proof of what causes the outcome in the real world."
+				}
+			]
+		},
+		{
+			"id": "linear-shap",
+			"title": "4. Linear SHAP: a closed form",
+			"ref": "Corollary 1",
+			"depth": 2,
+			"simple": "For a linear model, SHAP values are the weights times the distance from the average input.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "When the model is linear, the paper's Corollary 1 gives a simple formula. The base value is the constant term, and each feature's attribution is its weight times how far its value is from its average."
+				},
+				{
+					"type": "eq",
+					"id": "linear"
+				},
+				{
+					"type": "example",
+					"title": "Our linear example, the same numbers as before (our arithmetic)",
+					"steps": [
+						"Weights are 2 and 3, averages are 1 and 2, and the input is (3, 5).",
+						"Attribution for feature 1 is 2 times (3 minus 1), which equals 4.",
+						"Attribution for feature 2 is 3 times (5 minus 2), which equals 9.",
+						"These match the exact Shapley values from the previous section."
+					]
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: the chain of ideas",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "A prediction can be split into fair shares for each feature, and the paper shows which split is the right one.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's chain is: additive explanation, three properties, the unique Shapley answer, then fast estimates. Linear models give the simplest case."
+				},
+				{
+					"type": "p",
+					"text": "Check your understanding with our example: for the linear model, the attributions 4 and 9 plus the base 8 equal the prediction 21."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Practice idea: take any small linear model, compute its SHAP values by hand with the linear formula, and confirm they add up to the prediction."
+				}
+			]
+		}
+	]
+}

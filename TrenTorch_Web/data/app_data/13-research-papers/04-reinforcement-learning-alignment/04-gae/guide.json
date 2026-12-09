@@ -1,0 +1,897 @@
+{
+	"readMinutes": 26,
+	"level": "Advanced",
+	"summary": "Generalized advantage estimation (GAE) builds an exponentially weighted sum of one-step temporal-difference errors, trading bias for variance in policy gradient estimates, and it lets neural-network policies learn 3D locomotion.",
+	"problem": "Policy gradient methods need an advantage estimate to reduce variance, but estimates from raw returns are noisy and estimates from a value function are biased.",
+	"idea": "Use the discounted sum of TD residuals with a second discount lambda, so one parameter moves the estimator between a low-bias, high-variance end and a low-variance, higher-bias end.",
+	"result": "With lambda between about 0.96 and 0.99, a 3D biped learns a stable running gait after 1000 iterations, and the paper reports the value-function setting that works best on the quadruped at lambda 0.96.",
+	"prerequisites": [
+		{
+			"id": "pg",
+			"title": "Policy gradient",
+			"revision": "A policy gradient is the gradient of expected total reward with respect to the policy's parameters. Its estimate weights each step's log-probability gradient by a score for that step.",
+			"context": null,
+			"sectionId": "prelim"
+		},
+		{
+			"id": "advantage",
+			"title": "Advantage function",
+			"revision": "The advantage of an action is its Q-value minus the value of the state. A positive advantage means the action beat the policy's average.",
+			"context": null,
+			"sectionId": "prelim"
+		},
+		{
+			"id": "td",
+			"title": "Temporal-difference residual",
+			"revision": "A TD residual is the reward plus the discounted next-state value minus the current value. It is a one-step estimate of the advantage.",
+			"context": null,
+			"sectionId": "advest"
+		},
+		{
+			"id": "tdlam",
+			"title": "TD(lambda)",
+			"revision": "TD(lambda) mixes multi-step returns with an exponential weight controlled by lambda. GAE uses the same weighting, but on advantages instead of values.",
+			"context": null,
+			"sectionId": "advest"
+		}
+	],
+	"glossary": {
+		"pg": {
+			"term": "Policy gradient",
+			"abbr": null,
+			"definition": "A method that improves a stochastic policy by climbing the gradient of expected reward.",
+			"why": "The family of methods the paper improves."
+		},
+		"gae": {
+			"term": "Generalized advantage estimation",
+			"abbr": "GAE",
+			"definition": "An exponentially weighted sum of TD residuals, controlled by gamma and lambda.",
+			"why": "The estimator this paper proposes."
+		},
+		"td": {
+			"term": "Temporal-difference error",
+			"abbr": null,
+			"definition": "The one-step error: reward plus discounted next value minus current value.",
+			"why": "The basic building block of GAE."
+		},
+		"credit": {
+			"term": "Credit assignment",
+			"abbr": null,
+			"definition": "Working out which earlier actions caused a later reward.",
+			"why": "The problem the value function helps with."
+		},
+		"variance": {
+			"term": "Variance",
+			"abbr": null,
+			"definition": "How much an estimate changes from sample to sample.",
+			"why": "GAE reduces this at the cost of some bias."
+		},
+		"bias": {
+			"term": "Bias",
+			"abbr": null,
+			"definition": "The systematic error of an estimate, not removed by more samples.",
+			"why": "Bias can stop an algorithm from converging to a good policy."
+		},
+		"trpo": {
+			"term": "Trust region policy optimisation",
+			"abbr": "TRPO",
+			"definition": "A policy update that maximises a surrogate objective subject to a limit on the average KL divergence.",
+			"why": "The policy optimiser used in the experiments."
+		},
+		"kl": {
+			"term": "KL divergence",
+			"abbr": null,
+			"definition": "A measure of how different two probability distributions are.",
+			"why": "Limits how far the policy moves each step."
+		},
+		"shaping": {
+			"term": "Reward shaping",
+			"abbr": null,
+			"definition": "Adding a term to the reward that does not change the optimal policy, to make learning easier.",
+			"why": "Used to interpret GAE."
+		},
+		"response": {
+			"term": "Response function",
+			"abbr": null,
+			"definition": "How much an action changes the expected reward at a later time.",
+			"why": "Explains where discounting cuts off useful signal."
+		},
+		"baseline": {
+			"term": "Baseline",
+			"abbr": null,
+			"definition": "A quantity subtracted from the return that does not change the expected gradient.",
+			"why": "The value function is one choice of baseline."
+		},
+		"mujoco": {
+			"term": "MuJoCo",
+			"abbr": null,
+			"definition": "A physics simulator for robots and articulated bodies.",
+			"why": "The engine the robot tasks run in."
+		},
+		"compat": {
+			"term": "Compatible features",
+			"abbr": null,
+			"definition": "Features of a policy that define a natural gradient direction.",
+			"why": "Discussed in the FAQ appendix."
+		},
+		"natgrad": {
+			"term": "Natural gradient",
+			"abbr": null,
+			"definition": "A gradient that accounts for the geometry of the policy's distributions.",
+			"why": "The update that TRPO approximates."
+		},
+		"tdlam_ref": {
+			"term": "TD(lambda) estimator",
+			"abbr": null,
+			"definition": "A value estimator that mixes multi-step returns with weights that decay as lambda to the power k.",
+			"why": "The analogue GAE is built from."
+		},
+		"cartpole": {
+			"term": "Cart-pole",
+			"abbr": null,
+			"definition": "A classic control task of balancing a pole on a moving cart.",
+			"why": "The simplest task in the paper."
+		},
+		"quadruped": {
+			"term": "Quadruped",
+			"abbr": null,
+			"definition": "A four-legged simulated robot.",
+			"why": "One of the 3D tasks."
+		},
+		"discount": {
+			"term": "Discount factor",
+			"abbr": null,
+			"definition": "A number between 0 and 1 that makes later rewards count for less.",
+			"why": "Here gamma is also a variance-reduction parameter."
+		},
+		"fisher": {
+			"term": "Fisher information",
+			"abbr": null,
+			"definition": "The matrix that measures how much a distribution changes as its parameters change.",
+			"why": "Used to approximate the step in TRPO."
+		}
+	},
+	"symbols": {
+		"pi": {
+			"name": "π: policy",
+			"tex": "\\pi",
+			"meaning": "A stochastic policy giving a probability over actions.",
+			"shape": "function of (a, s)",
+			"analogy": "The agent's rule for choosing moves."
+		},
+		"theta": {
+			"name": "θ: policy parameters",
+			"tex": "\\theta",
+			"meaning": "The parameters of the policy network.",
+			"shape": "vector",
+			"analogy": "The policy's settings."
+		},
+		"Psi": {
+			"name": "Ψ: weight",
+			"tex": "\\Psi",
+			"meaning": "The quantity multiplying each log-probability gradient in the policy gradient.",
+			"shape": "scalar per step",
+			"analogy": "How good that step was."
+		},
+		"r": {
+			"name": "r: reward",
+			"tex": "r",
+			"meaning": "The reward after a step.",
+			"shape": "scalar",
+			"analogy": "The points you just earned."
+		},
+		"gamma": {
+			"name": "γ: discount",
+			"tex": "\\gamma",
+			"meaning": "The discount factor; a variance-reduction parameter in this paper.",
+			"shape": "scalar in [0, 1]",
+			"analogy": "How much you care about later reward."
+		},
+		"lam": {
+			"name": "λ: GAE parameter",
+			"tex": "\\lambda",
+			"meaning": "The parameter that mixes k-step advantage estimates.",
+			"shape": "scalar in [0, 1]",
+			"analogy": "How far ahead the estimate looks."
+		},
+		"V": {
+			"name": "V: state value",
+			"tex": "V",
+			"meaning": "The value of a state under the policy.",
+			"shape": "function of s",
+			"analogy": "How good the current situation is."
+		},
+		"Q": {
+			"name": "Q: action value",
+			"tex": "Q",
+			"meaning": "The value of an action in a state.",
+			"shape": "function of (s, a)",
+			"analogy": "How good a specific move is."
+		},
+		"Adv": {
+			"name": "A: advantage",
+			"tex": "A",
+			"meaning": "The action value minus the state value.",
+			"shape": "function of (s, a)",
+			"analogy": "How much a move beats the average move."
+		},
+		"delta": {
+			"name": "δ: TD residual",
+			"tex": "\\delta",
+			"meaning": "The one-step temporal-difference residual.",
+			"shape": "scalar",
+			"analogy": "A quick check on the value guess."
+		},
+		"Ahat": {
+			"name": "Â: advantage estimate",
+			"tex": "\\hat{A}",
+			"meaning": "An estimate of the advantage, built from residuals.",
+			"shape": "scalar per step",
+			"analogy": "Your best guess of how good the move was."
+		},
+		"phi": {
+			"name": "φ: value parameters",
+			"tex": "\\phi",
+			"meaning": "The parameters of the value network.",
+			"shape": "vector",
+			"analogy": "The value network's settings."
+		},
+		"Vhat": {
+			"name": "V̂: empirical return",
+			"tex": "\\hat{V}",
+			"meaning": "The discounted sum of rewards from a step, used as a regression target.",
+			"shape": "scalar",
+			"analogy": "What actually happened afterwards."
+		},
+		"Phi": {
+			"name": "Φ: potential",
+			"tex": "\\Phi",
+			"meaning": "An arbitrary state function used to shape the reward.",
+			"shape": "function of s",
+			"analogy": "A bonus that depends only on where you are."
+		},
+		"k": {
+			"name": "k: horizon",
+			"tex": "k",
+			"meaning": "The number of steps used in a k-step estimate.",
+			"shape": "integer",
+			"analogy": "How many steps you look ahead."
+		},
+		"N": {
+			"name": "N: batch size",
+			"tex": "N",
+			"meaning": "The number of timesteps in a batch of trajectories.",
+			"shape": "integer",
+			"analogy": "How much data one update uses."
+		},
+		"eps": {
+			"name": "ε: trust region size",
+			"tex": "\\epsilon",
+			"meaning": "The limit on how far each update may move.",
+			"shape": "scalar",
+			"analogy": "How big a step you are allowed to take."
+		},
+		"L": {
+			"name": "L: surrogate objective",
+			"tex": "L",
+			"meaning": "The TRPO objective, a weighted advantage term.",
+			"shape": "scalar",
+			"analogy": "The score the update tries to raise."
+		}
+	},
+	"equations": {
+		"pgen": {
+			"number": 1,
+			"caption": "General policy gradient form",
+			"tex": "g = \\mathbb{E}\\Big[\\sum_{t=0}^{\\infty} \\htmlClass{s-Psi}{\\Psi_t}\\, \\nabla_{\\htmlClass{s-theta}{\\theta}} \\log \\htmlClass{s-pi}{\\pi}(a_t \\mid s_t)\\Big]",
+			"plain": "The policy gradient is an average over steps of a weight times the gradient of the log-probability of the action taken.",
+			"symbols": ["Psi", "theta", "pi"],
+			"inPaper": "Lists the choices for the weight Psi. The paper says the advantage function gives almost the lowest variance, though it is not known in practice."
+		},
+		"vq": {
+			"number": 2,
+			"caption": "Value and action-value functions",
+			"tex": "\\htmlClass{s-V}{V}^{\\htmlClass{s-pi}{\\pi}}(s_t) = \\mathbb{E}\\Big[\\sum_{l=0}^{\\infty} r_{t+l}\\Big], \\qquad \\htmlClass{s-Q}{Q}^{\\htmlClass{s-pi}{\\pi}}(s_t,a_t) = \\mathbb{E}\\Big[\\sum_{l=0}^{\\infty} r_{t+l}\\Big]",
+			"plain": "The value of a state, and of an action in a state, are both expected future reward. They differ only in whether the first action is fixed.",
+			"symbols": ["V", "pi", "Q"],
+			"inPaper": "Defines the functions behind the advantage. The paper uses the undiscounted version as the starting point for its analysis."
+		},
+		"adv": {
+			"number": 3,
+			"caption": "Advantage function",
+			"tex": "\\htmlClass{s-Adv}{A}^{\\htmlClass{s-pi}{\\pi}}(s_t,a_t) = \\htmlClass{s-Q}{Q}^{\\htmlClass{s-pi}{\\pi}}(s_t,a_t) - \\htmlClass{s-V}{V}^{\\htmlClass{s-pi}{\\pi}}(s_t)",
+			"plain": "The advantage is how much better the action is than the policy's default behaviour.",
+			"symbols": ["Adv", "Q", "V", "pi"],
+			"inPaper": "The quantity the policy gradient should weight by. The paper notes that its sign tells you whether to make an action more likely."
+		},
+		"tdres": {
+			"number": 4,
+			"caption": "Temporal-difference residual",
+			"tex": "\\htmlClass{s-delta}{\\delta}^{V}_t = \\htmlClass{s-r}{r}_t + \\htmlClass{s-gamma}{\\gamma}\\, \\htmlClass{s-V}{V}(s_{t+1}) - \\htmlClass{s-V}{V}(s_t)",
+			"plain": "The reward plus the discounted next value, minus the current value.",
+			"symbols": ["delta", "r", "gamma", "V"],
+			"inPaper": "A one-step advantage estimate. It is unbiased only when V is the true discounted value function."
+		},
+		"kstep": {
+			"number": 5,
+			"caption": "k-step advantage estimator",
+			"tex": "\\htmlClass{s-Ahat}{\\hat{A}}^{(\\htmlClass{s-k}{k})}_t = \\sum_{l=0}^{\\htmlClass{s-k}{k}-1} \\htmlClass{s-gamma}{\\gamma}^{l}\\, \\htmlClass{s-delta}{\\delta}^{V}_{t+l} = -V(s_t) + \\sum_{l=0}^{\\htmlClass{s-k}{k}-1}\\htmlClass{s-gamma}{\\gamma}^{l} r_{t+l} + \\htmlClass{s-gamma}{\\gamma}^{\\htmlClass{s-k}{k}} V(s_{t+\\htmlClass{s-k}{k}})",
+			"plain": "Add up k residuals. The sum telescopes into k rewards, a value at step k, and minus the value now.",
+			"symbols": ["Ahat", "k", "gamma", "delta"],
+			"inPaper": "Shows that k controls bias: a larger k relies less on the value function, so bias falls as k grows."
+		},
+		"gae": {
+			"number": 6,
+			"caption": "Generalized advantage estimator",
+			"tex": "\\htmlClass{s-Ahat}{\\hat{A}}^{\\mathrm{GAE}(\\htmlClass{s-gamma}{\\gamma},\\htmlClass{s-lam}{\\lambda})}_t = \\sum_{l=0}^{\\infty} (\\htmlClass{s-gamma}{\\gamma}\\htmlClass{s-lam}{\\lambda})^{l}\\, \\htmlClass{s-delta}{\\delta}^{V}_{t+l}",
+			"plain": "A weighted sum of future residuals, where each further residual is down-weighted by gamma times lambda.",
+			"symbols": ["Ahat", "gamma", "lam", "delta"],
+			"inPaper": "The paper's main definition. Lambda 0 gives one residual, and lambda 1 gives the full discounted return minus the value."
+		},
+		"shape": {
+			"number": 7,
+			"caption": "Reward shaping transformation",
+			"tex": "\\tilde{r}(s,a,s') = \\htmlClass{s-r}{r}(s,a,s') + \\htmlClass{s-gamma}{\\gamma}\\,\\htmlClass{s-Phi}{\\Phi}(s') - \\htmlClass{s-Phi}{\\Phi}(s)",
+			"plain": "The reward is changed by a term that depends on the states before and after the step.",
+			"symbols": ["r", "gamma", "Phi"],
+			"inPaper": "The transformation the paper uses to interpret GAE. Ng and colleagues showed it does not change the optimal policy in the discounted setting."
+		},
+		"vreg": {
+			"number": 8,
+			"caption": "Value regression",
+			"tex": "\\min_{\\htmlClass{s-phi}{\\phi}} \\sum_{n=1}^{N} \\big\\| \\htmlClass{s-V}{V}_{\\htmlClass{s-phi}{\\phi}}(s_n) - \\htmlClass{s-Vhat}{\\hat{V}}_n \\big\\|^2",
+			"plain": "Fit the value network so its predictions match the discounted returns that followed.",
+			"symbols": ["phi", "V", "Vhat"],
+			"inPaper": "The simplest way to fit the value function. The paper calls the lambda 1 version of this the Monte Carlo approach."
+		},
+		"vtr": {
+			"number": 9,
+			"caption": "Trust region for the value function",
+			"tex": "\\frac{1}{N}\\sum_{n=1}^{N} \\frac{\\big\\|\\htmlClass{s-V}{V}_{\\htmlClass{s-phi}{\\phi}}(s_n) - \\htmlClass{s-V}{V}_{\\htmlClass{s-phi}{\\phi}_{\\text{old}}}(s_n)\\big\\|^2}{2\\sigma^2} \\le \\htmlClass{s-eps}{\\epsilon}",
+			"plain": "The average change in the value prediction must stay below a fixed size.",
+			"symbols": ["phi", "V", "eps"],
+			"inPaper": "The constraint the paper uses to stop the value network from overfitting the latest batch."
+		},
+		"trpo": {
+			"number": 10,
+			"caption": "TRPO surrogate objective",
+			"tex": "\\min_{\\theta}\\; \\htmlClass{s-L}{L}_{\\theta_{\\text{old}}}(\\theta) \\quad \\text{s.t.}\\quad \\frac{1}{N}\\sum_{n=1}^{N} \\mathrm{KL}\\big(\\htmlClass{s-pi}{\\pi}_{\\theta_{\\text{old}}}(\\cdot\\mid s_n)\\,\\|\\,\\htmlClass{s-pi}{\\pi}_\\theta(\\cdot\\mid s_n)\\big) \\le \\htmlClass{s-eps}{\\epsilon}, \\qquad \\htmlClass{s-L}{L}_{\\theta_{\\text{old}}}(\\theta) = \\frac{1}{N}\\sum_{n=1}^{N} \\frac{\\htmlClass{s-pi}{\\pi}_\\theta(a_n\\mid s_n)}{\\htmlClass{s-pi}{\\pi}_{\\theta_{\\text{old}}}(a_n\\mid s_n)}\\,\\htmlClass{s-Ahat}{\\hat{A}}_n",
+			"plain": "Change the policy to raise the advantage-weighted score, without moving too far from the old policy.",
+			"symbols": ["L", "pi", "eps", "Ahat"],
+			"inPaper": "The policy update used in all experiments. The paper uses GAE for the advantage estimates in this objective."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "GAE gives policy gradient methods a lower-variance advantage estimate, and with trust region updates it learns 3D walking and standing robots.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Policy gradient methods optimise expected reward directly, but need many samples and can be unstable.",
+						"The paper reduces variance with value functions, at the cost of some bias, using an exponentially weighted advantage estimator.",
+						"It uses trust region optimisation for both the policy and the value network.",
+						"The method learns running gaits for simulated bipedal and quadrupedal robots, and a biped standing up from the ground, from raw kinematics to joint torques."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The abstract says the simulated experience for the biped corresponds to one to two weeks of real time. The paper's own calculation gives 5.8 days for 1000 iterations, so check the number you quote."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "1. Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Value functions help solve credit assignment, and the paper's estimator trades a little bias for much lower variance.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Reinforcement learning aims to maximise expected total reward. A key difficulty is the long delay between an action and its effect on reward, which the field calls the credit assignment problem."
+				},
+				{
+					"type": "p",
+					"text": "Value functions help by estimating how good an action is before the delayed reward arrives. The paper considers policy gradient methods that use value functions to estimate how the policy should improve."
+				},
+				{
+					"type": "p",
+					"text": "The variance of a policy gradient estimate grows with the time horizon, because the effect of one action is mixed with the effects of past and future actions. Actor-critic methods lower the variance by using a value function, but at the cost of bias. The paper argues that bias is more harmful than variance, since it can stop convergence altogether."
+				},
+				{
+					"type": "p",
+					"text": "The paper proposes a family of estimators controlled by $\\gamma$ and $\\lambda$, called generalised advantage estimation, or {{gae|GAE}}. It gives a general analysis and relates the estimator to {{shaping|reward shaping}}."
+				},
+				{
+					"type": "p",
+					"text": "The contributions are the GAE analysis, a trust region method for the value function, and the combination of both with trust region policy optimisation. The policies are neural networks with more than 10,000 parameters, controlling 3D robots with up to 33 state dimensions and 10 actuators."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep two questions apart: the paper's estimator (GAE) and the optimiser that uses it (TRPO). Most of the claims in the experiments are about the pair."
+				}
+			]
+		},
+		{
+			"id": "prelim",
+			"title": "2. Preliminaries",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The preliminaries set up the undiscounted problem, the policy gradient, the advantage function, and the discounted versions used for bias control.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses an undiscounted formulation: the goal is to maximise the expected sum of rewards until a terminal state. Discounting appears later as a parameter of the estimator, not as part of the problem."
+				},
+				{
+					"type": "p",
+					"text": "The policy gradient has the form in equation 1, where $\\Psi_t$ can be the total reward, the reward after the action, a baselined version, the action value, the advantage, or a TD residual. The paper says the advantage gives almost the lowest variance."
+				},
+				{
+					"type": "eq",
+					"id": "pgen"
+				},
+				{
+					"type": "p",
+					"text": "The paper's value and action-value functions are defined as expected future reward, as in equation 2. The advantage is the action value minus the state value, equation 3."
+				},
+				{
+					"type": "eq",
+					"id": "vq"
+				},
+				{
+					"type": "eq",
+					"id": "adv"
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of the advantage as the score a move earns relative to the policy's usual play in that position. Make good-relative moves more likely and bad-relative moves less likely."
+				}
+			]
+		},
+		{
+			"id": "discounted",
+			"title": "Discounted values and just estimators",
+			"ref": "§2",
+			"depth": 2,
+			"simple": "A discount gamma can be used as a variance-reduction knob, and an advantage estimator is just if it has the right expected gradient.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper treats gamma as a variance-reduction parameter in an undiscounted problem. Using a gamma below one introduces bias, but it cuts off the effect of rewards far in the future."
+				},
+				{
+					"type": "p",
+					"text": "The paper defines a just estimator: one whose expected policy gradient equals the gradient using the discounted advantage. A sufficient condition is that the estimator is a return minus a baseline that depends only on earlier variables. The proof is in the appendix."
+				},
+				{
+					"type": "p",
+					"text": "Examples of just estimators include the discounted return minus a value, the discounted action value, the discounted advantage, and the one-step residual with a value function equal to the discounted value function."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's just-ness claims hold for the discounted advantage. The policy it trains is for the undiscounted reward, so there is always a bias from using gamma below one."
+				}
+			]
+		},
+		{
+			"id": "advest",
+			"title": "3. Advantage function estimation",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The advantage estimator is built from TD residuals: a k-step sum of residuals, and then an exponentially weighted average over k.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section builds an estimate of the discounted advantage. The policy gradient estimate is the sum over steps of the estimate times the log-probability gradient, averaged over a batch of episodes."
+				},
+				{
+					"type": "p",
+					"text": "Let $V$ be an approximate value function and define the TD residual as in equation 4. If $V$ is the true discounted value function, the residual is an unbiased estimate of the advantage. Otherwise it is biased."
+				},
+				{
+					"type": "eq",
+					"id": "tdres"
+				},
+				{
+					"type": "example",
+					"title": "A TD residual by hand (ours)",
+					"steps": [
+						"Reward 1, gamma 0.99, V of this state 2.0, V of the next state 2.5.",
+						"Compute 1 + 0.99 × 2.5 − 2.0.",
+						"That is 1 + 2.475 − 2.0 = 1.475, the one-step advantage estimate."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Taking the sum of k residuals gives the k-step estimator in equation 5. The sum telescopes, so it is a k-step return minus the value of the start state. The bias generally falls as k grows, since the value term is discounted more."
+				},
+				{
+					"type": "eq",
+					"id": "kstep"
+				},
+				{
+					"type": "p",
+					"text": "Taking k to infinity gives the empirical discounted return minus the baseline, which has high variance but low bias. The paper defines GAE as the exponentially weighted average of these estimators, which simplifies to equation 6."
+				},
+				{
+					"type": "eq",
+					"id": "gae"
+				},
+				{
+					"type": "p",
+					"text": "Lambda 0 gives the one-step residual, which has low variance and high bias when V is inaccurate. Lambda 1 gives the full return minus V, which is unbiased for any V but has high variance. Values in between trade one for the other."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the best lambda is much lower than the best gamma. Gamma changes the scale of the value function and biases the estimate regardless of how accurate V is. Lambda introduces bias only when V is inaccurate."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Lambda is a dial for how much you trust the value network. With a perfect value function, every lambda is fine. With a poor one, a lower lambda limits the damage."
+				}
+			]
+		},
+		{
+			"id": "shaping",
+			"title": "4. Interpretation as reward shaping",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "GAE can be read as the discounted sum of shaped rewards, where the shaping is the value function itself.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Reward shaping replaces the reward by a transformed reward that adds a gamma times a potential at the next state, minus the potential at the current state, as in equation 7. Shaping leaves the discounted advantage unchanged for any policy."
+				},
+				{
+					"type": "eq",
+					"id": "shape"
+				},
+				{
+					"type": "p",
+					"text": "If the potential is the value function, the shaped reward is exactly the TD residual. Then the discounted sum of shaped rewards with discount gamma times lambda is exactly GAE. So GAE can be read as a steeper discount applied to a reshaped reward."
+				},
+				{
+					"type": "p",
+					"text": "The paper defines the response function as how much an action changes the expected reward at each later step. A value function makes the response immediate, which is why a good value function reduces the spread of the response. The steeper discount then cuts off the noise from long delays."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper contrasts its setting with Ng and colleagues' result. Their result is for maximising the discounted sum; this paper's objective is the undiscounted sum, with gamma used only for variance reduction."
+				}
+			]
+		},
+		{
+			"id": "valuefn",
+			"title": "5. Value function estimation",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The value function is fitted by regression onto discounted returns, with a trust region that stops it overfitting each batch.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The simplest way to fit a nonlinear value function is least squares onto the discounted returns that followed each state, as in equation 8. The paper calls this the Monte Carlo approach. A TD(lambda) target gave no measurable difference in the authors' experiments."
+				},
+				{
+					"type": "eq",
+					"id": "vreg"
+				},
+				{
+					"type": "p",
+					"text": "For the experiments, the paper uses a trust region method for the value function in each batch iteration. It computes the variance of the current residuals and limits the average squared change in predictions to a fixed size, as in equation 9."
+				},
+				{
+					"type": "eq",
+					"id": "vtr"
+				},
+				{
+					"type": "p",
+					"text": "The paper solves the trust region problem approximately with conjugate gradient, using matrix-vector products with the Gauss-Newton approximation of the Hessian. The step is then rescaled to meet the constraint."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Fitting the value function on the current batch is safe only if you do not update the policy with the newest value function. The paper's algorithm uses the old one, as shown in the experiments section."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "6. Experiments",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The experiments test how gamma and lambda change learning on cart-pole, then use GAE with TRPO on 3D locomotion and standing tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments ask two questions: how gamma and lambda affect learning on episodic reward, and whether GAE with trust regions can optimise large neural-network policies for hard control problems."
+				}
+			]
+		},
+		{
+			"id": "trpo-alg",
+			"title": "6.1 Policy optimization algorithm",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "The policy update is TRPO with the GAE advantage, and the value function used for advantages is the one before the update.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The policy is updated with trust region policy optimisation. Each iteration it approximately solves equation 10, which maximises a surrogate advantage objective subject to an average KL limit."
+				},
+				{
+					"type": "eq",
+					"id": "trpo"
+				},
+				{
+					"type": "p",
+					"text": "The paper says the step direction is the same as the natural policy gradient, but it uses a different step-size rule and a numerical procedure to compute the step. It does not repeat comparisons with other policy optimisers that prior work made."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Simulate the current policy for N timesteps.",
+						"Compute the residuals using the value function from the start of the iteration.",
+						"Compute the GAE advantages with discount gamma times lambda.",
+						"Update the policy with TRPO.",
+						"Update the value function with the trust region step."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The policy update uses the value function from before the iteration, not the new one. The paper explains that if the value function were overfit first, the residuals could become zero and the gradient would vanish."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The order of the last two steps matters. Updating the value function first adds bias, so keep the policy step before the value step."
+				}
+			]
+		},
+		{
+			"id": "setup",
+			"title": "6.2 Experimental setup",
+			"ref": "§6.2",
+			"depth": 2,
+			"simple": "The robot tasks use simulated bipeds and quadrupeds with 33 and 29 state dimensions, a small tanh network and reward functions with control costs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Three 3D tasks are run: biped locomotion, quadruped locomotion, and getting a biped up from lying on its back. Cart-pole is the simplest test. The robots are simulated in MuJoCo."
+				},
+				{
+					"type": "p",
+					"text": "The humanoid has 33 state dimensions and 10 actuated joints. The quadruped has 29 state dimensions and 8 actuated joints. The initial state is a uniform distribution around a reference pose. The timestep is 0.01 seconds."
+				},
+				{
+					"type": "p",
+					"text": "The same network is used for the policy and the value function on all 3D tasks: a feedforward network with hidden layers of 100, 50 and 25 tanh units and a linear output. The value network has one scalar output. The cart-pole uses a linear policy and a value network with one 20-unit hidden layer."
+				},
+				{
+					"type": "example",
+					"title": "Parameter counts from the stated sizes (ours)",
+					"steps": [
+						"Policy: 33 × 100 + 100, plus 100 × 50 + 50, plus 50 × 25 + 25, plus 25 × 10 + 10, which is 9,985.",
+						"Value: the same layers with one output, which is 9,751.",
+						"The paper's introduction says each network has over 10,000 parameters. Our count from the stated sizes is just under that, so the paper must use details it does not list."
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Reward functions (paper table, written in words)",
+					"head": ["Task", "Reward"],
+					"rows": [
+						[
+							"3D biped locomotion",
+							"forward velocity, minus 10 to the minus 5 times the squared torque norm, minus 10 to the minus 5 times the squared impact norm, plus 0.2"
+						],
+						[
+							"Quadruped locomotion",
+							"forward velocity, minus 10 to the minus 6 times the squared torque norm, minus 10 to the minus 3 times the squared impact norm, plus 0.05"
+						],
+						[
+							"Biped getting up",
+							"minus the squared gap between head height and 1.5, minus 10 to the minus 5 times the squared torque norm"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Episodes end early when the centre of mass falls below 0.8 metres for the biped or 0.2 metres for the quadruped. The constant offset in the reward encourages longer episodes, since the quadratic costs alone would reward ending quickly."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses 50,000 timesteps per batch for biped locomotion and 200,000 for the quadruped and standing tasks. Episodes are capped at 2,000 timesteps."
+				}
+			]
+		},
+		{
+			"id": "cartpole",
+			"title": "6.3.1 Cart-pole",
+			"ref": "§6.3.1",
+			"depth": 2,
+			"simple": "On cart-pole, the best results come from intermediate gamma and lambda, with lambda between about 0.92 and 0.98 giving the fastest improvement.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The cart-pole results average 21 random seeds. Batches have 20 trajectories of up to 1,000 timesteps, using physical parameters from an earlier study."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that the best results come from intermediate values, with gamma in 0.96 to 0.99 and lambda in 0.92 to 0.99. Extreme values of either parameter do worse."
+				},
+				{
+					"type": "figure",
+					"caption": "Cart-pole learning curves and grid (caption)",
+					"text": "The left plot shows learning curves for several lambda values at gamma 0.99, with the fastest improvement at intermediate lambda. The right plot shows performance after 20 iterations for many gamma and lambda pairs, and the best results are at intermediate values of both."
+				}
+			]
+		},
+		{
+			"id": "biped",
+			"title": "6.3.2 3D bipedal locomotion",
+			"ref": "§6.3.2",
+			"depth": 2,
+			"simple": "The biped learns a fast, smooth gait after 1000 iterations, with the best settings at gamma 0.99 to 0.995 and lambda 0.96 to 0.99.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Each trial took about two hours on a 16-core machine. Results average nine trials with different seeds. The best performance comes from gamma between 0.99 and 0.995 and lambda between 0.96 and 0.99."
+				},
+				{
+					"type": "p",
+					"text": "After 1000 iterations the paper reports a fast, smooth and stable gait. The paper also estimates the real time this would take with the timestep and batch size."
+				},
+				{
+					"type": "example",
+					"title": "Real-time estimate (paper arithmetic, checked)",
+					"steps": [
+						"Each timestep is 0.01 seconds, and each batch has 50,000 timesteps, so a batch is 500 seconds.",
+						"1000 batches of 500 seconds is 500,000 seconds.",
+						"500,000 seconds divided by 86,400 seconds per day is about 5.8 days."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The 5.8-day figure is for 1000 iterations of the biped. The abstract's 'one to two weeks' is a different number, and the paper does not show the working for it."
+				},
+				{
+					"type": "figure",
+					"caption": "Learning curves for biped and quadruped locomotion (caption)",
+					"text": "Left: learning curves for 3D biped locomotion averaged over nine runs. Right: learning curves for 3D quadrupedal locomotion averaged over five runs."
+				}
+			]
+		},
+		{
+			"id": "other-tasks",
+			"title": "6.3.3 Other 3D robot tasks",
+			"ref": "§6.3.3",
+			"depth": 2,
+			"simple": "For the quadruped and standing tasks the paper uses a smaller comparison: gamma 0.995, lambda 0 or 0.96, and a baseline without a value function.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The quadruped and standing tasks were run for five trials per condition, each taking about four hours on a 32-core machine. Because they are costly, the comparison is smaller: gamma is fixed at 0.995, and lambda is 0 or 0.96, plus a condition with no value function."
+				},
+				{
+					"type": "p",
+					"text": "For quadruped locomotion the best results use a value function with lambda 0.96. For standing up the value function always helped, and lambda 0.96 and lambda 1 gave roughly the same results."
+				},
+				{
+					"type": "figure",
+					"caption": "Quadruped and standing learning curves (caption)",
+					"text": "Learning curve for quadrupedal walking, learning curve for 3D standing up, and clips of the standing motion."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's setting for these tasks uses one gamma and two lambdas, so it does not show a full sweep. Treat their ranking as a small-scale comparison."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "7. Discussion",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "The paper's conclusion is that good advantage estimates are the key to variance reduction, with lambda usually best in 0.9 to 0.99.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Policy gradient methods reduce reinforcement learning to stochastic gradient descent with unbiased gradients, but their success on hard control has been limited by sample complexity. The paper argues that the key to variance reduction is a good advantage estimate."
+				},
+				{
+					"type": "p",
+					"text": "The paper's main validation is robotic locomotion. It reports that an intermediate lambda in 0.9 to 0.99 usually gives the best performance."
+				},
+				{
+					"type": "p",
+					"text": "Open questions in the paper include adapting gamma and lambda automatically, the relation between value error and policy gradient error, and shared representations for the policy and value function."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that its lambda 0 results show excessive bias, and that continuous-action methods can work with tuning on lower-dimensional problems. A comparison between the two families is left to future work."
+				}
+			]
+		},
+		{
+			"id": "faq",
+			"title": "Appendix A: Compatible features and Q-functions",
+			"ref": "Appendix A",
+			"depth": 1,
+			"simple": "The appendix explains how this method relates to compatible features and why the paper uses a state-value function rather than a Q-function.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Compatible features are the gradients of the log-policy. They define a subspace in which the policy gradient lies, and a least squares projection of any advantage estimate onto that subspace gives the natural gradient. The paper says any advantage estimate, including GAE, can be substituted."
+				},
+				{
+					"type": "p",
+					"text": "A state-value function has a lower-dimensional input than a Q-function, so it is easier to learn. It also allows GAE to interpolate between high-bias and low-bias estimators, which a parameterised Q-function does not."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the one-step lambda 0 estimator has prohibitively large bias in its experiments, and a Q-based advantage would likely suffer the same problem. This is a claim about the experiments, not a proof."
+				}
+			]
+		},
+		{
+			"id": "proofs",
+			"title": "Appendix B: Proof of Proposition 1",
+			"ref": "Appendix B",
+			"depth": 1,
+			"simple": "The appendix proves that a control variate with the right expectation gives an unbiased policy gradient, using conditional expectations.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The proof splits the expectation into a term with Q and a term with the baseline b. It writes the Q term as the expected discounted advantage, and shows the baseline term is zero because the expected log-gradient of a policy is zero."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The baseline is free to add because it does not change the expected gradient. That is why a value-based baseline reduces variance without adding bias."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: computing GAE advantages",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One GAE computation takes the residuals of a trajectory and sums them backward with weight gamma times lambda.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Run the current policy for N timesteps and record the rewards and states.",
+						"Evaluate the value network at each state and at the last state.",
+						"Compute the TD residual at each step, using equation 4.",
+						"Going backward from the last step, set each advantage to its residual plus gamma times lambda times the advantage of the next step.",
+						"Use these advantages in the TRPO update of equation 10.",
+						"Fit the value network to the discounted returns with the trust region step of equation 9."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The backward recursion is the implementation detail that matters. Computing each sum from scratch gives the same numbers but is far slower."
+				}
+			]
+		}
+	]
+}

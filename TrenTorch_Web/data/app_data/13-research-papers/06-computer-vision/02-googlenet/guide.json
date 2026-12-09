@@ -1,0 +1,923 @@
+{
+	"readMinutes": 27,
+	"level": "Intermediate",
+	"summary": "GoogLeNet builds a 22-layer network from Inception modules, which mix several filter sizes side by side, and it won ILSVRC 2014 classification with a fraction of the parameters of earlier winners.",
+	"problem": "Making a vision network bigger costs many parameters and much compute, and bigger networks overfit more when labelled data is limited.",
+	"idea": "Approximate a sparse network with dense parts: run 1 by 1, 3 by 3, 5 by 5 and pooling branches in parallel, and use 1 by 1 reductions to keep the cost of the big filters low.",
+	"result": "A single GoogLeNet with 144 crops reaches 7.89 percent top-5 error on the ILSVRC 2014 validation data, and the seven-model ensemble reaches 6.67 percent on the test data, which the paper reports as the 1st place entry.",
+	"prerequisites": [
+		{
+			"id": "cnn",
+			"title": "Convolutional networks",
+			"revision": "A convolution slides a small filter across an image, and stacking layers builds up from edges to parts. A convolutional network is trained end to end with gradient descent.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "onebyone",
+			"title": "1 by 1 convolution",
+			"revision": "A 1 by 1 convolution looks at one position and mixes its channels. It changes the number of channels without changing the spatial size.",
+			"context": null,
+			"sectionId": "architectural-details"
+		},
+		{
+			"id": "maxpool",
+			"title": "Max pooling",
+			"revision": "Max pooling keeps the largest value in each window of a feature map. It halves the grid size and makes small shifts matter less.",
+			"context": null,
+			"sectionId": "architectural-details"
+		},
+		{
+			"id": "ensemble",
+			"title": "Ensembles",
+			"revision": "An ensemble averages the predictions of several trained models. Its predictions are usually more accurate than any single model in the group.",
+			"context": null,
+			"sectionId": "classification"
+		}
+	],
+	"glossary": {
+		"cnn": {
+			"term": "Convolutional network",
+			"abbr": "CNN",
+			"definition": "A network whose layers slide small learned filters over the image, so early layers detect edges and later layers detect parts.",
+			"why": "GoogLeNet is a deep convolutional network."
+		},
+		"onebyone": {
+			"term": "1 by 1 convolution",
+			"abbr": "1x1 convolution",
+			"definition": "A convolution with a 1 by 1 filter. It mixes the channels at each position without looking at neighbouring pixels.",
+			"why": "The paper uses it to reduce channels before the expensive filters."
+		},
+		"inception": {
+			"term": "Inception module",
+			"abbr": null,
+			"definition": "A block that runs 1 by 1, 3 by 3, 5 by 5 and pooling branches side by side, then joins their outputs along the channel axis.",
+			"why": "The building block of the whole paper."
+		},
+		"maxpool": {
+			"term": "Max pooling",
+			"abbr": "Max-pooling",
+			"definition": "Keeping only the largest value in each small window of a feature map.",
+			"why": "Used between groups of Inception modules to halve the grid size."
+		},
+		"avgpool": {
+			"term": "Average pooling",
+			"abbr": null,
+			"definition": "Replacing a window of values by their mean.",
+			"why": "The network ends with a 7 by 7 average pool."
+		},
+		"sparse": {
+			"term": "Sparse connection",
+			"abbr": null,
+			"definition": "A layer whose units connect to only a few inputs instead of all of them.",
+			"why": "The ideal structure the paper tries to approximate with dense parts."
+		},
+		"dense": {
+			"term": "Dense computation",
+			"abbr": null,
+			"definition": "Operations on full, regular matrices, which current hardware handles well.",
+			"why": "The paper's practical goal is to keep the computation dense."
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "A regulariser that randomly switches off units during training so the network does not depend on any single unit.",
+			"why": "The paper uses a 40 percent dropout in the main classifier and 70 percent in the auxiliary ones."
+		},
+		"aux": {
+			"term": "Auxiliary classifier",
+			"abbr": null,
+			"definition": "A small extra classifier attached to a middle layer, used only during training.",
+			"why": "Added to help the gradient reach the lower layers."
+		},
+		"ensemble": {
+			"term": "Ensemble",
+			"abbr": null,
+			"definition": "Several separately trained models whose predictions are averaged.",
+			"why": "The 6.67 percent result uses seven models."
+		},
+		"crop": {
+			"term": "Test-time crop",
+			"abbr": null,
+			"definition": "A fixed-size patch cut from a test image, used to make one prediction per patch.",
+			"why": "The paper uses 144 crops per image."
+		},
+		"imagenet": {
+			"term": "ILSVRC",
+			"abbr": "ImageNet Large Scale Visual Recognition Challenge",
+			"definition": "The ImageNet Large Scale Visual Recognition Challenge, a yearly contest on the ImageNet dataset with 1000 classes.",
+			"why": "GoogLeNet won the 2014 classification and detection tasks."
+		},
+		"top5": {
+			"term": "Top-5 error",
+			"abbr": null,
+			"definition": "The fraction of images where the correct class is not among the five most likely guesses.",
+			"why": "The main headline metric of the paper."
+		},
+		"top1": {
+			"term": "Top-1 error",
+			"abbr": null,
+			"definition": "The fraction of images where the single most likely guess is wrong.",
+			"why": "Used for the single-model choice on validation data."
+		},
+		"lenet": {
+			"term": "LeNet-5",
+			"abbr": null,
+			"definition": "An early convolutional network for handwritten digits, from the 1990s.",
+			"why": "The paper's name GoogLeNet is a nod to it."
+		},
+		"nin": {
+			"term": "Network in network",
+			"abbr": null,
+			"definition": "A design that adds 1 by 1 convolutions inside each layer to make the local model more powerful.",
+			"why": "The paper says the name Inception comes from this work."
+		},
+		"rcnn": {
+			"term": "R-CNN",
+			"abbr": "Regions with CNN features",
+			"definition": "A detector that proposes boxes, then classifies each box with a convolutional network.",
+			"why": "The paper's detection pipeline follows this design."
+		},
+		"mAP": {
+			"term": "Mean average precision",
+			"abbr": null,
+			"definition": "The average precision over all object classes.",
+			"why": "The score used for detection."
+		},
+		"distbelief": {
+			"term": "DistBelief",
+			"abbr": null,
+			"definition": "A distributed training system for large neural networks, built at Google.",
+			"why": "The system used to train GoogLeNet."
+		},
+		"sgdm": {
+			"term": "Momentum SGD",
+			"abbr": "Stochastic gradient descent",
+			"definition": "Stochastic gradient descent with a running average of past updates.",
+			"why": "The paper uses asynchronous SGD with momentum 0.9."
+		},
+		"lrsched": {
+			"term": "Learning rate schedule",
+			"abbr": null,
+			"definition": "A rule that lowers the learning rate at set points during training.",
+			"why": "The paper lowers its rate by a fixed factor over time."
+		},
+		"embedding": {
+			"term": "Embedding",
+			"abbr": null,
+			"definition": "A compact vector that represents an input in fewer numbers.",
+			"why": "The paper uses low dimensional embeddings as its analogy for reductions."
+		}
+	},
+	"symbols": {
+		"cin": {
+			"name": "Input channels",
+			"tex": "\\htmlClass{s-cin}{C_{\\mathrm{in}}}",
+			"meaning": "The number of channels entering a layer.",
+			"shape": "scalar",
+			"analogy": "The number of colour strips in a stack of paint samples."
+		},
+		"kk": {
+			"name": "Filter size",
+			"tex": "\\htmlClass{s-kk}{k}",
+			"meaning": "The width and height of a square filter.",
+			"shape": "scalar",
+			"analogy": "The size of the window you look through."
+		},
+		"cr": {
+			"name": "Reduced channels",
+			"tex": "\\htmlClass{s-cr}{c_r}",
+			"meaning": "The number of 1 by 1 filters used to reduce the channels before a big filter.",
+			"shape": "scalar",
+			"analogy": "A narrow hallway before a big room."
+		},
+		"cout": {
+			"name": "Output channels",
+			"tex": "\\htmlClass{s-cout}{C_{\\mathrm{out}}}",
+			"meaning": "The number of filters, and so output channels, of a branch.",
+			"shape": "scalar",
+			"analogy": "The number of answers a branch writes down."
+		},
+		"nin2": {
+			"name": "Input size",
+			"tex": "\\htmlClass{s-nin2}{n}",
+			"meaning": "The width of the square feature map before pooling.",
+			"shape": "scalar",
+			"analogy": "The length of a row of tiles."
+		},
+		"stride": {
+			"name": "Stride",
+			"tex": "\\htmlClass{s-stride}{s}",
+			"meaning": "How many pixels the filter moves each step.",
+			"shape": "scalar",
+			"analogy": "The step size when walking along a row."
+		},
+		"Lmain": {
+			"name": "Main loss",
+			"tex": "\\htmlClass{s-Lmain}{L_{\\mathrm{main}}}",
+			"meaning": "The training loss of the final classifier.",
+			"shape": "scalar",
+			"analogy": "The score on the final exam."
+		},
+		"Laux": {
+			"name": "Auxiliary loss",
+			"tex": "\\htmlClass{s-Laux}{L_{\\mathrm{aux}}}",
+			"meaning": "The loss of one auxiliary classifier.",
+			"shape": "scalar",
+			"analogy": "A quiz taken halfway through the course."
+		},
+		"Ltot": {
+			"name": "Total loss",
+			"tex": "\\htmlClass{s-Ltot}{L_{\\mathrm{total}}}",
+			"meaning": "The sum that training minimises.",
+			"shape": "scalar",
+			"analogy": "The overall grade, with the quiz counted a little."
+		}
+	},
+	"equations": {
+		"crops": {
+			"number": 5,
+			"caption": "Number of test crops per image",
+			"tex": "4 \\times 3 \\times 6 \\times 2 = 144",
+			"plain": "The test crops per image come from four scales, three squares, six crops and two mirror versions.",
+			"symbols": [],
+			"inPaper": "The paper states the count in words and as this product. It is the basis of the 144-crop test."
+		},
+		"aux": {
+			"number": 3,
+			"caption": "Total training loss with auxiliary classifiers",
+			"tex": "\\htmlClass{s-Ltot}{L_{\\mathrm{total}}} = \\htmlClass{s-Lmain}{L_{\\mathrm{main}}} + 0.3 \\left(\\htmlClass{s-Laux}{L_{\\mathrm{aux}}}^{(1)} + \\htmlClass{s-Laux}{L_{\\mathrm{aux}}}^{(2)}\\right)",
+			"plain": "The main loss plus the two auxiliary losses, each scaled down by 0.3.",
+			"symbols": ["Ltot", "Lmain", "Laux"],
+			"inPaper": "The paper describes this in words: the auxiliary losses are added with a discount weight of 0.3. The formula is our restatement of that sentence, and the auxiliary classifiers are dropped at inference."
+		},
+		"pool": {
+			"number": 4,
+			"caption": "Output size of the auxiliary average pool",
+			"tex": "\\frac{\\htmlClass{s-nin2}{n} - \\htmlClass{s-kk}{k}}{\\htmlClass{s-stride}{s}} + 1 = 4",
+			"plain": "The 5 by 5 pool with stride 3 turns a 14 by 14 map into a 4 by 4 map.",
+			"symbols": ["nin2", "kk", "stride"],
+			"inPaper": "The paper states the 4 by 4 by 512 output for stage 4a. This equation is our arithmetic, which checks the stated size."
+		},
+		"reduce": {
+			"number": 1,
+			"caption": "Multiply-adds of a 5 by 5 branch with and without a 1 by 1 reduction",
+			"tex": "\\htmlClass{s-kk}{k}^{2}\\,\\htmlClass{s-cin}{C_{\\mathrm{in}}}\\,\\htmlClass{s-cout}{C_{\\mathrm{out}}} \\quad \\text{versus} \\quad 1^{2}\\,\\htmlClass{s-cin}{C_{\\mathrm{in}}}\\,\\htmlClass{s-cr}{c_r} + \\htmlClass{s-kk}{k}^{2}\\,\\htmlClass{s-cr}{c_r}\\,\\htmlClass{s-cout}{C_{\\mathrm{out}}}",
+			"plain": "Adding a small reduction before a big filter costs far less than the big filter on its own.",
+			"symbols": ["kk", "cin", "cout", "cr"],
+			"inPaper": "This is the reasoning behind the paper's dimension reductions. The formula is our own counting of weights per output position, not a formula in the paper."
+		},
+		"concat": {
+			"number": 2,
+			"caption": "Output channels of an Inception module",
+			"tex": "\\htmlClass{s-cout}{C_{\\mathrm{out}}} = 64 + 128 + 32 + 32 = 256",
+			"plain": "The module's output channels are the sum of its four branch outputs.",
+			"symbols": ["cout"],
+			"inPaper": "The four branches of module 3a are joined along the channel axis, which gives the 256 channels in the paper's table. The sum is our arithmetic on the table columns."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper presents an architecture called Inception, which won the 2014 ImageNet challenge while using its computing budget carefully.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes a deep convolutional network called Inception. It was the basis of the entry that set the new state of the art for classification and detection in ILSVRC 2014."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The main feature is better use of computing resources inside the network.",
+						"The network is designed to grow in depth and width while keeping the computational budget roughly constant.",
+						"The design choices draw on a Hebbian principle and on the idea of processing at several scales.",
+						"The submitted version is called GoogLeNet, and the paper describes it in detail."
+					]
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: progress comes from ideas, not only size",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Image recognition improved fast, and the paper argues that better architecture matters as much as more hardware and data.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper opens by noting that recent image recognition progress came from new ideas and better architectures, not only from faster hardware, larger datasets and bigger models. It says the top ILSVRC 2014 entries used no new data sources, apart from the classification dataset that was reused for detection."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares its submission with the winning architecture of two years earlier, the network of Krizhevsky and colleagues. It says the GoogLeNet submission uses 12 times fewer parameters than that network while being significantly more accurate. The {{onebyone|1 by 1 convolutions}} are one of the tools that make this possible."
+				},
+				{
+					"type": "p",
+					"text": "The name Inception comes from the {{nin|network-in-network}} paper by Lin and colleagues, together with a popular internet meme about going deeper. The paper calls its design a way to go deeper without paying a large cost."
+				},
+				{
+					"type": "p",
+					"text": "The paper also says efficiency matters more as vision moves onto mobile and embedded devices, where power and memory are limited. For that reason it focuses on an architecture that is efficient, not only accurate."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The paper's central question is whether a better network shape can give the same gains as a bigger network. The rest of the guide is the paper's answer, given as a set of modules that can be stacked."
+				}
+			]
+		},
+		{
+			"id": "related-work",
+			"title": "Related work",
+			"ref": "2",
+			"depth": 1,
+			"simple": "Earlier networks stacked convolutions and then fully connected layers, and new ideas such as network-in-network and R-CNN shaped the paper's design.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper starts with {{lenet|LeNet-5}}, which set the standard shape of a convolutional network. Stacked {{cnn|convolutional}} layers, optionally followed by normalisation and max pooling, come before one or more fully connected layers. Later winners on ImageNet kept this basic design and made it larger."
+				},
+				{
+					"type": "p",
+					"text": "Some work reports that max pooling loses precise spatial information. The paper notes that the same architecture was still used successfully for localisation, so the concern did not stop progress."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares its multi-scale approach with a model of the visual cortex that uses fixed Gabor filters of several sizes. The Inception design also handles several scales, but its filters are learned rather than fixed."
+				},
+				{
+					"type": "p",
+					"text": "{{nin|Network-in-network}} adds extra 1 by 1 convolutional layers to a network to raise its representational power. The paper's Inception design takes this idea and uses it to reduce cost."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the leading detection approach at the time was the R-CNN, which splits detection into two sub-problems: finding region proposals with low-level cues, and classifying them with a convolutional network. The paper's detector uses the same split, with Inception as the region classifier."
+				}
+			]
+		},
+		{
+			"id": "motivation",
+			"title": "Motivation and high-level considerations",
+			"ref": "3",
+			"depth": 1,
+			"simple": "Bigger networks overfit more and use more compute, so the paper looks for a sparse structure built from dense parts.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The simplest way to improve a network is to make it bigger, either deeper or wider. The paper warns that this brings more parameters, which makes overfitting more likely when labelled data is limited."
+				},
+				{
+					"type": "p",
+					"text": "Labelling is also costly. Telling apart fine-grained classes such as the Siberian husky and the Eskimo dog needs expert raters, so a large labelled set is hard to build."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure: two distinct classes from the 1000 classes of the ILSVRC 2014 classification challenge",
+					"text": "The figure shows a Siberian husky and an Eskimo dog, a pair the paper uses to show why fine-grained labels are hard to collect. The guide describes it from its caption only."
+				},
+				{
+					"type": "p",
+					"text": "Bigger networks also use much more computation. If two convolutional layers are chained, a uniform increase in the filters of both gives a quadratic increase in computation. If most of the added weights end up close to zero, that computation is wasted."
+				},
+				{
+					"type": "p",
+					"text": "The paper's answer is to move from fully connected to {{sparse|sparsely connected}} structures, even inside convolutions. It notes that current hardware is inefficient on non-uniform sparse data, so even a 100 times reduction in operations might not give a 100 times speed-up."
+				},
+				{
+					"type": "p",
+					"text": "The paper therefore asks for a middle step: an architecture that uses sparsity suggested by theory, but that computes with {{dense|dense}} matrices, which the hardware handles well."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper is careful here. It says it is still questionable whether the quality of the final network comes from the guiding principles. The paper calls for more analysis rather than claiming proof."
+				}
+			]
+		},
+		{
+			"id": "architectural-details",
+			"title": "Architectural details: the Inception module",
+			"ref": "4",
+			"depth": 1,
+			"simple": "An Inception module runs several filter sizes in parallel, and 1 by 1 reductions keep the cost of the large filters down.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The main idea is to find how an optimal local sparse structure can be approximated by readily available dense parts. The paper relies on translation invariance, which means the same local structure can be repeated across the image."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure: the naïve Inception module and the module with dimension reductions",
+					"text": "The caption names the two versions. The naive module has 1 by 1, 3 by 3 and 5 by 5 convolutions and a pooling branch. The second adds reductions before the expensive convolutions. The guide describes them from the caption and text."
+				},
+				{
+					"type": "p",
+					"text": "The naive version concatenates the outputs of a 1 by 1, a 3 by 3, a 5 by 5 convolution and a pooling branch. The paper notes that even a modest number of 5 by 5 convolutions can be prohibitively expensive when the layer below has many filters."
+				},
+				{
+					"type": "p",
+					"text": "The problem grows with pooling, because the pooling branch keeps the number of input channels, so the joined output grows from stage to stage. The paper says this would lead to a computational blow-up within a few stages."
+				},
+				{
+					"type": "p",
+					"text": "The second idea is to apply dimension reductions and projections wherever the cost would otherwise grow too much. The paper draws on the success of {{embedding|embeddings}}: even low-dimensional embeddings keep a lot of information about a patch."
+				},
+				{
+					"type": "p",
+					"text": "The reductions are {{onebyone|1 by 1 convolutions}} placed before the 3 by 3 and 5 by 5 convolutions, and after the max pooling branch. They also use the rectified linear activation, so they act as both reductions and nonlinear layers."
+				},
+				{
+					"type": "example",
+					"title": "Cost of the 5 by 5 branch of module 3a",
+					"steps": [
+						"Module 3a takes 192 input channels, and its 5 by 5 branch has 16 reduction filters and 32 output filters.",
+						"Without a reduction, the 5 by 5 layer needs 5 times 5 times 192 times 32, which is 153600 weights per position.",
+						"With the 1 by 1 reduction, the cost is 1 times 1 times 192 times 16 plus 5 times 5 times 16 times 32, which is 15872 weights per position.",
+						"The reduction version is about 9.7 times cheaper, so the paper's trick saves most of the cost.",
+						"These counts are our arithmetic from the table's values, not numbers printed in the paper."
+					]
+				},
+				{
+					"type": "eq",
+					"id": "reduce"
+				},
+				{
+					"type": "p",
+					"text": "The paper's table lists module 3a with 64 one by one filters, 96 and 128 for the 3 by 3 branch, 16 and 32 for the 5 by 5 branch, and 32 pool projection filters. Its 256 output channels are the sum of the four branch outputs."
+				},
+				{
+					"type": "eq",
+					"id": "concat"
+				},
+				{
+					"type": "p",
+					"text": "In the general network, {{inception|Inception modules}} are stacked, with occasional {{maxpool|max pooling}} layers of stride 2 that halve the grid. For memory reasons the paper starts Inception modules only at the higher layers and keeps lower layers as ordinary convolutions."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of an Inception module as asking four questions about the same patch at once, at four sizes, then stacking the answers. The 1 by 1 reductions are a cheap way to shrink the input before the expensive questions."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the design allows the width of each stage to grow a lot without an uncontrolled blow-up in computation. It also says the knobs in the design allow a controlled balance of resources, which can give networks two to three times faster than similarly accurate non-Inception networks."
+				}
+			]
+		},
+		{
+			"id": "naive-cost",
+			"title": "Why the naive module is too expensive",
+			"ref": "§4",
+			"depth": 2,
+			"simple": "Without reductions, the big filters and the pooling branch make the joined output grow from stage to stage.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Take a naive module with 1 by 1, 3 by 3 and 5 by 5 convolutions plus a pooling branch, all applied to the same input. Each branch sees the full number of input channels, so the cost of the 3 by 3 and 5 by 5 branches grows with the input depth."
+				},
+				{
+					"type": "p",
+					"text": "The pooling branch is the quiet problem. A pooling layer keeps all the input channels, so its output carries the whole depth of the previous stage into the join. When the module is stacked, the channel count therefore grows at each stage."
+				},
+				{
+					"type": "example",
+					"title": "Channel growth without reductions (ours)",
+					"steps": [
+						"Suppose a stage has 256 input channels and the module has 128 outputs from 1 by 1, 128 from 3 by 3, 32 from 5 by 5, and 256 from the pooling branch.",
+						"The joined output has 128 plus 128 plus 32 plus 256, which is 544 channels.",
+						"The next stage then starts with 544 channels, and the same growth repeats at each stage.",
+						"The reductions in the paper's design keep the 5 by 5 and 3 by 3 inputs small, and project the pooling output down, so the join stays near the sizes the table lists."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The naive module is a good idea that gets expensive when repeated. The reductions are the fix that makes repetition affordable."
+				},
+				{
+					"type": "p",
+					"text": "The paper's aim is to keep the representation sparse where possible, and to compress the signal only when it must be combined. That is why the reductions sit in front of the expensive filters and after the pooling branch, and nowhere else."
+				}
+			]
+		},
+		{
+			"id": "googlenet",
+			"title": "GoogLeNet: the network used in the submission",
+			"ref": "5",
+			"depth": 1,
+			"simple": "The GoogLeNet network has 22 layers with parameters, nine Inception modules, and two auxiliary classifiers used only in training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper gives the name GoogLeNet to the particular Inception network used in its ILSVRC 2014 submission. The name honours LeNet-5. The paper also says a deeper and wider Inception network was slightly worse alone, but it helped the ensemble a little."
+				},
+				{
+					"type": "p",
+					"text": "The table lists each layer's type, patch size and stride, output size, number of filters in each branch, parameter count and operations. All convolutions, including those inside the modules, use rectified linear activations, and the input is a 224 by 224 RGB patch with mean subtraction."
+				},
+				{
+					"type": "p",
+					"text": "The network is 22 layers deep when counting only layers with parameters, or 27 layers if pooling is counted too. The paper says the number of independent building blocks is about 100, but that this depends on the infrastructure."
+				},
+				{
+					"type": "p",
+					"text": "The main classifier ends with an {{avgpool|average pooling}} layer of 7 by 7 and stride 1, which the paper says follows the network-in-network work. A {{dropout|dropout}} layer with a 40 percent ratio of dropped outputs comes before a linear layer with softmax."
+				},
+				{
+					"type": "p",
+					"text": "Because the network is deep, the paper adds {{aux|auxiliary classifiers}} on the outputs of the Inception 4a and 4d modules. These are small convolutional networks. During training their losses are added to the total loss with a discount weight, and at inference they are discarded."
+				},
+				{
+					"type": "eq",
+					"id": "aux"
+				},
+				{
+					"type": "p",
+					"text": "The auxiliary branch starts with a 5 by 5 average pooling layer of stride 3. For stage 4a this gives a 4 by 4 by 512 output, and for stage 4d a 4 by 4 by 528 output."
+				},
+				{
+					"type": "eq",
+					"id": "pool"
+				},
+				{
+					"type": "p",
+					"text": "Each auxiliary branch then has a 1 by 1 convolution with 128 filters, a fully connected layer with 1024 units and rectified linear activation, a dropout layer with a 70 percent ratio, and a linear layer with softmax over the same 1000 classes."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure: the GoogLeNet network with all the bells and whistles",
+					"text": "The caption says the figure is a schematic of the full network, including the auxiliary branches. The guide uses the table and the text for the numbers."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you reimplement the network, remember that the auxiliary classifiers are only for training. Switch them off at inference, or your test predictions will mix in their outputs."
+				}
+			]
+		},
+		{
+			"id": "module-table",
+			"title": "The Inception modules in the GoogLeNet table",
+			"ref": "§5",
+			"depth": 2,
+			"simple": "The table lists nine Inception modules, and their output channels grow from 256 to 1024 across the stages.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The table below gives the nine Inception modules of GoogLeNet. Each row lists the output grid, the filter counts of each branch, and the paper's parameter and operation counts for the module."
+				},
+				{
+					"type": "table",
+					"caption": "GoogLeNet Inception modules: filter counts per branch, with output size (from the paper's table)",
+					"head": [
+						"Module",
+						"Output size",
+						"1 by 1",
+						"3 by 3 reduce",
+						"3 by 3",
+						"5 by 5 reduce",
+						"5 by 5",
+						"Pool proj",
+						"Params (K)",
+						"Ops (M)"
+					],
+					"rows": [
+						["3a", "28×28×256", "64", "96", "128", "16", "32", "32", "159", "128"],
+						["3b", "28×28×480", "128", "128", "192", "32", "96", "64", "380", "304"],
+						["4a", "14×14×512", "192", "96", "208", "16", "48", "64", "364", "73"],
+						["4b", "14×14×512", "160", "112", "224", "24", "64", "64", "437", "88"],
+						["4c", "14×14×512", "128", "128", "256", "24", "64", "64", "463", "100"],
+						["4d", "14×14×528", "112", "144", "288", "32", "64", "64", "580", "119"],
+						["4e", "14×14×832", "256", "160", "320", "32", "128", "128", "840", "170"],
+						["5a", "7×7×832", "256", "160", "320", "32", "128", "128", "1072", "54"],
+						["5b", "7×7×1024", "384", "192", "384", "48", "128", "128", "1388", "71"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Adding up the table (ours)",
+					"steps": [
+						"The nine modules have 5683 thousand parameters in total when the table's column is added up.",
+						"The stem convolution has 2.7 thousand and the 3 by 3 layer has 112 thousand parameters, and the final linear layer has 1000 thousand.",
+						"Together these come to about 6.8 million parameters, which is our sum of the table, not a total printed in the text.",
+						"The operations column adds to about 1.1 billion for the modules, which is also our sum."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Read the table's filter counts column by column. The output channels of a module are the sum of its 1 by 1, 3 by 3, 5 by 5 and pool projection columns, which is the check you should run first when you rebuild the network."
+				}
+			]
+		},
+		{
+			"id": "aux-branch",
+			"title": "The auxiliary branches in detail",
+			"ref": "§5",
+			"depth": 2,
+			"simple": "Two small side branches add supervision to the middle of the network during training and are removed at test time.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The side branches sit on the outputs of Inception 4a and 4d. Each one is a small convolutional network with pooling, a 1 by 1 convolution, two fully connected layers and a classifier, as described in the main section."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the auxiliary classifiers increase the gradient signal that reaches the lower layers and provide extra regularisation. It does not measure these effects separately in the text, so treat them as the paper's motivation rather than as shown results."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text gives the motivation for the side branches but no ablation that removes them. Do not read the paper as proving that they help by a specific amount."
+				}
+			]
+		},
+		{
+			"id": "training",
+			"title": "Training methodology",
+			"ref": "6",
+			"depth": 1,
+			"simple": "The paper trained with asynchronous SGD and a fixed learning rate schedule on DistBelief, and it describes its sampling changes only in general terms.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The networks were trained on the {{distbelief|DistBelief}} distributed system, using modest model and data parallelism. The paper used CPU-only training, and estimates that the network could be trained to convergence on a few high-end GPUs within a week."
+				},
+				{
+					"type": "p",
+					"text": "Training used asynchronous {{sgdm|stochastic gradient descent with 0.9 momentum}}, with a fixed {{lrsched|learning rate schedule}}. The rate drops by 4 percent every 8 epochs, and the paper also uses Polyak averaging to build the final model. It does not claim this is the only good recipe."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that image sampling changed a lot in the months before the competition. Some models were trained on smaller relative crops and others on larger ones. It is therefore hard to give a single definitive recipe."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports one prescription that worked well after the competition: sample patches covering between 8 and 100 percent of the image area, with aspect ratios chosen at random between 3/4 and 4/3."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper does not give exact hyperparameters for every model, because the models were trained at different times with different settings. Do not treat the guide's numbers as a full recipe for reproduction."
+				}
+			]
+		},
+		{
+			"id": "classification",
+			"title": "ILSVRC 2014 classification: setup and results",
+			"ref": "7",
+			"depth": 1,
+			"simple": "The final submission combined seven models and aggressive test-time cropping, and it reached 6.67 percent top-5 error.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{imagenet|ILSVRC}} 2014 classification task has about 1.2 million training images, 50 thousand validation images and 100 thousand test images, with 1000 leaf-node classes. The paper uses {{top1|top-1}} and {{top5|top-5}} rates, and it trained with no external data."
+				},
+				{
+					"type": "p",
+					"text": "The testing choices were three. First, the team trained seven versions of the same GoogLeNet, one of them wider. Second, it used a more aggressive crop than the earlier work of Krizhevsky and colleagues. Third, it averaged the softmax probabilities over crops and over all the classifiers."
+				},
+				{
+					"type": "p",
+					"text": "For the {{crop|crops}}, each image is resized to four scales where the shorter side is 256, 288, 320 or 352. The team takes left, centre and right squares, then corners, centre and resized versions, plus their mirror images. That gives 4 times 3 times 6 times 2 crops."
+				},
+				{
+					"type": "eq",
+					"id": "crops"
+				},
+				{
+					"type": "p",
+					"text": "Averaging the probabilities over crops and models, rather than taking maxima, worked better on the validation data, according to the paper."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says the seven models were trained with the same initialisation, even with the same initial weights, mainly because of an oversight. They differ only in sampling and the order of the images, so the ensemble gain is smaller than it would be with independent starts."
+				},
+				{
+					"type": "table",
+					"caption": "Single and ensemble classification results on validation data, by number of models and crops",
+					"head": ["Models", "Crops", "Cost", "Top-5 error (%)"],
+					"rows": [
+						["1", "1", "1", "10.07"],
+						["1", "10", "10", "9.15"],
+						["1", "144", "144", "7.89"],
+						["7", "1", "7", "8.09"],
+						["7", "10", "70", "7.62"],
+						["7", "144", "1008", "6.67"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Reading the breakdown table",
+					"steps": [
+						"Going from 1 crop to 10 crops on one model lowers the top-5 error from 10.07 to 9.15, a gain of 0.92 points.",
+						"Going from 10 crops to 144 crops on one model lowers it from 9.15 to 7.89, a further gain of 1.26 points.",
+						"The seven-model ensemble with 144 crops costs 7 times 144, which is 1008 units, as the table says.",
+						"Using 7 models instead of 1 at 144 crops lowers the error from 7.89 to 6.67, a gain of 1.22 points."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The final submission, an {{ensemble|ensemble}} of seven models, reached 6.67 percent top-5 error. The table of earlier entries lists SuperVision at 16.4 and 15.3, Clarifai at 11.7 and 11.2, MSRA at 7.35 and VGG at 7.32. The paper's entry is the best of the table, and it used no external data."
+				},
+				{
+					"type": "table",
+					"caption": "Classification results of ILSVRC challenge entries",
+					"head": ["Team", "Year", "Place", "Top-5 error (%)", "External data"],
+					"rows": [
+						["SuperVision", "2012", "1st", "16.4", "no"],
+						["SuperVision", "2012", "1st", "15.3", "ImageNet 22k"],
+						["Clarifai", "2013", "1st", "11.7", "no"],
+						["Clarifai", "2013", "1st", "11.2", "ImageNet 22k"],
+						["MSRA", "2014", "3rd", "7.35", "no"],
+						["VGG", "2014", "2nd", "7.32", "no"],
+						["GoogLeNet", "2014", "1st", "6.67", "no"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The table mixes entries that used external data with entries that did not. Compare the GoogLeNet entry only with entries in the same external-data group."
+				}
+			]
+		},
+		{
+			"id": "results-discussion",
+			"title": "Reading the classification results",
+			"ref": "§7",
+			"depth": 2,
+			"simple": "The gains from crops and from models are real but modest, and the paper reports them on validation data.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The breakdown table shows two sources of gain. More models help, and more crops help. Their effects add up, so the best result uses both."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports the breakdown on validation data, to avoid tuning to the test statistics. The final submission's 6.67 percent top-5 error is reported on both the validation and the test data."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you compare with the paper, keep validation and test numbers apart. The breakdown table is validation data, and the paper states that the final 6.67 percent holds on both validation and test data."
+				}
+			]
+		},
+		{
+			"id": "detection",
+			"title": "ILSVRC 2014 detection: setup and results",
+			"ref": "8",
+			"depth": 1,
+			"simple": "The detector follows R-CNN, with the Inception network as the region classifier, and it reaches 43.9 mAP in the challenge.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The ILSVRC detection task asks for boxes around objects among 200 classes. A detection counts as correct when the class matches the ground truth and the boxes overlap by at least 50 percent."
+				},
+				{
+					"type": "p",
+					"text": "The approach is similar to R-CNN, but the region classifier is the Inception network, and the region proposal step combines Selective Search with multi-box predictions for higher box recall. The paper uses {{rcnn|R-CNN}} as its starting point, and the detection score is {{mAP|mAP}}."
+				},
+				{
+					"type": "table",
+					"caption": "Detection results of challenge entries, by mAP",
+					"head": ["Team", "Year", "Place", "mAP (%)"],
+					"rows": [
+						["UvA-Euvision", "2013", "1st", "22.6"],
+						["Deep Insight", "2014", "3rd", "40.5"],
+						["CUHK DeepID-Net", "2014", "2nd", "40.7"],
+						["GoogLeNet", "2014", "1st", "43.9"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says the accuracy almost doubled since the first detection edition in 2013. All the top performing teams used convolutional networks, and the paper compares the teams' use of external data, ensembles and contextual models."
+				},
+				{
+					"type": "example",
+					"title": "Detection margin by hand",
+					"steps": [
+						"The GoogLeNet entry has 43.9 mAP and the second-place CUHK DeepID-Net entry has 40.7 mAP.",
+						"The gap is 43.9 minus 40.7, which is 3.2 mAP points.",
+						"The paper's own explanation is the ensemble and the region method, not one single change."
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Single-model detection results, by mAP",
+					"head": ["Team", "mAP (%)"],
+					"rows": [
+						["Trimps-Soushen", "31.6"],
+						["Berkeley Vision", "34.5"],
+						["UvA-Euvision", "35.4"],
+						["CUHK DeepID-Net2", "37.7"],
+						["GoogLeNet", "38.02"],
+						["Deep Insight", "40.2"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "For single models, the top performer is Deep Insight with 40.2 mAP. The paper says that Deep Insight improves only by 0.3 points with an ensemble of three models, while GoogLeNet gains much more from its ensemble."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "On single models GoogLeNet is 2.18 points below Deep Insight in this table, so the headline detection win depends on the ensemble. Keep that in mind when you compare the single-model rows."
+				}
+			]
+		},
+		{
+			"id": "detection-pipeline",
+			"title": "The detection pipeline",
+			"ref": "§8",
+			"depth": 2,
+			"simple": "Proposals come from Selective Search and multi-box predictions, and each proposal is classified by an Inception network.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The pipeline has two stages. The first produces candidate boxes. The second scores each box with the Inception classifier, and the scores decide the final detections."
+				},
+				{
+					"type": "p",
+					"text": "The paper's proposal step merges Selective Search with multi-box predictions. The paper says this gives higher bounding box recall, which means more of the true objects are covered by at least one candidate box."
+				},
+				{
+					"type": "example",
+					"title": "Why recall matters (ours)",
+					"steps": [
+						"Suppose 100 objects are in a set of images, and the proposals cover 90 of them.",
+						"Recall is then 90 divided by 100, which is 0.9.",
+						"A classifier cannot detect an object that no proposal covers, so a higher recall sets a ceiling on the final score."
+					]
+				}
+			]
+		},
+		{
+			"id": "conclusions",
+			"title": "Conclusions",
+			"ref": "9",
+			"depth": 1,
+			"simple": "The paper argues that replacing a sparse structure with dense building blocks is a viable way to improve vision networks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says its results give solid evidence that approximating the expected optimal sparse structure by available dense blocks is a viable method for improving vision networks. The main advantage is a large gain in quality at a modest computational cost."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that much more expensive networks of similar depth and width might reach similar quality. Its claim is that moving to sparser architectures is feasible and useful, and that more work is needed to make the idea precise."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The paper's real claim is about direction, not a final design. Sparse thinking plus dense hardware is the idea to carry into later architectures."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one Inception module, step by step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One Inception module in order, with the channel counts of module 3a from the paper's table.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the forward pass of one Inception module, using module 3a, which takes 192 channels at 28 by 28."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Take the input, a 28 by 28 map with 192 channels.",
+						"Branch 1: a 1 by 1 convolution with 64 filters. Output 28 by 28 by 64.",
+						"Branch 2: a 1 by 1 reduction to 96 filters, then a 3 by 3 convolution with 128 filters. Output 28 by 28 by 128.",
+						"Branch 3: a 1 by 1 reduction to 16 filters, then a 5 by 5 convolution with 32 filters. Output 28 by 28 by 32.",
+						"Branch 4: a 3 by 3 max pool with stride 1, then a 1 by 1 projection to 32 filters. Output 28 by 28 by 32.",
+						"Join the four outputs along the channel axis: 64 plus 128 plus 32 plus 32 gives 256 channels, so the output is 28 by 28 by 256.",
+						"Apply rectified linear activations inside each branch as described in the paper, then pass the joined map to the next module."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Channel check for the whole stage",
+					"steps": [
+						"Module 3a gives 256 channels, computed as 64 plus 128 plus 32 plus 32.",
+						"Module 3b gives 480, computed as 128 plus 192 plus 96 plus 64.",
+						"Both sums match the table's output channel values."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "If you can say why the reductions keep the 5 by 5 branch cheap, and why the four branch outputs add up to the next layer's depth, you have the core of the paper."
+				}
+			]
+		}
+	]
+}

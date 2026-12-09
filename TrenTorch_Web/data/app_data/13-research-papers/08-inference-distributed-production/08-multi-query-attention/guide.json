@@ -1,0 +1,642 @@
+{
+	"readMinutes": 20,
+	"level": "Intermediate",
+	"summary": "Multi-query attention uses one key and one value head shared by all query heads, which cuts the memory read per generated token by the number of heads, with only a small loss in quality.",
+	"problem": "Generating text one token at a time means reloading the keys and values of every past token at every step. On modern accelerators, that memory traffic, not arithmetic, limits speed.",
+	"idea": "Keep one set of keys and values for the whole layer, while every query head keeps its own query projection. The cache becomes h times smaller.",
+	"result": "On WMT14 English to German, a multi-query model is about 12 times faster per output token in greedy decoder time than the multi-head baseline on a TPUv2, with BLEU 26.5 against 26.7 on dev.",
+	"prerequisites": [
+		{
+			"id": "attention",
+			"title": "Attention",
+			"revision": "Attention scores a query against a set of keys and takes a weighted sum of the values. Each query gets its own output.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "kv",
+			"title": "Keys and values",
+			"revision": "In a decoder, the keys and values of past tokens are stored so they are not recomputed. This is the state that grows during generation.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "bandwidth",
+			"title": "Memory bandwidth",
+			"revision": "A processor can compute much faster than it can read memory, so reading a large tensor can be the slow part of a step. The attention cache is such a tensor.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "beam",
+			"title": "Decoding strategies",
+			"revision": "Greedy decoding picks the best next token each step. Beam search keeps several candidates, which multiplies the cache reads.",
+			"context": null,
+			"sectionId": "quality"
+		}
+	],
+	"glossary": {
+		"mha": {
+			"term": "Multi-head attention",
+			"abbr": "MHA",
+			"definition": "Attention with h query, key and value heads, computed in parallel and then combined.",
+			"why": "The baseline attention in the Transformer."
+		},
+		"mqa": {
+			"term": "Multi-query attention",
+			"abbr": "MQA",
+			"definition": "Attention where all query heads share one key head and one value head.",
+			"why": "The paper's proposal."
+		},
+		"incremental": {
+			"term": "Incremental decoding",
+			"abbr": null,
+			"definition": "Generating a sequence one position at a time, reusing the keys and values of earlier positions.",
+			"why": "The setting where memory bandwidth dominates."
+		},
+		"bandwidth": {
+			"term": "Memory bandwidth",
+			"abbr": null,
+			"definition": "The rate at which data can be read from memory, in bytes per second.",
+			"why": "The bottleneck the paper targets."
+		},
+		"einsum": {
+			"term": "Einsum notation",
+			"abbr": "Einstein summation",
+			"definition": "A short notation that names the dimensions of tensors in a contraction, used for the code in the paper.",
+			"why": "Each letter stands for a tensor dimension."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "A function that turns a list of scores into positive weights that sum to one.",
+			"why": "Used to weight the values in attention."
+		},
+		"bleu": {
+			"term": "BLEU",
+			"abbr": "Bilingual Evaluation Understudy",
+			"definition": "A score that compares a generated translation with reference translations using n-gram overlap. Higher is better.",
+			"why": "The translation metric in the paper."
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": null,
+			"definition": "A measure of how well a language model predicts text. Lower is better.",
+			"why": "Used for the language modelling results."
+		},
+		"lm1b": {
+			"term": "Billion-Word benchmark",
+			"abbr": null,
+			"definition": "A large language modelling dataset of news text.",
+			"why": "The paper's second task, decoder-only language modelling."
+		},
+		"transformer": {
+			"term": "Transformer",
+			"abbr": null,
+			"definition": "A neural network built from attention layers, without recurrence.",
+			"why": "The architecture the paper modifies."
+		},
+		"decoding": {
+			"term": "Decoding",
+			"abbr": null,
+			"definition": "Generating output one token at a time with the model.",
+			"why": "Where the memory cost appears."
+		},
+		"attention": {
+			"term": "Attention",
+			"abbr": null,
+			"definition": "Scoring a query against keys and mixing values by those scores.",
+			"why": "The layer the paper changes."
+		},
+		"query": {
+			"term": "Query",
+			"abbr": null,
+			"definition": "The vector a head uses to look up keys.",
+			"why": "Multi-query keeps one query per head."
+		},
+		"key": {
+			"term": "Key",
+			"abbr": null,
+			"definition": "The vector a head compares queries against.",
+			"why": "Multi-query shares one key head."
+		},
+		"batch": {
+			"term": "Batch",
+			"abbr": null,
+			"definition": "A group of sequences processed together in one pass.",
+			"why": "The paper's cost is per sequence in a batch."
+		}
+	},
+	"symbols": {
+		"b": {
+			"name": "b: batch size",
+			"tex": "b",
+			"meaning": "Number of independent sequences processed together.",
+			"shape": "integer",
+			"analogy": "How many people are served at once."
+		},
+		"m": {
+			"name": "m: memory length",
+			"tex": "m",
+			"meaning": "Number of key and value positions attended to.",
+			"shape": "integer",
+			"analogy": "How many past notes are checked."
+		},
+		"n": {
+			"name": "n: query positions",
+			"tex": "n",
+			"meaning": "Number of query positions in a call.",
+			"shape": "integer",
+			"analogy": "How many new questions are asked."
+		},
+		"d": {
+			"name": "d: model width",
+			"tex": "d",
+			"meaning": "The model's hidden dimension.",
+			"shape": "integer",
+			"analogy": "How wide the model is."
+		},
+		"h": {
+			"name": "h: heads",
+			"tex": "h",
+			"meaning": "Number of attention heads.",
+			"shape": "integer",
+			"analogy": "How many parallel attention layers there are."
+		},
+		"k": {
+			"name": "k: key size",
+			"tex": "k",
+			"meaning": "Dimension of each key and query, k = d over h in the paper's analysis.",
+			"shape": "integer",
+			"analogy": "How long each key is."
+		},
+		"M": {
+			"name": "M: memory traffic",
+			"tex": "M",
+			"meaning": "Total number of elements read or written.",
+			"shape": "scalar",
+			"analogy": "How much is moved."
+		},
+		"A": {
+			"name": "A: arithmetic",
+			"tex": "A",
+			"meaning": "Total number of arithmetic operations.",
+			"shape": "scalar",
+			"analogy": "How much work is done."
+		}
+	},
+	"equations": {
+		"ratio_mha": {
+			"number": 1,
+			"caption": "Memory-to-arithmetic ratio of incremental multi-head attention",
+			"tex": "\\frac{\\htmlClass{s-M}{M}}{\\htmlClass{s-A}{A}} = \\Theta\\Big(\\frac{\\htmlClass{s-n}{n}}{\\htmlClass{s-d}{d}} + \\frac{1}{\\htmlClass{s-b}{b}}\\Big)",
+			"plain": "The memory moved per arithmetic step is about n over d, plus 1 over the batch size.",
+			"symbols": ["M", "A", "n", "d", "b"],
+			"inPaper": "The paper's analysis of incremental multi-head attention. The n over d term comes from reloading the keys and values at every step."
+		},
+		"kv_mha": {
+			"number": 2,
+			"caption": "Key and value elements read per step, multi-head",
+			"tex": "\\htmlClass{s-b}{b}\\,\\htmlClass{s-m}{m}\\,\\htmlClass{s-h}{h}\\,\\htmlClass{s-k}{k}",
+			"plain": "The keys and values for every head in every sequence in the batch.",
+			"symbols": ["b", "m", "h", "k"],
+			"inPaper": "Our arithmetic from the paper's shapes. The paper's shorthand writes b m h k and omits the factor 2 for keys and values."
+		},
+		"kv_mqa": {
+			"number": 3,
+			"caption": "Key and value elements read per step, multi-query",
+			"tex": "\\htmlClass{s-b}{b}\\,\\htmlClass{s-m}{m}\\,\\htmlClass{s-k}{k}",
+			"plain": "With one key and one value head, the read is the same as multi-head with h equal to 1.",
+			"symbols": ["b", "m", "k"],
+			"inPaper": "The paper's second term, bk-m without the head factor. The cache is smaller by the factor h."
+		},
+		"ratio_mqa": {
+			"number": 4,
+			"caption": "Memory-to-arithmetic ratio of incremental multi-query attention",
+			"tex": "\\frac{\\htmlClass{s-M}{M}}{\\htmlClass{s-A}{A}} = \\Theta\\Big(\\frac{1}{\\htmlClass{s-d}{d}} + \\frac{\\htmlClass{s-n}{n}}{\\htmlClass{s-d}{d}\\,\\htmlClass{s-h}{h}} + \\frac{1}{\\htmlClass{s-b}{b}}\\Big)",
+			"plain": "The n over d term is divided by h. That term is the one that dominates for long contexts.",
+			"symbols": ["M", "A", "d", "n", "h", "b"],
+			"inPaper": "The paper's result. It says the offending n over d term is reduced by a factor of h, and the batch term 1 over b is reduced by larger batches."
+		},
+		"speed": {
+			"number": 5,
+			"caption": "Decoder speedup from the paper's table",
+			"tex": "\\frac{\\text{dec. MHA}}{\\text{dec. MQA}} = \\frac{46}{3.8} \\approx 12.1",
+			"plain": "The multi-query decoder takes about one twelfth of the multi-head decoder time for greedy translation.",
+			"symbols": [],
+			"inPaper": "Computed from the paper's table of TPUv2 microseconds per output token. The encoder part is not included."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: one key and one value for all heads",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Multi-query attention shares one key and one value head among all query heads, which gives much faster incremental decoding with a small quality cost.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper proposes {{mqa|multi-{{query|query}} attention}}, an {{attention|attention}} variant with one {{key|key}} head and one value head shared by all query heads. Its authors argue that in {{incremental|incremental decoding}} the speed is limited by the memory traffic needed to reload keys and values. They report that multi-query attention gives a substantial speedup in {{decoding|decoding}}, with only minor degradation in quality on translation and language modelling."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Imagine a class where every student needs a copy of the same answer key. Giving everyone their own copy costs a lot of paper. Giving one shared copy to the room keeps the answers available while saving most of the copying."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: the cost of reloading the state",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Transformers decode slowly because each step reloads the keys and values of every earlier position, and the paper proposes removing the per-head copies.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{transformer|Transformer}} relies on attention layers to pass information between positions. Its main challenge at inference time is the speed of incremental decoding. During decoding, the keys and values that encode the history must be reloaded at each step, and this memory traffic limits speed on modern hardware."
+				},
+				{
+					"type": "p",
+					"text": "The paper's proposal is to remove the per-head copies of keys and values. Each attention layer keeps its many query heads, but all of them attend to one shared key and one shared value. The memory the layer must read per step shrinks by the number of heads, and the paper shows that quality remains close to the multi-head baseline."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper is from 2019 and studies Transformer encoder-decoder and decoder-only models on machine translation and language modelling. Its speed numbers are for TPUv2, so they are not a universal speedup."
+				}
+			]
+		},
+		{
+			"id": "background",
+			"title": "Background: neural attention and its code",
+			"ref": "2",
+			"depth": 1,
+			"simple": "A single attention query weights a set of values by how well it matches a set of keys, and multi-head attention runs several of these in parallel.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Neural attention takes one query vector and a set of m key and value pairs, and returns a weighted sum of the values. The weights come from comparing the query to each key, usually with a dot product followed by a {{softmax|softmax}}. The paper writes the computation with {{einsum|einsum notation}}, which names each tensor dimension in a contraction."
+				},
+				{
+					"type": "p",
+					"text": "{{mha|Multi-head attention}} runs h such attention layers in parallel. Each head has its own learned projections for queries, keys and values, and the head outputs are combined by an output projection. In the paper's code, each head has its own key tensor and its own value tensor, and those are what must be kept for decoding."
+				},
+				{
+					"type": "p",
+					"text": "The paper also writes a batched version. It processes a {{batch|batch}} of b sequences, n query positions, and m memory positions at once. For autoregressive models, a mask of minus infinity blocks attention to future positions."
+				}
+			]
+		},
+		{
+			"id": "analysis",
+			"title": "Batched analysis: memory versus arithmetic",
+			"ref": "2.3",
+			"depth": 2,
+			"simple": "For batched multi-head attention, memory traffic is dominated by the logits and the projections, and the ratio of memory to arithmetic is about 1 over k.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper analyzes batched multi-head attention under simplifying assumptions: m equals n, the key and value size k equals d over h, and n is at most d. The total memory accessed is of order bnd plus bhn squared plus d squared. The first term comes from the inputs, queries, keys, values and outputs, the second from the logits and weights, and the third from the projection matrices."
+				},
+				{
+					"type": "p",
+					"text": "Dividing memory by arithmetic gives a ratio of order 1 over k plus 1 over bn. GPUs and TPUs have computation capacity about two orders of magnitude above their {{bandwidth|memory bandwidth}}, so a low ratio is needed for good performance. In batched mode the ratio is low, so the operations run efficiently."
+				}
+			]
+		},
+		{
+			"id": "incremental",
+			"title": "Incremental multi-head attention",
+			"ref": "2.4",
+			"depth": 2,
+			"simple": "In incremental decoding the keys and values of all earlier positions must be reloaded at each step, which makes the ratio of memory to arithmetic about n over d.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "During training the whole target sequence is known, so the batched formulation applies. During generation the output at each position is needed before the next one can be computed. So the keys and values for all past positions are kept in memory and concatenated with each new key and value at every step."
+				},
+				{
+					"type": "p",
+					"text": "Across n steps, the arithmetic is still of order bnd squared, but the memory accessed is of order bn squared d plus nd squared. The first term is the keys and values, and the second the projection matrices. The ratio of memory to arithmetic becomes of order n over d plus 1 over b (equation 1)."
+				},
+				{
+					"type": "eq",
+					"id": "ratio_mha"
+				},
+				{
+					"type": "p",
+					"text": "Reducing the n over d term is the hard part. The term relates to reloading at each step the key and value tensors, which have size b h m k, equal to b n squared. The paper lists the usual remedies: limit the sequence length, or attend to a local neighbourhood or a compressed set of positions. The paper's approach is orthogonal: it reduces the size of the keys and values themselves."
+				},
+				{
+					"type": "eq",
+					"id": "kv_mha"
+				}
+			]
+		},
+		{
+			"id": "mqa",
+			"title": "Multi-query attention",
+			"ref": "3",
+			"depth": 1,
+			"simple": "Multi-query attention keeps h query projections but uses a single key projection and a single value projection for all heads.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In multi-query attention, the queries are produced by h different projections, but the keys and values are produced by one projection each. The output projection still has h heads. So the key and value tensors that must be reloaded have only one head's worth of entries."
+				},
+				{
+					"type": "eq",
+					"id": "kv_mqa"
+				},
+				{
+					"type": "p",
+					"text": "The paper's code for the incremental case concatenates the new key and value to the cache with the shape of one head. The rest of the attention computation is the same as multi-head, with the single key and value broadcast to all query heads."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The query side keeps all its variety. Only the stored answer key is shared, so there is less to carry from step to step."
+				}
+			]
+		},
+		{
+			"id": "mqa-analysis",
+			"title": "Performance analysis of multi-query attention",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "For incremental multi-query attention the ratio of memory to arithmetic is about 1 over d, plus n over d times h, plus 1 over b, so the n over d term falls by the factor h.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Under the same assumptions, the total arithmetic across n calls is still order bnd squared. The memory accessed is order bnd plus bn squared k plus nd squared, the first term for inputs and outputs, the second for keys and values, and the third for projections."
+				},
+				{
+					"type": "eq",
+					"id": "ratio_mqa"
+				},
+				{
+					"type": "p",
+					"text": "The paper's conclusion from the analysis is that the offending n over d term is reduced by a factor of h. Given a large batch size, the paper expects a dramatic improvement in incremental generation. Its experiments are meant to show that the gains are real and that quality stays high."
+				},
+				{
+					"type": "example",
+					"title": "Memory term with the paper's example shapes (ours)",
+					"steps": [
+						"Take n equal to 128, d equal to 1024, and h equal to 8.",
+						"The multi-head n over d term is 128 over 1024, which is 0.125.",
+						"The multi-query term is 128 over (1024 times 8), which is 0.0156.",
+						"The ratio is 8, which is the number of heads."
+					]
+				}
+			]
+		},
+		{
+			"id": "setup",
+			"title": "Experimental setup",
+			"ref": "4.1",
+			"depth": 1,
+			"simple": "Translation experiments use a 6-layer encoder-decoder with 211 million parameters on WMT14, and language modelling uses a 192 million parameter decoder on the Billion-Word benchmark.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The translation baseline follows the original Transformer: 6 layers, model width 1024, feed-forward width 4096, 8 heads and key and value size 128, with learned positional embeddings and weight sharing between the embedding and output layers. The total is 211 million parameters. Training runs for 100,000 steps, about 20 epochs, with batches of 128 examples of 256 input and 256 target tokens."
+				},
+				{
+					"type": "p",
+					"text": "The multi-query model replaces every attention layer, in the encoder self-attention, decoder self-attention and encoder-decoder attention. The feed-forward width is widened from 4096 to 5440, so the total parameter count matches the baseline."
+				},
+				{
+					"type": "p",
+					"text": "Two more comparisons test the alternatives. Local attention restricts decoder self-attention to the current position and the previous 31 positions, to check that local and multi-query attention are orthogonal. Multi-head models with fewer heads or smaller key and value sizes reduce the cache in a different way, and they are also trained with the feed-forward width widened to match the parameter count."
+				},
+				{
+					"type": "p",
+					"text": "The language model is a 6-layer decoder with width 1024 and feed-forward width 8192, trained on the {{lm1b|Billion-Word benchmark}} for 136K steps at a batch of 64K tokens. The total is 192 million parameters for the baseline and all variants. Speed is measured on one TPUv2 with 8 cores."
+				}
+			]
+		},
+		{
+			"id": "quality",
+			"title": "Quality results",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "Multi-query is slightly worse than the baseline on dev perplexity and BLEU, but much closer than the designs that reduce heads or key size.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "On WMT14 English to German, the multi-head baseline has dev ln {{perplexity|perplexity}} 1.424 and {{bleu|BLEU}} 26.7 with greedy decoding. The multi-query model has 1.439 and 26.5. On the test set with beam 4 it has the highest BLEU of the group at 28.5, against 28.4 for the baseline. The paper calls the differences small."
+				},
+				{
+					"type": "table",
+					"caption": "WMT14 EN-DE results from the paper (dev ln PPL, dev BLEU, test BLEU beam 1 and 4)",
+					"head": [
+						"Attention",
+						"h",
+						"d_k",
+						"d_ff",
+						"ln PPL dev",
+						"BLEU dev",
+						"BLEU test beam 1 / 4"
+					],
+					"rows": [
+						["multi-head", "8", "128", "4096", "1.424", "26.7", "27.7 / 28.4"],
+						["multi-query", "8", "128", "5440", "1.439", "26.5", "27.5 / 28.5"],
+						["multi-head local", "8", "128", "4096", "1.427", "26.6", "27.5 / 28.3"],
+						["multi-query local", "8", "128", "5440", "1.437", "26.5", "27.6 / 28.2"],
+						["multi-head, fewer heads", "1", "128", "6784", "1.518", "25.8", "not reported"],
+						["multi-head, fewer heads", "2", "64", "6784", "1.480", "26.2", "26.8 / 27.9"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's alternatives that shrink the cache by reducing heads or key size lose more quality than multi-query does. Their dev perplexity is between 1.48 and 1.52, against 1.44 for multi-query."
+				},
+				{
+					"type": "p",
+					"text": "How to read the quality numbers: perplexity measures how surprised the model is by the true next token, so a difference of 0.015 in ln perplexity is a change of about 1.5 percent in perplexity. BLEU is a different scale, and a drop of 0.2 BLEU points is small but measurable on a test set of this size. The paper reports single runs, so differences this small could partly reflect training variation."
+				},
+				{
+					"type": "p",
+					"text": "For the Billion-Word benchmark, dev perplexity is 29.9 for multi-head and 30.2 for multi-query, while the reduced-head variants range from 30.9 to 31.2. The paper summarizes that the picture is similar to translation."
+				}
+			]
+		},
+		{
+			"id": "speed",
+			"title": "Speed results",
+			"ref": "4.3",
+			"depth": 2,
+			"simple": "On a TPUv2, multi-query decoding takes 3.8 microseconds per output token against 46 for multi-head, about 12 times faster.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Training speed is almost the same. A training step on 32,768 input and 32,768 target tokens takes 433 ms for the base model and 425 ms for multi-query, about 13.2 and 13.0 microseconds per token pair."
+				},
+				{
+					"type": "p",
+					"text": "For greedy incremental inference, the paper batches 1024 sequences, with source and target lengths of 128. Padding and masking are used so each step takes the same time, which the paper notes is a system requirement and may hide some savings near the start of the sequence."
+				},
+				{
+					"type": "table",
+					"caption": "Amortized costs in TPUv2 microseconds per output token (from the paper)",
+					"head": ["Attention", "Training", "Inference enc + dec", "Beam-4 enc + dec"],
+					"rows": [
+						["multi-head", "13.2", "1.7 + 46", "2.0 + 203"],
+						["multi-query", "13.0", "1.5 + 3.8", "1.6 + 32"],
+						["multi-head local", "13.2", "1.7 + 23", "1.9 + 47"],
+						["multi-query local", "13.0", "1.5 + 3.3", "1.6 + 16"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Computed from the table: the multi-query decoder is about 12.1 times faster for greedy decoding and 6.3 times faster for beam-4 search. Total greedy inference per token, encoder plus decoder, is about 9 times faster."
+				},
+				{
+					"type": "eq",
+					"id": "speed"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "In the table the beam-4 speedup (6.3 times) is smaller than the greedy one (12.1 times). The paper's text read for this guide does not explain the gap, so do not assume one. Speedups also depend on the hardware."
+				}
+			]
+		},
+		{
+			"id": "orthogonal",
+			"title": "Local attention and multi-query together",
+			"ref": "4.3",
+			"depth": 2,
+			"simple": "Local attention and multi-query each help on their own, and the paper reports that they combine: the local multi-query model is the fastest in its table.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests local attention, restricting decoder self-attention to a window, and multi-query attention separately, and then together. Local attention cuts the decoder-self-attention decode time from 46 to 23 microseconds for multi-head, and multi-query local reaches 3.3 microseconds for the decoder."
+				},
+				{
+					"type": "p",
+					"text": "The authors conclude that the two approaches are orthogonal: they reduce different parts of the cost, so their gains combine."
+				}
+			]
+		},
+		{
+			"id": "example",
+			"title": "Worked example: one layer, one decoding step",
+			"ref": "3",
+			"depth": 2,
+			"simple": "With batch 1, 128 cached positions, 8 heads and key size 128, one layer's multi-head cache holds 262,144 numbers, and multi-query holds 32,768.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The per-step read is the cache for the layer, so the numbers below count what one decoding step must load from memory for one attention layer. They use the paper's per-head sizes and an illustrative batch and length. The arithmetic is ours."
+				},
+				{
+					"type": "example",
+					"title": "Cache elements read for one layer, one step (ours)",
+					"steps": [
+						"Multi-head: 2 times batch 1 times 128 positions times 8 heads times key size 128 is 262,144 numbers.",
+						"Multi-query: 2 times 1 times 128 times 1 head times 128 is 32,768 numbers, one eighth of multi-head.",
+						"Ratio: 8 times, which is the number of heads h.",
+						"In 16-bit numbers, the multi-head read is about 0.5 MB for this layer and step."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The batch term in the paper's ratio, 1 over b, is the other lever. A larger batch spreads the same weight reads over more sequences, which is why the paper expects its gains to grow with batch size."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The per-layer numbers ignore the projection weights, which are also read each step. The paper's analysis keeps those in a separate term, d squared."
+				}
+			]
+		},
+		{
+			"id": "design",
+			"title": "Design choices the paper makes",
+			"ref": "3",
+			"depth": 2,
+			"simple": "Multi-query keeps all query heads and shares only keys and values, because the analysis shows the cache, not the queries, is what costs memory per step.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper could have reduced the number of query heads instead, or cut the key and value size. Its analysis shows that the memory term that grows with the context is the keys and values, so the design targets them. The queries are computed for the current position only, so keeping them costs little memory per step."
+				},
+				{
+					"type": "p",
+					"text": "The paper also compares against simpler alternatives that reduce the cache: fewer heads, and smaller key and value sizes. These shrink the cache too, but they also reduce the capacity of each head, and the table shows that they lose more quality than multi-query for a similar cache size."
+				},
+				{
+					"type": "p",
+					"text": "Local attention is a different lever. It limits which past positions are attended to, rather than how many copies are stored. The paper keeps it as an orthogonal test."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "What the experiments do not show",
+			"ref": "4",
+			"depth": 2,
+			"simple": "The experiments cover two text tasks on TPUv2 with fixed padded shapes, so the speedups are not a general claim about all hardware or all serving systems.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors only test translation on WMT14 and language modelling on the Billion-Word benchmark. They do not test larger models, very long contexts, or serving with changing batch sizes. The decoding speed is measured with padded tensors, so each step takes the same time, and the paper notes that growing tensors would save time near the start of the sequence."
+				},
+				{
+					"type": "p",
+					"text": "The paper's speed comparison is for one TPUv2 configuration. The gains for GPUs, for other chips, or for models trained with grouped attention are not measured here. Readers should use the analysis to guess where the benefit should be largest, and then measure."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you read speed claims for attention variants, ask three questions: what batch size, what sequence length, and what decoding method. The answers change the size of the win."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "5",
+			"depth": 1,
+			"simple": "Multi-query attention is a cheap change to the attention layer that makes incremental decoding much faster with only minor quality loss.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Our reading of the analysis (not a claim the paper makes): the saving factor is the number of heads h, so models with more heads would save more. The paper's experiments use only base-size models with 8 heads, so this is not tested."
+				},
+				{
+					"type": "p",
+					"text": "The authors conclude that multi-query attention has much lower memory bandwidth needs in the incremental setting than multi-head attention. They believe this enables wider adoption of attention-based sequence models in applications where inference speed is critical."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one decoding step with multi-query",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One decoding step with multi-query attention reads one shared key and value per position, and computes every query head against that shared pair.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Compute one query per head from its own projection.",
+						"Compute one new key and one new value, append them to the cache, which holds one head's worth of entries (equation 3).",
+						"Score each query head against the same cached keys, and take the softmax.",
+						"Take the weighted sum of the same cached values for each head.",
+						"Combine the head outputs with the output projection, as in multi-head attention."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The cache is the state that must travel through memory every step. Shrinking it by h is what makes each step fast."
+				}
+			]
+		}
+	]
+}

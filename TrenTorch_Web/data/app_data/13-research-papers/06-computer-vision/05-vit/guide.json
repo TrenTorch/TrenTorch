@@ -1,0 +1,896 @@
+{
+	"readMinutes": 25,
+	"level": "Intermediate",
+	"summary": "ViT shows that a standard Transformer, fed with a sequence of image patches and no convolutions, matches or beats the best convolutional networks once it is pre-trained on enough data.",
+	"problem": "Transformers had transformed language, but in vision they were mostly combined with, or used in place of parts of, convolutional networks, and convolutions remained dominant.",
+	"idea": "Cut the image into 16 by 16 patches, flatten each patch, map it linearly to a vector, add position embeddings and a class token, then run a standard Transformer encoder on the sequence.",
+	"result": "ViT-H/14 pre-trained on JFT-300M reaches 88.55 percent ImageNet accuracy, and its pre-training costs 2.5 thousand TPUv3 core-days against 9.9 thousand for BiT-L.",
+	"prerequisites": [
+		{
+			"id": "transformer",
+			"title": "Transformers",
+			"revision": "A Transformer stacks self-attention and feed-forward blocks, each with a residual connection. Layer normalisation keeps the values in a stable range.",
+			"context": null,
+			"sectionId": "method"
+		},
+		{
+			"id": "selfattn",
+			"title": "Self-attention",
+			"revision": "Self-attention lets each position weigh every other position by how well their keys match its query. Multiple heads do this in parallel with smaller vectors each.",
+			"context": null,
+			"sectionId": "method"
+		},
+		{
+			"id": "cnn",
+			"title": "Convolutional networks",
+			"revision": "A convolution slides a small filter over the image, so each layer only looks locally. Stacking layers grows the receptive field.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "finetune",
+			"title": "Pre-training and fine-tuning",
+			"revision": "A model is first trained on a large dataset, then trained further on a smaller target task. The second stage usually needs fewer labels.",
+			"context": null,
+			"sectionId": "fine-tuning"
+		}
+	],
+	"glossary": {
+		"transformer": {
+			"term": "Transformer",
+			"abbr": null,
+			"definition": "A network built from self-attention and small feed-forward blocks, with residual connections and layer normalisation.",
+			"why": "The architecture the paper applies to images, almost unchanged."
+		},
+		"selfattn": {
+			"term": "Self-attention",
+			"abbr": null,
+			"definition": "A layer in which each position builds a weighted mix of all positions, with weights from query-key matches.",
+			"why": "Every patch can attend to every other patch."
+		},
+		"patch": {
+			"term": "Image patch",
+			"abbr": null,
+			"definition": "A small square block of pixels cut from the image.",
+			"why": "Each patch becomes one token of the sequence."
+		},
+		"token": {
+			"term": "Token",
+			"abbr": null,
+			"definition": "One element of the sequence that a Transformer processes.",
+			"why": "A patch embedding plays the role of a word."
+		},
+		"cls": {
+			"term": "Class token",
+			"abbr": null,
+			"definition": "A learned vector added to the front of the sequence, whose final state is used for classification.",
+			"why": "Borrowed from BERT."
+		},
+		"ln": {
+			"term": "Layer normalisation",
+			"abbr": "LayerNorm",
+			"definition": "A layer that rescales each vector to zero mean and unit variance across its features.",
+			"why": "Applied before every block in ViT."
+		},
+		"gelu": {
+			"term": "GELU",
+			"abbr": "Gaussian Error Linear Unit",
+			"definition": "A smooth activation that scales the input by how likely it is to be positive.",
+			"why": "The non-linearity in the MLP blocks."
+		},
+		"bert": {
+			"term": "BERT",
+			"abbr": null,
+			"definition": "A language Transformer pre-trained on masked words, and then fine-tuned for tasks.",
+			"why": "The paper's model sizes and class token come from it."
+		},
+		"inductive": {
+			"term": "Inductive bias",
+			"abbr": null,
+			"definition": "Built-in assumptions in a model, such as locality or translation equivariance, that help it learn from less data.",
+			"why": "CNNs have strong ones, and ViT has few."
+		},
+		"equivariance": {
+			"term": "Translation equivariance",
+			"abbr": null,
+			"definition": "A property where shifting the input shifts the output in the same way.",
+			"why": "Built into convolutions, not into ViT."
+		},
+		"locality": {
+			"term": "Locality",
+			"abbr": null,
+			"definition": "The assumption that nearby pixels matter more than far ones.",
+			"why": "Convolutions use it at every layer."
+		},
+		"hybrid": {
+			"term": "Hybrid model",
+			"abbr": null,
+			"definition": "A model that feeds CNN feature maps, instead of raw patches, into the Transformer.",
+			"why": "The paper's hybrid uses a ResNet's features."
+		},
+		"imagenet": {
+			"term": "ILSVRC-2012 ImageNet",
+			"abbr": "ImageNet",
+			"definition": "The 1000-class ImageNet training set with 1.3 million images.",
+			"why": "The paper's mid-sized pre-training set."
+		},
+		"in21k": {
+			"term": "ImageNet-21k",
+			"abbr": "ImageNet-21k",
+			"definition": "A superset of ImageNet with 21 thousand classes and 14 million images.",
+			"why": "One of the paper's pre-training sets."
+		},
+		"jft": {
+			"term": "JFT-300M",
+			"abbr": "JFT",
+			"definition": "An in-house Google dataset with about 303 million images and 18 thousand classes.",
+			"why": "The paper's largest pre-training set."
+		},
+		"vtab": {
+			"term": "VTAB",
+			"abbr": "Visual Task Adaptation Benchmark",
+			"definition": "A 19-task benchmark for low-data transfer, grouped into natural, specialised and structured tasks.",
+			"why": "Used to check transfer with 1000 examples per task."
+		},
+		"bit": {
+			"term": "Big Transfer (BiT)",
+			"abbr": "BiT",
+			"definition": "A supervised transfer method that uses large ResNets with group normalisation and standardised convolutions.",
+			"why": "The strongest CNN baseline in the paper."
+		},
+		"noisy": {
+			"term": "Noisy Student",
+			"abbr": "Noisy Student",
+			"definition": "A semi-supervised method that trains a large EfficientNet on ImageNet and JFT with the labels removed.",
+			"why": "The other strong baseline in the comparison."
+		},
+		"fewshot": {
+			"term": "Few-shot accuracy",
+			"abbr": null,
+			"definition": "Accuracy from a linear model fitted on a small number of labelled examples, using frozen features.",
+			"why": "A quick test that avoids full fine-tuning."
+		},
+		"finetune": {
+			"term": "Fine-tuning",
+			"abbr": null,
+			"definition": "Continuing to train a pre-trained model on a new task.",
+			"why": "The main way the paper transfers its models."
+		},
+		"tpu": {
+			"term": "TPUv3 core-day",
+			"abbr": null,
+			"definition": "One TPU v3 core used for one day. The paper counts cores times training days.",
+			"why": "The paper's measure of pre-training cost."
+		},
+		"adam": {
+			"term": "Adam",
+			"abbr": "Adaptive moment estimation",
+			"definition": "An optimiser that keeps running averages of the gradient and its square, and scales each step.",
+			"why": "Used to train all models in the paper."
+		},
+		"warmup": {
+			"term": "Learning rate warmup",
+			"abbr": null,
+			"definition": "A period at the start of training where the learning rate rises gradually.",
+			"why": "Used with linear decay in pre-training."
+		},
+		"labelsmooth": {
+			"term": "Label smoothing",
+			"abbr": null,
+			"definition": "A method that softens the target labels so the model is less confident.",
+			"why": "One of the regularisers tuned for smaller datasets."
+		},
+		"polyak": {
+			"term": "Polyak averaging",
+			"abbr": null,
+			"definition": "Keeping a running average of the weights during training, and using the average for testing.",
+			"why": "Used for the top ImageNet results."
+		},
+		"maskpatch": {
+			"term": "Masked patch prediction",
+			"abbr": null,
+			"definition": "A self-supervised task where some patch embeddings are corrupted and the model predicts them back.",
+			"why": "The paper's preliminary self-supervision experiment."
+		},
+		"resnet": {
+			"term": "ResNet",
+			"abbr": "Residual network",
+			"definition": "A residual convolutional network with skip connections.",
+			"why": "The main convolutional baseline."
+		}
+	},
+	"symbols": {
+		"E": {
+			"name": "Patch projection",
+			"tex": "\\htmlClass{s-E}{\\mathbf{E}}",
+			"meaning": "The learned matrix that maps a flattened patch to D numbers.",
+			"shape": "matrix",
+			"analogy": "A stamp that turns each tile into a fixed-size token."
+		},
+		"Epos": {
+			"name": "Position embeddings",
+			"tex": "\\htmlClass{s-Epos}{\\mathbf{E}_{\\mathrm{pos}}}",
+			"meaning": "Learned vectors added to each position in the sequence.",
+			"shape": "matrix",
+			"analogy": "Name tags on each tile."
+		},
+		"zl": {
+			"name": "Sequence at layer l",
+			"tex": "\\htmlClass{s-zl}{\\mathbf{z}_{\\ell}}",
+			"meaning": "The sequence of token vectors after layer l.",
+			"shape": "matrix",
+			"analogy": "The state of the conveyor belt after each station."
+		},
+		"xcls": {
+			"name": "Class token vector",
+			"tex": "\\htmlClass{s-xcls}{\\mathbf{x}_{\\mathrm{class}}}",
+			"meaning": "The learned vector placed in front of the patch sequence.",
+			"shape": "vector",
+			"analogy": "A name badge placed at the front of the line."
+		},
+		"xp": {
+			"name": "Flattened patch",
+			"tex": "\\htmlClass{s-xp}{\\mathbf{x}_{p}}",
+			"meaning": "The flattened pixels of one patch.",
+			"shape": "vector",
+			"analogy": "A tile laid out flat."
+		},
+		"y": {
+			"name": "Image representation",
+			"tex": "\\htmlClass{s-y}{\\mathbf{y}}",
+			"meaning": "The final representation used by the classification head.",
+			"shape": "vector",
+			"analogy": "The summary card that goes to the judge."
+		}
+	},
+	"equations": {
+		"embed": {
+			"number": 1,
+			"caption": "Input sequence of the Transformer",
+			"tex": "\\htmlClass{s-zl}{\\mathbf{z}_{0}} = [\\htmlClass{s-xcls}{\\mathbf{x}_{\\mathrm{class}}}; \\htmlClass{s-xp}{\\mathbf{x}^{1}_{p}}\\htmlClass{s-E}{\\mathbf{E}}; \\cdots; \\htmlClass{s-xp}{\\mathbf{x}^{N}_{p}}\\htmlClass{s-E}{\\mathbf{E}}] + \\htmlClass{s-Epos}{\\mathbf{E}_{\\mathrm{pos}}}",
+			"plain": "The class token and every flattened patch, projected and with a position added, form the input sequence.",
+			"symbols": ["zl", "xp", "E", "Epos", "xcls"],
+			"inPaper": "This is the paper's first equation. The class token sits in front of the patch embeddings, as in BERT."
+		},
+		"msa": {
+			"number": 2,
+			"caption": "Residual multi-head self-attention block",
+			"tex": "\\htmlClass{s-zl}{\\mathbf{z}^{\\prime}_{\\ell}} = \\mathrm{MSA}(\\mathrm{LN}(\\htmlClass{s-zl}{\\mathbf{z}_{\\ell-1}})) + \\htmlClass{s-zl}{\\mathbf{z}_{\\ell-1}}",
+			"plain": "Each block first applies self-attention to a normalised input, then adds the input back.",
+			"symbols": ["zl"],
+			"inPaper": "The paper states this as the first half of each encoder layer. Layer normalisation comes before the block, and the residual connection after it."
+		},
+		"mlp": {
+			"number": 3,
+			"caption": "Residual MLP block",
+			"tex": "\\htmlClass{s-zl}{\\mathbf{z}_{\\ell}} = \\mathrm{MLP}(\\mathrm{LN}(\\htmlClass{s-zl}{\\mathbf{z}^{\\prime}_{\\ell}})) + \\htmlClass{s-zl}{\\mathbf{z}^{\\prime}_{\\ell}}",
+			"plain": "The second half of each layer is a feed-forward block with its own residual connection.",
+			"symbols": ["zl"],
+			"inPaper": "The MLP has two layers with a GELU in between, as the paper states."
+		},
+		"final": {
+			"number": 4,
+			"caption": "Image representation from the class token",
+			"tex": "\\htmlClass{s-y}{\\mathbf{y}} = \\mathrm{LN}(\\htmlClass{s-zl}{\\mathbf{z}_{L}^{0}})",
+			"plain": "The representation is the normalised final state of the class token.",
+			"symbols": ["y", "zl"],
+			"inPaper": "The classification head reads this vector during pre-training and fine-tuning."
+		},
+		"attn": {
+			"number": 5,
+			"caption": "Attention matrix of one head",
+			"tex": "A = \\mathrm{softmax}\\left(\\mathbf{q}\\mathbf{k}^{\\top} / \\sqrt{D_h}\\right)",
+			"plain": "Each query is compared with every key, and the scores are scaled and normalised into weights.",
+			"symbols": [],
+			"inPaper": "The paper's appendix gives this as the core of self-attention. The square root of the head size keeps the scores from growing too large."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "A pure Transformer on image patches can match convolutional networks, provided it is pre-trained on enough data.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper argues that reliance on convolutional networks is not necessary. A pure {{transformer|Transformer}} applied directly to sequences of image patches can perform very well on image classification."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"When pre-trained on large data and transferred to mid-sized or small benchmarks, the model attains excellent results.",
+						"It needs substantially fewer computational resources to train than the comparable convolutional networks.",
+						"The benchmarks include {{imagenet|ImageNet}}, CIFAR-100 and {{vtab|VTAB}}."
+					]
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: large-scale training beats inductive bias",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Transformers work well in language, and the paper tests whether the same design works on image patches when the data is large enough.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{transformer|Transformers}} have become the model of choice in language. The dominant approach is to pre-train on a large text corpus and then fine-tune on a smaller task. Their efficiency lets models grow past 100 billion parameters, and performance has not saturated."
+				},
+				{
+					"type": "p",
+					"text": "In computer vision, convolutional architectures remain dominant. Many works combine convolution-like designs with {{selfattn|self-attention}}, and some replace the convolutions. The paper says those specialised attention patterns have not yet scaled well on modern accelerators, so {{resnet|ResNet}}-like networks remain state of the art in large-scale recognition."
+				},
+				{
+					"type": "p",
+					"text": "The paper applies a standard Transformer to images with the fewest possible changes. It splits an image into {{patch|patches}}, feeds the sequence of linear embeddings to the Transformer, and trains with supervised labels. Image patches are treated the same way as {{token|word tokens}}."
+				},
+				{
+					"type": "p",
+					"text": "On mid-sized data such as ImageNet without strong regularisation, the models reach accuracies a few points below ResNets of similar size. The paper attributes this to the lack of inductive biases such as {{equivariance|translation equivariance}} and {{locality|locality}}, which CNNs have built in."
+				},
+				{
+					"type": "p",
+					"text": "With training on larger datasets of 14 million to 300 million images, the picture changes. The paper concludes that large-scale training trumps {{inductive|inductive bias}}. The resulting model, ViT, approaches or beats the state of the art on many benchmarks when pre-trained on {{in21k|ImageNet-21k}} or {{jft|JFT-300M}}."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A CNN is told in advance that nearby pixels matter. ViT has to learn that from data. With little data the advance knowledge wins, and with lots of data learning it wins."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Earlier work applied local or sparse attention to images, and the paper's model is closest to a version that uses full attention on small patches.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Naive self-attention over images would make every pixel attend to every other pixel. The cost grows with the square of the number of pixels, which does not scale to realistic inputs. Earlier work therefore used approximations."
+				},
+				{
+					"type": "p",
+					"text": "One line restricts self-attention to local neighbourhoods. Another uses sparse or block-wise attention, and in the extreme case attention only along single axes. These models show promise on vision, but they need complex engineering to run efficiently on hardware accelerators."
+				},
+				{
+					"type": "p",
+					"text": "The model closest to ViT extracts 2 by 2 patches and applies full self-attention on top. The paper's model is similar, but it scales this idea up. Image GPT applies Transformers to pixels after reducing the resolution and colour space, and it is trained without labels."
+				},
+				{
+					"type": "p",
+					"text": "The paper also follows work that explores image recognition at larger scale than ImageNet. Those works train ResNet-based models, and the paper trains Transformers on the same data."
+				}
+			]
+		},
+		{
+			"id": "method",
+			"title": "Method: the Vision Transformer",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The image is flattened into patches, each patch is projected, a class token and position embeddings are added, and a standard encoder runs over the sequence.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper follows the original {{transformer|Transformer}} as closely as possible. This makes NLP Transformer architectures and their efficient implementations usable almost out of the box."
+				},
+				{
+					"type": "p",
+					"text": "The standard Transformer takes a sequence of {{token|token}} embeddings. To handle an image, the paper reshapes the image of size H by W by C into a sequence of N flattened 2D patches, each of size P squared times C. Here N equals H times W divided by P squared."
+				},
+				{
+					"type": "example",
+					"title": "Sequence length for a 224 image (ours)",
+					"steps": [
+						"With P equal to 16, the 224 by 224 image gives 14 by 14, which is 196 patches.",
+						"A {{cls|class token}} is added in front, so the sequence has 197 elements.",
+						"With P equal to 32, the same image gives 7 by 7, which is 49 patches.",
+						"Halving the patch size quadruples the sequence length, which is why smaller patches cost more compute."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The Transformer keeps a constant latent size D through all its layers. The paper flattens each patch and maps it to D dimensions with a trainable linear projection E. The output of this projection is the patch embedding."
+				},
+				{
+					"type": "p",
+					"text": "Like {{bert|BERT}}'s {{cls|class token}}, the paper prepends a learnable embedding to the sequence. Its state at the output of the encoder is the image representation. During pre-training a classification head is attached, implemented as an MLP with one hidden layer, and during {{finetune|fine-tuning}} as a single linear layer."
+				},
+				{
+					"type": "p",
+					"text": "Position embeddings are added to the patch embeddings, because the Transformer needs position information. The paper uses standard learnable 1D position embeddings, since more advanced 2D-aware embeddings gave no significant gain."
+				},
+				{
+					"type": "p",
+					"text": "A note from outside the paper (later practice, not a claim of the paper): cutting patches and projecting each one with a linear map is the same as one convolution with kernel size P and stride P. Many implementations use that form because it is fast on accelerators."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The patch step is a convolution in disguise, but after that the model is a plain Transformer. Everything the paper says about locality happens once, in the cut."
+				},
+				{
+					"type": "eq",
+					"id": "embed"
+				},
+				{
+					"type": "p",
+					"text": "The encoder alternates multi-head self-attention blocks and MLP blocks. {{ln|Layer normalisation}} comes before each block and residual connections come after each block. The MLP has two layers with a {{gelu|GELU}} non-linearity."
+				},
+				{
+					"type": "eq",
+					"id": "msa"
+				},
+				{
+					"type": "eq",
+					"id": "mlp"
+				},
+				{
+					"type": "eq",
+					"id": "final"
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's equations are written for one image. In code, add a batch dimension and keep the class token in the first position of every sequence, or the readout will read the wrong vector."
+				},
+				{
+					"type": "p",
+					"text": "The {{hybrid|hybrid variant}} feeds CNN feature maps into the Transformer instead of raw patches. Patches of size one on the feature map flatten its spatial dimensions and project them to D. The class token and position embeddings are added in the same way."
+				}
+			]
+		},
+		{
+			"id": "inductive-bias",
+			"title": "Inductive bias in ViT",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "ViT builds in almost no image assumptions: only the MLP layers are local and equivariant, while attention is global.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In CNNs, {{locality|locality}}, two-dimensional neighbourhood structure and {{equivariance|translation equivariance}} are built into every layer, which is the {{inductive|inductive bias}} of the model. In ViT only the MLP layers are local and translation equivariant. The {{selfattn|self-attention}} layers are global."
+				},
+				{
+					"type": "p",
+					"text": "The two-dimensional structure is used only in two places: at the start, when the image is cut into patches, and at fine-tuning time, when the position embeddings are adjusted for a new resolution. Otherwise the initial position embeddings carry no 2D information, and all spatial relations must be learned from scratch."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Few image assumptions is a strength on large data and a weakness on small data. The paper's own results show ViT trailing ResNets on ImageNet alone, so do not read the model as better in all settings."
+				}
+			]
+		},
+		{
+			"id": "fine-tuning",
+			"title": "Fine-tuning and higher resolution",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "A new zero-initialised layer replaces the head, and the position embeddings are interpolated when the image is larger.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Typically the paper pre-trains ViT on a large dataset and fine-tunes it on a smaller one. It removes the pre-trained head and attaches a zero-initialised D by K feedforward layer, where K is the number of downstream classes."
+				},
+				{
+					"type": "p",
+					"text": "Fine-tuning at a higher resolution than pre-training often helps. The patch size is kept the same, so the sequence becomes longer. The pre-trained position embeddings may then be wrong for the new layout, so the paper interpolates them in 2D according to each patch's location in the original image."
+				},
+				{
+					"type": "p",
+					"text": "This resolution change and the patch extraction are the only places where the paper injects a 2D image bias by hand."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The experiments compare ViT with ResNets across pre-training data sizes, compute budgets and transfer benchmarks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates ViT, ResNets and the hybrid. It pre-trains on datasets of varying size, evaluates many benchmarks, and reports the cost of pre-training. It ends with a small self-supervision experiment."
+				},
+				{
+					"type": "p",
+					"text": "Each result in the main comparison is a mean over three fine-tuning runs, with its standard deviation. Small gaps between models are therefore meaningful only when they are bigger than the reported spread. The paper's own claims are built with this in mind."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's headline comparisons use very large pre-training budgets, and some of the baselines were trained by other groups. Read the cost columns as the paper's measurement, not as a neutral benchmark."
+				}
+			]
+		},
+		{
+			"id": "setup",
+			"title": "Setup",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Models follow BERT's sizes, and the experiments use ImageNet, ImageNet-21k, JFT-300M and several transfer benchmarks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The pre-training sets are {{imagenet|ILSVRC-2012 ImageNet}} with 1000 classes and 1.3 million images, its superset {{in21k|ImageNet-21k}} with 21 thousand classes and 14 million images, and {{jft|JFT}} with 18 thousand classes and about 303 million images. The paper removes duplicates between the pre-training sets and the downstream test sets."
+				},
+				{
+					"type": "example",
+					"title": "Costs from the comparison table (ours)",
+					"steps": [
+						"{{bit|BiT}}-L pre-training costs 9.9 thousand TPUv3 core-days, and ViT-L/16 on JFT-300M costs 0.68 thousand.",
+						"The ratio is 9.9 divided by 0.68, about 14.6 times less compute for ViT-L/16.",
+						"ViT-H/14 costs 2.5 thousand core-days, which is about 4 times less than BiT-L, while scoring higher on ImageNet."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The model variants follow the {{bert|BERT}} configurations for Base and Large, and the paper adds a larger Huge variant. The baseline CNNs are ResNets with two changes: batch normalisation is replaced by group normalisation, and standardised convolutions are used. The paper says these changes improve transfer, and it calls the modified model ResNet (BiT)."
+				},
+				{
+					"type": "p",
+					"text": "For the hybrids, the feature maps of a ResNet50 feed the Transformer with a patch size of one pixel. The paper tries two sequence lengths: taking the stage 4 output of ResNet50, or removing stage 4 and placing its layers in stage 3, which gives a sequence four times longer and a more expensive model."
+				},
+				{
+					"type": "p",
+					"text": "Transfer benchmarks are ImageNet with original and cleaned labels, CIFAR-10 and CIFAR-100, Oxford-IIIT Pets, Oxford Flowers-102, and the 19-task {{vtab|VTAB}} suite, which uses 1000 training examples per task."
+				},
+				{
+					"type": "table",
+					"caption": "ViT model variants (from the paper's table)",
+					"head": ["Model", "Layers", "Hidden size D", "MLP size", "Heads", "Parameters"],
+					"rows": [
+						["ViT-Base", "12", "768", "3072", "12", "86M"],
+						["ViT-Large", "24", "1024", "4096", "16", "307M"],
+						["ViT-Huge", "32", "1280", "5120", "16", "632M"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The names combine the size and the patch size, so ViT-L/16 is the Large model with 16 by 16 patches. The sequence length goes down with the square of the patch size, so smaller patches are more expensive."
+				},
+				{
+					"type": "p",
+					"text": "Training uses {{adam|Adam}} with beta values of 0.9 and 0.999, a batch size of 4096, a weight decay of 0.1 and a linear {{warmup|warmup}} and decay. Fine-tuning uses SGD with momentum and batch size 512. For the top ImageNet results the paper fine-tunes at a higher resolution, 512 for ViT-L/16 and 518 for ViT-H/14, and uses {{polyak|Polyak averaging}} with a factor of 0.9999."
+				},
+				{
+					"type": "p",
+					"text": "{{fewshot|Few-shot accuracies}} are found by a closed-form regularised least-squares fit on frozen features. {{finetune|Fine-tuning}} accuracies come from training the whole model on the target task. The paper mainly focuses on fine-tuning, and uses few-shot for quick checks."
+				}
+			]
+		},
+		{
+			"id": "state-of-art",
+			"title": "Comparison to the state of the art",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "ViT-H/14 pre-trained on JFT-300M reaches 88.55 percent ImageNet accuracy, at 2.5 thousand TPUv3 core-days.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Costs below are in {{tpu|TPUv3 core-days}}. The paper compares its largest models with {{bit|Big Transfer}}, which uses supervised transfer with large ResNets, and {{noisy|Noisy Student}}, a large EfficientNet trained with semi-supervised learning. The paper states that {{noisy|Noisy Student}} is the state of the art on ImageNet, and BiT-L on the other datasets."
+				},
+				{
+					"type": "table",
+					"caption": "Comparison on popular benchmarks (accuracy %), with pre-training cost in TPUv3 core-days",
+					"head": [
+						"Benchmark",
+						"ViT-H/14 (JFT)",
+						"ViT-L/16 (JFT)",
+						"ViT-L/16 (I21k)",
+						"BiT-L (ResNet152x4)",
+						"Noisy Student"
+					],
+					"rows": [
+						["ImageNet", "88.55", "87.76", "85.30", "87.54", "88.4 or 88.5"],
+						["ImageNet ReaL", "90.72", "90.54", "88.62", "90.54", "90.55"],
+						["CIFAR-10", "99.50", "99.42", "99.15", "99.37", "–"],
+						["CIFAR-100", "94.55", "93.90", "93.25", "93.51", "–"],
+						["Oxford-IIIT Pets", "97.56", "97.32", "94.67", "96.62", "–"],
+						["Oxford Flowers-102", "99.68", "99.74", "99.61", "99.63", "–"],
+						["VTAB (19 tasks)", "77.63", "76.28", "72.72", "76.29", "–"],
+						["TPUv3 core-days", "2.5k", "0.68k", "0.23k", "9.9k", "12.3k"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The smaller ViT-L/16 pre-trained on JFT-300M outperforms BiT-L on all tasks, using far less compute. The larger ViT-H/14 improves further, especially on ImageNet, CIFAR-100 and VTAB. ViT-L/16 pre-trained on the public ImageNet-21k also performs well, and it could be trained on a standard cloud TPUv3 with 8 cores in about 30 days."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's table gives the ImageNet entry for Noisy Student as 88.4 or 88.5, because a slightly improved number is reported in a footnote. Quote both values, and note that the costs are not directly comparable across hardware and software."
+				},
+				{
+					"type": "p",
+					"text": "The paper also decomposes VTAB into natural, specialised and structured groups. ViT-H/14 beats BiT-R152x4 and the other methods on the natural and structured tasks, and the top two models are similar on the specialised tasks."
+				}
+			]
+		},
+		{
+			"id": "data-requirements",
+			"title": "Pre-training data requirements",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Large ViT models do worse than ResNets on ImageNet alone, but overtake them once they are pre-trained on JFT-300M.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "With fewer vision-specific biases than {{resnet|ResNets}}, dataset size matters a lot. The paper pre-trains ViT on ImageNet, ImageNet-21k and JFT-300M, and it tunes weight decay, dropout and {{labelsmooth|label smoothing}} for the smaller sets."
+				},
+				{
+					"type": "p",
+					"text": "On ImageNet alone, ViT-Large models underperform ViT-Base, despite the regularisation. With ImageNet-21k their performance is similar. Only with JFT-300M do they show the full benefit of larger models. BiT CNNs outperform ViT on ImageNet, but with the larger datasets ViT overtakes them."
+				},
+				{
+					"type": "p",
+					"text": "The paper also trains on random subsets of 9 million, 30 million and 90 million images, plus the full JFT-300M. It applies no extra regularisation to the subsets, and it uses early stopping. ViT overfits more than ResNets of comparable cost on the smaller subsets, and does better on the 90 million and larger sets."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "This pattern explains the paper's claim. For a small dataset the built-in ResNet bias is a head start. For a large dataset the bias stops mattering, and the model learns the patterns from the data."
+				}
+			]
+		},
+		{
+			"id": "scaling",
+			"title": "Scaling study",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "ViT dominates ResNets on the performance per compute trade-off, using about two to four times less compute for the same accuracy.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper runs a controlled scaling study on transfer from JFT-300M, where data size is not the bottleneck. It compares seven ResNets, six ViT variants and five hybrids, each trained for a set number of epochs."
+				},
+				{
+					"type": "p",
+					"text": "ViT uses about two to four times less compute than ResNets to reach the same average performance over five datasets. Hybrids slightly beat ViT at small budgets, but the gap vanishes for larger models. The paper says ViT does not appear to saturate within the range it tried."
+				},
+				{
+					"type": "p",
+					"text": "The scaling study uses the same five-dataset average as its summary. The paper's point is that the advantage is about compute, not about accuracy at any fixed size. A bigger ResNet can still be the better choice when the compute budget is small, which is where the hybrids do best."
+				}
+			]
+		},
+		{
+			"id": "inspect",
+			"title": "Inspecting ViT",
+			"ref": "§4.5",
+			"depth": 2,
+			"simple": "The first layer learns filters that look like the components of a basis, and attention distance grows with depth.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first layer of ViT linearly projects the flattened patches to a lower-dimensional space. The top principal components of the learned embedding filters look like the basis functions used for image components."
+				},
+				{
+					"type": "p",
+					"text": "The paper also studies how far attention reaches. In the lowest layers some heads attend globally, and some attend locally, so the mean attention distance varies across heads. The paper says the attention patterns become more global as depth grows."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you inspect a ViT, look at both the attention distance and the attention maps per head. A single average can hide heads that behave very differently."
+				}
+			]
+		},
+		{
+			"id": "self-sup",
+			"title": "Self-supervision",
+			"ref": "§4.6",
+			"depth": 2,
+			"simple": "Masked patch prediction gives ViT-B/16 79.9 percent ImageNet accuracy, two points above training from scratch and four below supervised pre-training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Transformers owe much of their success in language to self-supervised pre-training. The paper runs a preliminary exploration with {{maskpatch|masked patch prediction}}, which mimics BERT's masked language modelling."
+				},
+				{
+					"type": "p",
+					"text": "The paper corrupts 50 percent of the patch embeddings. Of these, 80 percent are replaced by a learnable mask embedding, 10 percent by another random patch embedding, and 10 percent are kept as they are."
+				},
+				{
+					"type": "p",
+					"text": "With self-supervised pre-training, the smaller ViT-B/16 model reaches 79.9 percent on ImageNet. This is a significant improvement of 2 points over training from scratch, but still 4 points behind supervised pre-training. The paper leaves contrastive pre-training to future work."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "A standard Transformer, with only the patch cut as an image-specific step, matches or exceeds the state of the art on many benchmarks at modest pre-training cost.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper applied Transformers directly to image recognition. Apart from the initial patch extraction, it added no image-specific inductive biases. It treats the image as a sequence of patches and processes it with a standard encoder."
+				},
+				{
+					"type": "p",
+					"text": "Pre-trained on large datasets, ViT matches or exceeds the state of the art on many benchmarks, and is relatively cheap to pre-train. The paper says many challenges remain, including detection and segmentation, and self-supervised pre-training."
+				}
+			]
+		},
+		{
+			"id": "appendix-attn",
+			"title": "Appendix A: multi-head self-attention",
+			"ref": "Appendix A",
+			"depth": 1,
+			"simple": "Self-attention turns each token into a query, key and value, and multiple heads run in parallel and are then projected back to D.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For a sequence z, the paper computes queries, keys and values with a learned matrix, then attention weights from the scaled dot products of queries and keys. The output is the attention matrix times the values."
+				},
+				{
+					"type": "eq",
+					"id": "attn"
+				},
+				{
+					"type": "example",
+					"title": "Data fractions for the pre-training study (ours)",
+					"steps": [
+						"The subsets are 9 million, 30 million and 90 million images, and the full JFT-300M set has about 303 million.",
+						"The 90 million subset is 10 times the 9 million subset, and the full set is about 3.4 times the 90 million subset.",
+						"Those ratios are our arithmetic from the paper's set sizes."
+					]
+				},
+				{
+					"type": "example",
+					"title": "One attention head on three tokens (ours, toy size)",
+					"steps": [
+						"Take a query q equal to (1, 0), and three keys (1, 0), (0, 1) and (1, 1), with head size 2.",
+						"The scaled scores are the dot products divided by the square root of 2: about 0.7071, 0.0 and 0.7071.",
+						"The softmax of these scores gives weights of about 0.4011, 0.1978 and 0.4011, which add up to 1.",
+						"The first and third keys get the same weight, because their scores match. The weights are our toy numbers, not values from the paper."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The scaling uses the square root of the head size. For ViT-Base that is the square root of 64, which is 8, so the scores are divided by 8."
+				},
+				{
+					"type": "p",
+					"text": "Multi-head self-attention runs k self-attention operations in parallel and projects their concatenated outputs. To keep compute and parameters constant across heads, the head size D_h is set to D divided by k."
+				},
+				{
+					"type": "example",
+					"title": "Head size for ViT-Base (ours)",
+					"steps": [
+						"ViT-Base has a hidden size D of 768 and 12 heads.",
+						"The head size D_h is 768 divided by 12, which is 64.",
+						"Each head therefore works with 64-dimensional queries, keys and values."
+					]
+				}
+			]
+		},
+		{
+			"id": "appendix-train",
+			"title": "Appendix B: training and fine-tuning details",
+			"ref": "Appendix B",
+			"depth": 1,
+			"simple": "The training details give the optimiser, the learning rate schedule and the fine-tuning settings used for each result.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix gives the training and fine-tuning settings in full. The main points are {{adam|Adam}} for pre-training with the schedule described in the setup section, and SGD with momentum for fine-tuning."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Use the appendix tables for exact settings before you reproduce a number. The main text reports only the headline values."
+				}
+			]
+		},
+		{
+			"id": "appendix-analyses",
+			"title": "Appendix D: additional analyses",
+			"ref": "Appendix D",
+			"depth": 1,
+			"simple": "Additional analyses compare SGD with Adam for ResNets, the transformer shape, the class token, positional embeddings and computational cost.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports that Adam helps ResNets as well as ViT in its settings, and that the head type and the class token make little difference compared with a plain average. It also compares several positional embedding variants, and finds that the 1D learnable version is sufficient."
+				},
+				{
+					"type": "p",
+					"text": "The computational costs are measured empirically. The paper's appendix also explores an axial attention variant, and it reports attention distance and attention maps for the inspection study."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Some appendix conclusions are based on single runs or on small subsets, and the paper does not always report variance. Treat the small differences in these analyses with caution."
+				}
+			]
+		},
+		{
+			"id": "budget",
+			"title": "Compute budget and pretraining data size",
+			"ref": "§4 detail",
+			"depth": 2,
+			"simple": "The paper compares the compute of its models with a strong convolutional baseline, and it studies how the amount of pretraining data changes results.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's comparison table lists the pretraining compute in TPUv3 core-days for several models. Vision Transformers reach strong accuracy with less pretraining compute than the convolutional baseline the paper compares with."
+				},
+				{
+					"type": "p",
+					"text": "The paper also studies how much pretraining data matters. It trains models on random subsets of 9 million, 30 million and 90 million images, as well as on the full JFT-300M set, which the paper describes as having 303 million high resolution images."
+				},
+				{
+					"type": "example",
+					"title": "Subset ratios (ours)",
+					"steps": [
+						"The largest subset of 90 million images is 10 times the smallest subset of 9 million.",
+						"The full JFT set of about 303 million images is about 3.4 times the 90 million subset.",
+						"These ratios are our arithmetic from the subset sizes. The paper's own figure shows the accuracy trend across the subsets."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you compare two pretraining budgets, match the data size as well as the compute. A larger model on less data can look better or worse than a smaller one, depending on the scale you test."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that the Vision Transformer does worse than a comparable ResNet on the smallest subsets, and that the advantage appears as the data grows. This is the reason the paper stresses large scale pretraining."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one ViT forward pass",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "A 224 image on ViT-Base with 16 by 16 patches, step by step, with the shapes at each stage.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the forward pass of ViT-Base with patch size 16 on a 224 by 224 RGB image."
+				},
+				{
+					"type": "p",
+					"text": "Every step uses the same width of 768 numbers, and the only step that depends on the image layout is the patch cut at the start. The rest of the forward pass treats the 197 vectors as an unordered set apart from the position embeddings."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Cut the image into 196 patches, each 16 by 16 by 3, so each flattened patch has 768 numbers.",
+						"Project each flattened patch with E, which maps 768 numbers to D equals 768 numbers.",
+						"Prepend the class token and add the position embeddings, giving a sequence of 197 vectors of size 768.",
+						"For each of the 12 layers: layer-normalise, run 12-head self-attention, and add the input back.",
+						"Layer-normalise again, run the two-layer {{gelu|GELU}} MLP, and add the input back.",
+						"After the last layer, take the class token, layer-normalise it, and pass it to the linear head."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Parameter check on the patch projection (ours)",
+					"steps": [
+						"The projection E has 16 times 16 times 3 rows, which is 768 rows.",
+						"It has 768 columns, so it holds 589824 weights.",
+						"Compared with the 86 million weights of the whole Base model, the projection is a small share."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Once the patches are tokens, the rest of the model is an ordinary language Transformer. The image-specific work is all in the first step."
+				}
+			]
+		}
+	]
+}

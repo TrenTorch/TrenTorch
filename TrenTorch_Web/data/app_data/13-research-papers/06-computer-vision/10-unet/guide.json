@@ -1,0 +1,951 @@
+{
+	"readMinutes": 25,
+	"level": "Intermediate",
+	"summary": "The U-Net is a convolutional network with a contracting path and an expanding path joined by skip connections. It labels every pixel of a biomedical image, and it learns from very few annotated images.",
+	"problem": "Classification networks give one label per image, but biomedical tasks need a label for every pixel. Annotated data is scarce, and earlier sliding window methods were slow and redundant.",
+	"idea": "Use a fully convolutional network with a symmetric U-shaped design. Copy high resolution features across with skip connections, train with heavy elastic deformation augmentation, and weight the loss so that thin borders between touching cells count more.",
+	"result": "The paper reports the best warping error on the 2015 EM segmentation challenge, and IOU of 92 percent on PhC-U373 and 77.5 percent on DIC-HeLa cell data, in its experiments.",
+	"prerequisites": [
+		{
+			"id": "conv",
+			"title": "Convolutional networks",
+			"revision": "A convolutional network slides small filters over an image and builds feature maps. Pooling reduces the resolution and widens the view.",
+			"context": null,
+			"sectionId": "architecture"
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax and cross entropy",
+			"revision": "Softmax turns scores into probabilities. Cross entropy is the negative log probability of the correct answer.",
+			"context": null,
+			"sectionId": "loss"
+		},
+		{
+			"id": "seg",
+			"title": "Segmentation",
+			"revision": "Segmentation labels each pixel of an image. The output has the same size as the input image.",
+			"context": null,
+			"sectionId": "intro"
+		},
+		{
+			"id": "sgd",
+			"title": "Gradient descent",
+			"revision": "Gradient descent updates weights to reduce a loss. Stochastic versions use small batches of examples.",
+			"context": null,
+			"sectionId": "training"
+		}
+	],
+	"glossary": {
+		"fcn": {
+			"term": "Fully convolutional network",
+			"abbr": "FCN",
+			"definition": "A network with convolutional layers only, so it can produce an output map the same shape as its input.",
+			"why": "The U-Net builds on this design."
+		},
+		"unet": {
+			"term": "U-Net",
+			"abbr": "U-Net",
+			"definition": "A U-shaped network with a contracting path, an expanding path and skip connections between them.",
+			"why": "The architecture introduced by this paper."
+		},
+		"contract": {
+			"term": "Contracting path",
+			"abbr": null,
+			"definition": "The downsampling half of a U-Net, which captures context by reducing resolution.",
+			"why": "The left side of the U."
+		},
+		"expand": {
+			"term": "Expanding path",
+			"abbr": null,
+			"definition": "The upsampling half of a U-Net, which recovers resolution using skip features.",
+			"why": "The right side of the U."
+		},
+		"skip": {
+			"term": "Skip connection",
+			"abbr": null,
+			"definition": "A link that copies features from one layer to a later layer, so details are not lost.",
+			"why": "They give the expanding path high resolution detail."
+		},
+		"pool": {
+			"term": "Max pooling",
+			"abbr": null,
+			"definition": "A layer that keeps the largest value in each small window, which halves the resolution.",
+			"why": "The paper uses 2 by 2 max pooling with stride 2."
+		},
+		"relu": {
+			"term": "ReLU",
+			"abbr": null,
+			"definition": "A simple activation that outputs zero for negative inputs and the input itself otherwise.",
+			"why": "Each convolution is followed by one."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": "softmax",
+			"definition": "Turns a list of scores into positive weights that add up to 1.",
+			"why": "The paper applies it per pixel over the classes."
+		},
+		"xent": {
+			"term": "Cross entropy",
+			"abbr": "CE",
+			"definition": "The negative log of the probability given to the correct class.",
+			"why": "The paper's loss is a weighted form of it."
+		},
+		"weightmap": {
+			"term": "Weight map",
+			"abbr": null,
+			"definition": "A per pixel weight that scales the loss at each location.",
+			"why": "The paper's key trick for touching cells."
+		},
+		"sgd": {
+			"term": "Stochastic gradient descent",
+			"abbr": null,
+			"definition": "An optimiser that updates weights using gradients from one small batch at a time.",
+			"why": "The paper trains with it on single image batches."
+		},
+		"momentum": {
+			"term": "Momentum",
+			"abbr": null,
+			"definition": "A term that keeps part of the previous update, which smooths training.",
+			"why": "The paper uses a high value of 0.99."
+		},
+		"elastic": {
+			"term": "Elastic deformation",
+			"abbr": null,
+			"definition": "A smooth random warp of an image, which mimics natural tissue variation.",
+			"why": "The main augmentation in the paper."
+		},
+		"aug": {
+			"term": "Data augmentation",
+			"abbr": null,
+			"definition": "Creating extra training examples by transforming the existing ones.",
+			"why": "Essential when only a few images exist."
+		},
+		"iou": {
+			"term": "Intersection over union",
+			"abbr": "IOU",
+			"definition": "The overlap of two regions divided by their combined area. It ranges from zero to one.",
+			"why": "The score the paper reports for the cell tasks."
+		},
+		"warp": {
+			"term": "Warping error",
+			"abbr": null,
+			"definition": "A score for neuron segmentation in the EM challenge that measures topological errors. Lower is better.",
+			"why": "The main ranking metric in the EM challenge."
+		},
+		"rand": {
+			"term": "Rand error",
+			"abbr": null,
+			"definition": "A score that compares two segmentations by counting pairs of pixels that agree. Lower is better.",
+			"why": "The second metric in the EM challenge."
+		},
+		"phc": {
+			"term": "Phase contrast microscopy",
+			"abbr": null,
+			"definition": "A light microscopy method that shows transparent cells without staining.",
+			"why": "Used for the PhC-U373 data."
+		},
+		"dic": {
+			"term": "Differential interference contrast",
+			"abbr": "DIC",
+			"definition": "A light microscopy method that shows edges of transparent cells.",
+			"why": "Used for the DIC-HeLa data."
+		},
+		"em": {
+			"term": "Electron microscopy",
+			"abbr": null,
+			"definition": "Imaging with electron beams that can resolve fine neuronal structure.",
+			"why": "Used for the neuron segmentation task."
+		},
+		"ciresan": {
+			"term": "Sliding window network",
+			"abbr": null,
+			"definition": "A network that classifies each pixel using a patch around it.",
+			"why": "The earlier method the paper improves on."
+		},
+		"gauss": {
+			"term": "Gaussian distribution",
+			"abbr": null,
+			"definition": "A bell-shaped distribution set by a mean and a standard deviation.",
+			"why": "Used for the weight initialisation and the elastic displacements."
+		}
+	},
+	"symbols": {
+		"act": {
+			"name": "Activation",
+			"tex": "\\htmlClass{s-act}{a_{k}(\\vec{x})}",
+			"meaning": "The raw score of channel k at pixel x.",
+			"shape": "scalar",
+			"analogy": "The raw vote for class k at one pixel."
+		},
+		"prob": {
+			"name": "Class probability",
+			"tex": "\\htmlClass{s-prob}{p_{k}(\\vec{x})}",
+			"meaning": "The softmax probability of class k at pixel x.",
+			"shape": "scalar",
+			"analogy": "The share of the vote given to class k."
+		},
+		"K": {
+			"name": "Number of classes",
+			"tex": "\\htmlClass{s-K}{K}",
+			"meaning": "The number of classes, including background.",
+			"shape": "scalar",
+			"analogy": "How many labels there are."
+		},
+		"lab": {
+			"name": "True label",
+			"tex": "\\htmlClass{s-lab}{\\ell(\\vec{x})}",
+			"meaning": "The true class of pixel x.",
+			"shape": "scalar",
+			"analogy": "The answer key for that pixel."
+		},
+		"wmap": {
+			"name": "Pixel weight",
+			"tex": "\\htmlClass{s-wmap}{w(\\vec{x})}",
+			"meaning": "The loss weight at pixel x.",
+			"shape": "scalar",
+			"analogy": "How much that pixel counts in the loss."
+		},
+		"wc": {
+			"name": "Class balance weight",
+			"tex": "\\htmlClass{s-wc}{w_{c}(\\vec{x})}",
+			"meaning": "The weight that balances class frequencies.",
+			"shape": "scalar",
+			"analogy": "Evens out rare and common classes."
+		},
+		"w0": {
+			"name": "Border weight",
+			"tex": "\\htmlClass{s-w0}{w_{0}}",
+			"meaning": "The size of the extra weight on borders, set to 10 in the paper.",
+			"shape": "scalar",
+			"analogy": "How strong the border bonus is."
+		},
+		"sig": {
+			"name": "Border width",
+			"tex": "\\htmlClass{s-sig}{\\sigma}",
+			"meaning": "The spread of the border weight, about 5 pixels in the paper.",
+			"shape": "scalar",
+			"analogy": "How wide the bonus band is."
+		},
+		"d1": {
+			"name": "Nearest border distance",
+			"tex": "\\htmlClass{s-d1}{d_{1}(\\vec{x})}",
+			"meaning": "The distance from x to the border of its nearest cell.",
+			"shape": "scalar",
+			"analogy": "Distance to the closest cell edge."
+		},
+		"d2": {
+			"name": "Second border distance",
+			"tex": "\\htmlClass{s-d2}{d_{2}(\\vec{x})}",
+			"meaning": "The distance from x to the border of the second nearest cell.",
+			"shape": "scalar",
+			"analogy": "Distance to the next cell edge."
+		},
+		"Nin": {
+			"name": "Incoming connections",
+			"tex": "\\htmlClass{s-Nin}{N}",
+			"meaning": "The number of incoming connections to one neuron.",
+			"shape": "scalar",
+			"analogy": "How many inputs each unit listens to."
+		},
+		"Eloss": {
+			"name": "Energy",
+			"tex": "\\htmlClass{s-Eloss}{E}",
+			"meaning": "The weighted cross entropy summed over pixels.",
+			"shape": "scalar",
+			"analogy": "The score the network tries to minimise."
+		},
+		"IA": {
+			"name": "Set A",
+			"tex": "\\htmlClass{s-IA}{A}",
+			"meaning": "A set of pixels, such as the predicted region.",
+			"shape": "set",
+			"analogy": "One region drawn on the page."
+		},
+		"IB": {
+			"name": "Set B",
+			"tex": "\\htmlClass{s-IB}{B}",
+			"meaning": "A second set of pixels, such as the ground truth region.",
+			"shape": "set",
+			"analogy": "A second region on the page."
+		}
+	},
+	"equations": {
+		"softmax": {
+			"number": 1,
+			"caption": "Pixelwise softmax",
+			"tex": "\\htmlClass{s-prob}{p_{k}(\\vec{x})} = \\frac{\\exp(\\htmlClass{s-act}{a_{k}(\\vec{x})})}{\\sum_{k'=1}^{\\htmlClass{s-K}{K}}\\exp(a_{k'}(\\vec{x}))}",
+			"plain": "For one pixel, turn the raw class scores into probabilities that add to one.",
+			"symbols": ["prob", "act", "K"],
+			"inPaper": "The paper defines this softmax over the final feature map, with the activation of each channel k at each pixel."
+		},
+		"energy": {
+			"number": 2,
+			"caption": "Weighted cross entropy energy",
+			"tex": "\\htmlClass{s-Eloss}{E} = \\sum_{\\vec{x} \\in \\Omega} \\htmlClass{s-wmap}{w(\\vec{x})} \\log\\left(\\htmlClass{s-prob}{p_{\\htmlClass{s-lab}{\\ell(\\vec{x})}}(\\vec{x})}\\right)",
+			"plain": "Add up the log probability of the correct class at every pixel, with each pixel weighted by its importance.",
+			"symbols": ["Eloss", "wmap", "prob", "lab"],
+			"inPaper": "The paper writes this energy without the minus sign that a loss usually carries. We keep the sign as the paper gives it, and the warning in the training section explains the point."
+		},
+		"weight": {
+			"number": 3,
+			"caption": "Border weight map",
+			"tex": "\\htmlClass{s-wmap}{w(\\vec{x})} = \\htmlClass{s-wc}{w_{c}(\\vec{x})} + \\htmlClass{s-w0}{w_{0}} \\cdot \\exp\\left(-\\frac{(\\htmlClass{s-d1}{d_{1}(\\vec{x})} + \\htmlClass{s-d2}{d_{2}(\\vec{x})})^{2}}{2\\htmlClass{s-sig}{\\sigma}^{2}}\\right)",
+			"plain": "Each pixel gets a class balance weight, plus an extra bonus when it sits in the narrow gap between two close cells.",
+			"symbols": ["wmap", "wc", "w0", "d1", "d2", "sig"],
+			"inPaper": "The paper computes this map from the morphological separation border, with w0 equal to 10 and sigma about 5 pixels."
+		},
+		"init": {
+			"number": 4,
+			"caption": "Initial weight spread",
+			"tex": "\\sigma_{\\mathrm{init}} = \\sqrt{\\frac{2}{\\htmlClass{s-Nin}{N}}}",
+			"plain": "The starting weights should have a spread that depends on how many inputs each unit has, so that activations stay in a sensible range.",
+			"symbols": ["Nin"],
+			"inPaper": "The paper draws the initial weights from a Gaussian with standard deviation sqrt(2/N), where N is the number of incoming nodes of one neuron."
+		},
+		"iou": {
+			"number": 5,
+			"caption": "Intersection over union (ours)",
+			"tex": "\\mathrm{IOU}(\\htmlClass{s-IA}{A}, \\htmlClass{s-IB}{B}) = \\frac{|\\htmlClass{s-IA}{A} \\cap \\htmlClass{s-IB}{B}|}{|\\htmlClass{s-IA}{A} \\cup \\htmlClass{s-IB}{B}|}",
+			"plain": "Count the pixels both sets share, and divide by the pixels in either set. A value of one means a perfect match.",
+			"symbols": ["IA", "IB"],
+			"inPaper": "The paper reports results as average IOU. This formula is the standard definition, written by us, not a formula copied from the paper."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper introduces the U-Net, a network for biomedical image segmentation that works with few training images.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper introduces the {{unet|U-Net}}, a network and a training strategy for biomedical segmentation. The network uses data augmentation to make good use of few annotated samples. It reports results on electron microscopy stacks and on light microscopy cell images."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that the architecture won the 2015 cell tracking challenge on two challenging transmitted light datasets, and that it set a new best warping error on the 2012 EM segmentation challenge. Its key idea is a symmetric network with skip connections."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction: localisation in biomedical images",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Classification gives one label per image, but biomedical tasks need a label for every pixel and very few images are available.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Convolutional networks had been very successful on classification, where the output is one class label per image. Biomedical tasks often need localisation too, so each pixel needs a label. Annotated data in these tasks is also much scarcer than in natural image benchmarks."
+				},
+				{
+					"type": "p",
+					"text": "An earlier approach trained a network in a sliding window setup. It predicts the label of each pixel from a patch around it. The paper points out two drawbacks: the method is slow because the network runs once per patch, and the patches overlap, so there is a lot of redundant work."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of reading a map one small window at a time. You see local detail well, but you repeat the same work for every window and you see little of the wider map."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes a trade-off. Larger patches need more max pooling, which reduces localisation accuracy, while small patches see little context. Good localisation and good context are both needed."
+				}
+			]
+		},
+		{
+			"id": "fcn",
+			"title": "From fully convolutional networks to the U-Net",
+			"ref": "§1.1",
+			"depth": 2,
+			"simple": "The U-Net extends a fully convolutional design, replacing pooling in the expanding path with upsampling.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper builds on a {{fcn|fully convolutional network}}, which replaces the fully connected output with convolutions. The main idea in that earlier work is to add successive layers where pooling is replaced by upsampling, so that the output resolution rises again."
+				},
+				{
+					"type": "p",
+					"text": "The paper modifies this design in two ways. High resolution features from the contracting path are combined with the upsampled output. The expanding path also keeps a large number of feature channels, so that context can flow to higher resolution layers."
+				},
+				{
+					"type": "p",
+					"text": "As a result the expanding path is roughly symmetric to the contracting path, which gives a U shaped architecture. The network has no fully connected layers, and it only uses the valid part of each convolution."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The valid part of each convolution means the output is smaller than the input. The paper uses an overlap tile strategy to cover the full image, so keep that in mind when you build the network."
+				}
+			]
+		},
+		{
+			"id": "architecture",
+			"title": "The network architecture",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The network has a contracting path to capture context and an expanding path to localise, joined by skip connections.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The network has a {{contract|contracting path}} on the left and an {{expand|expanding path}} on the right. The contracting path is a typical convolutional network. It applies two 3 by 3 unpadded convolutions, each followed by a {{relu|ReLU}}, and then a 2 by 2 {{pool|max pooling}} with stride 2."
+				},
+				{
+					"type": "p",
+					"text": "At each downsampling step the paper doubles the number of feature channels. Every step in the expanding path upsamples the feature map and applies a 2 by 2 convolution that halves the channels, then concatenates the matching features from the contracting path and applies two more 3 by 3 convolutions with ReLU."
+				},
+				{
+					"type": "p",
+					"text": "The {{skip|skip connections}} are the reason the design can localise. They carry high resolution features from the contracting path directly to the expanding path, so the upsampled features are not the only source of detail."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The contracting path asks what is in the picture. The expanding path asks where it is. The skip connections hand over the where information that pooling threw away."
+				}
+			]
+		},
+		{
+			"id": "tiling",
+			"title": "Input tiles and seamless tiling",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "The input tile size is chosen so that every pooling step works on an even sized map, which allows seamless tiling of big images.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Because the convolutions are unpadded, the output map is smaller than the input by a constant border. To tile a large image without seams, the paper uses an overlap strategy. The input tile is larger than the output tile, so each output pixel sees its full context."
+				},
+				{
+					"type": "p",
+					"text": "The paper says it is important to choose the input tile size so that all 2 by 2 max pooling operations are applied to a layer with an even width and height. Otherwise the tiles do not line up cleanly."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "An odd sized layer before pooling drops a row or column. Check every layer's size when you change the input tile, because the mismatch shows up as a seam, not as an error."
+				}
+			]
+		},
+		{
+			"id": "training",
+			"title": "Training setup",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The network trains with stochastic gradient descent on one image at a time, with a high momentum.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains with {{sgd|stochastic gradient descent}} in Caffe. Because the convolutions are unpadded and the tiles are large, the paper favours large input tiles over a large batch size. It therefore uses a batch of a single image."
+				},
+				{
+					"type": "p",
+					"text": "To make the update stable with a batch of one, the paper uses a high {{momentum|momentum}} of 0.99. A large number of previously seen training samples then determine each update."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "With a batch of one, the gradient is noisy. A high momentum is the paper's way to smooth it, and changing the momentum changes the behaviour a lot."
+				}
+			]
+		},
+		{
+			"id": "loss",
+			"title": "The softmax and the energy",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "A pixelwise softmax turns the final feature map into class probabilities, and a weighted cross entropy scores them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper applies a {{softmax|pixelwise softmax}} over the final feature map. For each pixel the softmax divides the exponential of each channel activation by the sum over all channels, so the probabilities add to one at every pixel."
+				},
+				{
+					"type": "eq",
+					"id": "softmax"
+				},
+				{
+					"type": "p",
+					"text": "Equation 1 is that softmax. The activation a_k at pixel x is the raw score for class k. The softmax approximates a maximum: the class with the largest activation gets a probability near one, and the others get probabilities near zero."
+				},
+				{
+					"type": "example",
+					"title": "Softmax at one pixel (ours)",
+					"steps": [
+						"Take two classes with activations 2 and 0.",
+						"The exponentials are e squared, about 7.39, and e to the zero, which is 1.",
+						"The probability of class 1 is 7.39 divided by 8.39, which is about 0.881, and class 2 gets about 0.119."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper then applies a {{xent|cross entropy}} penalty. At each pixel it penalises the deviation of the probability of the true class from one, and it adds a weight for each pixel."
+				},
+				{
+					"type": "eq",
+					"id": "energy"
+				},
+				{
+					"type": "p",
+					"text": "Equation 2 sums the weighted log probabilities over all pixels. The label map gives the true class of each pixel, and the weight map gives the importance of each pixel. The paper calls this the energy function."
+				},
+				{
+					"type": "example",
+					"title": "Cross entropy at one pixel (ours)",
+					"steps": [
+						"Using the softmax value 0.881 from the example above, the true class is class 1.",
+						"The log of 0.881 is about minus 0.127.",
+						"The cross entropy is the negative of that, about 0.127. A confident correct pixel gives a small loss."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper writes the energy without the usual minus sign, while cross entropy as a loss is usually positive. Check which sign your optimiser minimises, so that the training goes downhill rather than uphill."
+				}
+			]
+		},
+		{
+			"id": "weights",
+			"title": "The border weight map",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "The weight map adds extra weight to the thin gaps between touching cells, so the network learns to separate them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's {{weightmap|weight map}} has two parts. The first, w_c, balances class frequencies, so that rare classes are not drowned out. The second is a bonus for pixels close to the border between two touching cells."
+				},
+				{
+					"type": "p",
+					"text": "The separation border is computed with morphological operations. For each pixel, the paper measures the distance d_1 to the border of the nearest cell and d_2 to the border of the second nearest cell."
+				},
+				{
+					"type": "eq",
+					"id": "weight"
+				},
+				{
+					"type": "p",
+					"text": "Equation 3 combines the parts. The bonus is largest when both distances are small, which happens in the narrow gap between two cells. The paper uses w_0 equal to 10 and sigma about 5 pixels."
+				},
+				{
+					"type": "example",
+					"title": "Border bonus between two cells (ours)",
+					"steps": [
+						"Take a pixel 5 pixels from each of two cell borders, so d_1 and d_2 are both 5.",
+						"The sum d_1 plus d_2 is 10, and its square is 100.",
+						"The exponent is minus 100 divided by 2 times 25, which is minus 2. The bonus is 10 times e to the minus 2, about 1.35."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Two touching cells look like one blob if the gap is missed. A big weight on the gap tells the network that missing the gap is expensive."
+				}
+			]
+		},
+		{
+			"id": "init",
+			"title": "Weight initialisation",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "The paper starts the weights with a spread that depends on the number of inputs, so each feature map starts near unit variance.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In a deep network with many convolutional layers and many paths, a good start for the weights matters. Without it, some parts of the network can give excessive activations while others never contribute."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the initial weights should give each feature map roughly unit variance. For an alternating convolution and ReLU network, it suggests drawing the weights from a {{gauss|Gaussian}} with standard deviation sqrt(2 / N), where N is the number of incoming nodes of one neuron."
+				},
+				{
+					"type": "eq",
+					"id": "init"
+				},
+				{
+					"type": "example",
+					"title": "Starting spread for a 3 by 3 layer (ours)",
+					"steps": [
+						"Take a 3 by 3 convolution with 64 input channels.",
+						"Each output unit sees 3 times 3 times 64, which is 576 incoming values, so N is 576.",
+						"The standard deviation is the square root of 2 divided by 576, which is about 0.059."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Use the incoming count N for each layer separately. Using one value for the whole network is a common shortcut that gives poor starts in deep networks."
+				}
+			]
+		},
+		{
+			"id": "augmentation",
+			"title": "Data augmentation with elastic deformation",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "Elastic deformation is the key augmentation, since it teaches invariance to the warps that tissue shows.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says {{aug|data augmentation}} is essential when only a few samples exist. For microscopy images it needs shift and rotation invariance, and robustness to deformations and grey value changes. Random {{elastic|elastic deformations}} are the paper's main tool."
+				},
+				{
+					"type": "p",
+					"text": "The paper generates a smooth deformation with random displacement vectors on a coarse 3 by 3 grid. The displacements come from a Gaussian with a standard deviation of 10 pixels. Per pixel displacements are then computed by bicubic interpolation."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that dropout layers at the end of the contracting path provide further implicit augmentation."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A tissue section is never exactly the same shape twice. Warping the training images teaches the network that a slightly bent cell is still the same cell."
+				}
+			]
+		},
+		{
+			"id": "em",
+			"title": "Results on neuronal structures in EM",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "On the 2015 EM segmentation challenge, the U-Net reports the best warping error and a competitive rand error.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first task is the segmentation of neuronal structures in {{em|electron microscopy}}. The training data is a set of 30 images of 512 by 512 pixels. The paper uses the challenge's data and its evaluation servers."
+				},
+				{
+					"type": "p",
+					"text": "The averaged network over seven rotated versions of the input reaches a {{warp|warping error}} of 0.0003529, which the paper reports as the new best score on the challenge at that time. The {{rand|rand error}} is 0.0382, and the pixel error is 0.0611."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares with the {{ciresan|sliding window network}} of an earlier group. That network's best warping error was 0.000420 and its rand error was 0.0504. The paper says its method is significantly better on the warping error."
+				},
+				{
+					"type": "example",
+					"title": "Warping error gain (ours)",
+					"steps": [
+						"The earlier sliding window network reports a warping error of 0.000420.",
+						"The U-Net reports 0.0003529, so the difference is 0.000420 minus 0.0003529, about 0.0000671.",
+						"That is about 16 percent lower than the earlier value, which is the size of the improvement on this metric."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper notes that on rand error, other methods that did better used data set specific post processing on the probability map of the earlier network. Compare the rand error only with methods that use the same post processing."
+				}
+			]
+		},
+		{
+			"id": "cells",
+			"title": "Results on light microscopy cell data",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "The paper reports IOU on two light microscopy datasets from the cell tracking challenge, and wins both.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper also applies the U-Net to cell segmentation in light microscopy, as part of the ISBI cell tracking challenges. The first dataset, PhC-U373, shows glioblastoma cells recorded by {{phc|phase contrast microscopy}}. It has 35 partially annotated training images."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports an average {{iou|IOU}} of 92 percent on PhC-U373. It lists the second best 2015 entry at about 0.83. The second dataset, DIC-HeLa, shows HeLa cells recorded by {{dic|differential interference contrast}} microscopy. It has 20 partially annotated training images."
+				},
+				{
+					"type": "p",
+					"text": "On DIC-HeLa the paper reports an average IOU of 77.5 percent, while the second best entry is listed at about 0.46. The paper says it won both of the most challenging 2D transmitted light datasets with a large margin."
+				},
+				{
+					"type": "example",
+					"title": "Margins on the two cell sets (ours)",
+					"steps": [
+						"On PhC-U373 the U-Net has 0.9203 and the second best is about 0.83, a gap of 0.0903.",
+						"On DIC-HeLa the U-Net has 0.7756 and the second best is about 0.46, a gap of 0.3156.",
+						"The DIC gap is about three and a half times the PhC gap, so the touching cell problem helped most there."
+					]
+				},
+				{
+					"type": "eq",
+					"id": "iou"
+				},
+				{
+					"type": "p",
+					"text": "Equation 5 is the standard IOU definition, written by us. The paper's cell results are averages of this score over the test images. Read the paper for the exact averaging rule."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Discussion and limitations",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "The paper's design uses unpadded convolutions and single image batches, which shape what the method can do.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's design needs input tiles that are larger than the output. This costs some compute at each tile, but it gives seamless output for large images. The paper treats this trade-off as worth it for biomedical images."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses a single image per batch and a high momentum. These choices suit the memory limits of a single GPU, but they make the updates noisier, so the training schedule matters."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that the segmentation output is a probability map, so a threshold or extra post processing is a separate choice. The paper's EM results are reported on the challenge's own evaluation, which fixes how the map becomes a segmentation."
+				},
+				{
+					"type": "p",
+					"text": "The paper trains on few annotated images, and its augmentation carries much of the work. The results therefore depend on the quality of the augmentation and on the annotation quality of the datasets."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper concludes that a U shaped network with heavy augmentation can segment biomedical images from very few examples.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that the U-Net works well for several biomedical segmentation tasks, including neuron segmentation and cell segmentation in light microscopy. It credits the symmetric architecture, the skip connections and the elastic augmentation."
+				},
+				{
+					"type": "p",
+					"text": "The paper provides an implementation and trained networks for others to use, which the paper says can be applied to many biomedical problems."
+				},
+				{
+					"type": "p",
+					"text": "The paper's claims are tied to its own datasets and challenge servers, so a reader should keep the setting in mind when comparing numbers across papers. The same caution applies to every result in this guide."
+				},
+				{
+					"type": "p",
+					"text": "A student can check the paper's claims directly by reading the released code and the supplementary material that the paper points to. The checks are worth doing, since the reported numbers depend on the exact evaluation setup and the data split."
+				}
+			]
+		},
+		{
+			"id": "slidingwindow",
+			"title": "The sliding window baseline in more detail",
+			"ref": "§1.1",
+			"depth": 2,
+			"simple": "The earlier sliding window method classifies each pixel from a patch, which is accurate locally but repeats a lot of work.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In the sliding window setup, a network sees a patch around one pixel and predicts the label of that pixel only. To label a full image, the network runs once for each pixel, and neighbouring patches overlap heavily. The paper calls this redundancy a major cost."
+				},
+				{
+					"type": "p",
+					"text": "The patch size sets a trade-off. A large patch gives the network more context, but it needs more max pooling layers, and pooling reduces the precision of the location. A small patch keeps the location sharp, but the network sees very little of the surrounding tissue."
+				},
+				{
+					"type": "p",
+					"text": "Other earlier approaches combined features from several layers to get both good localisation and context. The paper says that its own architecture reaches both goals in one network, without this extra machinery."
+				},
+				{
+					"type": "example",
+					"title": "Runs needed for a full image (ours)",
+					"steps": [
+						"Suppose an image is 512 by 512 pixels, and the sliding window network labels one pixel per run.",
+						"That is 512 times 512, which is 262144 separate network runs.",
+						"The U-Net labels the whole output tile in one pass, so the work is one run per tile instead of one run per pixel."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The run count above is our arithmetic on a simplified model. Real runs depend on the tile size and on how the patches are batched."
+				}
+			]
+		},
+		{
+			"id": "overlap",
+			"title": "The overlap tile strategy",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Large images are split into overlapping input tiles, so each output pixel has its full context.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Because the convolutions are unpadded, each output tile is smaller than its input tile. The paper covers a large image with overlapping input tiles. Neighbouring tiles overlap, so every pixel of the final map is produced by a tile that sees all of its context."
+				},
+				{
+					"type": "p",
+					"text": "The paper's figure shows this overlap tiling strategy for the EM images. The missing border of each tile is filled by the overlap with its neighbour, which avoids seams in the stitched output."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of tiles of a mosaic that overlap at the edges. Each tile is trimmed to its centre, so the joins are hidden."
+				}
+			]
+		},
+		{
+			"id": "metrics",
+			"title": "Evaluation metrics in the paper",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "The paper reports warping, rand and pixel errors for the EM task, and IOU for the cell tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For the neuron task the challenge uses warping error, rand error and pixel error. Warping error measures topological mistakes in the segmented neurons. Rand error compares pairs of pixels for agreement. Pixel error counts individual pixels that are wrong."
+				},
+				{
+					"type": "p",
+					"text": "For the cell tasks the paper reports average IOU, which measures the overlap of predicted and true regions. A higher IOU is better. The paper reports IOU values of 92 percent and 77.5 percent for its two cell datasets."
+				},
+				{
+					"type": "p",
+					"text": "The paper's table for the EM challenge ranks methods by warping error. The U-Net is listed first on warping error, while another method is listed better on pixel error. The paper does not hide this, and the table shows both."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Always read which metric a table is sorted by. A method can rank first on one metric and lower on another, and the paper's table is sorted by warping error."
+				}
+			]
+		},
+		{
+			"id": "hela",
+			"title": "The DIC-HeLa cell results",
+			"ref": "§4.2 detail",
+			"depth": 2,
+			"simple": "The DIC-HeLa set is small and has touching cells, which is where the weight map helps most.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The DIC-HeLa set shows HeLa cells on flat glass, recorded with differential interference contrast microscopy. It has 20 partially annotated images, which makes it a hard test of learning from few samples."
+				},
+				{
+					"type": "p",
+					"text": "The paper's touching cells are the main challenge in this set. The weight map gives the gaps between touching cells a large weight, so the network is pushed to keep them apart. The paper reports the 77.5 percent IOU for its full method on this set."
+				},
+				{
+					"type": "p",
+					"text": "The paper lists the second best entry on this set at about 0.46 IOU, so the gap to the U-Net is large."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A single ablation is not in this paper. The gain comes from the full recipe, so do not attribute it to one component without running that test yourself."
+				}
+			]
+		},
+		{
+			"id": "checklist",
+			"title": "A practical checklist (ours)",
+			"ref": "Practice",
+			"depth": 1,
+			"simple": "A student who wants to reuse the U-Net can follow this checklist, which is our suggestion and not a claim from the paper.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is our checklist, not a result from the paper. It lists steps that make a reimplementation easier to get right, based on the choices the paper describes."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Pick an input tile size that keeps every 2 by 2 pooling layer on an even sized map.",
+						"Use unpadded 3 by 3 convolutions, and crop the skip features to match the upsampled size before concatenation.",
+						"Initialise each layer with a spread based on its own incoming count N.",
+						"Use a batch of one image with a high momentum, as the paper does, and watch the loss curve for noise.",
+						"Build the weight map from the separation border before training, and check it on a few images by eye.",
+						"Augment with elastic deformations on a coarse grid before adding any other augmentation."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Check each item after changing one thing at a time. Several of these choices interact, so a change in one can look like a bug in another."
+				}
+			]
+		},
+		{
+			"id": "channels",
+			"title": "Channels on the way down and back up",
+			"ref": "§2 detail",
+			"depth": 2,
+			"simple": "The number of feature channels doubles at each downsampling step, and the expanding path halves it back.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper doubles the number of feature channels at each downsampling step. This keeps the representation rich as the resolution falls, so that the deeper layers can hold the context that the contracting path gathers."
+				},
+				{
+					"type": "p",
+					"text": "The expanding path does the reverse. At each upsampling step the number of channels is halved by a 2 by 2 convolution, and the matching features from the contracting path are joined to it. The paper says the expanding path also keeps many channels, which lets context reach the higher resolution layers."
+				},
+				{
+					"type": "example",
+					"title": "Channel growth after several doublings (ours)",
+					"steps": [
+						"Suppose the first level has 64 channels, and each downsampling step doubles them.",
+						"After one doubling there are 128 channels, after two there are 256, and after three there are 512.",
+						"In general, after n doublings there are 2 to the n times 64 channels, so the count grows fast with depth."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Halving the resolution while doubling the channels keeps the amount of data per layer roughly steady. The network trades space for depth."
+				}
+			]
+		},
+		{
+			"id": "gradient",
+			"title": "Why the weight map helps learning",
+			"ref": "§3.2 detail",
+			"depth": 2,
+			"simple": "The weight map gives the gaps a larger share of the gradient, so the network does not merge touching cells.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "During training, the loss is a sum over pixels. Pixels in the gap between two cells are few, so without a weight they contribute little to the gradient. The weight map raises their share of the sum."
+				},
+				{
+					"type": "p",
+					"text": "The paper says this forces the network to learn the small separation borders that it introduces between touching cells. The effect is strongest on images where cells touch often, which is the case the paper targets."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A weight that is too large can make the network over-predict borders. Check the output on a few images, and tune w_0 only if the borders look wrong."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The U-Net segments every pixel with a symmetric network, skip connections and a weighted loss that protects thin cell borders.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"A contracting path captures context, and an expanding path restores resolution with skip connections.",
+						"A pixelwise softmax and a weighted cross entropy score each pixel.",
+						"A border weight map with w_0 equal to 10 separates touching cells.",
+						"Elastic deformation augmentation teaches invariance from very few images.",
+						"The paper reports IOU of 92 percent on PhC-U373 and 77.5 percent on DIC-HeLa."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Next steps for a student: draw the U shape on paper, count the channels at each level, and check that your input tile size keeps every pooling layer on an even size."
+				}
+			]
+		}
+	]
+}

@@ -1,0 +1,1376 @@
+{
+	"readMinutes": 39,
+	"level": "Intermediate",
+	"summary": "Sophia speeds up language model pre-training by dividing momentum by an infrequently updated diagonal Hessian estimate and clipping every coordinate step, reaching the same loss as AdamW in half the steps, compute, and wall-clock time.",
+	"problem": "Pre-training large language models takes hundreds of thousands of steps, and Adam's nearly uniform step sizes struggle when parameter directions have wildly different curvatures, while classic second-order methods cost too much per step.",
+	"idea": "Estimate only the diagonal Hessian every 10 steps using a cheap Hutchinson or Gauss-Newton-Bartlett probe, smooth it with an exponential moving average, divide gradient momentum by that curvature, and clip every coordinate step.",
+	"result": "Across GPT-2 (125M to 770M) on OpenWebText and GPT NeoX (1.5B and 6.6B) on the Pile, Sophia achieves a 2x speedup over AdamW in steps, total compute, and wall-clock time, with under 5% per-step time overhead.",
+	"prerequisites": [
+		{
+			"id": "adam",
+			"title": "Adam and AdamW optimizers",
+			"revision": "Adam divides a running average of gradients by the square root of a running average of squared gradients. AdamW applies weight decay separately from that division.",
+			"context": "Sophia directly replaces AdamW in LLM pre-training, and §2.1 explains why Adam behaves like SignGD and stalls along flat directions.",
+			"sectionId": "motivations"
+		},
+		{
+			"id": "hessian",
+			"title": "Hessian matrix and curvature",
+			"revision": "The Hessian is the square matrix of second partial derivatives of the loss. Its diagonal measures how sharply the slope bends along each parameter.",
+			"context": "Sophia divides momentum by an estimate of the Hessian diagonal in §2.2 so sharp and flat directions decrease loss at balanced rates.",
+			"sectionId": "sophia-algorithm"
+		},
+		{
+			"id": "hvp",
+			"title": "Hessian-vector products",
+			"revision": "Autodiff can multiply the Hessian by any vector using one extra backward pass, without ever forming the full matrix.",
+			"context": "Sophia-H uses one Hessian-vector product with a random probe in §2.3 to get an unbiased diagonal estimate at roughly the cost of one gradient.",
+			"sectionId": "hessian-estimators"
+		},
+		{
+			"id": "ema",
+			"title": "Exponential moving averages (EMA)",
+			"revision": "An EMA blends past estimates with new measurements using weights beta and 1 minus beta to smooth out mini-batch noise.",
+			"context": "Sophia keeps two EMAs per weight: m_t smooths gradients every step, while h_t smooths curvature probes every k = 10 steps.",
+			"sectionId": "sophia-algorithm"
+		},
+		{
+			"id": "clip",
+			"title": "Element-wise clipping",
+			"revision": "Clipping clamps each entry of a vector to a fixed interval such as [-1, 1], bounding worst-case step sizes when estimates are noisy or tiny.",
+			"context": "Per-coordinate clipping in §2.2 stops negative or near-zero curvature from exploding steps, falling back smoothly to SignSGD.",
+			"sectionId": "sophia-algorithm"
+		}
+	],
+	"glossary": {
+		"pretraining": {
+			"term": "Pre-training",
+			"abbr": null,
+			"definition": "The costly initial stage of training a language model to predict next tokens across billions of words.",
+			"why": null
+		},
+		"secondorder": {
+			"term": "Second-order optimizer",
+			"abbr": null,
+			"definition": "An optimizer that uses second derivatives (curvature) as well as gradients to choose updates.",
+			"why": null
+		},
+		"adam": {
+			"term": "AdamW",
+			"abbr": "Adam with decoupled weight decay",
+			"definition": "The standard adaptive first-order optimizer for Transformers, scaling momentum by inverse-square-root squared gradients with separate weight shrinkage.",
+			"why": "The main baseline Sophia outperforms."
+		},
+		"signgd": {
+			"term": "SignGD",
+			"abbr": "Sign Gradient Descent",
+			"definition": "A simplified deterministic version of Adam without EMAs that moves every coordinate by plus or minus the learning rate according to gradient sign.",
+			"why": "Used in §2.1 and Appendix D to analyze Adam's slowdown on flat axes."
+		},
+		"lion": {
+			"term": "Lion",
+			"abbr": "Evolved Sign Momentum",
+			"definition": "A first-order optimizer found by symbolic search that updates weights via the sign of a momentum blend.",
+			"why": null
+		},
+		"adahessian": {
+			"term": "AdaHessian",
+			"abbr": null,
+			"definition": "A second-order optimizer that estimates the Hessian diagonal every step and uses the square root of squared Hessian EMAs without clipping.",
+			"why": "Costs over 2x per step and lacks clipping."
+		},
+		"hessian": {
+			"term": "Hessian matrix",
+			"abbr": null,
+			"definition": "The d-by-d matrix of all second partial derivatives of a scalar loss with respect to d parameters.",
+			"why": null
+		},
+		"diaghessian": {
+			"term": "Diagonal Hessian",
+			"abbr": null,
+			"definition": "The vector of pure second partial derivatives along each coordinate axis, needing only O(d) memory.",
+			"why": null
+		},
+		"curvature": {
+			"term": "Curvature",
+			"abbr": null,
+			"definition": "How fast the gradient changes along a direction: large in steep valleys, small in flat valleys.",
+			"why": null
+		},
+		"conditionnum": {
+			"term": "Condition number",
+			"abbr": null,
+			"definition": "The ratio between the largest and smallest Hessian eigenvalues at a local minimum.",
+			"why": "First-order methods slow down with it; Sophia's theory bound avoids it."
+		},
+		"preconditioner": {
+			"term": "Pre-conditioner",
+			"abbr": null,
+			"definition": "A matrix or per-coordinate scale factor applied to gradients to balance step progress across directions.",
+			"why": null
+		},
+		"ema": {
+			"term": "Exponential moving average",
+			"abbr": "EMA",
+			"definition": "A weighted average of past values with exponentially decaying weights controlled by beta near 1.",
+			"why": null
+		},
+		"clip": {
+			"term": "Per-coordinate clipping",
+			"abbr": null,
+			"definition": "Clamping each entry of an update vector to [-1, 1] so bad curvature estimates cannot blow up steps.",
+			"why": null
+		},
+		"gradclip": {
+			"term": "Global gradient clipping",
+			"abbr": null,
+			"definition": "Rescaling the whole gradient vector when its Euclidean norm exceeds a threshold (1.0 here).",
+			"why": null
+		},
+		"hvp": {
+			"term": "Hessian-vector product",
+			"abbr": "HVP",
+			"definition": "Computing H times u directly via autodiff by differentiating the dot product of the gradient and u.",
+			"why": null
+		},
+		"hutch": {
+			"term": "Hutchinson estimator",
+			"abbr": null,
+			"definition": "An unbiased diagonal estimator u * (H u) using random zero-mean, unit-variance probes u.",
+			"why": "Used by Sophia-H."
+		},
+		"rademacher": {
+			"term": "Rademacher probe",
+			"abbr": null,
+			"definition": "A random vector with independent +1 or -1 entries of equal probability.",
+			"why": "Used in Exercise 2; the paper uses Gaussian probes."
+		},
+		"gaussnewton": {
+			"term": "Gauss-Newton matrix",
+			"abbr": null,
+			"definition": "The positive semi-definite term J S J^T from the chain-rule decomposition of the loss Hessian.",
+			"why": null
+		},
+		"gnb": {
+			"term": "Gauss-Newton-Bartlett estimator",
+			"abbr": "GNB",
+			"definition": "Sophia-G's curvature estimator: sample labels from softmax predictions, take one batch gradient, square it entry-wise, and multiply by batch size B.",
+			"why": "Requires only a standard backward pass and is always non-negative."
+		},
+		"empfisher": {
+			"term": "Empirical Fisher",
+			"abbr": null,
+			"definition": "Curvature approximated by squared gradients at true dataset labels rather than model-sampled labels.",
+			"why": null
+		},
+		"bartlett": {
+			"term": "Bartlett's identities",
+			"abbr": null,
+			"definition": "Log-likelihood identities stating that at model-sampled labels, expected score is zero and expected Hessian equals expected squared score.",
+			"why": null
+		},
+		"psd": {
+			"term": "Positive semi-definite",
+			"abbr": "PSD",
+			"definition": "A symmetric matrix with all eigenvalues and diagonal entries at least zero.",
+			"why": null
+		},
+		"saddle": {
+			"term": "Saddle point",
+			"abbr": null,
+			"definition": "A zero-gradient point curving upward along some axes and downward along others.",
+			"why": "Vanilla Newton can converge to saddles."
+		},
+		"weightdecay": {
+			"term": "Decoupled weight decay",
+			"abbr": null,
+			"definition": "Shrinking parameters directly by (1 - eta_t * lambda) each step instead of adding L2 penalty to gradients.",
+			"why": null
+		},
+		"perplexity": {
+			"term": "Log perplexity",
+			"abbr": null,
+			"definition": "Average next-token cross-entropy validation loss of a language model; lower is better.",
+			"why": null
+		},
+		"superglue": {
+			"term": "SuperGLUE",
+			"abbr": null,
+			"definition": "A benchmark suite of language understanding tasks used for 2-shot evaluation.",
+			"why": null
+		},
+		"scalinglaw": {
+			"term": "Scaling law",
+			"abbr": null,
+			"definition": "Empirical power laws relating validation loss to model size, data, and compute.",
+			"why": null
+		},
+		"cosine": {
+			"term": "Cosine learning-rate schedule",
+			"abbr": null,
+			"definition": "Smoothly decaying the learning rate along half a cosine curve down to 0.05 times its peak.",
+			"why": null
+		},
+		"warmup": {
+			"term": "Learning-rate warm-up",
+			"abbr": null,
+			"definition": "Linearly increasing the learning rate from near zero to its peak over the first 2,000 steps.",
+			"why": null
+		},
+		"bfloat16": {
+			"term": "bfloat16",
+			"abbr": "Brain Floating Point 16-bit",
+			"definition": "A 16-bit float format preserving float32's 8-bit exponent range for stable LLM training.",
+			"why": null
+		},
+		"fsdp": {
+			"term": "Fully Sharded Data Parallel",
+			"abbr": "FSDP",
+			"definition": "Sharding model weights, gradients, and optimizer states across accelerators to train large models.",
+			"why": null
+		},
+		"clipfraction": {
+			"term": "Clipping fraction",
+			"abbr": null,
+			"definition": "Share of coordinates whose pre-clipping ratio magnitude |m_t / max(gamma * h_t, epsilon)| is at least 1.",
+			"why": "Diagnostic used to tune gamma (Exercise 3)."
+		}
+	},
+	"symbols": {
+		"theta": {
+			"name": "theta_t: parameters",
+			"tex": "\\theta_t",
+			"meaning": "Vector of trainable model weights at step t.",
+			"shape": "vector, d",
+			"analogy": "Current position on the loss surface."
+		},
+		"eta": {
+			"name": "eta_t: learning rate",
+			"tex": "\\eta_t",
+			"meaning": "Scheduled step-size multiplier at step t.",
+			"shape": "scalar",
+			"analogy": "Maximum stride per coordinate."
+		},
+		"eta0": {
+			"name": "eta: fixed learning rate",
+			"tex": "\\eta",
+			"meaning": "Constant step size in toy and theoretical analyses.",
+			"shape": "scalar",
+			"analogy": "Fixed stride length."
+		},
+		"gt": {
+			"name": "g_t: mini-batch gradient",
+			"tex": "g_t",
+			"meaning": "Gradient of mini-batch loss L_t at theta_t.",
+			"shape": "vector, d",
+			"analogy": "Noisy slope on the current batch."
+		},
+		"mt": {
+			"name": "m_t: gradient EMA",
+			"tex": "m_t",
+			"meaning": "Exponential moving average of past gradients.",
+			"shape": "vector, d",
+			"analogy": "Smoothed downhill direction."
+		},
+		"beta1": {
+			"name": "beta_1: gradient EMA decay",
+			"tex": "\\beta_1",
+			"meaning": "Momentum decay factor, set to 0.96 in Sophia.",
+			"shape": "scalar in (0, 1)",
+			"analogy": "Memory of past slopes."
+		},
+		"beta2": {
+			"name": "beta_2: Hessian EMA decay",
+			"tex": "\\beta_2",
+			"meaning": "Curvature EMA decay factor, set to 0.99 in Sophia.",
+			"shape": "scalar in (0, 1)",
+			"analogy": "Memory of past curvature probes."
+		},
+		"ht": {
+			"name": "h_t: smoothed Hessian diagonal",
+			"tex": "h_t",
+			"meaning": "EMA of diagonal Hessian estimates, updated every k steps.",
+			"shape": "vector, d",
+			"analogy": "Stabilized map of local curvature."
+		},
+		"hhat": {
+			"name": "h_hat_t: curvature probe at step t",
+			"tex": "\\hat{h}_t",
+			"meaning": "Fresh diagonal Hessian estimate computed when t mod k = 1.",
+			"shape": "vector, d",
+			"analogy": "One noisy curvature reading."
+		},
+		"hhat0": {
+			"name": "h_hat: single-step curvature estimate",
+			"tex": "\\hat{h}",
+			"meaning": "Diagonal Hessian or Gauss-Newton estimate from one probe or batch.",
+			"shape": "vector, d",
+			"analogy": "Snapshot of per-weight curvature."
+		},
+		"k": {
+			"name": "k: Hessian refresh period",
+			"tex": "k",
+			"meaning": "Steps between Hessian estimations; k = 10 in Sophia.",
+			"shape": "scalar (integer)",
+			"analogy": "Interval between curvature surveys."
+		},
+		"gamma": {
+			"name": "gamma: curvature scale",
+			"tex": "\\gamma",
+			"meaning": "Multiplier on h_t controlling clipping frequency (0.01 Sophia-H, 0.05 Sophia-G).",
+			"shape": "scalar (> 0)",
+			"analogy": "Dial setting where clipping kicks in."
+		},
+		"eps": {
+			"name": "epsilon: denominator floor",
+			"tex": "\\epsilon",
+			"meaning": "Small constant (1e-12) flooring max(gamma * h_t, epsilon).",
+			"shape": "scalar (> 0)",
+			"analogy": "Safety cushion against zero or negative curvature."
+		},
+		"u": {
+			"name": "u: random probe vector",
+			"tex": "u",
+			"meaning": "Random vector from N(0, I_d) in the paper or {-1, +1}^d in Exercise 2.",
+			"shape": "vector, d",
+			"analogy": "Random poke across all weights."
+		},
+		"Hess": {
+			"name": "nabla^2 ell(theta): loss Hessian",
+			"tex": "\\nabla^2 \\ell(\\theta)",
+			"meaning": "Full second-derivative matrix of the loss.",
+			"shape": "matrix, d × d",
+			"analogy": "Complete curvature table."
+		},
+		"J": {
+			"name": "J_theta f: parameter-to-logit Jacobian",
+			"tex": "J_\\theta f(\\theta, x)",
+			"meaning": "Jacobian of V class logits with respect to parameters.",
+			"shape": "matrix, d × V",
+			"analogy": "Sensitivity of output logits to weights."
+		},
+		"S": {
+			"name": "S: logit Hessian of cross-entropy",
+			"tex": "S",
+			"meaning": "Second derivative diag(p) - p p^T of cross-entropy w.r.t. logits.",
+			"shape": "matrix, V × V",
+			"analogy": "Curvature of the softmax loss."
+		},
+		"J2": {
+			"name": "J_{theta theta} f[q]: second-order output term",
+			"tex": "J_{\\theta\\theta} f(\\theta, x)[q]",
+			"meaning": "Second-derivative network term dropped by Gauss-Newton.",
+			"shape": "matrix, d × d",
+			"analogy": "Residual non-PSD curvature."
+		},
+		"B": {
+			"name": "B: mini-batch size",
+			"tex": "B",
+			"meaning": "Sub-batch size used for GNB estimation (240 in Sophia-G).",
+			"shape": "scalar (integer)",
+			"analogy": "Sample count scaling the squared average gradient."
+		},
+		"Lhat": {
+			"name": "L_hat(theta): sampled-label loss",
+			"tex": "\\widehat{L}(\\theta)",
+			"meaning": "Mini-batch cross-entropy on labels sampled from softmax(f).",
+			"shape": "scalar",
+			"analogy": "Synthetic loss from model predictions."
+		},
+		"ri": {
+			"name": "r_i: unclipped step ratio",
+			"tex": "r_i",
+			"meaning": "Momentum divided by max(gamma * h_t, epsilon) at coordinate i.",
+			"shape": "scalar",
+			"analogy": "Raw Newton step request."
+		},
+		"fclip": {
+			"name": "f_clip: clipping fraction",
+			"tex": "f_{\\text{clip}}",
+			"meaning": "Share of coordinates where |r_i| >= 1.",
+			"shape": "scalar in [0, 1]",
+			"analogy": "Fraction of weights hitting the clip."
+		},
+		"d": {
+			"name": "d: parameter count",
+			"tex": "d",
+			"meaning": "Total number of scalar weights in the model.",
+			"shape": "scalar (integer)",
+			"analogy": "Length of parameter vector."
+		},
+		"T": {
+			"name": "T: step budget",
+			"tex": "T",
+			"meaning": "Total optimizer steps in an evaluation run or theory bound.",
+			"shape": "scalar (integer)",
+			"analogy": "Allowed number of updates."
+		},
+		"Lj": {
+			"name": "L_j: 1D component loss",
+			"tex": "L_j",
+			"meaning": "1D slice loss along axis j in the 2D toy problem.",
+			"shape": "scalar function",
+			"analogy": "Cross-section of the valley."
+		},
+		"thetaj": {
+			"name": "theta_[j]: coordinate j",
+			"tex": "\\theta_{[j]}",
+			"meaning": "Coordinate j of the 2D toy parameters (1 sharp, 2 flat).",
+			"shape": "scalar",
+			"analogy": "Position along one axis."
+		},
+		"hj": {
+			"name": "h_j: local minimum curvature",
+			"tex": "h_j",
+			"meaning": "Second derivative of L_j at its local minimum.",
+			"shape": "scalar",
+			"analogy": "Steepness along axis j."
+		},
+		"Vt": {
+			"name": "V_t: Hessian eigenbasis",
+			"tex": "V_t",
+			"meaning": "Orthogonal eigenvector matrix of the Hessian at theta_t.",
+			"shape": "matrix, d × d",
+			"analogy": "Rotation onto principal valley axes."
+		},
+		"L": {
+			"name": "L: full objective function",
+			"tex": "L",
+			"meaning": "Deterministic strictly convex loss analyzed in §4.",
+			"shape": "scalar function",
+			"analogy": "Loss terrain."
+		},
+		"rho": {
+			"name": "rho: clipping radius",
+			"tex": "\\rho",
+			"meaning": "Per-coordinate clipping threshold in §4 theory.",
+			"shape": "scalar (> 0)",
+			"analogy": "Max move along any eigen-axis."
+		},
+		"mu": {
+			"name": "mu: minimum eigenvalue",
+			"tex": "\\mu",
+			"meaning": "Smallest Hessian eigenvalue at the minimizer theta*.",
+			"shape": "scalar (> 0)",
+			"analogy": "Curvature along flattest direction."
+		},
+		"R": {
+			"name": "R: Hessian stability radius",
+			"tex": "R",
+			"meaning": "Radius where multiplicative Hessian ratio stays at most 2.",
+			"shape": "scalar (> 0)",
+			"analogy": "Distance before curvature doubles."
+		},
+		"tol": {
+			"name": "varepsilon: target loss error",
+			"tex": "\\varepsilon",
+			"meaning": "Target suboptimality L(theta) - min L in §4 and Appendix D.",
+			"shape": "scalar (> 0)",
+			"analogy": "Desired closeness to minimum."
+		},
+		"beta": {
+			"name": "beta: sharp curvature",
+			"tex": "\\beta",
+			"meaning": "Larger curvature in Appendix D's 2D quadratic.",
+			"shape": "scalar (> mu)",
+			"analogy": "Steepness of sharp wall."
+		},
+		"Delta": {
+			"name": "Delta: initial loss gap",
+			"tex": "\\Delta",
+			"meaning": "Initial loss bound L(theta_0) <= Delta in Appendix D.",
+			"shape": "scalar (> 0)",
+			"analogy": "Starting height above minimum."
+		}
+	},
+	"equations": {
+		"signgdnewton": {
+			"number": 1,
+			"caption": "SignGD (simplified Adam) vs. diagonal Newton",
+			"tex": "\\Delta^{\\text{SignGD}}_{[j]} = -\\htmlClass{s-eta0}{\\eta}\\,\\mathrm{sign}\\!\\left(\\htmlClass{s-Lj}{L_j}'(\\htmlClass{s-thetaj}{\\theta_{[j]}})\\right), \\qquad \\Delta^{\\text{Newton}}_{[j]} = -\\htmlClass{s-eta0}{\\eta}\\,\\frac{\\htmlClass{s-Lj}{L_j}'(\\htmlClass{s-thetaj}{\\theta_{[j]}})}{\\htmlClass{s-hj}{h_j}}",
+			"plain": "SignGD moves every coordinate by the same size eta, whereas Newton scales each coordinate's slope inversely by its curvature h_j.",
+			"symbols": ["eta0", "Lj", "thetaj", "hj"],
+			"inPaper": "Used in §2.1 to show why Adam bounces across sharp axes and crawls along flat axes when h_1 is much larger than h_2."
+		},
+		"momentumema": {
+			"number": 2,
+			"caption": "Gradient EMA (numerator)",
+			"tex": "\\htmlClass{s-mt}{m_t} = \\htmlClass{s-beta1}{\\beta_1}\\,\\htmlClass{s-mt}{m_{t-1}} + (1 - \\htmlClass{s-beta1}{\\beta_1})\\,\\htmlClass{s-gt}{g_t}",
+			"plain": "Blend the previous momentum with the current mini-batch gradient using decay beta_1.",
+			"symbols": ["mt", "beta1", "gt"],
+			"inPaper": "Updated at every step with beta_1 = 0.96 to denoise stochastic gradients."
+		},
+		"hessianema": {
+			"number": 3,
+			"caption": "Infrequent diagonal Hessian EMA (denominator)",
+			"tex": "\\htmlClass{s-ht}{h_t} = \\begin{cases} \\htmlClass{s-beta2}{\\beta_2}\\,\\htmlClass{s-ht}{h_{t-k}} + (1 - \\htmlClass{s-beta2}{\\beta_2})\\,\\htmlClass{s-hhat}{\\hat{h}_t} & \\text{if } t \\bmod \\htmlClass{s-k}{k} = 1 \\\\ \\htmlClass{s-ht}{h_{t-1}} & \\text{otherwise} \\end{cases}",
+			"plain": "Refresh the curvature estimate every k steps with EMA weight beta_2, and keep it frozen on intermediate steps.",
+			"symbols": ["ht", "beta2", "hhat", "k"],
+			"inPaper": "Refreshing only once every k = 10 steps with beta_2 = 0.99 keeps wall-clock overhead under 5%."
+		},
+		"sophiaupd": {
+			"number": 4,
+			"caption": "Sophia clipped second-order update",
+			"tex": "\\htmlClass{s-theta}{\\theta_{t+1}} = \\htmlClass{s-theta}{\\theta_t} - \\htmlClass{s-eta}{\\eta_t}\\,\\mathrm{clip}\\!\\left(\\frac{\\htmlClass{s-mt}{m_t}}{\\max\\{\\htmlClass{s-gamma}{\\gamma} \\cdot \\htmlClass{s-ht}{h_t},\\,\\htmlClass{s-eps}{\\epsilon}\\}},\\,1\\right)",
+			"plain": "Divide momentum by max(gamma * h_t, epsilon), clip each entry to [-1, 1], and step by eta_t.",
+			"symbols": ["theta", "eta", "mt", "gamma", "ht", "eps"],
+			"inPaper": "Applied right after decoupled weight decay in Algorithm 3 and implemented directly in Exercise 1."
+		},
+		"gammascale": {
+			"number": 5,
+			"caption": "Rescaling identity for gamma",
+			"tex": "\\htmlClass{s-eta}{\\eta_t}\\,\\mathrm{clip}\\!\\left(\\frac{\\htmlClass{s-mt}{m_t}}{\\max\\{\\htmlClass{s-gamma}{\\gamma} \\cdot \\htmlClass{s-ht}{h_t},\\,\\htmlClass{s-eps}{\\epsilon}\\}},\\,1\\right) = \\frac{\\htmlClass{s-eta}{\\eta_t}}{\\htmlClass{s-gamma}{\\gamma}}\\,\\mathrm{clip}\\!\\left(\\frac{\\htmlClass{s-mt}{m_t}}{\\max\\{\\htmlClass{s-ht}{h_t},\\,\\htmlClass{s-eps}{\\epsilon}/\\htmlClass{s-gamma}{\\gamma}\\}},\\,\\htmlClass{s-gamma}{\\gamma}\\right)",
+			"plain": "Factoring out gamma shows it sets the clipping threshold while every clipped entry still moves by eta_t.",
+			"symbols": ["eta", "mt", "gamma", "ht", "eps"],
+			"inPaper": "Explains in §2.2 why gamma tunes the clipped fraction without shrinking clipped steps."
+		},
+		"hutch": {
+			"number": 6,
+			"caption": "Hutchinson diagonal Hessian estimator (Sophia-H)",
+			"tex": "\\htmlClass{s-hhat0}{\\hat{h}} = \\htmlClass{s-u}{u} \\odot \\left(\\htmlClass{s-Hess}{\\nabla^2 \\ell(\\theta)}\\,\\htmlClass{s-u}{u}\\right), \\qquad \\mathbb{E}[\\htmlClass{s-hhat0}{\\hat{h}}] = \\mathrm{diag}\\!\\left(\\htmlClass{s-Hess}{\\nabla^2 \\ell(\\theta)}\\right)",
+			"plain": "Multiply a random probe element-wise with its Hessian-vector product to obtain an unbiased diagonal estimate.",
+			"symbols": ["hhat0", "u", "Hess"],
+			"inPaper": "Needs one HVP on 32 examples every 10 steps regardless of loss structure. Implemented in Exercise 2."
+		},
+		"gndecomp": {
+			"number": 7,
+			"caption": "Gauss-Newton decomposition",
+			"tex": "\\htmlClass{s-Hess}{\\nabla_\\theta^2 \\ell(\\theta)} = \\htmlClass{s-J}{J_\\theta f(\\theta, x)} \\cdot \\htmlClass{s-S}{S} \\cdot \\htmlClass{s-J}{J_\\theta f(\\theta, x)}^{\\top} + \\htmlClass{s-J2}{J_{\\theta\\theta} f(\\theta, x)[q]}",
+			"plain": "The chain rule splits the loss Hessian into the PSD Gauss-Newton matrix plus a second-order network term.",
+			"symbols": ["Hess", "J", "S", "J2"],
+			"inPaper": "The first term typically dominates in deep networks and is guaranteed PSD for cross-entropy, motivating Sophia-G."
+		},
+		"gnb": {
+			"number": 8,
+			"caption": "Mini-batch Gauss-Newton-Bartlett estimator (Sophia-G)",
+			"tex": "\\htmlClass{s-hhat0}{\\hat{h}}_{\\text{GNB}} = \\htmlClass{s-B}{B} \\cdot \\nabla_\\theta \\htmlClass{s-Lhat}{\\widehat{L}(\\theta)} \\odot \\nabla_\\theta \\htmlClass{s-Lhat}{\\widehat{L}(\\theta)}, \\qquad \\htmlClass{s-Lhat}{\\widehat{L}(\\theta)} = \\frac{1}{\\htmlClass{s-B}{B}}\\sum_{b=1}^{\\htmlClass{s-B}{B}} \\ell_{\\text{ce}}(f(\\theta, x_b), \\hat{y}_b)",
+			"plain": "Sample labels from softmax probabilities, run one mini-batch gradient, square it entry-wise, and scale by batch size B.",
+			"symbols": ["hhat0", "B", "Lhat"],
+			"inPaper": "Uses Bartlett's identities to avoid per-example gradient hooks and always returns non-negative curvature."
+		},
+		"clipfrac": {
+			"number": 9,
+			"caption": "Clipping fraction diagnostic",
+			"tex": "\\htmlClass{s-fclip}{f_{\\text{clip}}} = \\frac{1}{\\htmlClass{s-d}{d}}\\sum_{i=1}^{\\htmlClass{s-d}{d}} \\mathbf{1}\\!\\left\\{|\\htmlClass{s-ri}{r_i}| \\ge 1\\right\\}, \\qquad \\htmlClass{s-ri}{r_i} = \\frac{\\htmlClass{s-mt}{m_{t,i}}}{\\max\\{\\htmlClass{s-gamma}{\\gamma}\\,\\htmlClass{s-ht}{h_{t,i}},\\,\\htmlClass{s-eps}{\\epsilon}\\}}",
+			"plain": "Fraction of parameter coordinates whose pre-clipping ratio magnitude reaches or exceeds 1.",
+			"symbols": ["fclip", "d", "ri", "mt", "gamma", "ht", "eps"],
+			"inPaper": "Monitored during training (and computed in Exercise 3) to keep f_clip in the 50% to 90% target window."
+		},
+		"speedupcrit": {
+			"number": 10,
+			"caption": "Formal k-times speedup criterion",
+			"tex": "\\exists H_2, \\qquad \\min_{H_1} \\mathrm{Eval}(O_1,\\, \\htmlClass{s-T}{T},\\, H_1) \\ge \\mathrm{Eval}(O_2,\\, \\htmlClass{s-T}{T}/k,\\, H_2)",
+			"plain": "O_2 is k times faster than O_1 if a T/k-step run of O_2 matches or beats the best tuned T-step run of O_1.",
+			"symbols": ["T"],
+			"inPaper": "Ensures fair comparison under step-budget-dependent cosine learning-rate schedules (§3.2)."
+		},
+		"clippednewton": {
+			"number": 11,
+			"caption": "Deterministic eigenspace clipped Newton update",
+			"tex": "\\htmlClass{s-theta}{\\theta_{t+1}} = \\htmlClass{s-theta}{\\theta_t} - \\htmlClass{s-eta0}{\\eta}\\,\\htmlClass{s-Vt}{V_t}^{\\top}\\,\\mathrm{clip}\\!\\left(\\htmlClass{s-Vt}{V_t}\\,(\\nabla^2 \\htmlClass{s-L}{L}(\\htmlClass{s-theta}{\\theta_t}))^{-1}\\nabla \\htmlClass{s-L}{L}(\\htmlClass{s-theta}{\\theta_t}),\\, \\htmlClass{s-rho}{\\rho}\\right)",
+			"plain": "Transform the Newton step into the Hessian eigenbasis, clip each coordinate to radius rho, and transform back.",
+			"symbols": ["theta", "eta0", "Vt", "L", "rho"],
+			"inPaper": "Analyzed in §4 for general strictly convex objectives not aligned with standard coordinates."
+		},
+		"theorybound": {
+			"number": 12,
+			"caption": "Condition-number-free runtime bound (Theorem 4.3)",
+			"tex": "\\htmlClass{s-T}{T} \\lesssim \\htmlClass{s-d}{d} \\cdot \\frac{\\htmlClass{s-L}{L}(\\theta_0) - \\min \\htmlClass{s-L}{L}}{\\htmlClass{s-mu}{\\mu}\\,\\htmlClass{s-R}{R}^2} + \\ln \\frac{\\htmlClass{s-mu}{\\mu}\\,\\htmlClass{s-R}{R}^2}{32\\,\\htmlClass{s-d}{d}\\,\\htmlClass{s-tol}{\\varepsilon}}",
+			"plain": "Total steps to error varepsilon equal a linear burn-in phase plus logarithmic local convergence, independent of max curvature.",
+			"symbols": ["T", "d", "L", "mu", "R", "tol"],
+			"inPaper": "Proves clipped Newton adapts to heterogeneous curvatures without depending on the condition number."
+		},
+		"signgdlower": {
+			"number": 13,
+			"caption": "SignGD lower bound on a 2D quadratic",
+			"tex": "\\htmlClass{s-T}{T} \\ge \\frac{1}{2}\\left(\\sqrt{\\frac{\\htmlClass{s-Delta}{\\Delta}}{\\htmlClass{s-tol}{\\varepsilon}}} - \\sqrt{2}\\right)\\sqrt{\\frac{\\htmlClass{s-beta}{\\beta}}{\\htmlClass{s-mu}{\\mu}}}",
+			"plain": "On a 2D quadratic with sharp curvature beta and flat curvature mu, SignGD requires steps scaling with sqrt(beta / mu).",
+			"symbols": ["T", "Delta", "tol", "beta", "mu"],
+			"inPaper": "Proved in Appendix D.1 to contrast SignGD against Theorem 4.3's condition-number-free rate."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Sophia makes second-order optimization practical for language model pre-training by dividing momentum by a cheap diagonal Hessian estimate and clipping each coordinate, halving steps, compute, and wall-clock time versus Adam.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{pretraining|Pre-training}} language models is hugely expensive, so faster optimizers yield direct savings in compute and cost. {{adam|Adam}} has long been the default because prior {{secondorder|second-order optimizers}} added too much per-step overhead."
+				},
+				{
+					"type": "p",
+					"text": "The authors propose Sophia (Second-order Clipped Stochastic Optimization), a scalable optimizer that uses a lightweight {{diaghessian|diagonal Hessian}} pre-conditioner with element-wise {{clip|clipping}}."
+				},
+				{
+					"type": "p",
+					"text": "The abstract makes four core claims tested in the paper:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Negligible overhead: Sophia refreshes its diagonal Hessian estimate only every handful of steps, adding minimal time and memory cost.",
+						"Clipped safety: dividing gradient EMA by curvature EMA and clipping each coordinate tames non-convexity and shifting curvature along the path.",
+						"2x empirical speedup: on GPT models from 125M to 1.5B, Sophia matches Adam's {{perplexity|perplexity}} in 50% fewer steps, less total compute, and less wall-clock time.",
+						"Condition-number-free theory: in a simplified convex analysis, clipped second-order updates adapt to heterogeneous curvatures with a runtime bound independent of the {{conditionnum|condition number}}."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Sophia pairs Adam's lightweight memory footprint with Newton's ability to take larger strides along flat directions and smaller strides along sharp ones, while clipping guarantees bad curvature readings never explode an update."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: why LLM pre-training needs a faster optimizer",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Training giant LLMs can cost millions of dollars, yet earlier second-order methods were too slow per step and recent first-order search methods gave limited LLM speedups. Sophia adds under 5% per-step overhead and cuts steps in half.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Pre-training LLMs requires hundreds of thousands of updates over massive text corpora. As an illustration of scale, PaLM trained for two months on 6,144 TPUs at a cost of 10 million dollars."
+				},
+				{
+					"type": "p",
+					"text": "Designing faster LLM optimizers is difficult: block-diagonal methods like K-FAC are too expensive, and symbolically discovered {{lion|Lion}} gives limited speedups on LLMs despite strong gains on vision models."
+				},
+				{
+					"type": "p",
+					"text": "Sophia bridges this gap by estimating the diagonal Hessian every $k = 10$ steps and clipping every coordinate update. Memory matches AdamW, per-step time rises under 5%, and reaching the same loss takes 50% fewer steps."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: 2x speedup and scaling-law advantage on GPT-2 and GPT NeoX",
+					"text": "Four panels comparing Sophia against AdamW. Panels (a), (b), and (c) show GPT-2 Medium (355M), GPT-2 Large (770M), and GPT NeoX 1.5B reaching equal validation loss in 50% fewer steps and half the wall-clock time. Panel (d) plots 100K-step validation loss across 125M to 770M models: Sophia's lead widens with scale, and a 540M Sophia model matches a 770M AdamW model."
+				},
+				{
+					"type": "p",
+					"text": "That {{scalinglaw|scaling-law}} shift means a 540M model trained with Sophia matches a 770M model trained with AdamW, saving 40% in both training time and inference cost."
+				},
+				{
+					"type": "p",
+					"text": "Intuitively, LLM losses exhibit strong {{curvature}} heterogeneity across weights. Sophia damps updates strongly in sharp directions so loss falls uniformly across axes, whereas Adam takes nearly uniform steps and crawls along flat dimensions."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Unlike K-FAC, Shampoo, or AdaHessian, which estimate curvature every step, Sophia's clipping safeguards let it refresh curvature only once every 10 steps using standard gradients or Hessian-vector products."
+				}
+			]
+		},
+		{
+			"id": "method",
+			"title": "Method: overview of the Sophia optimizer",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Sophia maintains a gradient EMA every step and a diagonal Hessian EMA every 10 steps, applies decoupled weight decay, and takes a clipped ratio step.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 2 motivates Sophia on a 2D landscape (§2.1), specifies the EMA and clipping update (§2.2), and derives two diagonal Hessian estimators (§2.3). Algorithm 3 summarizes the full training loop:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Initialize $\\theta_1$, momentum $m_0 = 0$, and curvature EMA $h_{1-k} = 0$.",
+						"At step $t$, compute mini-batch loss $L_t(\\theta_t)$ and gradient $g_t = \\nabla L_t(\\theta_t)$.",
+						"Update gradient {{ema|EMA}}: $m_t = \\beta_1 m_{t-1} + (1 - \\beta_1) g_t$.",
+						"If $t \\bmod k = 1$, compute $\\hat{h}_t$ via {{hutch|Hutchinson}} (Sophia-H) or {{gnb|GNB}} (Sophia-G) and update $h_t = \\beta_2 h_{t-k} + (1 - \\beta_2)\\hat{h}_t$; else reuse $h_t = h_{t-1}$.",
+						"Apply {{weightdecay|decoupled weight decay}}: $\\theta_t \\leftarrow \\theta_t - \\eta_t \\lambda \\theta_t$.",
+						"Update parameters: $\\theta_{t+1} = \\theta_t - \\eta_t \\cdot \\mathrm{clip}(m_t / \\max\\{\\gamma \\cdot h_t, \\epsilon\\}, 1)$."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor typo in Algorithm 3 of the paper: line 1 initializes an unused variable v_0 = 0 (likely left over from an AdamW template). Sophia stores only two states per weight: m_t and h_t."
+				}
+			]
+		},
+		{
+			"id": "motivations",
+			"title": "Motivations: heterogeneous curvature and the 2D toy landscape",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "Real GPT-2 weights span widely different curvatures. GD is capped by the sharpest axis, SignGD/Adam crawls on flat axes, vanilla Newton jumps to saddles, and clipped positive Newton solves both.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "On a 125M GPT-2 model, Figure 3 shows that positive entries of the diagonal {{hessian|Hessian}} are widely dispersed rather than clustered around a single scale."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3: Histogram of positive diagonal Hessian entries on 125M GPT-2",
+					"text": "Histogram showing positive diagonal Hessian values spread across multiple orders of magnitude, demonstrating strong curvature heterogeneity across LLM parameters."
+				},
+				{
+					"type": "p",
+					"text": "To study this effect cleanly, §2.1 constructs a separable 2D loss $L(\\theta_{[1]}, \\theta_{[2]}) = L_1(\\theta_{[1]}) + L_2(\\theta_{[2]})$:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Sharp non-convex axis: $L_1(\\theta_{[1]}) = 8(\\theta_{[1]} - 1)^2(1.3\\theta_{[1]}^2 + 2\\theta_{[1]} + 1)$, with a local maximum at $0$ and global minimum at $1$ of curvature $h_1 = 68.8$.",
+						"Flat convex axis: $L_2(\\theta_{[2]}) = \\frac{1}{2}(\\theta_{[2]} - 4)^2$, with global minimum at $4$ of curvature $h_2 = 1.0$."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Gradient descent must cap its shared learning rate at $\\eta \\lesssim 1/h_1$, making convergence along the flat axis $\\theta_{[2]}$ extremely slow. Meanwhile, deterministic Adam without EMAs reduces to {{signgd|SignGD}}, which compares against diagonal Newton along axis $j \\in \\{1, 2\\}$ as:"
+				},
+				{
+					"type": "eq",
+					"id": "signgdnewton"
+				},
+				{
+					"type": "p",
+					"text": "Because SignGD moves every axis by $\\eta$, it rushes into the sharp $\\theta_{[1]}$ valley in a few steps and bounces across it while inching slowly along $\\theta_{[2]}$. Decaying $\\eta$ stops the bounce only by slowing $\\theta_{[2]}$ further."
+				},
+				{
+					"type": "p",
+					"text": "Vanilla Newton equalizes progress across convex valleys by dividing by $h_j$, but in non-convex regions where $h_j < 0$ it flips direction and climbs toward local maxima or {{saddle|saddle points}}. Flooring curvature positively with $\\max\\{h_j, \\epsilon\\}$ and clipping steps fixes both failure modes."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: Optimizer trajectories on the 2D toy landscape",
+					"text": "Contour plot of L(theta_1, theta_2). GD (brown) creeps along theta_2. SignGD (yellow) and Adam (red) oscillate in the sharp theta_1 valley while advancing slowly along theta_2. Vanilla Newton (blue) gets pulled onto a saddle point at theta_1 = 0. Sophia (black) initially behaves like SignGD via clipping to escape the non-convex zone, then converges quickly to (1, 4)."
+				},
+				{
+					"type": "example",
+					"title": "Why Newton hits the saddle and clipped positive Newton escapes",
+					"steps": [
+						"At theta_1 = 0.5 on the sharp slice, slope L_1'(0.5) = -12.0 and curvature L_1''(0.5) = -10.4 (negative).",
+						"Vanilla Newton takes step -eta * (-12.0) / (-10.4) = -1.154 * eta, moving LEFT uphill toward the local maximum at theta_1 = 0.",
+						"With positive floor max(h_1, epsilon) = 1e-12, ratio -12.0 / 1e-12 clips to -1, giving update +eta and moving RIGHT downhill toward theta_1 = 1.",
+						"Near the minimum (1, 4), positive curvatures 68.8 and 1.0 shrink theta_1 steps by 68.8x relative to theta_2 steps."
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Behavior of four optimizers on heterogeneous non-convex landscapes",
+					"head": ["Optimizer", "Sharp axis", "Flat axis", "Negative curvature"],
+					"rows": [
+						["Gradient Descent", "Caps global LR at ~1/h_1", "Very slow", "Descends"],
+						["SignGD / Adam", "Oscillates across valley", "Slow uniform step eta", "Descends"],
+						["Vanilla Newton", "Fast if convex", "Large balanced steps", "Climbs toward saddle"],
+						["Sophia", "Damped by 1/h_1", "Large up to clip bound", "SignSGD fallback descends"]
+					]
+				}
+			]
+		},
+		{
+			"id": "sophia-algorithm",
+			"title": "Sophia: infrequent Hessian EMA and per-coordinate clipping",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Sophia updates gradient EMA every step and diagonal Hessian EMA every 10 steps, then clips their ratio coordinate-wise to [-1, 1], falling back to SignSGD wherever curvature is negative or tiny.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "At each step $t$, Sophia computes $g_t = \\nabla L_t(\\theta_t)$ and updates the gradient {{ema|EMA}} with $\\beta_1 = 0.96$:"
+				},
+				{
+					"type": "eq",
+					"id": "momentumema"
+				},
+				{
+					"type": "p",
+					"text": "To keep curvature estimation cheap and denoise stochastic probes, Sophia refreshes $\\hat{h}_t$ only when $t \\bmod k = 1$ ($k = 10$), smoothing with $\\beta_2 = 0.99$:"
+				},
+				{
+					"type": "eq",
+					"id": "hessianema"
+				},
+				{
+					"type": "p",
+					"text": "After decoupled weight decay ($\\theta_t \\leftarrow \\theta_t - \\eta_t \\lambda \\theta_t$), Sophia divides momentum by $\\max\\{\\gamma \\cdot h_t, \\epsilon\\}$ ($\\epsilon = 10^{-12}$) and applies {{clip|per-coordinate clipping}} to $[-1, 1]$:"
+				},
+				{
+					"type": "eq",
+					"id": "sophiaupd"
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Whenever h_t[i] is zero or negative, max(gamma * h_t[i], epsilon) equals epsilon, the ratio m_t[i] / epsilon saturates the [-1, 1] clip with the sign of m_t[i], and Sophia automatically falls back to stochastic momentum SignSGD."
+				},
+				{
+					"type": "p",
+					"text": "Algebraically pulling $\\gamma$ outside the clip explains its role:"
+				},
+				{
+					"type": "eq",
+					"id": "gammascale"
+				},
+				{
+					"type": "p",
+					"text": "Thus $\\gamma$ acts like a clipping threshold on $m_t / h_t$ paired with learning rate $\\eta_t / \\gamma$: every clipped entry still moves by exactly $\\pm \\eta_t$, so $\\gamma$ mainly controls what share of coordinates hit the clip."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Notation note: §2.1 writes clip(L' / max(h, eps), rho), whereas §2.2, Algorithm 3, and Exercise 1 fold gamma into the denominator and clip to [-1, 1] via sophia_step(m, h, gamma, eps)."
+				},
+				{
+					"type": "example",
+					"title": "Tracing sophia_step across four coordinates (Exercise 1)",
+					"steps": [
+						"Take m = (1.0, -10.0, 0.2, -0.3), h = (1.0, 1.0, 2.0, -0.4), gamma = 0.5, eps = 1e-12, eta_t = 0.01.",
+						"Coord 1: denom = max(0.5 * 1.0, 1e-12) = 0.5, ratio = 1.0 / 0.5 = 2.0 -> clips to +1.0, step = -0.01.",
+						"Coord 2: denom = 0.5, ratio = -10.0 / 0.5 = -20.0 -> clips to -1.0, step = +0.01.",
+						"Coord 3: denom = max(0.5 * 2.0, 1e-12) = 1.0, ratio = 0.2 / 1.0 = 0.2 (unclipped), step = -0.002.",
+						"Coord 4 (negative curvature): denom = 1e-12, ratio = -3e11 -> clips to -1.0 (SignSGD fallback), step = +0.01."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Infrequent EMA update (k = 10) and decoupled weight decay",
+					"steps": [
+						"Start with h_{1-10} = 0, beta_2 = 0.99. At step t = 1, h_hat_1 = 10.0 gives h_1 = 0.99 * 0 + 0.01 * 10.0 = 0.10.",
+						"For steps 2 through 10, h_t remains 0.10. At step t = 11, h_hat_11 = 12.0 updates h_11 = 0.99 * 0.10 + 0.01 * 12.0 = 0.219.",
+						"Before the clipped step on theta_t = 1.5 with eta_t = 4e-4 and lambda = 0.2, weight decay shrinks theta_t to 1.5 - (4e-4 * 0.2 * 1.5) = 1.49988."
+					]
+				}
+			]
+		},
+		{
+			"id": "hessian-estimators",
+			"title": "Diagonal Hessian estimators: Hutchinson and Gauss-Newton-Bartlett",
+			"ref": "§2.3",
+			"depth": 2,
+			"simple": "Sophia-H uses Hutchinson's unbiased random probe with one Hessian-vector product, while Sophia-G uses the Gauss-Newton-Bartlett estimator with one backward pass on model-sampled labels.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Sophia introduces two $O(d)$-memory diagonal estimators, each costing roughly one gradient pass."
+				},
+				{
+					"type": "p",
+					"text": "Option 1 is {{hutch|Hutchinson's unbiased estimator}} (Sophia-H). Draw $u \\sim \\mathcal{N}(0, I_d)$ and compute one {{hvp|Hessian-vector product}} $\\nabla^2 \\ell(\\theta) u$:"
+				},
+				{
+					"type": "eq",
+					"id": "hutch"
+				},
+				{
+					"type": "p",
+					"text": "Component-wise, $\\hat{h}_i = H_{ii} u_i^2 + \\sum_{j \\ne i} H_{ij} u_i u_j$. Whenever probe entries are independent with mean $0$ and variance $1$, $\\mathbb{E}[u_i^2] = 1$ and $\\mathbb{E}[u_i u_j] = 0$ ($i \\ne j$), so $\\mathbb{E}[\\hat{h}] = \\mathrm{diag}(\\nabla^2 \\ell(\\theta))$."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "For Exercise 2: the paper draws Gaussian probes u ~ N(0, I_d), while Exercise 2 draws Rademacher probes u_i in {-1, +1}. Both satisfy E[u u^T] = I_d and give unbiased diagonals; Rademacher probes also have zero variance on the diagonal term since u_i^2 = 1."
+				},
+				{
+					"type": "example",
+					"title": "Hutchinson probe by hand (Exercise 2)",
+					"steps": [
+						"Let H = [[4, 2], [2, -1]], whose true diagonal is (4, -1).",
+						"For Rademacher probe u = (1, -1), H u = (2, 3), so u * (H u) = (1 * 2, -1 * 3) = (2, -3).",
+						"For probe u' = (1, 1), H u' = (6, 1), so u' * (H u') = (6, 1).",
+						"Averaging (2, -3) and (6, 1) gives (4, -1), cancelling off-diagonal noise to recover diag(H)."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Option 2 is the {{gnb|Gauss-Newton-Bartlett (GNB) estimator}} (Sophia-G) for cross-entropy loss $\\ell_{\\text{ce}}(f(\\theta, x), y)$ with logits $f(\\theta, x) \\in \\mathbb{R}^V$. By the chain rule, the Hessian decomposes as:"
+				},
+				{
+					"type": "eq",
+					"id": "gndecomp"
+				},
+				{
+					"type": "p",
+					"text": "Here $S = \\mathrm{diag}(p) - p p^\\top$ (with $p = \\mathrm{softmax}(f(\\theta, x))$) is {{psd|positive semi-definite}} and independent of the true label $y$. Dropping the smaller second term leaves the {{gaussnewton|Gauss-Newton matrix}} $J_\\theta f \\cdot S \\cdot J_\\theta f^\\top$."
+				},
+				{
+					"type": "p",
+					"text": "By {{bartlett|Bartlett's second identity}} on $\\mathrm{Cat}(f(\\theta, x))$, $S$ equals $\\mathbb{E}_{\\hat{y} \\sim p}[(\\partial \\ell_{\\text{ce}}/\\partial t)(\\partial \\ell_{\\text{ce}}/\\partial t)^\\top]$, so the Gauss-Newton diagonal equals $\\mathbb{E}_{\\hat{y} \\sim p}[\\nabla_\\theta \\ell_{\\text{ce}}(f(\\theta, x), \\hat{y}) \\odot \\nabla_\\theta \\ell_{\\text{ce}}(f(\\theta, x), \\hat{y})]$."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Paper typo in §2.3: just after equation (10), the text omits the gradient symbol on the first factor, writing ce * nabla_theta ce instead of nabla_theta ce * nabla_theta ce."
+				},
+				{
+					"type": "p",
+					"text": "Because autodiff gives only batch-averaged gradients rather than per-example gradients, Sophia-G invokes Bartlett's first identity ($\\mathbb{E}_{\\hat{y}_b}[\\nabla \\ell_{\\text{ce}}(f(\\theta, x_b), \\hat{y}_b)] = 0$) across independent sampled labels $\\hat{y}_1, \\dots, \\hat{y}_B$, yielding:"
+				},
+				{
+					"type": "eq",
+					"id": "gnb"
+				},
+				{
+					"type": "example",
+					"title": "Verifying the B-times scaling in mini-batch GNB (B = 2)",
+					"steps": [
+						"Take 1D binary logistic logits (theta * x, 0) at theta = 0 on x_1 = 1, x_2 = 2. Here p = (0.5, 0.5) and S_00 = 0.25.",
+						"Exact average Gauss-Newton curvature is 0.5 * (1^2 * 0.25 + 2^2 * 0.25) = 0.625.",
+						"With y_hat_b ~ (0.5, 0.5), per-example gradients are g_1 in {-0.5, +0.5} and g_2 in {-1.0, +1.0}.",
+						"Averaged gradient g_hat = 0.5 * (g_1 + g_2) yields four equally likely values for B * g_hat^2 = 2 * g_hat^2: 1.125, 0.125, 0.125, 1.125, whose mean is 0.625."
+					]
+				},
+				{
+					"type": "p",
+					"text": "GNB extends to any exponential-family negative log-likelihood (and squared loss, where $S = I$). Unlike Hutchinson, GNB is biased (dropping $J_{\\theta\\theta} f[q]$) but always non-negative and avoids Hessian-vector products."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments: overview of GPT-2 and GPT NeoX benchmarks",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Sophia-H and Sophia-G are benchmarked against AdamW, Lion, and AdaHessian across GPT-2 (125M to 770M) and GPT NeoX (1.5B and 6.6B).",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Sophia with Hutchinson's estimator is called Sophia-H, and Sophia with GNB is called Sophia-G. Both are evaluated on autoregressive language modeling across two model families:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"GPT-2 (125M, 355M, 770M, plus 30M and 540M for tuning and scaling laws) on OpenWebText, context length 1,024.",
+						"GPT NeoX (1.5B and 6.6B) on the Pile, context length 2,048."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Across all scales, Sophia achieves a 2x speedup over {{adam|AdamW}} in steps, total compute, and wall-clock time while improving {{scalinglaw|scaling laws}}."
+				}
+			]
+		},
+		{
+			"id": "exp-setup",
+			"title": "Experimental setup and hyperparameter tuning rule",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "Models train in bfloat16 with cosine decay and 2k warm-up steps; Sophia fixes beta_1 = 0.96, beta_2 = 0.99, k = 10, and tunes gamma so 10% to 50% of coordinates stay unclipped.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "All runs use {{bfloat16|bfloat16}}, 2,000-step {{warmup|warm-up}}, a {{cosine|cosine schedule}} decaying to $0.05$ times peak learning rate, and {{gradclip|gradient norm clipping}} at $1.0$. Baselines use tuned settings: AdamW ($\\beta_1 = 0.9, \\beta_2 = 0.95$), Lion ($\\beta_1 = 0.95, \\beta_2 = 0.98$), and AdaHessian ($\\beta_1 = 0.92, \\beta_2 = 0.99$)."
+				},
+				{
+					"type": "p",
+					"text": "Sophia fixes $\\beta_1 = 0.96$, $\\beta_2 = 0.99$, $\\epsilon = 10^{-12}$, and $k = 10$ across all scales after tuning on a 30M model. On GPT-2 (batch size 480), Sophia-H probes 32 examples and Sophia-G uses 240 examples."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Batch-size inconsistency in the paper: §3.1 reports batch size 2,048 for GPT NeoX, whereas Appendix B.2 reports 512 for 1.5B and 1,024 for 6.6B."
+				},
+				{
+					"type": "p",
+					"text": "To transfer Sophia to new tasks without heavy grid search, §3.1 recommends monitoring the {{clipfraction|clipping fraction}}:"
+				},
+				{
+					"type": "eq",
+					"id": "clipfrac"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Tune $\\gamma$ on a small model so $10\\%$–$50\\%$ of coordinates are unclipped ($|r_i| < 1$), meaning $f_{\\text{clip}} \\in [50\\%, 90\\%]$, doubling or halving $\\gamma$ if needed. This yields $\\gamma = 0.01$ (Sophia-H) and $\\gamma = 0.05$ (Sophia-G), which transfer across sizes.",
+						"Set peak learning rate to $3\\text{–}5\\times$ Lion's LR or $0.8\\times$ AdamW's LR (though Table 3 grid search selects $1.0\\text{–}1.5\\times$ AdamW on 125M–770M GPT-2 and $0.5\\text{–}0.8\\times$ on NeoX)."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Computing the clip fraction (Exercise 3)",
+					"steps": [
+						"Given pre-clipping ratios r = (2.0, 0.4, -5.0, -0.8), check |r_i| >= 1.",
+						"|2.0| >= 1 and |-5.0| >= 1 are clipped (2 coordinates), while 0.4 and -0.8 are unclipped.",
+						"So f_clip = 2 / 4 = 0.50 (50% clipped, 50% unclipped), at the edge of the 50%–90% target.",
+						"Halving gamma doubles the ratios to (4.0, 0.8, -10.0, -1.6), raising f_clip to 3 / 4 = 0.75."
+					]
+				}
+			]
+		},
+		{
+			"id": "evaluation",
+			"title": "Evaluation methodology: step-matched cosine schedules",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Because cosine decay depends on total step budget T, Sophia defines 2x speedup by comparing an independent (T/2)-step Sophia run against a fully tuned T-step baseline.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Cosine learning-rate schedules depend heavily on total budget $T$: a $(T/2)$-step run decays faster early and plateaus higher than a $T$-step run. Reading the halfway checkpoint of a $T$-step run can therefore distort comparisons."
+				},
+				{
+					"type": "p",
+					"text": "The paper defines $k$-times speedup strictly using independent runs:"
+				},
+				{
+					"type": "eq",
+					"id": "speedupcrit"
+				},
+				{
+					"type": "p",
+					"text": "Optimizer $O_2$ is $k$-times faster than $O_1$ if a $(T/k)$-step run of $O_2$ achieves loss at most that of the best tuned $T$-step run of $O_1$, with no approximate tolerance allowed."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 4: Step-budget speedup comparisons across GPT-2 and GPT NeoX",
+					"text": "Panel (a) shows cosine LR schedules for 100K, 200K, and 400K steps. Panels (b), (c), and (d) compare 100K/200K Sophia runs against 200K/400K AdamW runs on 355M, 770M, and 1.5B models, confirming a 2x step reduction at matched validation loss."
+				},
+				{
+					"type": "p",
+					"text": "Main evaluations compare 100K/200K Sophia against 200K/400K baselines on token-level {{perplexity|log perplexity}} and 2-shot {{superglue|SuperGLUE}} accuracy averaged over 5 prompts."
+				}
+			]
+		},
+		{
+			"id": "results",
+			"title": "Main results: validation loss, scaling laws, and SuperGLUE",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Sophia-G and Sophia-H outperform AdamW, Lion, and AdaHessian across all scales from 125M to 6.6B, widen their gap on larger models, and improve 2-shot SuperGLUE accuracy.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "At equal step counts, both Sophia-H and Sophia-G beat {{adam|AdamW}}, {{lion|Lion}}, and {{adahessian|AdaHessian}}, with Sophia-G outperforming Sophia-H:"
+				},
+				{
+					"type": "table",
+					"caption": "Same-step validation log perplexity from Figure 5 (lower is better)",
+					"head": ["Model (steps, dataset)", "AdamW", "Lion", "Sophia-H", "Sophia-G"],
+					"rows": [
+						["GPT-2 Small 125M (100K, OpenWebText)", "2.921", "2.924", "2.901", "2.875"],
+						["GPT-2 Medium 355M (100K, OpenWebText)", "2.691", "2.678", "2.645", "2.627"],
+						["GPT-2 Large 770M (100K, OpenWebText)", "2.613", "–", "2.554", "2.524"],
+						["GPT NeoX 1.5B (200K, the Pile)", "2.250", "–", "–", "2.218"],
+						["GPT NeoX 6.6B (200K, the Pile)", "1.992", "–", "–", "1.969"]
+					]
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 5: Validation loss curves at matched step counts",
+					"text": "Five validation loss plots for 125M, 355M, 770M GPT-2 and 1.5B, 6.6B GPT NeoX. Sophia-G achieves the lowest loss in every case, and the margin over AdamW grows with model size."
+				},
+				{
+					"type": "p",
+					"text": "Under LLM {{scalinglaw|scaling laws}} in this regime, a 0.05 loss reduction equals roughly 2x fewer steps or compute. At 100K steps, a 540M Sophia-H model beats a 770M AdamW model, and a 355M Sophia-H model matches a 540M AdamW model."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 6: 2-shot SuperGLUE downstream evaluation",
+					"text": "Bar charts on GPT-2 Medium, Large, and GPT NeoX 1.5B showing Sophia beating AdamW and Lion at equal steps, and 200K-step Sophia matching 400K-step AdamW."
+				}
+			]
+		},
+		{
+			"id": "analysis",
+			"title": "Analysis: overhead, memory, sensitivity, and stability",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "Refreshing curvature every 10 steps adds about 6% compute and under 5% wall-clock time while matching AdamW's memory, and removes the need for attention temperature-scaling tricks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Table 1 (labeled Table 2 in the paper's LaTeX) reports A100 wall-clock step times and TFLOPs compute per step:"
+				},
+				{
+					"type": "table",
+					"caption": "Table 1: Wall-clock time per step, Hessian time, and compute (TFLOPs) on A100 GPUs",
+					"head": ["Optimizer", "Size", "T(step)", "T(Hessian)", "Compute"],
+					"rows": [
+						["AdamW", "770M", "3.25s", "–", "2550"],
+						["Sophia-H", "770M", "3.40s", "0.12s", "2708"],
+						["Sophia-G", "770M", "3.42s", "0.17s", "2678"],
+						["AdamW", "355M", "1.77s", "–", "1195"],
+						["Sophia-H", "355M", "1.88s", "0.09s", "1249"],
+						["Sophia-G", "355M", "1.86s", "0.09s", "1255"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Turning 50% fewer steps into wall-clock speedup on 770M GPT-2",
+					"steps": [
+						"Sophia-H adds 3.40 / 3.25 = +4.6% time per step and 2708 / 2550 = +6.2% compute per step.",
+						"Sophia-G adds 3.42 / 3.25 = +5.2% time per step and 2678 / 2550 = +5.0% compute per step.",
+						"At 0.5x steps, total wall-clock time is 0.5 * 1.046 = 0.523x (1.91x speedup) for Sophia-H and 0.5 * 1.052 = 0.526x (1.90x speedup) for Sophia-G."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Memory equals AdamW (two states per weight: $m_t$ and $h_t$). Meanwhile, AdaHessian costs over 2x AdamW per step."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 7: Stability and hyperparameter sensitivity",
+					"text": "Three panels: (a) AdamW and Lion trigger global gradient clipping on over 10% of steps on 125M GPT-2, while Sophia-H rarely triggers it. (b) Without inverse-layer-index attention scaling on 355M GPT-2, AdamW and Lion blow up above LR 1.5e-4, whereas Sophia-H stays stable. (c) 30M grid search shows flat sensitivity around beta_2 = 0.99 and gamma = 0.01."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor heading mismatch: §3.4's subheading says 'Sensitivity to rho and beta_2', while the text and Figure 7(c) test gamma and beta_2."
+				}
+			]
+		},
+		{
+			"id": "ablation",
+			"title": "Ablation studies: refresh period, pre-conditioner, and clipping",
+			"ref": "§3.5",
+			"depth": 2,
+			"simple": "Ablations on 30M GPT-2 confirm k = 10 beats k = 1 and k = 100 per FLOP, GNB beats Empirical Fisher and AdaHessian, and clipping prevents divergence.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 3.5 tests three design choices on a 30M GPT-2 model across 100K, 200K, and 400K steps with peak LR tuned per variant:"
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 8: Ablation studies on 30M GPT-2",
+					"text": "Loss versus compute plots for: (a) Hessian period k = 1, 10, 100; (b) pre-conditioners at k = 10 with clipping; and (c) element-wise clipping ablations."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Refresh period $k$: $k = 1$ adds 50% compute overhead and loses on loss-per-FLOP to $k = 10$; $k = 100$ beats AdamW but trails $k = 10$.",
+						"Pre-conditioner: {{gnb|GNB}} beats {{empfisher|Empirical Fisher}}, and Sophia-H beats {{adahessian|AdaHessian}}, likely because averaging $h_t$ directly denoises better than averaging squared Hessian probes.",
+						"Clipping: without clipping, AdaHessian diverges at $k = 2$ and GNB diverges at $k = 5$. Clipping alone (sign momentum) already beats AdamW, and adding GNB yields Sophia-G's full gain."
+					]
+				}
+			]
+		},
+		{
+			"id": "theoretical-analysis",
+			"title": "Theoretical analysis: condition-number-free convergence",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "On strictly convex functions whose Hessian varies by at most 2x within radius R, eigenspace clipped Newton converges at a rate independent of the condition number and worst-case smoothness.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 4 analyzes deterministic clipped Newton on strictly convex $C^2$ functions $L: \\mathbb{R}^d \\to \\mathbb{R}$ under two assumptions: minimizer $\\theta^*$ has smallest Hessian eigenvalue $\\mu > 0$ (Assumption 4.1), and within any ball $\\|\\theta - \\theta'\\|_2 \\le R$, $\\|\\nabla^2 L(\\theta')^{-1} \\nabla^2 L(\\theta)\\|_2 \\le 2$ (Assumption 4.2)."
+				},
+				{
+					"type": "p",
+					"text": "To handle non-axis-aligned valleys, the update uses eigendecomposition $\\nabla^2 L(\\theta_t) = V_t^\\top \\Sigma_t V_t$ and clips in eigenbasis $V_t$:"
+				},
+				{
+					"type": "eq",
+					"id": "clippednewton"
+				},
+				{
+					"type": "p",
+					"text": "With $\\eta = 1/2$ and $\\rho = R / (2\\sqrt{d})$, Theorem 4.3 bounds steps to reach $L(\\theta_T) - \\min L \\le \\varepsilon$:"
+				},
+				{
+					"type": "eq",
+					"id": "theorybound"
+				},
+				{
+					"type": "p",
+					"text": "The first term is a linear burn-in phase and the second is logarithmic local convergence. Neither term depends on the maximum eigenvalue or the {{conditionnum|condition number}}."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Symbol note: §2.2 uses epsilon for the 1e-12 denominator floor, whereas Theorem 4.3 and Appendix D use epsilon (written varepsilon here) for target loss accuracy."
+				},
+				{
+					"type": "example",
+					"title": "Condition-number independence vs. SignGD on a 1000:1 valley",
+					"steps": [
+						"Consider a 2D quadratic with mu = 1.0, beta = 1000.0 (condition number 1000), initial gap Delta = 10.0, and accuracy varepsilon = 0.01.",
+						"By Theorem D.8 (Equation 13), SignGD needs at least 0.5 * (sqrt(10/0.01) - sqrt(2)) * sqrt(1000) = 477.6 steps, growing with sqrt(beta / mu).",
+						"Theorem 4.3's clipped Newton bound has zero dependence on beta."
+					]
+				}
+			]
+		},
+		{
+			"id": "related-work",
+			"title": "Related work: from SignSGD and K-FAC to LLM pre-training",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Sophia connects adaptive first-order methods like Adam and Lion with second-order methods like K-FAC and AdaHessian, introducing coordinate-wise update clipping to make second-order LLM pre-training practical.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 5 groups prior work into four threads:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Adaptive first-order methods: RProp, AdaGrad, RMSProp, {{adam|Adam/AdamW}}, Adafactor, AdaBelief, LAMB, and {{lion|Lion}}.",
+						"Deep second-order methods: Becker and LeCun's diagonal Hessian, Martens' Hessian-free CG, K-FAC, Shampoo, and {{adahessian|AdaHessian}}, which previously suffered heavy per-step costs or architectural constraints on LLMs.",
+						"Clipping: {{gradclip|global gradient clipping}} stabilizes LLM training, and coordinate gradient clipping adds adaptivity; Sophia is the first to clip updates coordinate-wise in a second-order method.",
+						"LM pre-training optimizers: AdamW, Adafactor, and LAMB dominate Transformers where SGD lags far behind."
+					]
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "Sophia brings scalable second-order optimization to LLM pre-training, achieving a 2x speedup over AdamW in steps, compute, and wall-clock time.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Sophia converges in half as many steps as AdamW on GPT pre-training while keeping per-step compute and memory nearly identical, delivering a 2x reduction in total compute and wall-clock time."
+				}
+			]
+		},
+		{
+			"id": "appendix-a",
+			"title": "Appendix A: training dynamics and extra step-budget runs",
+			"ref": "Appendix A",
+			"depth": 1,
+			"simple": "On 770M GPT-2, the Hessian norm grows steadily and the clipped coordinate fraction approaches 60%, confirming why clipping matters across training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Appendix A tracks internal statistics on 770M GPT-2 and verifies Sophia's 2x speedup across additional step horizons (100K Sophia vs. 200K AdamW on 125M and 355M)."
+				},
+				{
+					"type": "figure",
+					"caption": "Appendix Figure 9: Clipping fraction and Hessian EMA norm over training",
+					"text": "(a) Proportion of clipped coordinates approaches 60% over 100K steps on 770M GPT-2. (b) L2 norm of smoothed Hessian h_t grows steadily after the initial stage."
+				},
+				{
+					"type": "p",
+					"text": "Appendix A recommends tuning $\\gamma$ for a {{clipfraction|clipping fraction}} between $50\\%$ and $90\\%$ (equivalent to §3.1's $10\\%$–$50\\%$ unclipped rule)."
+				}
+			]
+		},
+		{
+			"id": "appendix-b",
+			"title": "Appendix B: model configurations, tuning, and SuperGLUE prompts",
+			"ref": "Appendix B",
+			"depth": 1,
+			"simple": "Appendix B documents all seven model configs and tuned learning rates from 30M to 6.6B, nanoGPT and Levanter setups, and 2-shot SuperGLUE prompting.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Baseline $\\beta_1 \\in \\{0.8, 0.9, 0.95, 0.96, 0.99\\}$, $\\beta_2 \\in \\{0.9, 0.95, 0.98, 0.99, 0.995\\}$, and weight decay $\\in \\{0.05, 0.1, 0.2, 0.5\\}$ were tuned on a 30M model (50K steps). Weight decay $0.1$ was best for AdamW, and $0.2$ for Lion and Sophia."
+				},
+				{
+					"type": "table",
+					"caption": "Table 3 (Appendix B): Model dimensions and grid-searched peak learning rates",
+					"head": [
+						"Model",
+						"Size",
+						"d_model / heads / depth",
+						"AdamW LR",
+						"Lion LR",
+						"Sophia-H LR",
+						"Sophia-G LR"
+					],
+					"rows": [
+						["–", "30M", "384 / 6 / 6", "1.2e-3", "4e-4", "1e-3", "1e-3"],
+						["GPT-2 Small", "125M", "768 / 12 / 12", "6e-4", "1.5e-4", "6e-4", "6e-4"],
+						["GPT-2 Medium", "355M", "1024 / 16 / 24", "3e-4", "6e-5", "4e-4", "4e-4"],
+						["–", "540M", "1152 / 18 / 30", "3e-4", "–", "4e-4", "4e-4"],
+						["GPT-2 Large", "770M", "1280 / 20 / 36", "2e-4", "–", "3e-4", "3e-4"],
+						["NeoX 1.5B", "1.5B", "1536 / 24 / 48", "1.5e-4", "–", "–", "1.2e-4"],
+						["NeoX 6.6B", "6.6B", "4096 / 32 / 32", "1.2e-4", "–", "–", "6e-5"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "GPT-2 runs use nanoGPT (GELU, no bias or dropout) on OpenWebText (9B train, 4.4M val tokens) on 10 A5000 GPUs (125M, 355M) or 8 A100 GPUs (770M). NeoX runs use Levanter with {{fsdp|FSDP}} on the Pile on a TPU v3-128 slice. Downstream tests average 2-shot SuperGLUE accuracy over 5 exemplar sets."
+				}
+			]
+		},
+		{
+			"id": "appendix-c",
+			"title": "Appendix C: limitations acknowledged by the authors",
+			"ref": "Appendix C",
+			"depth": 1,
+			"simple": "The authors note three limits: experiments stop at 6.6B parameters, downstream testing covers only four SuperGLUE tasks, and non-text domains are left for future work.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Scale ceiling: no direct optimizer comparisons beyond 6.6B parameters due to compute limits.",
+						"Downstream scope: evaluation covers log perplexity and four SuperGLUE subtasks, as models at this scale lack strong mathematical reasoning or broad in-context learning.",
+						"Domain scope: vision, RL, and multimodal tasks remain untested."
+					]
+				}
+			]
+		},
+		{
+			"id": "appendix-d",
+			"title": "Appendix D: two-phase convergence proof and SignGD lower bound",
+			"ref": "Appendix D",
+			"depth": 1,
+			"simple": "Appendix D proves Theorem 4.3 via a clipped burn-in phase and an unclipped exponential-decay phase, and shows SignGD must scale with the square root of the condition number.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Theorem 4.3 combines the Descent Lemma (Lemma D.9) and Lemma D.8 into two phases:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Phase 1 (Clipped burn-in): while $L(\\theta_t) - \\min L > \\frac{\\mu \\rho^2}{8}$, each step drops loss by at least $\\frac{\\eta(1-\\eta)\\mu \\rho^2}{20}$, reaching the local basin in $O(d(L(\\theta_0)-\\min L)/(\\mu R^2))$ steps.",
+						"Phase 2 (Unclipped exponential decay): once $L(\\theta_T) - \\min L \\le \\frac{\\mu \\rho^2}{8}$, Lemma D.6 guarantees $\\|(\\nabla^2 L)^{-1}\\nabla L\\|_2 \\le \\rho$, so clipping never activates again and suboptimality shrinks by $1 - \\eta(1-\\eta) = 3/4$ per step."
+					]
+				},
+				{
+					"type": "p",
+					"text": "In contrast, Appendix D.1 analyzes SignGD on $L_{\\mu,\\beta}(\\theta) = \\frac{\\mu}{2}\\theta_{[1]}^2 + \\frac{\\beta}{2}\\theta_{[2]}^2$. Avoiding oscillation above $\\varepsilon$ on the sharp axis caps $\\eta \\le \\sqrt{8\\varepsilon/\\beta}$, forcing slow travel along the flat axis:"
+				},
+				{
+					"type": "eq",
+					"id": "signgdlower"
+				},
+				{
+					"type": "p",
+					"text": "SignGD therefore suffers an unavoidable $\\sqrt{\\beta/\\mu}$ condition-number penalty."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one Sophia step, tensor by tensor",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One complete Sophia step for d parameters traces every vector shape and maps directly to the three exercises.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Summary of one Sophia step for $d$ weights ($k = 10$, $\\beta_1 = 0.96$, $\\beta_2 = 0.99$, $\\epsilon = 10^{-12}$):"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Mini-batch loss $L_t(\\theta_t)$ and gradient $g_t$, shape $(d,)$.",
+						"Momentum EMA: $m_t = \\beta_1 m_{t-1} + (1 - \\beta_1) g_t$, shape $(d,)$.",
+						"Every 10 steps ($t \\bmod 10 = 1$), estimate $\\hat{h}_t$ of shape $(d,)$ via Hutchinson (Exercise 2) or GNB, and update $h_t = \\beta_2 h_{t-10} + (1 - \\beta_2)\\hat{h}_t$; otherwise keep $h_t = h_{t-1}$.",
+						"Decoupled weight decay: $\\theta_t \\leftarrow (1 - \\eta_t \\lambda)\\theta_t$, shape $(d,)$.",
+						"Compute ratios $r_t = m_t / \\max(\\gamma h_t, \\epsilon)$, shape $(d,)$, and track $f_{\\text{clip}}$ in $50\\%$–$90\\%$ (Exercise 3).",
+						"Clipped update: $\\theta_{t+1} = \\theta_t - \\eta_t \\cdot \\mathrm{clip}(r_t, -1, 1)$, shape $(d,)$ (Exercise 1)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The three exercises implement Sophia's three core pieces: sophia_step (step 6), hutchinson_estimate (step 3), and clip_fraction (step 5)."
+				}
+			]
+		}
+	]
+}

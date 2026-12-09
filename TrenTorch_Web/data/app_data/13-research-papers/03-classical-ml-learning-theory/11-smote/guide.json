@@ -1,0 +1,780 @@
+{
+	"readMinutes": 17,
+	"level": "Beginner",
+	"summary": "SMOTE fixes imbalanced data by creating new, synthetic examples of the rare class. Each new point lies on a line between a real rare example and one of its nearest rare neighbours.",
+	"problem": "When one class is much rarer than the other, a classifier can ignore it and still look accurate. Copying rare examples adds no new information.",
+	"idea": "For each rare example, find its k nearest rare neighbours. Pick some of them and place a new point at a random spot on the line between them. Repeat until the classes are closer in size.",
+	"result": "The paper reports that SMOTE combined with under-sampling the majority class improves the area under the ROC curve over plain under-sampling on several data sets, using the C4.5 decision tree, Ripper and a Naive Bayes classifier.",
+	"prerequisites": [
+		{
+			"id": "feat_pre",
+			"title": "Features",
+			"revision": "A feature is one measured property of an example. An example is a vector of such features, and a classifier learns from them.",
+			"context": null,
+			"sectionId": "smote-method"
+		},
+		{
+			"id": "imb_pre",
+			"title": "Class imbalance",
+			"revision": "An imbalanced data set has one class much rarer than the other. Models trained on it tend to favour the common class.",
+			"context": null,
+			"sectionId": "intro"
+		},
+		{
+			"id": "nn_pre",
+			"title": "Nearest neighbours",
+			"revision": "A nearest neighbour is a training point close to a given point. Closeness is measured by distance between feature vectors.",
+			"context": null,
+			"sectionId": "smote-method"
+		},
+		{
+			"id": "auc_pre",
+			"title": "ROC and AUC",
+			"revision": "An ROC curve shows how true and false positive rates trade off. The area under it summarizes a classifier in one number.",
+			"context": null,
+			"sectionId": "evaluation"
+		}
+	],
+	"glossary": {
+		"featurespace": {
+			"term": "Feature space",
+			"abbr": null,
+			"definition": "The space whose axes are the features, where each example is a point.",
+			"why": "SMOTE works here, not on the raw data."
+		},
+		"synthetic": {
+			"term": "Synthetic sample",
+			"abbr": null,
+			"definition": "A new example made by the method rather than observed in the data.",
+			"why": "What SMOTE adds to the training set."
+		},
+		"decisionregion": {
+			"term": "Decision region",
+			"abbr": null,
+			"definition": "The part of the input space that a classifier assigns to one class.",
+			"why": "SMOTE aims to widen the minority decision region."
+		},
+		"tpr": {
+			"term": "True positive rate",
+			"abbr": "TPR",
+			"definition": "The share of real positive cases that the classifier correctly flags.",
+			"why": "One axis of the ROC curve."
+		},
+		"fpr": {
+			"term": "False positive rate",
+			"abbr": "FPR",
+			"definition": "The share of real negative cases that the classifier wrongly flags.",
+			"why": "The other axis of the ROC curve."
+		},
+		"overfit": {
+			"term": "Overfitting",
+			"abbr": null,
+			"definition": "Fitting the training data so closely that the learner does worse on new data.",
+			"why": "A risk of copying rare examples."
+		},
+		"nominal": {
+			"term": "Nominal feature",
+			"abbr": null,
+			"definition": "A feature with named categories, such as a colour, with no order.",
+			"why": "The paper has variants for these."
+		},
+		"ripper": {
+			"term": "Ripper",
+			"abbr": "Ripper",
+			"definition": "A rule-learning classifier that builds a set of if-then rules.",
+			"why": "One of the paper's three learners."
+		},
+		"nb": {
+			"term": "Naive Bayes",
+			"abbr": "NB",
+			"definition": "A classifier that assumes the features are independent given the class.",
+			"why": "One of the paper's three learners."
+		},
+		"c45": {
+			"term": "C4.5",
+			"abbr": "C4.5",
+			"definition": "A decision tree learner that the paper uses.",
+			"why": "The first learner in the paper."
+		},
+		"smote": {
+			"term": "SMOTE",
+			"abbr": "SMOTE",
+			"definition": "Synthetic Minority Over-sampling Technique. A method that creates new examples of the rare class by interpolating between real ones.",
+			"why": "The subject of the paper."
+		},
+		"oversample": {
+			"term": "Over-sampling",
+			"abbr": null,
+			"definition": "Adding examples of the rare class so that the classes are more balanced.",
+			"why": "The first family of fixes the paper discusses."
+		},
+		"undersample": {
+			"term": "Under-sampling",
+			"abbr": null,
+			"definition": "Removing examples of the common class so that the classes are more balanced.",
+			"why": "Combined with SMOTE in the paper's best results."
+		},
+		"knn": {
+			"term": "Nearest neighbours",
+			"abbr": null,
+			"definition": "The k training points closest to a given point, by distance in feature space.",
+			"why": "Used to choose partners for interpolation."
+		},
+		"interp": {
+			"term": "Interpolation",
+			"abbr": null,
+			"definition": "Estimating a value between two known points, here along a straight line.",
+			"why": "How each synthetic point is placed."
+		},
+		"auc": {
+			"term": "AUC",
+			"abbr": "AUC",
+			"definition": "Area under the ROC curve. A single number between 0 and 1, where higher is better.",
+			"why": "The paper's summary measure."
+		},
+		"tree": {
+			"term": "Decision tree",
+			"abbr": null,
+			"definition": "A classifier that makes a series of yes-or-no splits on features.",
+			"why": "One of the three learners the paper uses."
+		},
+		"pima": {
+			"term": "Pima Indian Diabetes data",
+			"abbr": null,
+			"definition": "A data set of 768 samples with 268 positive diabetes cases, used to detect diabetes.",
+			"why": "The smallest of the paper's nine data sets."
+		},
+		"adult": {
+			"term": "Adult data set",
+			"abbr": null,
+			"definition": "A census-style data set with 48842 samples, 11687 in the minority class, and mixed continuous and nominal features.",
+			"why": "Used for the SMOTE-NC test."
+		},
+		"convexhull": {
+			"term": "ROC convex hull",
+			"abbr": null,
+			"definition": "The upper boundary of the points on several ROC curves, which marks the best achievable trade-offs.",
+			"why": "The paper's second evaluation tool."
+		},
+		"smotenc": {
+			"term": "SMOTE-NC",
+			"abbr": "SMOTE-NC",
+			"definition": "A variant that handles mixed continuous and nominal features, using a median-based penalty on nominal differences.",
+			"why": "The paper's variant for the Adult data set."
+		},
+		"undersampling_combo": {
+			"term": "Combined sampling",
+			"abbr": null,
+			"definition": "Using SMOTE on the minority class together with under-sampling of the majority class, so that both classes are balanced.",
+			"why": "The paper's best strategy in its comparisons."
+		},
+		"vdm": {
+			"term": "Value Difference Metric",
+			"abbr": "VDM",
+			"definition": "A distance for nominal features that compares how often each value co-occurs with each class.",
+			"why": "The distance SMOTE-N uses, from Cost and Salzberg."
+		},
+		"ir": {
+			"term": "Information retrieval",
+			"abbr": "IR",
+			"definition": "The task of finding relevant documents or web pages for a query.",
+			"why": "The paper's future application area."
+		},
+		"bagwords": {
+			"term": "Bag of words",
+			"abbr": null,
+			"definition": "A text representation that counts words in a document and ignores their order.",
+			"why": "The format SMOTE would need for documents, the paper says."
+		}
+	},
+	"symbols": {
+		"xx": {
+			"name": "x: sample",
+			"tex": "x",
+			"meaning": "A minority class sample, as a feature vector.",
+			"shape": "vector of length d",
+			"analogy": "The point we start from."
+		},
+		"nn": {
+			"name": "n: neighbour",
+			"tex": "\\hat{x}",
+			"meaning": "One of the k nearest minority neighbours of x.",
+			"shape": "vector of length d",
+			"analogy": "The partner point."
+		},
+		"gap": {
+			"name": "gap: random number",
+			"tex": "\\lambda",
+			"meaning": "A random number between 0 and 1.",
+			"shape": "scalar",
+			"analogy": "How far along the line the new point goes."
+		},
+		"NN": {
+			"name": "N: oversampling percent",
+			"tex": "N",
+			"meaning": "The amount of oversampling, as a percent of the minority class size.",
+			"shape": "integer",
+			"analogy": "How many new samples to make, per 100 percent."
+		}
+	},
+	"equations": {
+		"synth": {
+			"number": 1,
+			"caption": "Synthetic sample (paper Algorithm SMOTE, line 22)",
+			"tex": "\\htmlClass{s-xx}{x_{new}} = \\htmlClass{s-xx}{x} + \\htmlClass{s-gap}{\\lambda} \\, (\\htmlClass{s-nn}{\\hat{x}} - \\htmlClass{s-xx}{x})",
+			"plain": "The new point is the sample plus a random fraction of the difference to its neighbour. The paper's rule, with the random gap between 0 and 1.",
+			"symbols": ["xx", "gap", "nn"],
+			"inPaper": "Synthetic sample (paper Algorithm SMOTE, line 22)"
+		},
+		"count": {
+			"number": 2,
+			"caption": "Number of synthetic samples (paper Algorithm SMOTE, input N)",
+			"tex": "\\text{new samples} = \\frac{\\htmlClass{s-NN}{N}}{100} \\times T",
+			"plain": "Each 100 percent asks for one new sample per minority example, so 200 percent gives two. Our restatement of the paper's rule that N is a percent. T is the number of minority examples.",
+			"symbols": ["NN"],
+			"inPaper": "Number of synthetic samples (paper Algorithm SMOTE, input N)"
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: a better way to balance the classes",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "SMOTE balances a rare class by inventing new examples between real ones, rather than copying them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract says that many classifiers do poorly when one class is rare. The paper proposes {{smote|SMOTE}}, a method that creates synthetic minority examples and combines it with {{undersample|under-sampling}} the majority class."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that this combination improves the classifiers' ability to rank cases, as measured by the area under the ROC curve, on several data sets."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: a teacher with only a few examples of one kind of problem. Instead of showing the same ones again, she writes new ones that sit between the old ones."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "1. Introduction: the rare class problem",
+			"ref": "1. Introduction",
+			"depth": 1,
+			"simple": "Rare classes are often the ones that matter most, and standard learners tend to miss them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes that many real tasks have a rare class that matters a lot, such as fraud or disease. A classifier that predicts the common class every time can still be highly accurate, which hides the failure."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that changing the costs of mistakes or the balance of the training data are the two common fixes. SMOTE belongs to the second family."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "2. Related work: oversampling and undersampling",
+			"ref": "3. Previous Work",
+			"depth": 1,
+			"simple": "Earlier fixes copy rare examples or remove common ones, and each has a drawback.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{oversample|Over-sampling}} with replacement copies rare examples. This adds no new information and can lead the learner to {{overfit|overfit}} the copies."
+				},
+				{
+					"type": "p",
+					"text": "{{undersample|Under-sampling}} removes common examples. It makes training faster, but it throws away data that could have helped the learner."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's point is that copying does not add variety, so SMOTE tries to add variety by creating new points."
+				}
+			]
+		},
+		{
+			"id": "smote-method",
+			"title": "3. The SMOTE method",
+			"ref": "4.2 SMOTE",
+			"depth": 1,
+			"simple": "SMOTE creates each new point by moving a random fraction of the way from a rare example toward one of its neighbours.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For each minority example, SMOTE finds its {{knn|k nearest minority neighbours}}. The paper uses five. It then chooses some of those neighbours at random, depending on how much oversampling is wanted."
+				},
+				{
+					"type": "p",
+					"text": "For each chosen neighbour, the method takes the difference between the two feature vectors, multiplies it by a random {{interp|interpolation}} factor between 0 and 1, and adds the result to the original sample."
+				},
+				{
+					"type": "eq",
+					"id": "synth"
+				},
+				{
+					"type": "p",
+					"text": "The paper calls this working in {{featurespace|feature space}} rather than data space. It makes the {{decisionregion|decision region}} of the minority class more general, so the classifier does not need an exact copy of each rare example."
+				},
+				{
+					"type": "eq",
+					"id": "count"
+				},
+				{
+					"type": "example",
+					"title": "The paper's example of a synthetic point (our arithmetic on Table 4.2 values)",
+					"steps": [
+						"Take the sample (6, 4) and its neighbour (4, 3).",
+						"The difference is (4 minus 6, 3 minus 4), which equals (-2, -1).",
+						"With gap 0.5 the new point is (5, 3.5). With gap 0.25 it is (5.5, 3.75).",
+						"A gap of 0 gives back the sample, and a gap of 1 gives the neighbour."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's 200 percent example: two of the five neighbours are chosen, and one {{synthetic|synthetic sample}} is made toward each."
+				}
+			]
+		},
+		{
+			"id": "algorithm",
+			"title": "3. The SMOTE algorithm in steps",
+			"ref": "4.2 SMOTE",
+			"depth": 2,
+			"simple": "The algorithm runs the nearest neighbour search once per minority example, then generates the new samples.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Compute the k nearest minority neighbours for each minority sample.",
+						"Set the amount of oversampling N, which controls how many neighbours to use per sample.",
+						"For each sample, pick a random neighbour from its k nearest, then draw a random gap between 0 and 1.",
+						"Create the synthetic sample and add it to the training set."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Only minority examples are used to find neighbours. The paper's algorithm computes neighbours for minority samples only."
+				}
+			]
+		},
+		{
+			"id": "datasets",
+			"title": "4. Data sets and classifiers",
+			"ref": "5.1 Datasets",
+			"depth": 1,
+			"simple": "The paper tests SMOTE on several real data sets, with three learners.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses several data sets with different imbalance levels, and reports results for the {{c45|C4.5}} {{tree|decision tree}}, {{ripper|Ripper}} and a {{nb|Naive Bayes}} classifier."
+				},
+				{
+					"type": "p",
+					"text": "Because the paper's results are shown in its tables and plots, this guide describes them only in general terms. Check the paper's tables for exact numbers."
+				}
+			]
+		},
+		{
+			"id": "evaluation",
+			"title": "5. Evaluation with ROC curves",
+			"ref": "5.2 ROC Creation",
+			"depth": 1,
+			"simple": "The paper measures performance with ROC curves and the {{auc|area under the curve}}, rather than plain accuracy.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A ROC curve is made by changing the decision threshold and plotting the {{tpr|true positive rate}} against the {{fpr|false positive rate}}. The paper uses the area under this curve to compare methods."
+				},
+				{
+					"type": "p",
+					"text": "Using the area avoids choosing one threshold, which matters when classes are imbalanced."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Accuracy can look high on imbalanced data even when the rare class is missed, so the paper avoids it as the main measure."
+				}
+			]
+		},
+		{
+			"id": "results",
+			"title": "6. Results: the paper's main finding",
+			"ref": "5.3 AUC Calculation",
+			"depth": 1,
+			"simple": "SMOTE with under-sampling does better on AUC than under-sampling alone on the paper's data sets.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports that combining {{smote|SMOTE}} with under-sampling of the majority class gives better {{auc|AUC}} than under-sampling alone, across several data sets and learners."
+				},
+				{
+					"type": "p",
+					"text": "The paper also discusses varying the amount of oversampling and the number of neighbours, which affects how well the synthetic points help."
+				}
+			]
+		},
+		{
+			"id": "variants",
+			"title": "7. Variants: nominal features and text",
+			"ref": "6.1 SMOTE-NC",
+			"depth": 1,
+			"simple": "The paper also discusses variants for data that is not all numeric.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper describes {{smotenc|SMOTE-NC}} for data with a mix of {{nominal|nominal features}} and continuous features, and SMOTE-N for nominal features only. It also mentions an application to {{ir|information retrieval}}."
+				},
+				{
+					"type": "p",
+					"text": "These variants are described in the paper's own sections, and this guide does not reproduce their details."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "8. Conclusion",
+			"ref": "7. Summary",
+			"depth": 1,
+			"simple": "The paper concludes that synthetic oversampling is a useful tool for imbalanced learning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The conclusion says SMOTE helps classifiers learn a wider region for the rare class. It suggests that choosing the number of neighbours more carefully could help further."
+				}
+			]
+		},
+		{
+			"id": "datasets-detail",
+			"title": "Data sets in detail",
+			"ref": "5.1 Datasets",
+			"depth": 2,
+			"simple": "The paper uses nine data sets, from mildly to heavily imbalanced, and the minority share matters for each.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests on nine data sets. It orders them by increasing imbalance. The {{pima|Pima Indian Diabetes data}} has 768 samples and 268 positive cases, which the paper says is used to find diabetes cases near Phoenix, Arizona."
+				},
+				{
+					"type": "p",
+					"text": "The Phoneme data set has five features and distinguishes nasal from oral sounds, with 3818 samples in class 0 and 1586 in class 1. The {{adult|Adult data set}} has 48842 samples, 11687 of them in the minority class, with six continuous and eight nominal features."
+				},
+				{
+					"type": "example",
+					"title": "Minority shares from the paper's counts (ours, arithmetic only)",
+					"steps": [
+						"Pima: 268 divided by 768 is about 34.9 percent positive.",
+						"Phoneme: 1586 divided by 5404 is about 29.3 percent in class 1.",
+						"Adult: 11687 divided by 48842 is about 23.9 percent in the minority class.",
+						"The paper says the amount of SMOTE was smaller for less skewed data sets."
+					]
+				}
+			]
+		},
+		{
+			"id": "evaluation-roc",
+			"title": "Evaluation with the ROC convex hull",
+			"ref": "5.2 ROC Creation",
+			"depth": 2,
+			"simple": "The paper compares classifiers on ROC curves and their {{convexhull|convex hull}}, which picks out the best trade-offs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For each data set, the paper builds ROC curves for SMOTE with under-sampling and for plain under-sampling, changing the decision threshold. It also draws the {{convexhull|ROC convex hull}} of the classifiers, which identifies the potentially optimal ones."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports the area under each ROC curve, the {{auc|AUC}}, in its Table 3 for {{c45|C4.5}} as the base classifier, with the best value highlighted. It says the combined SMOTE and majority under-sampling improves on plain under-sampling for every data set in that table."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's Table 3 values are in a table layout that does not survive text extraction well. This guide states only the paper's summary sentence."
+				}
+			]
+		},
+		{
+			"id": "threshold",
+			"title": "Comparison with threshold tuning",
+			"ref": "5.4 Additional comparison",
+			"depth": 2,
+			"simple": "The paper also compares SMOTE with simply changing the decision threshold of C4.5 on the Phoneme data set.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Provost suggested that simply changing the decision threshold should always be considered. For C4.5, that means changing the threshold at the tree leaves, so a leaf can label an example as minority even when most of its training examples are majority."
+				},
+				{
+					"type": "p",
+					"text": "The paper tried thresholds from 0.5 down to 0.0 on the Phoneme data set. It reports that the ROC curve of the SMOTE and under-sampling combination dominates over the whole range of thresholds."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: a smoke alarm set very sensitive, versus a better sensor. Turning the dial helps, but a better sensor finds more fires at every setting."
+				}
+			]
+		},
+		{
+			"id": "shrink-table",
+			"title": "Comparison with SHRINK, in numbers",
+			"ref": "5.5 SHRINK comparison",
+			"depth": 2,
+			"simple": "The paper compares SMOTE at 500 percent with under-sampling against SHRINK, using accuracy on each class.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports results from Kubat and colleagues for the SHRINK system, in a cross-validation table. Acc plus is the accuracy on the minority class and Acc minus is the accuracy on the majority class."
+				},
+				{
+					"type": "p",
+					"text": "For under-sampling between 50 and 125 percent, the paper says SMOTE with under-sampling is comparable to SHRINK and in some cases better. For example, the table lists 89.5 percent Acc plus and 78.9 percent Acc minus at 50 percent under-sampling, and 98.0 percent Acc plus and 35.5 percent Acc minus at 500 percent."
+				},
+				{
+					"type": "example",
+					"title": "Reading the trade-off in the table (ours)",
+					"steps": [
+						"At 10 percent under-sampling, Acc plus is 64.7 and Acc minus is 94.2.",
+						"At 500 percent, Acc plus is 98.0 and Acc minus is 35.5.",
+						"Moving along the table trades majority accuracy for minority accuracy. The gap between the two columns shows the cost."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's Table 5.5 values come from Kubat and colleagues. This guide quotes a few rows, not the full table."
+				}
+			]
+		},
+		{
+			"id": "smote-nc-detail",
+			"title": "SMOTE-NC for mixed features",
+			"ref": "6.1 SMOTE-NC",
+			"depth": 2,
+			"simple": "SMOTE-NC handles data with both continuous and nominal features, by adding a penalty on nominal differences to the distance.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says the basic SMOTE does not handle data sets with all nominal features. It was generalized to mixed data sets, called Synthetic Minority {{oversample|Over-sampling}} TEchnique-Nominal Continuous, or {{smotenc|SMOTE-NC}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper's steps are: compute the median of the standard deviations of the continuous features for the minority class; then, when nominal features differ between a sample and a potential neighbour, add that median to the Euclidean distance. The median penalizes nominal differences by the typical spread of the continuous values."
+				},
+				{
+					"type": "p",
+					"text": "The paper tested SMOTE-NC on the {{adult|Adult data set}} from the UCI repository."
+				}
+			]
+		},
+		{
+			"id": "future-work",
+			"title": "Future work the paper names",
+			"ref": "6. Future Work",
+			"depth": 1,
+			"simple": "The paper names three open directions: adaptive choice of neighbours, other synthetic strategies, and neighbour selection that focuses on misclassified examples.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says automated adaptive selection of the number of {{knn|nearest neighbours}} would be valuable. It also says different strategies for creating synthetic neighbours may improve performance."
+				},
+				{
+					"type": "p",
+					"text": "Finally, the paper suggests selecting neighbours with a focus on examples that are incorrectly classified may improve results, so that the synthetic points fall where the classifier is weakest."
+				}
+			]
+		},
+		{
+			"id": "undersampling-combo",
+			"title": "Combining SMOTE with under-sampling",
+			"ref": "4.3 Under-sampling and SMOTE Combination",
+			"depth": 1,
+			"simple": "The paper combines SMOTE with {{undersample|under-sampling}} of the majority class, which reverses the learner's bias toward the majority.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The majority class is under-sampled by randomly removing samples until the minority class reaches a specified percentage of the majority class. This forces the learner to see varying degrees of under-sampling. At higher degrees, the minority class has a larger share of the training set."
+				},
+				{
+					"type": "p",
+					"text": "The paper calls this a {{undersampling_combo|combined sampling}} strategy: SMOTE on the minority class together with under-sampling of the majority class. The paper says this reverses the initial bias of the learner toward the negative, majority class, in favour of the positive class."
+				},
+				{
+					"type": "example",
+					"title": "The paper's own terminology example (our arithmetic on it)",
+					"steps": [
+						"Suppose the minority class has 50 samples and the majority class has 200.",
+						"Under-sampling the majority at 200 percent means the modified set has twice as many minority as majority elements.",
+						"The majority then ends with 25 samples, which is 50 divided by 2."
+					]
+				}
+			]
+		},
+		{
+			"id": "smote-n-detail",
+			"title": "SMOTE-N for nominal features",
+			"ref": "6.2 SMOTE-N",
+			"depth": 2,
+			"simple": "The paper notes that SMOTE can be extended to nominal features, using a distance called the {{vdm|Value Difference Metric}}.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says SMOTE can be extended for nominal features, called SMOTE-N, with the nearest neighbours computed using a modified form of the {{vdm|Value Difference Metric}} proposed by Cost and Salzberg."
+				},
+				{
+					"type": "p",
+					"text": "The Value Difference Metric looks at how feature values overlap across all feature vectors. It builds a matrix defining the distance between two values of a {{nominal|nominal feature}}, so that values that behave alike are close."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper describes SMOTE-N in outline. Check the paper's section 6.2 before implementing it, because the exact distance details matter."
+				}
+			]
+		},
+		{
+			"id": "ir-future",
+			"title": "Application to information retrieval",
+			"ref": "6.3 Information Retrieval",
+			"depth": 2,
+			"simple": "The paper says SMOTE could be applied to {{ir|information retrieval}}, but only with feature selection and a {{bagwords|bag-of-words}} format.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says information retrieval problems come with many features and potentially many categories. SMOTE would have to be used together with a feature selection algorithm, after a document or web page is turned into a bag-of-words format."
+				},
+				{
+					"type": "p",
+					"text": "The paper suggests comparing SMOTE with a combination of {{nb|Naive Bayes}} and the odds ratio. The odds ratio ranks documents by relevance to a target class, and SMOTE also focuses on a target class by creating more of its examples."
+				}
+			]
+		},
+		{
+			"id": "copy-vs-smote",
+			"title": "Copying versus interpolating: a worked comparison (ours)",
+			"ref": "4.2 SMOTE",
+			"depth": 2,
+			"simple": "Our comparison shows why random copies add nothing new, while SMOTE's interpolated points spread across the region.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This comparison is ours, using the paper's Table 4.2 numbers. The paper argues that copying minority examples adds no variety, and SMOTE creates points along the segments between neighbours."
+				},
+				{
+					"type": "example",
+					"title": "Three SMOTE points from the paper's example (ours)",
+					"steps": [
+						"Start at (6, 4) with neighbour (4, 3), so the difference is (-2, -1).",
+						"With gap 0.25 the point is (5.5, 3.75).",
+						"With gap 0.5 the point is (5.0, 3.5).",
+						"With gap 0.75 the point is (4.5, 3.25).",
+						"Three new points lie on the segment, so the region between the two real examples is covered."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Copying the sample (6, 4) three times gives three identical points. The paper's point is that the copies add no new location in the {{featurespace|feature space}}, while the interpolated points do."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: copying a photo of one flower three times gives three copies of one flower. Interpolating between two flowers gives blends that the learner has not seen."
+				}
+			]
+		},
+		{
+			"id": "amount-n",
+			"title": "Choosing the amount of oversampling",
+			"ref": "4.2 SMOTE",
+			"depth": 2,
+			"simple": "The paper's amount N, given as a percent, sets how many synthetic samples are made from each minority example.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's algorithm takes the amount of oversampling N as a percent. The paper's example: at 200 percent, only two of the five nearest neighbours are chosen, and one synthetic sample is generated toward each. The paper says the implementation uses five nearest neighbours."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports that the amount of SMOTE used was not the same for every data set. It was less for less skewed data sets, so the amount is a tuning choice rather than a fixed rule."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper does not give a single best N. Its experiments vary N across data sets, and the best choice depends on the data."
+				}
+			]
+		},
+		{
+			"id": "summary-paper",
+			"title": "The paper's summary of results",
+			"ref": "7. Summary",
+			"depth": 1,
+			"simple": "The paper's summary says SMOTE with under-sampling dominates the alternatives in most of its 48 experiments, with a few exceptions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says the combination of SMOTE and under-sampling performs better, by domination in ROC space, than varying loss ratios in {{ripper|Ripper}} or varying class priors in Naive Bayes. Those two methods can handle the skewed class distribution directly."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that out of 48 experiments, the SMOTE classifier did not perform best in only 4. It names exceptions: Naive Bayes did better only on Pima, the least skewed data set, and under-sampling with Ripper did better only on the Oil data set."
+				},
+				{
+					"type": "example",
+					"title": "Our arithmetic on the paper's count (ours)",
+					"steps": [
+						"Total experiments: 48.",
+						"Experiments where SMOTE was not best: 4.",
+						"Experiments where SMOTE was best: 44, which is about 91.7 percent of the total."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper explains why replication does not help. With replicated minority samples, the {{decisionregion|decision region}} for the minority class can become smaller and more specific, which is the opposite of the goal. Synthetic over-sampling aims for larger minority decision regions that contain nearby minority examples."
+				},
+				{
+					"type": "p",
+					"text": "The paper also includes a cross-validation table for SMOTE at 500 percent on the Oil data set, which this guide does not transcribe. Read the paper for those values before comparing against them."
+				},
+				{
+					"type": "p",
+					"text": "Our note (ours): the paper reports its strongest results on ROC and AUC. A reader who needs precision or recall on a rare class should check those measures separately, because they are not the paper's main yardstick."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Our note: the 44 of 48 figure is the paper's own count, and it comes from its chosen data sets and learners. It is not a general guarantee."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: from copies to new points",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "SMOTE adds variety to a rare class by placing new points on lines between real examples.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The method finds neighbours among rare examples, picks some, and places each new {{synthetic|synthetic sample}} at a random fraction of the way toward one."
+				},
+				{
+					"type": "p",
+					"text": "Check your understanding: from (6, 4) toward (4, 3), a gap of 0.5 gives (5, 3.5)."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Practice idea: write a few lines of code that generate synthetic points for a small minority set, then plot them between the real points."
+				}
+			]
+		}
+	]
+}

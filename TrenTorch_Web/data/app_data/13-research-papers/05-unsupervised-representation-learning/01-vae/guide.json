@@ -1,0 +1,1107 @@
+{
+	"readMinutes": 32,
+	"level": "Intermediate",
+	"summary": "The variational autoencoder trains a pair of neural networks, an encoder and a decoder, by maximising a lower bound on the data likelihood that stays differentiable, so ordinary stochastic gradient descent can learn a generative model with continuous hidden codes.",
+	"problem": "Models with continuous hidden variables are hard to fit to large datasets, because the true posterior over the hidden variables cannot be computed and sampling-based fitting is slow.",
+	"idea": "Rewrite each random latent sample as a deterministic function of the input and fresh noise, which makes the lower bound differentiable, and learn an encoder network that gives a cheap approximate posterior for every datapoint.",
+	"result": "The paper reports that its method (AEVB) converges faster and reaches a better lower bound than the wake-sleep algorithm on MNIST and Frey Faces, and that, unlike Monte Carlo EM, it can be applied efficiently to the full MNIST dataset in the marginal likelihood study.",
+	"prerequisites": [
+		{
+			"id": "gaussian",
+			"title": "Gaussian distributions",
+			"revision": "A Gaussian is a bell-shaped distribution set by a mean and a standard deviation. Sampling from one is the same as shifting and scaling standard normal noise.",
+			"context": null,
+			"sectionId": "sgvb"
+		},
+		{
+			"id": "expect",
+			"title": "Expected values and Monte Carlo averages",
+			"revision": "An expected value is the average of a quantity over all outcomes, each weighted by its probability. A Monte Carlo estimate replaces that average with the mean over a few random draws.",
+			"context": null,
+			"sectionId": "bound"
+		},
+		{
+			"id": "kl",
+			"title": "KL divergence",
+			"revision": "The KL divergence measures how far one distribution is from another, and it is never negative. It is zero only when the two distributions are the same.",
+			"context": null,
+			"sectionId": "bound"
+		},
+		{
+			"id": "grad",
+			"title": "Gradients and backpropagation",
+			"revision": "A gradient tells you how a number changes when a parameter changes, and backpropagation computes it through a network. Training moves parameters a small step against the gradient of the loss.",
+			"context": null,
+			"sectionId": "sgvb"
+		},
+		{
+			"id": "mlp",
+			"title": "Multilayer perceptrons",
+			"revision": "An MLP stacks layers of weighted sums and nonlinear activations, and it can map one vector to another. The paper uses one hidden layer for the encoder and decoder.",
+			"context": null,
+			"sectionId": "vae-example"
+		}
+	],
+	"glossary": {
+		"vae": {
+			"term": "Variational autoencoder",
+			"abbr": null,
+			"definition": "A model with an encoder that maps data to a distribution over hidden codes and a decoder that maps codes back to data, trained with a bound on the likelihood.",
+			"why": "This is the model the paper names by its title term."
+		},
+		"latent": {
+			"term": "Latent variable",
+			"abbr": null,
+			"definition": "A hidden variable that is not observed in the data but helps explain it, such as a code that describes an image.",
+			"why": "The paper's z is a latent variable with one code per datapoint."
+		},
+		"prior": {
+			"term": "Prior",
+			"abbr": null,
+			"definition": "The distribution a model assumes over a hidden variable before it sees any data.",
+			"why": "Here the prior is a standard normal: mean zero, variance one, in every dimension."
+		},
+		"posterior": {
+			"term": "Posterior",
+			"abbr": null,
+			"definition": "The distribution over a hidden variable after seeing a particular datapoint.",
+			"why": "Usually too hard to compute exactly, which is the problem the paper solves."
+		},
+		"recognition": {
+			"term": "Recognition model",
+			"abbr": null,
+			"definition": "An approximate posterior that is computed directly from the input, usually by a neural network.",
+			"why": "The paper's encoder. It is also called the probabilistic encoder."
+		},
+		"elbo": {
+			"term": "Evidence lower bound",
+			"abbr": "ELBO",
+			"definition": "A quantity that is always less than or equal to the log probability of the data. Making it larger pushes the model to explain the data better.",
+			"why": "The objective the whole paper optimises."
+		},
+		"kl": {
+			"term": "KL divergence",
+			"abbr": "Kullback-Leibler divergence",
+			"definition": "A number that measures how far one probability distribution is from another. It is zero only when the two are equal and never negative.",
+			"why": "Used for the regularising term that keeps the encoder near the prior."
+		},
+		"reparam": {
+			"term": "Reparameterisation trick",
+			"abbr": null,
+			"definition": "Writing a random variable as a fixed function of its parameters plus noise that does not depend on those parameters.",
+			"why": "The paper's key device. It moves the randomness out of the parameters so gradients can flow through."
+		},
+		"mc": {
+			"term": "Monte Carlo estimate",
+			"abbr": null,
+			"definition": "An average of a function over random samples, used to approximate an expectation that is hard to compute exactly.",
+			"why": "The paper estimates the expectation in the bound with a few samples per datapoint."
+		},
+		"expectation": {
+			"term": "Expected value",
+			"abbr": null,
+			"definition": "The average of a quantity over all possible outcomes, each weighted by its probability.",
+			"why": "The bound is written as an expectation under the encoder."
+		},
+		"gaussian": {
+			"term": "Gaussian distribution",
+			"abbr": "Normal distribution",
+			"definition": "A bell-shaped distribution with a mean mu and a variance sigma squared. Its standard form has mean zero and variance one.",
+			"why": "Used for the prior, the encoder and, for real-valued data, the decoder."
+		},
+		"minibatch": {
+			"term": "Minibatch",
+			"abbr": null,
+			"definition": "A small random group of training examples used for one gradient step.",
+			"why": "The paper uses M equal to 100 datapoints per step."
+		},
+		"mlp": {
+			"term": "Multilayer perceptron",
+			"abbr": "MLP",
+			"definition": "A feed-forward neural network with one or more layers of weights and nonlinear activations.",
+			"why": "The encoder and decoder in the paper are MLPs with one hidden layer."
+		},
+		"sgd": {
+			"term": "Stochastic gradient descent",
+			"abbr": null,
+			"definition": "An optimiser that moves parameters a small step against the gradient computed on a random minibatch.",
+			"why": "The paper says its estimators work with SGD or Adagrad."
+		},
+		"adagrad": {
+			"term": "Adagrad",
+			"abbr": null,
+			"definition": "An optimiser that gives each parameter its own step size, shrinking steps for parameters that have moved a lot.",
+			"why": "The paper's optimiser of choice for the experiments."
+		},
+		"wake_sleep": {
+			"term": "Wake-sleep algorithm",
+			"abbr": null,
+			"definition": "An older method for learning hidden-variable models that trains a recognition model and a generative model with two separate objectives.",
+			"why": "The paper's main point of comparison."
+		},
+		"mcmc": {
+			"term": "Markov chain Monte Carlo",
+			"abbr": "MCMC",
+			"definition": "A family of methods that draw samples from a hard distribution by taking a random walk whose long-run behaviour matches it.",
+			"why": "Used in the appendix to estimate the marginal likelihood and as a slow baseline."
+		},
+		"hmc": {
+			"term": "Hybrid Monte Carlo",
+			"abbr": "Hybrid Monte Carlo",
+			"definition": "An MCMC method that uses gradients to propose long moves through the space of hidden variables.",
+			"why": "The sampler used by the Monte Carlo EM baseline."
+		},
+		"mnist": {
+			"term": "MNIST",
+			"abbr": null,
+			"definition": "A standard dataset of 28 by 28 pixel images of handwritten digits.",
+			"why": "The main image dataset in the paper."
+		},
+		"frey": {
+			"term": "Frey Faces",
+			"abbr": null,
+			"definition": "A small dataset of face images of one person under many expressions, used as a benchmark for generative models.",
+			"why": "Continuous-valued data, so the paper uses a Gaussian decoder for it."
+		},
+		"bernoulli": {
+			"term": "Bernoulli distribution",
+			"abbr": null,
+			"definition": "A distribution over 0 and 1, described by one probability.",
+			"why": "Used as the decoder for binary pixels."
+		},
+		"sigmoid": {
+			"term": "Sigmoid",
+			"abbr": null,
+			"definition": "A function that squashes any real number into the range 0 to 1.",
+			"why": "Used at the decoder output so the Bernoulli probabilities lie between 0 and 1."
+		},
+		"logvar": {
+			"term": "Log variance",
+			"abbr": null,
+			"definition": "The logarithm of a variance. Working with it keeps the variance positive without any constraint.",
+			"why": "The paper writes the encoder's output as log sigma squared."
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "x: data point",
+			"tex": "\\mathbf{x}",
+			"meaning": "One observed datapoint, such as an image.",
+			"shape": "vector, D",
+			"analogy": "One photo you want to explain."
+		},
+		"X": {
+			"name": "X: dataset",
+			"tex": "\\mathbf{X}",
+			"meaning": "The full set of N datapoints.",
+			"shape": "set of N vectors",
+			"analogy": "The whole photo album."
+		},
+		"N": {
+			"name": "N: dataset size",
+			"tex": "N",
+			"meaning": "The number of datapoints in the dataset.",
+			"shape": "scalar",
+			"analogy": "How many photos there are."
+		},
+		"M": {
+			"name": "M: minibatch size",
+			"tex": "M",
+			"meaning": "The number of datapoints in one random minibatch. The paper uses 100.",
+			"shape": "scalar",
+			"analogy": "How many photos you look at in one go."
+		},
+		"L": {
+			"name": "L: samples per datapoint",
+			"tex": "L",
+			"meaning": "The number of noise samples used for one datapoint. The paper finds L equal to 1 works when M is large enough.",
+			"shape": "scalar",
+			"analogy": "How many guesses you average."
+		},
+		"z": {
+			"name": "z: latent code",
+			"tex": "\\mathbf{z}",
+			"meaning": "The hidden code for one datapoint.",
+			"shape": "vector, J",
+			"analogy": "A short description that explains the photo."
+		},
+		"J": {
+			"name": "J: latent dimension",
+			"tex": "J",
+			"meaning": "The number of hidden code values.",
+			"shape": "scalar",
+			"analogy": "How many words your description uses."
+		},
+		"q": {
+			"name": "q: approximate posterior",
+			"tex": "q",
+			"meaning": "The encoder's guess at the posterior over the code, given the data.",
+			"shape": "distribution",
+			"analogy": "A best guess at which codes fit this photo."
+		},
+		"p": {
+			"name": "p: model distribution",
+			"tex": "p",
+			"meaning": "The generative model, which defines a joint distribution over data and codes.",
+			"shape": "distribution",
+			"analogy": "The story of how photos are made."
+		},
+		"eps": {
+			"name": "eps: noise",
+			"tex": "\\boldsymbol{\\epsilon}",
+			"meaning": "Random noise with a fixed distribution, drawn independently of the parameters.",
+			"shape": "vector, same size as z",
+			"analogy": "A coin you flip before doing any calculation."
+		},
+		"g": {
+			"name": "g: reparameterisation map",
+			"tex": "g",
+			"meaning": "A deterministic function that turns the noise and the datapoint into a sample of z.",
+			"shape": "function",
+			"analogy": "A recipe that turns the coin flip into a code."
+		},
+		"mu": {
+			"name": "mu: encoder mean",
+			"tex": "\\boldsymbol{\\mu}",
+			"meaning": "The mean of the encoder's Gaussian for one datapoint.",
+			"shape": "vector, J",
+			"analogy": "The centre of your guess."
+		},
+		"sigma": {
+			"name": "sigma: encoder standard deviation",
+			"tex": "\\boldsymbol{\\sigma}",
+			"meaning": "The standard deviation of the encoder's Gaussian, one value per dimension.",
+			"shape": "vector, J",
+			"analogy": "How wide your guess is."
+		},
+		"LB": {
+			"name": "LB: lower bound",
+			"tex": "\\mathcal{L}",
+			"meaning": "The variational lower bound on the log likelihood of one datapoint.",
+			"shape": "scalar",
+			"analogy": "The score you try to push up."
+		},
+		"h": {
+			"name": "h: hidden layer",
+			"tex": "\\mathbf{h}",
+			"meaning": "The hidden activations of the encoder or decoder MLP.",
+			"shape": "vector",
+			"analogy": "The middle layer of the network."
+		},
+		"y": {
+			"name": "y: decoder output",
+			"tex": "\\mathbf{y}",
+			"meaning": "The Bernoulli probabilities produced by the decoder for each pixel.",
+			"shape": "vector, D",
+			"analogy": "The decoder's guess at each pixel's ink."
+		},
+		"W1": {
+			"name": "W1: first decoder weights",
+			"tex": "\\mathbf{W}_1",
+			"meaning": "Weights from the code to the hidden layer of the Bernoulli decoder.",
+			"shape": "matrix",
+			"analogy": "The first set of dials."
+		},
+		"W2": {
+			"name": "W2: second decoder weights",
+			"tex": "\\mathbf{W}_2",
+			"meaning": "Weights from the hidden layer to the output of the Bernoulli decoder.",
+			"shape": "matrix",
+			"analogy": "The second set of dials."
+		},
+		"b1": {
+			"name": "b1: first bias",
+			"tex": "\\mathbf{b}_1",
+			"meaning": "Bias added before the hidden layer.",
+			"shape": "vector",
+			"analogy": "An offset."
+		},
+		"b2": {
+			"name": "b2: second bias",
+			"tex": "\\mathbf{b}_2",
+			"meaning": "Bias added before the sigmoid output.",
+			"shape": "vector",
+			"analogy": "Another offset."
+		},
+		"fsig": {
+			"name": "f_sigma: sigmoid",
+			"tex": "f_\\sigma",
+			"meaning": "The elementwise logistic sigmoid.",
+			"shape": "function",
+			"analogy": "A squashing step."
+		}
+	},
+	"equations": {
+		"decomp": {
+			"number": 1,
+			"caption": "The marginal likelihood splits into a gap and a bound",
+			"tex": "\\log \\htmlClass{s-p}{p}(\\htmlClass{s-x}{\\mathbf{x}}) = \\mathrm{KL}\\big(\\htmlClass{s-q}{q}(\\htmlClass{s-z}{\\mathbf{z}}\\mid\\htmlClass{s-x}{\\mathbf{x}}) \\,\\|\\, \\htmlClass{s-p}{p}(\\htmlClass{s-z}{\\mathbf{z}}\\mid\\htmlClass{s-x}{\\mathbf{x}})\\big) + \\htmlClass{s-LB}{\\mathcal{L}}(\\htmlClass{s-x}{\\mathbf{x}})",
+			"plain": "The log probability of a datapoint equals a non-negative gap plus a lower bound.",
+			"symbols": ["x", "q", "z", "p", "LB"],
+			"inPaper": "Starting point of the method. The gap is the KL divergence between the encoder and the true posterior, so the bound becomes tight when the encoder is perfect."
+		},
+		"elbo1": {
+			"number": 2,
+			"caption": "The bound as an expectation",
+			"tex": "\\htmlClass{s-LB}{\\mathcal{L}}(\\htmlClass{s-x}{\\mathbf{x}}) = \\mathbb{E}_{\\htmlClass{s-q}{q}(\\htmlClass{s-z}{\\mathbf{z}}\\mid\\htmlClass{s-x}{\\mathbf{x}})}\\big[-\\log \\htmlClass{s-q}{q}(\\htmlClass{s-z}{\\mathbf{z}}\\mid\\htmlClass{s-x}{\\mathbf{x}}) + \\log \\htmlClass{s-p}{p}(\\htmlClass{s-x}{\\mathbf{x}}, \\htmlClass{s-z}{\\mathbf{z}})\\big]",
+			"plain": "The bound is an average over codes drawn from the encoder of the model's joint score minus the encoder's own log density.",
+			"symbols": ["LB", "x", "q", "z", "p"],
+			"inPaper": "The bound in its generic form, valid for any approximate posterior. The paper uses it to motivate the later, more useful forms."
+		},
+		"elbo2": {
+			"number": 3,
+			"caption": "The bound split into a penalty and a reconstruction term",
+			"tex": "\\htmlClass{s-LB}{\\mathcal{L}}(\\htmlClass{s-x}{\\mathbf{x}}) = -\\,\\mathrm{KL}\\big(\\htmlClass{s-q}{q}(\\htmlClass{s-z}{\\mathbf{z}}\\mid\\htmlClass{s-x}{\\mathbf{x}}) \\,\\|\\, \\htmlClass{s-p}{p}(\\htmlClass{s-z}{\\mathbf{z}})\\big) + \\mathbb{E}_{\\htmlClass{s-q}{q}(\\htmlClass{s-z}{\\mathbf{z}}\\mid\\htmlClass{s-x}{\\mathbf{x}})}\\big[\\log \\htmlClass{s-p}{p}(\\htmlClass{s-x}{\\mathbf{x}}\\mid \\htmlClass{s-z}{\\mathbf{z}})\\big]",
+			"plain": "The bound equals a KL penalty on the encoder plus the expected log likelihood of the data given a code.",
+			"symbols": ["LB", "x", "z", "q", "p"],
+			"inPaper": "The form the paper uses for all of its estimators. The second term is the expected reconstruction, and the first is the regulariser."
+		},
+		"reparam": {
+			"number": 4,
+			"caption": "Writing a sample as a function of noise",
+			"tex": "\\htmlClass{s-z}{\\mathbf{z}} = \\htmlClass{s-g}{g}(\\htmlClass{s-eps}{\\boldsymbol{\\epsilon}}, \\htmlClass{s-x}{\\mathbf{x}}), \\qquad \\htmlClass{s-eps}{\\boldsymbol{\\epsilon}} \\sim \\htmlClass{s-p}{p}(\\htmlClass{s-eps}{\\boldsymbol{\\epsilon}})",
+			"plain": "A code is produced by a fixed recipe applied to the datapoint and to random noise.",
+			"symbols": ["z", "g", "eps", "x", "p"],
+			"inPaper": "The reparameterisation itself. The noise distribution does not depend on phi, so all the dependence on the encoder moves into g."
+		},
+		"sgvb": {
+			"number": 5,
+			"caption": "The SGVB estimator with an analytic penalty",
+			"tex": "\\widetilde{\\htmlClass{s-LB}{\\mathcal{L}}}^{B}(\\htmlClass{s-x}{\\mathbf{x}}) = -\\,\\mathrm{KL}\\big(\\htmlClass{s-q}{q} \\,\\|\\, \\htmlClass{s-p}{p}\\big) + \\frac{1}{\\htmlClass{s-L}{L}}\\sum_{l=1}^{\\htmlClass{s-L}{L}} \\log \\htmlClass{s-p}{p}(\\htmlClass{s-x}{\\mathbf{x}} \\mid \\htmlClass{s-z}{\\mathbf{z}}^{(l)}), \\quad \\htmlClass{s-z}{\\mathbf{z}}^{(l)} = \\htmlClass{s-g}{g}(\\htmlClass{s-eps}{\\boldsymbol{\\epsilon}}^{(l)}, \\htmlClass{s-x}{\\mathbf{x}})",
+			"plain": "The bound estimated with L noise samples, with the KL term computed exactly when possible.",
+			"symbols": ["LB", "q", "p", "L", "x", "z", "g", "eps"],
+			"inPaper": "The estimator the paper recommends when the KL is available in closed form. The paper says it usually has lower variance than the generic estimator."
+		},
+		"minibatch": {
+			"number": 6,
+			"caption": "Scaling the bound from a minibatch to the dataset",
+			"tex": "\\htmlClass{s-LB}{\\mathcal{L}}(\\htmlClass{s-X}{\\mathbf{X}}) \\simeq \\frac{\\htmlClass{s-N}{N}}{\\htmlClass{s-M}{M}}\\sum_{i=1}^{\\htmlClass{s-M}{M}} \\widetilde{\\htmlClass{s-LB}{\\mathcal{L}}}(\\htmlClass{s-x}{\\mathbf{x}}^{(i)})",
+			"plain": "The average over a small random batch, multiplied up by the dataset size, estimates the bound for the whole dataset.",
+			"symbols": ["LB", "X", "N", "M", "x"],
+			"inPaper": "Makes minibatch training legitimate: each minibatch gives an unbiased estimate of the full-dataset bound."
+		},
+		"gaussrep": {
+			"number": 7,
+			"caption": "Reparameterising a Gaussian",
+			"tex": "\\htmlClass{s-z}{\\mathbf{z}} = \\htmlClass{s-mu}{\\boldsymbol{\\mu}} + \\htmlClass{s-sigma}{\\boldsymbol{\\sigma}} \\odot \\htmlClass{s-eps}{\\boldsymbol{\\epsilon}}, \\qquad \\htmlClass{s-eps}{\\boldsymbol{\\epsilon}} \\sim \\mathcal{N}(\\mathbf{0}, \\mathbf{I})",
+			"plain": "A Gaussian sample is its mean plus its standard deviation times standard normal noise.",
+			"symbols": ["z", "mu", "sigma", "eps"],
+			"inPaper": "The concrete reparameterisation used for the example model. The element-wise product means each dimension gets its own scale."
+		},
+		"gaussest": {
+			"number": 8,
+			"caption": "The estimator for the Gaussian example",
+			"tex": "\\htmlClass{s-LB}{\\mathcal{L}}(\\htmlClass{s-x}{\\mathbf{x}}) \\simeq \\frac{1}{2}\\sum_{j=1}^{\\htmlClass{s-J}{J}}\\big(1 + \\log \\htmlClass{s-sigma}{\\sigma}_j^{2} - \\htmlClass{s-mu}{\\mu}_j^{2} - \\htmlClass{s-sigma}{\\sigma}_j^{2}\\big) + \\frac{1}{\\htmlClass{s-L}{L}}\\sum_{l=1}^{\\htmlClass{s-L}{L}}\\log \\htmlClass{s-p}{p}(\\htmlClass{s-x}{\\mathbf{x}} \\mid \\htmlClass{s-z}{\\mathbf{z}}^{(l)})",
+			"plain": "The penalty is a closed-form sum over dimensions, and the reconstruction term is estimated with samples.",
+			"symbols": ["LB", "x", "J", "sigma", "mu", "L", "p", "z"],
+			"inPaper": "The estimator the paper trains with in its experiments. The closed form covers the KL term, which the paper derives in its appendix."
+		},
+		"bern": {
+			"number": 9,
+			"caption": "Bernoulli decoder log likelihood",
+			"tex": "\\log \\htmlClass{s-p}{p}(\\htmlClass{s-x}{\\mathbf{x}}\\mid\\htmlClass{s-z}{\\mathbf{z}}) = \\sum_{i=1}^{D} \\big[\\htmlClass{s-x}{x}_i \\log \\htmlClass{s-y}{y}_i + (1-\\htmlClass{s-x}{x}_i)\\log(1-\\htmlClass{s-y}{y}_i)\\big], \\qquad \\htmlClass{s-y}{\\mathbf{y}} = \\htmlClass{s-fsig}{f_\\sigma}\\big(\\htmlClass{s-W2}{\\mathbf{W}_2}\\tanh(\\htmlClass{s-W1}{\\mathbf{W}_1}\\htmlClass{s-z}{\\mathbf{z}} + \\htmlClass{s-b1}{\\mathbf{b}_1}) + \\htmlClass{s-b2}{\\mathbf{b}_2}\\big)",
+			"plain": "For binary pixels, the decoder gives each pixel an on probability, and the score adds up the log probability of each observed pixel.",
+			"symbols": ["p", "x", "z", "y", "fsig", "W2", "W1", "b1", "b2"],
+			"inPaper": "The decoder for binary data such as MNIST. The paper uses a single hidden layer with a tanh activation."
+		},
+		"gaussdec": {
+			"number": 10,
+			"caption": "Gaussian decoder for real-valued data",
+			"tex": "\\log \\htmlClass{s-p}{p}(\\htmlClass{s-x}{\\mathbf{x}}\\mid\\htmlClass{s-z}{\\mathbf{z}}) = \\log \\mathcal{N}\\big(\\htmlClass{s-x}{\\mathbf{x}}; \\htmlClass{s-mu}{\\boldsymbol{\\mu}}, \\htmlClass{s-sigma}{\\boldsymbol{\\sigma}}^{2}\\mathbf{I}\\big), \\qquad \\htmlClass{s-mu}{\\boldsymbol{\\mu}} = \\mathbf{W}_4\\htmlClass{s-h}{\\mathbf{h}} + \\mathbf{b}_4, \\quad \\log \\htmlClass{s-sigma}{\\boldsymbol{\\sigma}}^{2} = \\mathbf{W}_5\\htmlClass{s-h}{\\mathbf{h}} + \\mathbf{b}_5, \\quad \\htmlClass{s-h}{\\mathbf{h}} = \\tanh(\\mathbf{W}_3\\htmlClass{s-z}{\\mathbf{z}} + \\mathbf{b}_3)",
+			"plain": "For real-valued data the decoder outputs a mean and a log variance for each dimension.",
+			"symbols": ["p", "x", "z", "mu", "sigma", "h"],
+			"inPaper": "The decoder used for Frey Faces. The paper notes that the encoder uses the same form with x and z swapped and its weights are variational parameters."
+		},
+		"mlest": {
+			"number": 11,
+			"caption": "Estimating the marginal likelihood by sampling",
+			"tex": "\\htmlClass{s-p}{p}(\\htmlClass{s-x}{\\mathbf{x}}_i) \\simeq \\Big(\\frac{1}{\\htmlClass{s-L}{L}}\\sum_{l=1}^{\\htmlClass{s-L}{L}} \\frac{\\htmlClass{s-q}{q}(\\htmlClass{s-z}{\\mathbf{z}}^{(l)})}{\\htmlClass{s-p}{p}(\\htmlClass{s-z}{\\mathbf{z}}^{(l)})\\,\\htmlClass{s-p}{p}(\\htmlClass{s-x}{\\mathbf{x}}_i\\mid\\htmlClass{s-z}{\\mathbf{z}}^{(l)})}\\Big)^{-1}",
+			"plain": "A harmonic-style average over posterior samples gives an estimate of the probability of one datapoint.",
+			"symbols": ["p", "x", "L", "q", "z"],
+			"inPaper": "The estimator used only for the low-dimensional marginal likelihood comparison in appendix D. It needs samples from the true posterior, which is why it is slow."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper asks how to train a model with hidden continuous codes on large data, and answers with a bound that can be optimised by ordinary gradient steps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper asks how to do efficient inference and learning in directed probabilistic models whose hidden continuous variables have {{posterior|posterior distributions}} that cannot be computed. It also asks how to do this on large datasets."
+				},
+				{
+					"type": "p",
+					"text": "The authors make two claims:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Reparameterising the {{elbo|variational lower bound}} gives an estimator that can be optimised with standard stochastic gradient methods, even when the exact posterior is intractable.",
+						"For i.i.d. datasets with a continuous hidden variable per datapoint, the approximate posterior can itself be a neural network trained with the same estimator. This makes inference fast for new data."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The abstract also says the theoretical advantages are reflected in experiments. Those experiments are on {{mnist|MNIST}} and {{frey|Frey Faces}}, and they compare training curves rather than reporting a single headline number."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A simple picture (ours): the encoder looks at a photo and says roughly where it lies in a small map of possible codes. The decoder turns any point on that map back into a photo. Training makes the map useful."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: efficient approximate inference",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Most useful models with hidden variables have posteriors that are too hard to compute. The paper proposes a training method that avoids the hard parts.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper starts from the variational Bayesian approach. It fits an approximate posterior instead of the true one. The usual mean-field version needs integrals under the approximation that are also intractable in general."
+				},
+				{
+					"type": "p",
+					"text": "The paper's answer is the SGVB estimator. A {{reparam|reparameterisation}} of the variational bound gives a differentiable, unbiased estimate of the bound. That estimate can be used for approximate posterior inference in almost any model with continuous {{latent|latent variables}}."
+				},
+				{
+					"type": "p",
+					"text": "For the case of one hidden variable per datapoint, the paper proposes AEVB, the auto-encoding variational Bayes algorithm. It trains a {{recognition|recognition model}} with the SGVB estimator. Once trained, the recognition model gives an encoding of a new datapoint in one pass, with no per-datapoint sampling loop like {{mcmc|MCMC}}."
+				},
+				{
+					"type": "p",
+					"text": "When a neural network is used for the recognition model, the result is what the paper calls the {{vae|variational auto-encoder}}."
+				},
+				{
+					"type": "table",
+					"caption": "Where the paper's method sits compared with the baselines it names",
+					"head": ["Question", "Usual approach", "This paper"],
+					"rows": [
+						[
+							"How to get the posterior",
+							"Exact computation or closed-form mean-field updates",
+							"A learned recognition model, trained jointly"
+						],
+						[
+							"How to get gradients",
+							"Monte Carlo gradients with high variance",
+							"Reparameterised samples with low variance"
+						],
+						[
+							"Cost per new datapoint",
+							"An iterative sampler such as MCMC",
+							"A single pass through the encoder"
+						]
+					]
+				}
+			]
+		},
+		{
+			"id": "method",
+			"title": "Method: a lower bound that can be trained",
+			"ref": "2",
+			"depth": 1,
+			"simple": "This section builds the lower bound, explains the reparameterisation trick, and derives the estimators that the rest of the paper uses.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The method applies to a broad class of directed models with continuous {{latent|latent variables}}. The paper restricts itself to one common case: an i.i.d. dataset where each datapoint has its own latent code. Parameters are learned by maximum likelihood or maximum a posteriori estimation, and the latent codes get variational inference."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that the same approach can be extended to variational inference on the global parameters, which it puts in an appendix but does not test."
+				}
+			]
+		},
+		{
+			"id": "problem",
+			"title": "Problem scenario: data, codes and two kinds of hardness",
+			"ref": "2.1",
+			"depth": 2,
+			"simple": "The data come from a hidden random process, and the paper cares about three tasks: learning the model, inferring codes and modelling the data.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The data are N independent samples of a variable x. Each sample is assumed to come from a hidden process. First a code z is drawn from a {{prior|prior}}. Then x is drawn from a conditional distribution given that code."
+				},
+				{
+					"type": "p",
+					"text": "The true parameters and the codes are unknown. The paper assumes the prior and the likelihood come from parametric families, with densities that are differentiable in the parameters and in z."
+				},
+				{
+					"type": "p",
+					"text": "The paper targets two kinds of hardness. The first is intractability: the marginal likelihood integral, the true posterior and the mean-field integrals can all be intractable. The second is size: the dataset may be so large that batch optimisation is too costly."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Estimate the model parameters efficiently. These can be of interest themselves, and they let the model generate new data.",
+						"Infer the code for a given datapoint efficiently. This is useful for coding and representation tasks.",
+						"Compute the marginal likelihood of a datapoint efficiently. This supports tasks such as denoising and inpainting."
+					]
+				},
+				{
+					"type": "p",
+					"text": "To solve these, the paper introduces a {{recognition|recognition model}} q(z given x). It is not necessarily factorial, and its parameters are learned jointly with the generative model rather than computed from closed-form {{expectation|expectation}}s."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The paper calls the encoder a code-producer and the decoder a code-reader (ours): the encoder gives a distribution over codes that could have produced x, and the decoder gives a distribution over data given a code."
+				}
+			]
+		},
+		{
+			"id": "bound",
+			"title": "The variational bound",
+			"ref": "2.2",
+			"depth": 2,
+			"simple": "The log probability of data splits into a gap that cannot be negative plus a bound, and maximising the bound is the training goal.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The marginal likelihood is a sum over datapoints, so the paper works with one datapoint at a time. For each datapoint, the log probability equals a {{kl|KL divergence}} between the encoder and the true posterior, plus a lower bound."
+				},
+				{
+					"type": "eq",
+					"id": "decomp"
+				},
+				{
+					"type": "p",
+					"text": "Because the KL divergence is never negative, the second term is a lower bound on the log probability. It is called the {{elbo|variational lower bound}}, and it can be written in two equivalent ways."
+				},
+				{
+					"type": "eq",
+					"id": "elbo1"
+				},
+				{
+					"type": "p",
+					"text": "The second form splits the bound into a penalty on the encoder and an expected reconstruction term."
+				},
+				{
+					"type": "eq",
+					"id": "elbo2"
+				},
+				{
+					"type": "p",
+					"text": "The paper then explains why the obvious gradient is a problem. The usual {{mc|Monte Carlo}} gradient of an {{expectation|expectation}} with respect to the encoder's parameters has very high variance. The paper says this makes it impractical."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "In practice the first form is what you see in textbooks. The second is the one you can code, because the reconstruction term is an average of log likelihoods and the penalty is a KL divergence."
+				}
+			]
+		},
+		{
+			"id": "sgvb",
+			"title": "The SGVB estimator and the AEVB algorithm",
+			"ref": "2.3",
+			"depth": 2,
+			"simple": "A reparameterised sample gives a low-variance, differentiable estimate of the bound, and minibatches scale it to the full dataset.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper introduces a practical estimator. Under mild conditions on the encoder, a random code can be written as a deterministic function of the datapoint and noise that has a fixed distribution."
+				},
+				{
+					"type": "eq",
+					"id": "reparam"
+				},
+				{
+					"type": "p",
+					"text": "Expectations under the encoder can then be estimated by averaging over the noise instead. This turns the {{expectation|expectation}} into an average that is differentiable in the encoder's parameters."
+				},
+				{
+					"type": "p",
+					"text": "When the {{kl|KL divergence}} can be computed analytically, only the reconstruction term needs sampling. The paper calls this the second SGVB estimator, and it usually has lower variance than the generic one."
+				},
+				{
+					"type": "eq",
+					"id": "sgvb"
+				},
+				{
+					"type": "p",
+					"text": "The penalty term acts as a regulariser that keeps the encoder close to the {{prior|prior}}. The reconstruction term is the negative reconstruction error that an autoencoder would minimise. This is why the paper connects its objective to auto-encoders."
+				},
+				{
+					"type": "p",
+					"text": "Given a {{minibatch|minibatch}} of M datapoints drawn from a dataset of N, the bound for the whole dataset can be estimated by scaling the minibatch average by N over M."
+				},
+				{
+					"type": "eq",
+					"id": "minibatch"
+				},
+				{
+					"type": "p",
+					"text": "The paper found that L can be 1 as long as M is large enough. In its experiments M is 100 and L is 1. The gradients can then be fed to {{sgd|SGD}} or {{adagrad|Adagrad}}. The paper gives the minibatch procedure as an algorithm box, summarised below."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Initialise the generative and variational parameters.",
+						"Draw a random minibatch of M datapoints.",
+						"Draw noise samples from the noise distribution.",
+						"Compute the gradients of the minibatch estimator with respect to both parameter sets.",
+						"Update the parameters with the gradients, and repeat until the parameters converge."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The same loop is the auto-encoder training loop with an extra KL penalty. If you have written an autoencoder, you have written most of AEVB."
+				}
+			]
+		},
+		{
+			"id": "trick",
+			"title": "The reparameterisation trick",
+			"ref": "2.4",
+			"depth": 2,
+			"simple": "The trick is to write a random variable as a fixed function of its parameters and some noise. The paper shows when this is possible and gives a Gaussian example.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The idea is that a continuous random variable with a distribution that depends on parameters can be written as a deterministic function of those parameters and an auxiliary noise variable. The noise has a distribution that does not depend on the parameters."
+				},
+				{
+					"type": "p",
+					"text": "This matters because an {{expectation|expectation}} under the encoder can then be rewritten as an expectation under the noise. The {{mc|Monte Carlo}} estimate of that expectation is differentiable in the encoder's parameters."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives a short change-of-variables proof. The probability mass that maps through the function is the same on both sides, so the integral of the function under the encoder equals the integral of the function of the mapped noise under the noise distribution."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper writes the map in two different argument orders in the proof: g of x and epsilon in one place, and g of epsilon and x elsewhere. The meaning is the same, but a careful reader should read the arguments by their roles rather than their positions."
+				},
+				{
+					"type": "p",
+					"text": "For the univariate {{gaussian|Gaussian}} case, the sample is mu plus sigma times standard normal noise. The paper's equation for the Gaussian case is below."
+				},
+				{
+					"type": "eq",
+					"id": "gaussrep"
+				},
+				{
+					"type": "p",
+					"text": "The paper lists three families of distributions for which such a map exists. The first is the inverse cumulative distribution function applied to uniform noise. The second is any location-scale family, where the standard form is the noise. The third is a composition of simpler transformations, such as a log-normal as the exponential of a normal."
+				},
+				{
+					"type": "p",
+					"text": "When all three approaches fail, the paper says that good approximations to the inverse CDF exist, with a cost comparable to evaluating the density."
+				}
+			]
+		},
+		{
+			"id": "vae-example",
+			"title": "Example: the variational auto-encoder",
+			"ref": "3",
+			"depth": 1,
+			"simple": "A concrete model with a Gaussian encoder, a standard normal prior and a neural decoder. It gives the estimator used in every experiment.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper gives a worked example. The {{prior|prior}} over the code is the centred isotropic {{gaussian|Gaussian}} with identity covariance. This prior has no parameters. The decoder is a Gaussian for real-valued data or a {{bernoulli|Bernoulli}} for binary data, with parameters computed from the code by an {{mlp|MLP}}."
+				},
+				{
+					"type": "p",
+					"text": "The true posterior is intractable. The paper assumes it is close to a Gaussian with a roughly diagonal covariance, and so the encoder is a diagonal Gaussian whose mean and standard deviation are outputs of an MLP applied to x."
+				},
+				{
+					"type": "p",
+					"text": "Sampling from the encoder then uses the Gaussian {{reparam|reparameterisation}}. Because both the prior and the encoder are Gaussian, the KL term has a closed form, and the estimator becomes the one below."
+				},
+				{
+					"type": "eq",
+					"id": "gaussest"
+				},
+				{
+					"type": "p",
+					"text": "The reconstruction term is the log likelihood of the datapoint under the decoder, computed at a sampled code. The paper notes that this term is a Bernoulli or Gaussian MLP depending on the type of data."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of the closed-form penalty as a tug that keeps each code's mean near zero and its width near one. The reconstruction term is the push that makes codes useful."
+				},
+				{
+					"type": "example",
+					"title": "Toy numbers for the Gaussian penalty (ours, not the paper's)",
+					"steps": [
+						"One latent dimension with mu = 0.5 and sigma = 0.5.",
+						"The penalty term per dimension is 1 + log(0.25) - 0.25 - 0.25, which equals 1 - 1.3863 - 0.5, or -0.8863.",
+						"Multiply by -0.5 to get the KL divergence: 0.4431.",
+						"Add a toy reconstruction log likelihood of -2.3 and the bound is -0.4431 - 2.3, or -2.7431."
+					]
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "4",
+			"depth": 1,
+			"simple": "The paper places its method next to the wake-sleep algorithm, stochastic variational inference, autoencoder theory and generative models that are closely related.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{wake_sleep|wake-sleep algorithm}} is, to the authors' knowledge, the only other online learning method for the same class of continuous latent variable models. It also uses a {{recognition|recognition model}}. Its drawback is that it trains two objectives that together do not optimise a bound on the marginal likelihood."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that wake-sleep works with discrete {{latent|latent variables}}, which the new method does not directly do. Both methods have the same computational cost per datapoint."
+				},
+				{
+					"type": "p",
+					"text": "Other work on stochastic variational inference reduced the variance of the naive gradient with control variates, and one line of work used a similar {{reparam|reparameterisation}} for exponential-family approximations."
+				},
+				{
+					"type": "p",
+					"text": "The paper also connects its objective to autoencoders. Autoencoders trained with a reconstruction error alone can be seen as maximising a bound on mutual information, but the paper says reconstruction alone does not learn useful representations. Regularised variants such as denoising, contractive and sparse autoencoders try to fix this."
+				},
+				{
+					"type": "p",
+					"text": "The SGVB objective has a built-in regulariser from the bound itself, so it does not need the extra regularisation hyperparameter that those variants use. The paper also mentions predictive sparse decomposition, generative stochastic networks and DARN, which is for binary latent variables."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that a reparameterisation similar to its own was developed independently in another paper that appeared at about the same time."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments",
+			"ref": "5",
+			"depth": 1,
+			"simple": "The paper trains generative models on MNIST and Frey Faces and compares training curves and marginal likelihood estimates with two baselines.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments train generative models of images from {{mnist|MNIST}} and {{frey|Frey Faces}}. The methods are compared on the {{elbo|variational lower bound}} and on an estimate of the marginal likelihood."
+				},
+				{
+					"type": "p",
+					"text": "Training uses stochastic gradient ascent on the estimator, plus a small weight decay term that corresponds to a standard normal {{prior|prior}} on the parameters. The paper says this is approximate MAP estimation."
+				},
+				{
+					"type": "p",
+					"text": "All parameters are initialised by sampling from a normal distribution with small variance. Step sizes are set by {{adagrad|Adagrad}}, with a global step size chosen from three values on the first few iterations. Minibatches have 100 datapoints and L is 1."
+				},
+				{
+					"type": "table",
+					"caption": "Setting used in the paper's experiments",
+					"head": ["Setting", "MNIST", "Frey Faces"],
+					"rows": [
+						["Hidden units in encoder and decoder", "500", "200"],
+						["Minibatch size M", "100", "100"],
+						["Samples per datapoint L", "1", "1"],
+						["Decoder output", "Bernoulli", "Gaussian with means in (0, 1)"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's results are figures only, and the text gives no table of final bound values. Read the training curves as shapes, not as numbers from the text."
+				}
+			]
+		},
+		{
+			"id": "exp-lowerbound",
+			"title": "Likelihood lower bound",
+			"ref": "5.1",
+			"depth": 2,
+			"simple": "The new method reaches a better lower bound faster than the wake-sleep algorithm, and adding more latent dimensions did not cause overfitting.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares AEVB with wake-sleep on the same encoder. The plot shows the estimated average lower bound per datapoint against the number of training points, for several latent dimensions."
+				},
+				{
+					"type": "p",
+					"text": "The paper states that its method converged considerably faster and reached a better solution in all of its experiments. Those are the paper's words about its figure."
+				},
+				{
+					"type": "p",
+					"text": "It also reports that more {{latent|latent variables}} did not lead to more overfitting, which it attributes to the regularising nature of the bound."
+				},
+				{
+					"type": "figure",
+					"caption": "Comparison of AEVB and wake-sleep on the lower bound (caption paraphrased)",
+					"text": "Curves of the estimated lower bound against training points, for different latent dimensions. The variance of the estimator was below 1 and is not shown. The paper reports that the run time was roughly 20 to 40 minutes per million training samples."
+				}
+			]
+		},
+		{
+			"id": "exp-marglik",
+			"title": "Marginal likelihood",
+			"ref": "5.2",
+			"depth": 2,
+			"simple": "The marginal likelihood is estimated only for a small model, and AEVB is compared with wake-sleep and a Monte Carlo EM baseline.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For a very low-dimensional latent space, the paper can estimate the marginal likelihood of the learned model by {{mcmc|MCMC}}. For this comparison the encoder and decoder each have 100 hidden units, and the latent space has 3 dimensions. The paper says the estimates become unreliable for higher-dimensional latent spaces."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares AEVB and wake-sleep with {{mc|Monte Carlo}} EM, which uses {{hmc|Hybrid Monte Carlo}} to sample the {{latent|latent variables}}. The comparison looks at convergence speed on a small and a large training set."
+				},
+				{
+					"type": "figure",
+					"caption": "Marginal likelihood during training (caption paraphrased)",
+					"text": "The estimated marginal likelihood for a small and a large number of training points. The paper notes that Monte Carlo EM is not online and cannot be applied efficiently to the full MNIST dataset."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The marginal likelihood estimator in appendix D is only trustworthy when the latent space is small. Do not use it to judge a large model."
+				}
+			]
+		},
+		{
+			"id": "exp-vis",
+			"title": "Visualising high-dimensional data",
+			"ref": "5.3",
+			"depth": 2,
+			"simple": "With a two-dimensional latent space, the encoder can project images onto a plane, and the paper shows the resulting manifolds in its appendix.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "If the latent space is two-dimensional, the learned encoder can project high-dimensional data onto a low-dimensional map. The paper's appendix shows 2D latent manifolds for {{mnist|MNIST}} and {{frey|Frey Faces}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper describes the manifolds only through their captions: the {{prior|prior}}'s linearly spaced grid is transformed through the inverse {{gaussian|Gaussian}} CDF, and each point is decoded into an image."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "6",
+			"depth": 1,
+			"simple": "The paper ends by restating the estimator and the algorithm, and claims that the theory is matched by its experiments.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper introduces SGVB, a new estimator of the {{elbo|variational lower bound}} for efficient approximate inference with continuous {{latent|latent variables}}. It can be optimised with standard stochastic gradient methods."
+				},
+				{
+					"type": "p",
+					"text": "For i.i.d. datasets with one continuous latent variable per datapoint, the paper introduces AEVB, which learns an approximate inference model with the SGVB estimator. The paper says its theoretical advantages are reflected in its experiments."
+				}
+			]
+		},
+		{
+			"id": "future",
+			"title": "Future work",
+			"ref": "7",
+			"depth": 1,
+			"simple": "The paper lists four directions it did not test: deeper convolutional models, time series, learning global parameters with the method and supervised latent models.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Hierarchical generative models with deep networks, such as convolutional encoders and decoders, trained jointly with AEVB.",
+						"Time-series models, which the paper describes as dynamic Bayesian networks.",
+						"Applying SGVB to the global parameters, which appendix F sketches.",
+						"Supervised models with {{latent|latent variables}}, which the paper says could learn complicated noise distributions."
+					]
+				}
+			]
+		},
+		{
+			"id": "app-a",
+			"title": "Appendix A: visualisations",
+			"ref": "Appendix A",
+			"depth": 1,
+			"simple": "Two figures show samples and latent manifolds for models trained with SGVB.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Appendix A shows the 2D latent manifolds for {{frey|Frey Faces}} and {{mnist|MNIST}}, and random samples from MNIST models with 2, 5, 10 and 20 latent dimensions."
+				},
+				{
+					"type": "figure",
+					"caption": "Learned manifolds and random MNIST samples (captions paraphrased)",
+					"text": "The manifold plots decode a grid of latent values, where the grid is pushed through the inverse Gaussian CDF so that it covers the prior's mass. The sample grids come from models with four different latent sizes."
+				}
+			]
+		},
+		{
+			"id": "app-b",
+			"title": "Appendix B: the KL term in closed form",
+			"ref": "Appendix B",
+			"depth": 1,
+			"simple": "For a Gaussian encoder and a standard normal prior, the KL term has a closed form that the paper uses in the estimator.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "When the {{prior|prior}} is standard normal and the encoder is {{gaussian|Gaussian}} with mean mu and standard deviation sigma, the expected log prior and the expected log encoder density can both be integrated. Their difference gives the closed form used in the main text."
+				},
+				{
+					"type": "example",
+					"title": "Checking the closed form (ours)",
+					"steps": [
+						"Take the toy values from the main text: mu = 0.5 and sigma = 0.5 in dimension one, and mu = 0 and sigma = 1 in dimension two.",
+						"Dimension one contributes 1 + log(0.25) - 0.25 - 0.25 = -0.8863, which is 0.4431 after the factor of minus one half.",
+						"Dimension two contributes 1 + 0 - 0 - 1 = 0.",
+						"The total KL divergence is 0.4431."
+					]
+				}
+			]
+		},
+		{
+			"id": "app-c",
+			"title": "Appendix C: MLPs as encoders and decoders",
+			"ref": "Appendix C",
+			"depth": 1,
+			"simple": "The appendix gives the two decoder networks in full: a Bernoulli MLP for binary data and a Gaussian MLP for real-valued data.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{bernoulli|Bernoulli}} {{mlp|MLP}} gives each pixel a probability through a {{sigmoid|sigmoid}} output, and its log likelihood is a sum of cross-entropy terms over the pixels."
+				},
+				{
+					"type": "eq",
+					"id": "bern"
+				},
+				{
+					"type": "p",
+					"text": "The {{gaussian|Gaussian}} MLP outputs a mean and a {{logvar|log variance}} for each dimension, and the log likelihood is a Gaussian log density. The paper notes that as an encoder the same network takes x as input and its weights are variational parameters."
+				},
+				{
+					"type": "eq",
+					"id": "gaussdec"
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The encoder and the decoder use the same kind of network, so one small class with a configurable output can serve both roles."
+				}
+			]
+		},
+		{
+			"id": "app-d",
+			"title": "Appendix D: marginal likelihood estimator",
+			"ref": "Appendix D",
+			"depth": 1,
+			"simple": "A three-stage estimator uses posterior samples and a fitted density to estimate the marginal likelihood of one datapoint.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The estimator works when the sampled space is low-dimensional, below about five dimensions, and enough samples are taken. The three stages are: sample from the posterior with gradient-based {{mcmc|MCMC}}, fit a density to those samples, then draw fresh samples and plug them into the estimator."
+				},
+				{
+					"type": "eq",
+					"id": "mlest"
+				},
+				{
+					"type": "p",
+					"text": "The derivation starts from the reciprocal of the marginal likelihood and rewrites it as an {{expectation|expectation}} under the posterior, which is then estimated by a sample average."
+				},
+				{
+					"type": "p",
+					"text": "The paper's settings for this estimate use the first 1000 datapoints from the training and test sets, with 50 posterior samples per datapoint drawn by Hybrid {{mc|Monte Carlo}} with 4 leapfrog steps."
+				}
+			]
+		},
+		{
+			"id": "app-e",
+			"title": "Appendix E: Monte Carlo EM baseline",
+			"ref": "Appendix E",
+			"depth": 1,
+			"simple": "The baseline samples the latent variables with Hybrid Monte Carlo and updates the parameters after each batch of samples.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{mc|Monte Carlo}} EM baseline uses no encoder. It samples the {{latent|latent variables}} from their posterior using gradients computed from the joint density."
+				},
+				{
+					"type": "p",
+					"text": "Each round uses 10 leapfrog steps of {{hmc|Hybrid Monte Carlo}} with a step size tuned to an acceptance rate of 90 percent, followed by 5 parameter update steps using the samples. All methods use {{adagrad|Adagrad}} with an annealing schedule."
+				}
+			]
+		},
+		{
+			"id": "app-f",
+			"title": "Appendix F: full variational Bayes",
+			"ref": "Appendix F",
+			"depth": 1,
+			"simple": "The appendix shows how the method extends to a variational posterior over the parameters too, and gives a Gaussian example of that extension.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes that the approach extends to full variational Bayes, where the parameters also get an approximate posterior. The bound then has an extra term for the global parameters, and both posteriors are reparameterised."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives one example with {{gaussian|Gaussian}} posteriors for both the parameters and the codes. In this case four terms of the bound have closed forms, which lowers the variance of the estimate."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The appendix writes the {{prior|prior}} over the parameters as a normal over z in one line. The intended distribution is over the parameters, so read that line as a typo."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The main method puts a distribution only on the codes. This extension also puts a distribution on the weights, which is a bigger change and was left for future work by the paper."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one training step, step by step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One minibatch step of AEVB, with the paper's sizes written next to each quantity.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For the {{mnist|MNIST}} model in the paper, the encoder and decoder each have 500 hidden units, the {{minibatch|minibatch}} size M is 100 and the number of samples L is 1. The steps below take one minibatch."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Draw M = 100 datapoints from the dataset.",
+						"Pass each datapoint through the encoder {{mlp|MLP}} to get mu and sigma, each with J dimensions.",
+						"Draw one noise vector eps per datapoint from a standard normal and form z = mu + sigma times eps.",
+						"Pass z through the decoder MLP to get the {{bernoulli|Bernoulli}} probabilities y, and compute the reconstruction log likelihood.",
+						"Compute the closed-form KL penalty from mu and sigma.",
+						"Scale the minibatch average of the bound by N over M, and take the gradient with respect to both encoder and decoder parameters.",
+						"Update the parameters with {{sgd|SGD}} or {{adagrad|Adagrad}}, and repeat."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Toy minibatch scaling (ours)",
+					"steps": [
+						"Take N = 1000 and M = 100, so the scale factor is 10.",
+						"If the minibatch average of the bound is -2.7431, the full-dataset estimate is 10 times that, or -27.431."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Each step looks at a small slice of the data, but the scaled objective points in the direction of the full-dataset objective. This is why minibatch training works."
+				}
+			]
+		}
+	]
+}

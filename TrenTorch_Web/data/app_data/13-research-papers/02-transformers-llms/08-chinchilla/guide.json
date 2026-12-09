@@ -1,0 +1,878 @@
+{
+	"readMinutes": 27,
+	"level": "Advanced",
+	"summary": "Hoffmann and colleagues fit three ways to choose model size and training tokens for a fixed compute budget, find that size and tokens should grow in equal proportion, and test it by training a 70B model, Chinchilla, that beats the 280B Gopher.",
+	"problem": "Large language models were trained on around 300 billion tokens no matter how big they were, so many of them may have been too large for their compute.",
+	"idea": "Measure final loss across many model sizes and token counts, fit three different models of loss, and use each to predict the best split of a compute budget. Then check the prediction with one trained model.",
+	"result": "For a fixed budget the best model is much smaller than the field was building, and trained on far more tokens. The 70B Chinchilla, trained on 1.4 trillion tokens, beats the 280B Gopher on most tasks in the paper.",
+	"prerequisites": [
+		{
+			"id": "loss",
+			"title": "Loss",
+			"revision": "Loss is the average penalty for wrong next-token guesses. Lower loss means the model predicts the text better.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "power_law",
+			"title": "Power law",
+			"revision": "A power law is a relation where one quantity scales as a fixed power of another. Plotted on log axes it looks like a straight line.",
+			"context": null,
+			"sectionId": "approaches"
+		},
+		{
+			"id": "scaling_law",
+			"title": "Scaling law",
+			"revision": "A scaling law predicts a quality measure from size, data or compute. Earlier work by Kaplan and colleagues is the baseline here.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "flops",
+			"title": "FLOP",
+			"revision": "A FLOP is one arithmetic operation. The paper counts training compute in FLOPs, so the budget is a single number.",
+			"context": null,
+			"sectionId": "approaches"
+		},
+		{
+			"id": "huber",
+			"title": "Huber loss",
+			"revision": "The Huber loss is squared for small errors and linear for large ones. The paper uses it so outlier runs count less in the fit.",
+			"context": null,
+			"sectionId": "approach3"
+		}
+	],
+	"glossary": {
+		"loss": {
+			"term": "Loss",
+			"abbr": null,
+			"definition": "The average error the model makes on held-out text, measured as negative log-probability of the correct next token. Lower is better.",
+			"why": "The quantity the paper minimises."
+		},
+		"flops": {
+			"term": "FLOP",
+			"abbr": "FLOPs",
+			"definition": "One floating-point operation, a single addition or multiplication on decimal numbers.",
+			"why": "The paper counts training compute in FLOPs."
+		},
+		"compute": {
+			"term": "Compute budget",
+			"abbr": null,
+			"definition": "The total number of FLOPs used to train a model.",
+			"why": "The fixed quantity the paper allocates."
+		},
+		"params": {
+			"term": "Parameter",
+			"abbr": null,
+			"definition": "A single learned number in a neural network.",
+			"why": "Model size is counted in parameters."
+		},
+		"tokens": {
+			"term": "Token",
+			"abbr": null,
+			"definition": "A short piece of text, often a word or part of a word, that the model reads as one unit.",
+			"why": "Dataset size is counted in tokens."
+		},
+		"frontier": {
+			"term": "Efficient frontier",
+			"abbr": null,
+			"definition": "The set of model size and token count pairs that gives the lowest loss for each compute budget.",
+			"why": "The paper's main output."
+		},
+		"isoflop": {
+			"term": "IsoFLOP profile",
+			"abbr": null,
+			"definition": "A set of training runs that all use the same compute budget but differ in model size.",
+			"why": "Approach 2 is built on these."
+		},
+		"power_law": {
+			"term": "Power law",
+			"abbr": "power law",
+			"definition": "A relation in which one quantity scales as a fixed power of another.",
+			"why": "The form of the frontier in the paper."
+		},
+		"exponent": {
+			"term": "Exponent",
+			"abbr": null,
+			"definition": "The power in a power law. The paper's exponents a and b give how fast the best model size and token count grow with compute.",
+			"why": "Its main results are exponents."
+		},
+		"cosine": {
+			"term": "Cosine learning rate schedule",
+			"abbr": null,
+			"definition": "A learning rate that falls along the shape of a cosine curve over training.",
+			"why": "The paper sets the cycle length to the number of steps."
+		},
+		"adam": {
+			"term": "Adam and AdamW",
+			"abbr": null,
+			"definition": "Optimisers that adapt the step size for each parameter. AdamW also decays the weights directly.",
+			"why": "Chinchilla uses AdamW."
+		},
+		"huber": {
+			"term": "Huber loss",
+			"abbr": null,
+			"definition": "A loss that is squared for small errors and linear for large ones, so outliers count less.",
+			"why": "Used to fit the parametric model robustly."
+		},
+		"mmlu": {
+			"term": "MMLU",
+			"abbr": null,
+			"definition": "A benchmark of 57 multiple-choice subjects, from chemistry to law.",
+			"why": "The paper's headline benchmark."
+		},
+		"bigbench": {
+			"term": "BIG-bench",
+			"abbr": null,
+			"definition": "A large collection of tasks designed to test language models on hard, varied skills.",
+			"why": "62 tasks are used in the paper."
+		},
+		"closed_book": {
+			"term": "Closed-book question answering",
+			"abbr": null,
+			"definition": "Answering a question using only what the model learned in training, with no document to read.",
+			"why": "Used for Natural Questions and TriviaQA."
+		},
+		"few_shot": {
+			"term": "Few-shot prompting",
+			"abbr": null,
+			"definition": "Giving the model a handful of solved examples in the prompt before the new question.",
+			"why": "Results are reported as 5-shot or 64-shot."
+		},
+		"leakage": {
+			"term": "Train-test leakage",
+			"abbr": null,
+			"definition": "When test examples appear in the training data, which inflates the score.",
+			"why": "The paper's caution about language modelling scores."
+		},
+		"gopher": {
+			"term": "Gopher",
+			"abbr": null,
+			"definition": "A 280 billion parameter language model from DeepMind, trained on 300 billion tokens.",
+			"why": "The main comparison model."
+		},
+		"entropy": {
+			"term": "Entropy of text",
+			"abbr": null,
+			"definition": "The average amount of uncertainty in the next token of natural text, the lowest loss a perfect model could reach.",
+			"why": "The paper calls the first term of its loss the entropy of natural text, so it sets the floor the curve approaches."
+		},
+		"inference": {
+			"term": "Inference cost",
+			"abbr": null,
+			"definition": "The compute spent running a trained model to answer requests.",
+			"why": "The paper says a smaller model is cheaper to serve, which is part of the case for it."
+		},
+		"epoch": {
+			"term": "Epoch",
+			"abbr": null,
+			"definition": "One full pass over the training data.",
+			"why": "The paper trains each run on less than one epoch, so no example is seen twice."
+		},
+		"bootstrap": {
+			"term": "Bootstrap",
+			"abbr": null,
+			"definition": "A resampling method that estimates uncertainty by repeating a fit on random subsets of the data.",
+			"why": "The paper uses it to put ranges on its exponents."
+		},
+		"learning_rate": {
+			"term": "Learning rate",
+			"abbr": null,
+			"definition": "The size of each step the optimiser takes when updating the weights.",
+			"why": "The paper ties the cosine cycle length to the training steps, so the schedule matters for the results."
+		}
+	},
+	"symbols": {
+		"LH": {
+			"name": "L-hat: fitted loss",
+			"tex": "\\hat L",
+			"meaning": "The loss predicted by the fitted parametric model.",
+			"shape": "scalar",
+			"analogy": "The estimate of the final loss."
+		},
+		"EE": {
+			"name": "E: irreducible loss",
+			"tex": "E",
+			"meaning": "The loss of an ideal generator, the entropy of natural text.",
+			"shape": "scalar",
+			"analogy": "The floor the loss cannot go below."
+		},
+		"AA": {
+			"name": "A: size constant",
+			"tex": "A",
+			"meaning": "A constant that scales the model-size term.",
+			"shape": "scalar",
+			"analogy": "How much loss comes from model size."
+		},
+		"BB": {
+			"name": "B: data constant",
+			"tex": "B",
+			"meaning": "A constant that scales the data term.",
+			"shape": "scalar",
+			"analogy": "How much loss comes from data."
+		},
+		"AL": {
+			"name": "alpha: size exponent",
+			"tex": "\\alpha",
+			"meaning": "Exponent of the model-size term.",
+			"shape": "scalar",
+			"analogy": "How fast the size term falls."
+		},
+		"BE": {
+			"name": "beta: data exponent",
+			"tex": "\\beta",
+			"meaning": "Exponent of the data term.",
+			"shape": "scalar",
+			"analogy": "How fast the data term falls."
+		},
+		"NN": {
+			"name": "N: parameters",
+			"tex": "N",
+			"meaning": "Number of model parameters.",
+			"shape": "scalar",
+			"analogy": "The size of the network."
+		},
+		"DD": {
+			"name": "D: tokens",
+			"tex": "D",
+			"meaning": "Number of training tokens.",
+			"shape": "scalar",
+			"analogy": "How much text the model reads."
+		},
+		"CC": {
+			"name": "C: compute",
+			"tex": "C",
+			"meaning": "Training compute in FLOPs.",
+			"shape": "scalar",
+			"analogy": "The budget to spend."
+		},
+		"NO": {
+			"name": "N_opt: best size",
+			"tex": "N_{\\mathrm{opt}}",
+			"meaning": "The model size with the lowest loss for a budget.",
+			"shape": "function",
+			"analogy": "The best size for the budget."
+		},
+		"DO": {
+			"name": "D_opt: best tokens",
+			"tex": "D_{\\mathrm{opt}}",
+			"meaning": "The token count with the lowest loss for a budget.",
+			"shape": "function",
+			"analogy": "The best data for the budget."
+		},
+		"GG": {
+			"name": "G: frontier constant",
+			"tex": "G",
+			"meaning": "A constant that sets the frontier's position.",
+			"shape": "scalar",
+			"analogy": "Where the frontier sits on the chart."
+		},
+		"AV": {
+			"name": "a: size growth",
+			"tex": "a",
+			"meaning": "Growth exponent of the best model size with compute.",
+			"shape": "scalar",
+			"analogy": "How fast the best model grows."
+		},
+		"BV": {
+			"name": "b: token growth",
+			"tex": "b",
+			"meaning": "Growth exponent of the best token count with compute.",
+			"shape": "scalar",
+			"analogy": "How fast the best data grows."
+		}
+	},
+	"equations": {
+		"decomp": {
+			"number": 1,
+			"caption": "Parametric loss model",
+			"tex": "\\htmlClass{s-LH}{\\hat L}(\\htmlClass{s-NN}{N},\\htmlClass{s-DD}{D}) = \\htmlClass{s-EE}{E} + \\frac{\\htmlClass{s-AA}{A}}{\\htmlClass{s-NN}{N}^{\\htmlClass{s-AL}{\\alpha}}} + \\frac{\\htmlClass{s-BB}{B}}{\\htmlClass{s-DD}{D}^{\\htmlClass{s-BE}{\\beta}}}",
+			"plain": "Loss is a constant plus a model-size term plus a data term, each a {{power_law|power law}}.",
+			"symbols": ["LH", "NN", "DD", "EE", "AA", "AL", "BB", "BE"],
+			"inPaper": "The paper's Approach 3 form. The three terms are the {{entropy|entropy}} of text, the gap from the best transformer of size N, and the gap from stopping early on D {{tokens|tokens}}."
+		},
+		"huber": {
+			"number": 2,
+			"caption": "Fitting objective",
+			"tex": "\\min_{A,B,E,\\alpha,\\beta}\\ \\sum_{i} \\mathrm{Huber}_{\\delta}\\big(\\log \\htmlClass{s-LH}{\\hat L}(\\htmlClass{s-NN}{N_i},\\htmlClass{s-DD}{D_i}) - \\log L_i\\big)",
+			"plain": "Choose the five constants so the predicted log {{loss|loss}} matches the observed log loss, with outliers counted less.",
+			"symbols": ["LH", "NN", "DD"],
+			"inPaper": "The paper fits in log space with a {{huber|Huber loss}} of delta equal to 0.001, using L-BFGS, and takes the best of a grid of starts."
+		},
+		"flops": {
+			"number": 3,
+			"caption": "Compute as a product",
+			"tex": "\\htmlClass{s-CC}{C} \\approx 6\\,\\htmlClass{s-NN}{N}\\,\\htmlClass{s-DD}{D}",
+			"plain": "Training compute is about six operations per parameter per token.",
+			"symbols": ["CC", "NN", "DD"],
+			"inPaper": "The paper uses this approximation, which it attributes to earlier work, to tie compute to model size and tokens."
+		},
+		"nopt": {
+			"number": 4,
+			"caption": "Best model size for a budget",
+			"tex": "\\htmlClass{s-NO}{N_{\\mathrm{opt}}}(\\htmlClass{s-CC}{C}) = \\htmlClass{s-GG}{G}\\left(\\frac{\\htmlClass{s-CC}{C}}{6}\\right)^{\\htmlClass{s-AV}{a}}",
+			"plain": "The best model size grows as a power of the {{compute|compute budget}}.",
+			"symbols": ["NO", "CC", "GG", "AV"],
+			"inPaper": "The {{frontier|frontier}} written in closed form, derived by minimising the parametric loss under the constraint that compute equals 6ND."
+		},
+		"dopt": {
+			"number": 5,
+			"caption": "Best token count for a budget",
+			"tex": "\\htmlClass{s-DO}{D_{\\mathrm{opt}}}(\\htmlClass{s-CC}{C}) = \\htmlClass{s-GG}{G}^{-1}\\left(\\frac{\\htmlClass{s-CC}{C}}{6}\\right)^{\\htmlClass{s-BV}{b}}",
+			"plain": "The best token count grows as a power of the compute budget, with its own {{exponent|exponent}}.",
+			"symbols": ["DO", "CC", "GG", "BV"],
+			"inPaper": "The companion formula for tokens. The two formulas together show the two grow in step, because their exponents add to one."
+		},
+		"gg": {
+			"number": 6,
+			"caption": "Frontier constant",
+			"tex": "\\htmlClass{s-GG}{G} = \\left(\\frac{\\htmlClass{s-AL}{\\alpha}\\htmlClass{s-AA}{A}}{\\htmlClass{s-BE}{\\beta}\\htmlClass{s-BB}{B}}\\right)^{\\frac{1}{\\htmlClass{s-AL}{\\alpha}+\\htmlClass{s-BE}{\\beta}}}",
+			"plain": "A constant built from the fitted constants and exponents sets where the frontier sits.",
+			"symbols": ["GG", "AL", "AA", "BE", "BB"],
+			"inPaper": "The paper's expression for G. It depends on A and B, so a change in the fitted constants moves the whole frontier."
+		},
+		"ab": {
+			"number": 7,
+			"caption": "Frontier exponents",
+			"tex": "\\htmlClass{s-AV}{a} = \\frac{\\htmlClass{s-BE}{\\beta}}{\\htmlClass{s-AL}{\\alpha}+\\htmlClass{s-BE}{\\beta}}, \\qquad \\htmlClass{s-BV}{b} = \\frac{\\htmlClass{s-AL}{\\alpha}}{\\htmlClass{s-AL}{\\alpha}+\\htmlClass{s-BE}{\\beta}}",
+			"plain": "The two growth exponents are shares of one whole, so they always add to one.",
+			"symbols": ["AV", "BV", "BE", "AL"],
+			"inPaper": "The paper's exponents. Approach 3 gives a of 0.46 and b of 0.54 from the fitted values."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper's claim in one paragraph: the field trained models too big for their data.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper asks how to spend a fixed {{compute|compute budget}} on model size and training tokens. It fits the final {{loss|loss}} of many language models and finds that size and tokens should grow in equal proportions. Its test is a 70B model called Chinchilla, trained on 1.4 trillion tokens, which it compares with the 280B {{gopher|Gopher}} trained on 300 billion tokens."
+				},
+				{
+					"type": "p",
+					"text": "The claim is that most large models of the time were trained on too few tokens for their compute. A smaller model trained on more data can reach a lower loss and is cheaper to run afterwards."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: model size against training tokens",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Why the field's habit of building bigger models with the same 300 billion tokens may be a mistake.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Large language models are expensive to train, and a training run is usually done only once. So the choice of model size and training length for a given budget matters a great deal. The paper calls this choice the allocation problem."
+				},
+				{
+					"type": "p",
+					"text": "The key earlier work is by Kaplan and colleagues, who found that loss follows a {{power_law|power law}} in model size. They concluded that when compute grows by ten times, the model should grow by about 5.5 times and the tokens by about 1.8 times. The field followed that advice and kept training models on about 300 billion tokens."
+				},
+				{
+					"type": "p",
+					"text": "The paper reaches a different allocation. Its estimate is that model size and tokens should grow in roughly equal proportions. For the budget used to train Gopher, it predicts a model about four times smaller trained on about four times more data."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of a budget as a fixed number of hours. You can hire a bigger team and give it less practice time, or a smaller team with more practice. The paper says the loss is lower when the team and the practice grow together."
+				},
+				{
+					"type": "p",
+					"text": "The paper's table of current large models lists the size and training tokens of each. Most were trained on about 300 billion tokens, and only LaMDA used fewer. The paper treats this as the sign of a shared habit rather than a considered choice."
+				}
+			]
+		},
+		{
+			"id": "approaches",
+			"title": "Three ways to estimate the best allocation",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The paper's three methods share one goal: find the lowest loss for each compute budget.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper writes the goal as a constrained minimisation. For a budget C, find the model size N and {{tokens|token}} count D that give the lowest loss, subject to the compute equal to C. The paper writes this as the best model size and the best token count for each budget."
+				},
+				{
+					"type": "p",
+					"text": "It estimates the answer in three ways, each with a different fitting method and different training runs. Because the three agree, the paper argues the result does not depend on one fitting choice."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Approach 1 fixes the model size and varies the training length, then takes the lowest loss along each training curve.",
+						"Approach 2 fixes the compute budget and varies the model size, then picks the lowest point on each isoFLOP curve.",
+						"Approach 3 fits one parametric equation to all the final losses and minimises that equation under the compute constraint."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Approaches 1 and 2 are direct readings of the data. Approach 3 is a model of the data, and it can predict points it has not seen. The paper checks all three against each other."
+				}
+			]
+		},
+		{
+			"id": "approach1",
+			"title": "Approach 1: fixed sizes, varying training length",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "Train models of fixed size on different amounts of data and read off the best point for each budget.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In the first approach the models range from about 70 million {{params|parameters}} to more than 10 billion. Each size is trained for four different numbers of training sequences, and the paper records the loss along the way."
+				},
+				{
+					"type": "p",
+					"text": "For each training curve the paper finds the lowest loss reached at each number of {{flops|FLOPs}}. Joining those lowest points across the models gives a frontier of loss against compute. Fitting a power law to the best model size and best token count for each budget gives the exponents a and b."
+				},
+				{
+					"type": "p",
+					"text": "The paper's fitted exponents from this approach are 0.50 for model size and 0.50 for tokens. Equal growth is the result this method gives directly. The paper reports {{bootstrap|bootstrap}} ranges for these exponents, computed by resampling 80 percent of the data 100 times."
+				},
+				{
+					"type": "p",
+					"text": "The {{learning_rate|learning rate}} schedule matters here. The paper uses a maximum {{learning_rate|learning rate}} of 2 times 10 to the minus 4 for the smallest models and 1.25 times 10 to the minus 4 for the largest. In every case the rate falls by a factor of ten along a {{cosine|cosine schedule}}."
+				}
+			]
+		},
+		{
+			"id": "approach2",
+			"title": "Approach 2: isoFLOP profiles",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Fix a budget and vary the model size to find the best model for that budget directly.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The second approach uses nine compute budgets, from about 6 times 10 to the 18 to about 3 times 10 to the 21 {{flops|FLOPs}}. For each budget the paper trains models of many sizes, and each size gets the number of tokens that the budget allows. Each point is the final training loss."
+				},
+				{
+					"type": "p",
+					"text": "For each budget the paper finds the model size with the lowest final loss. This is the {{isoflop|isoFLOP profile}} for that budget. Fitting a power law to these best sizes and tokens across budgets gives the second set of exponents."
+				},
+				{
+					"type": "p",
+					"text": "Approach 2 uses models up to about 16 billion parameters, larger than the first approach. The paper gives its exponents as about 0.49 for model size and 0.51 for tokens, with {{bootstrap|bootstrap}} intervals that include the first approach's values."
+				},
+				{
+					"type": "p",
+					"text": "In this approach the number of training tokens is not chosen separately. For each budget the paper fixes the FLOPs, and the model size then determines the token count, since the budget is the product of the two. So each point on an isoFLOP curve is a model and a token count that the same budget allows."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that the training loss is read at the end of each run, rather than along the curve as in Approach 1. This makes Approach 2 a direct comparison of final models at equal budget, which is why the paper treats it as a separate check on the first approach. The point of the check is to see whether the same answer comes out of a different fitting procedure."
+				},
+				{
+					"type": "p",
+					"text": "The cosine cycle is set to match the number of tokens in each run. The paper says this is the optimal choice in its analysis, and it presents a separate appendix on the cycle length."
+				}
+			]
+		},
+		{
+			"id": "approach3",
+			"title": "Approach 3: a parametric loss",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Fit one smooth equation to every final loss and use it to read off the frontier.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The third approach models the final loss as a function of the {{params|parameter}} count N and the token count D. It uses the form in equation 1: a constant E, a term that falls with model size, and a term that falls with data. The paper gives each term a meaning from a risk decomposition."
+				},
+				{
+					"type": "eq",
+					"id": "decomp"
+				},
+				{
+					"type": "p",
+					"text": "The first term is the entropy of natural text, the loss an ideal generator would reach. The second is the gap between the best transformer of size N and that ideal. The third is the gap caused by taking only a finite number of steps on D tokens."
+				},
+				{
+					"type": "p",
+					"text": "The paper fits the five constants by minimising a {{huber|Huber loss}} between predicted and observed log losses, as in equation 2. The Huber loss reduces the weight of outliers, which the paper says is important for predicting held-out points."
+				},
+				{
+					"type": "eq",
+					"id": "huber"
+				},
+				{
+					"type": "p",
+					"text": "The fitted values are E equal to 1.69, A equal to 406.4, and B equal to 410.7, with alpha equal to 0.34 and beta equal to 0.28. The paper notes that both exponents are below one half, and says this is expected for the data term, though far from the known lower bound."
+				}
+			]
+		},
+		{
+			"id": "frontier",
+			"title": "The compute frontier and its exponents",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "Turn the fitted equation into closed-form best sizes and token counts for each budget.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To find the frontier, the paper minimises the fitted loss under the constraint that compute is about six times N times D, as in equation 3. This relation is the standard approximation for training cost per token."
+				},
+				{
+					"type": "eq",
+					"id": "flops"
+				},
+				{
+					"type": "p",
+					"text": "The minimisation gives power laws for the best model size and best token count. Equations 4 and 5 give them with a shared constant G and the two exponents a and b."
+				},
+				{
+					"type": "eq",
+					"id": "nopt"
+				},
+				{
+					"type": "eq",
+					"id": "dopt"
+				},
+				{
+					"type": "p",
+					"text": "The shared constant G depends on the fitted constants and exponents, as in equation 6. The two exponents are shares of one whole, as equation 7 shows, so they always add to one."
+				},
+				{
+					"type": "eq",
+					"id": "gg"
+				},
+				{
+					"type": "eq",
+					"id": "ab"
+				},
+				{
+					"type": "p",
+					"text": "Using the fitted values, a is beta over alpha plus beta, which is about 0.46. Using the rounded exponents printed in the paper's equation gives a value nearer 0.45. The paper reports the unrounded result of 0.46, and this difference is worth knowing when you check the arithmetic by hand."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The exponents are shares, so they are sensitive to the fit. Small changes in alpha or beta move a and b, and the paper's three methods agree only to within their error bars."
+				}
+			]
+		},
+		{
+			"id": "fitting-details",
+			"title": "How the parametric fit is found",
+			"ref": "Appendix D.2",
+			"depth": 2,
+			"simple": "The optimisation steps behind Approach 3, and why the paper trusts its fitted constants.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper minimises the Huber objective with the L-BFGS algorithm, a quasi-Newton method that stores an approximate curvature history instead of a full matrix. Because the objective can have several local minima, the paper starts the search from a grid of initial values and keeps the best result."
+				},
+				{
+					"type": "p",
+					"text": "The Huber parameter delta is set to 0.001. Errors below this scale are squared, and larger errors are counted linearly, so a few unusual runs do not pull the fit. The paper says this robustness is important for predicting held-out points."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A fit with five free constants on a few hundred runs can look good on the points it was fitted to and still be wrong away from them. The paper's large-scale check, Chinchilla itself, is the main evidence that the fit extrapolates."
+				}
+			]
+		},
+		{
+			"id": "dataset-check",
+			"title": "Checking the result on other datasets",
+			"ref": "Appendix C",
+			"depth": 2,
+			"simple": "The paper repeats the direct analysis on two more datasets to test whether the conclusion depends on MassiveText.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper repeats its IsoFLOP analysis on two extra datasets, C4 and GitHub code. C4 is a large web text corpus, and the GitHub data comes from the Gopher paper. The point of the check is to see whether the equal-growth result depends on the particular training text."
+				},
+				{
+					"type": "p",
+					"text": "In both cases the paper reaches the same qualitative conclusion, that model size and training tokens should be scaled in roughly equal proportions. The exponents differ somewhat from the MassiveText values, which the paper reports in a separate table."
+				},
+				{
+					"type": "p",
+					"text": "This is a useful check but not a full one. Two more datasets do not establish the result for every kind of text, and the paper does not test languages other than English."
+				}
+			]
+		},
+		{
+			"id": "results-scaling",
+			"title": "Comparing the three approaches",
+			"ref": "§3.4",
+			"depth": 1,
+			"simple": "The three methods agree on equal growth, and they all disagree with Kaplan and colleagues.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's comparison table gives the exponents for each method alongside Kaplan's values. Approach 1 gives 0.50 and 0.50, Approach 2 gives 0.49 and 0.51, and Approach 3 gives 0.46 and 0.54. Kaplan's values are 0.73 for model size and 0.27 for tokens."
+				},
+				{
+					"type": "p",
+					"text": "The first two approaches agree closely on the best model size. The third predicts somewhat smaller models at large budgets. The paper says this follows from a negative curvature it observes in the frontier, which makes the third method's best model smaller than the two direct readings."
+				},
+				{
+					"type": "p",
+					"text": "All three methods say the same qualitative thing. As compute grows, model size and tokens should both grow, in about equal measure. The disagreement with Kaplan is a disagreement about the {{exponent|exponent}} for model size, not about whether bigger models are useful."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you compare the table, look at the bootstrap ranges in brackets as well as the central values. The ranges show how much each estimate depends on the particular training runs."
+				}
+			]
+		},
+		{
+			"id": "compute-table",
+			"title": "What budget buys which model",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "A table of model sizes, compute and tokens that the paper says are compute-optimal.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper lists, for each model size, the FLOPs and the number of tokens that put the model on the compute-optimal frontier. For a 1 billion parameter model the table gives about 1.21 times 10 to the 20 FLOPs and 20.2 billion tokens."
+				},
+				{
+					"type": "p",
+					"text": "You can check the table by hand. The paper's approximation is six times the parameters times the tokens. For 1 billion parameters on 20.2 billion tokens, that gives 1.21 times 10 to the 20 FLOPs, which matches the table."
+				},
+				{
+					"type": "p",
+					"text": "The table's largest rows are also informative. At 10 trillion parameters the table asks for about 216 trillion tokens. The paper says this is far beyond the data used for any model of the time, which it treats as a warning about dataset collection."
+				},
+				{
+					"type": "p",
+					"text": "The paper also gives the compute in units of Gopher's budget. The 67B row is exactly one unit, and a 175B model sits at about 6.7 units. This makes the comparison with Gopher direct."
+				}
+			]
+		},
+		{
+			"id": "text-examples",
+			"title": "The paper's worked examples in the text",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "The paper gives a few specific budgets in prose. Check them against the table and the approximation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The text says a 175 billion parameter model should be trained with about 4.41 times 10 to the 24 FLOPs on over 4.2 trillion tokens. Six times 175 billion times 4.2 trillion is indeed about 4.41 times 10 to the 24, so the text is consistent with itself."
+				},
+				{
+					"type": "p",
+					"text": "For a 280 billion parameter model at about 10 to the 25 FLOPs, the approximation gives about 5.95 trillion tokens. The table gives 5.9 trillion, but the paper's text says 6.8 trillion. The paper does not explain the gap, so treat the 6.8 figure as unexplained."
+				},
+				{
+					"type": "p",
+					"text": "The text also says a 1 trillion parameter model is unlikely to be optimal unless the budget reaches about 10 to the 26 FLOPs, which is over 250 times the compute of Gopher. The table's 1 trillion row, at 1.27 times 10 to the 26 FLOPs, is consistent with that statement."
+				}
+			]
+		},
+		{
+			"id": "chinchilla-model",
+			"title": "Chinchilla: model and training details",
+			"ref": "§4.1",
+			"depth": 1,
+			"simple": "The 70B model trained to test the prediction, and what it changed from Gopher.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper predicts that the best model for the {{gopher|Gopher}} budget lies between 40 and 70 billion parameters. It tests the upper end of that range, 70 billion, because the larger end also reduces the cost of training. Chinchilla uses about the same compute as Gopher, but spread over 1.4 trillion tokens rather than 300 billion."
+				},
+				{
+					"type": "p",
+					"text": "Chinchilla has 80 layers, like Gopher, but uses 64 attention heads, a model width of 8192, and a maximum learning rate of 1 times 10 to the minus 4. Gopher has 128 heads, a width of 16384, and a learning rate of 4 times 10 to the minus 5. The batch size starts at 1.5 million tokens and doubles to 3 million halfway through."
+				},
+				{
+					"type": "p",
+					"text": "Chinchilla uses the same data mixture as Gopher, called MassiveText, but with a slightly different subset to account for the larger token count. It also uses {{adam|AdamW}} in place of Adam, a slightly modified tokenizer that does not apply NFKC normalisation, and a float32 copy of the weights in the optimiser state."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Several changes are made at once. The paper's claim is about the combination of a smaller model and more tokens, so the comparison does not isolate the effect of any single change such as the optimiser."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that AdamW passes Adam's training loss only about 80 percent of the way through the cosine cycle, though it ends at a noticeably lower loss. It treats the final loss as the one that matters for downstream results."
+				}
+			]
+		},
+		{
+			"id": "results",
+			"title": "Results on language modelling and reasoning",
+			"ref": "§4.2.1",
+			"depth": 2,
+			"simple": "How Chinchilla compares with Gopher and larger models across several benchmark families.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates on 20 language modelling datasets and on tasks in reading comprehension, question answering, common sense, {{mmlu|MMLU}} and {{bigbench|BIG-bench}}. Most tasks are the same as those used for Gopher, so the comparison is direct."
+				},
+				{
+					"type": "p",
+					"text": "On language modelling, Chinchilla beats Gopher on every subset of The Pile. On WikiText-103 its perplexity is 7.16, against 7.75 for Gopher. The paper cautions that Chinchilla saw four times more data, so {{leakage|train-test leakage}} may inflate these scores, and it puts more weight on the other tasks."
+				},
+				{
+					"type": "p",
+					"text": "Reading comprehension shows large gains. On LAMBADA the zero-shot score is 77.4 percent, against 74.5 for Gopher, 76.2 for GPT-3 and 76.6 for MT-NLG. On RACE-m the few-shot score is 86.8 against 75.1 for Gopher, and on RACE-h it is 82.3 against 71.6."
+				},
+				{
+					"type": "p",
+					"text": "The paper's comparison on reading comprehension uses the same tasks as Gopher, which makes its gains on RACE easy to read against the earlier result. The paper also reports the reading comprehension scores as accuracy, so the numbers can be compared directly within the table."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that GPT-3 and MT-NLG use a different prompt format on RACE, so their numbers are not directly comparable. The gains over Gopher on RACE are the cleanest comparison in this group."
+				},
+				{
+					"type": "p",
+					"text": "On the Pile, the paper also compares Chinchilla with Jurassic-1, a 178 billion parameter model. Chinchilla is better on all but two subsets, dm_mathematics and ubuntu_irc. The paper gives the bits-per-byte values in an appendix table, so readers can check each subset themselves."
+				},
+				{
+					"type": "p",
+					"text": "Chinchilla uses the same compute as Gopher but a quarter of the parameters. The paper argues this matters after training as well. A smaller model needs less memory and less compute per query, which lowers the cost of serving it and makes it easier to run on smaller hardware."
+				}
+			]
+		},
+		{
+			"id": "mmlu",
+			"title": "MMLU: the headline result",
+			"ref": "§4.2.2",
+			"depth": 2,
+			"simple": "The paper's main claim on the MMLU benchmark, and how it sits between humans and earlier models.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{mmlu|MMLU}} covers 57 subjects, so a good score needs broad knowledge and some reasoning. The paper reports Chinchilla at 67.6 percent with 5-shot {{few_shot|few-shot}} prompting. The intro quotes the same result as an average of 67.5 percent. This small difference is a rounding or reporting inconsistency in the paper."
+				},
+				{
+					"type": "p",
+					"text": "Gopher scores 60.0 percent under the same setting, so Chinchilla is about 7.6 points ahead. GPT-3 scores 43.9 percent with 5-shot prompting, and the average human rater scores 34.5 percent. The paper lists the average human expert at 89.8 percent as an upper reference."
+				},
+				{
+					"type": "p",
+					"text": "The paper attributes the gain to the larger number of tokens rather than to a larger model. Since the model is smaller than Gopher, this is the claim the allocation result predicts."
+				}
+			]
+		},
+		{
+			"id": "bigbench",
+			"title": "BIG-bench across 62 tasks",
+			"ref": "§4.2.4",
+			"depth": 2,
+			"simple": "A broad set of tasks where Chinchilla wins on nearly every one.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses the same 62 {{bigbench|BIG-bench}} tasks that were reported for Gopher. Chinchilla improves the average by 10.7 points, reaching 65.1 percent against 54.4 percent for Gopher."
+				},
+				{
+					"type": "p",
+					"text": "Of the 62 tasks, Chinchilla does worse than Gopher on only four: crash blossom, dark humour detection, mathematical induction and logical arguments. The paper lists these without giving a reason beyond the scores themselves."
+				},
+				{
+					"type": "p",
+					"text": "The per-task results are in the appendix. Reading them shows the gains are spread across many tasks rather than concentrated in one or two, which supports the claim that the improvement is general."
+				}
+			]
+		},
+		{
+			"id": "commonsense",
+			"title": "Common sense and closed-book questions",
+			"ref": "§4.2.5",
+			"depth": 2,
+			"simple": "Zero-shot common sense results, TruthfulQA and the {{closed_book|closed-book}} question answering scores.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "On common sense, Chinchilla beats Gopher on HellaSwag at 80.8 percent against 79.2, on Winogrande at 74.9 against 70.1, on SIQA at 51.3 against 50.6, and on BoolQ at 83.7 against 79.3. On PIQA the two score the same, 81.8 percent, and MT-NLG scores slightly higher there."
+				},
+				{
+					"type": "p",
+					"text": "On TruthfulQA, Chinchilla reaches 43.6 percent zero-shot, against 29.5 for Gopher, a gain of 14.1 points. The paper says this contrasts with the TruthfulQA authors' view that scaling alone does not help truthfulness, and it argues that better modelling of the pre-training data can help."
+				},
+				{
+					"type": "p",
+					"text": "On Natural Questions the paper reports 31.5 percent 5-shot and 35.5 percent 64-shot. The paper's text compares these with 21 and 28 percent for Gopher, but its table gives 24.5 and 28.2 percent for Gopher. The two statements differ, so cite the table values if you need a Gopher figure."
+				},
+				{
+					"type": "p",
+					"text": "On TriviaQA the unfiltered set beats GPT-3 at 64-shot, and the filtered set trails the open-book state of the art by about 7.9 points. The paper describes its closed-book gains as the main part of these results."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "Discussion and conclusion",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The paper's conclusion, and its own list of what the analysis cannot show.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that Gopher is over-sized for its compute, and that a smaller model trained on more data would perform better. It supports this with the Chinchilla result, and says the model beats larger models on nearly every task it measures."
+				},
+				{
+					"type": "p",
+					"text": "The paper lists three limits. Only two large runs are directly comparable, so there is no intermediate scale to check against. The frontier is assumed to follow a power law, though the paper sees some concavity at high budgets. And every run is trained for less than one {{epoch|epoch}}, so the multi-{{epoch|epoch}} regime is untested."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that its estimate may still overstate the best size for large budgets, because of that concavity. This means the optimal size it reports is an upper bound in its own analysis."
+				}
+			]
+		},
+		{
+			"id": "caveats",
+			"title": "Caveats for reading the result",
+			"ref": "§5",
+			"depth": 2,
+			"simple": "Points to keep in mind before using the allocation rule in your own work.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The rule is for final loss on the data distribution the paper used, which is MassiveText and related text. A different dataset may give different exponents, and the paper's own check on C4 and GitHub code reaches the same qualitative conclusion, with its own exponents."
+				},
+				{
+					"type": "p",
+					"text": "The paper's fitted values are specific to its training setup, including its optimiser, learning rate schedule and tokenizer. Chinchilla changed several of these together, so the result is a combined effect and not a clean single-factor finding."
+				},
+				{
+					"type": "p",
+					"text": "The rule is about compute-optimal training. It says nothing about {{inference|inference cost}}, which the paper says is lower for a smaller model. A team that will serve the model many times may prefer a smaller model even at a higher training cost, and the paper says so."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: from budget to model",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "A short recipe to follow from a compute budget to a model size and token count.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Write down the compute budget in FLOPs.",
+						"Use the frontier exponents to find the best model size and token count for that budget.",
+						"Check the answer with the approximation C is about 6 times N times D.",
+						"Compare the model's size with the table and the paper's worked examples.",
+						"Train the smaller model on the larger number of tokens, and expect to spend more time on data collection."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's answer is simple to state. For a fixed budget, grow the model and the tokens together, and do not build a model that is too large for the data you can collect."
+				}
+			]
+		}
+	]
+}

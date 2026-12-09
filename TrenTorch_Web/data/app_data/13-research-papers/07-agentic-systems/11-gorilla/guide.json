@@ -1,0 +1,773 @@
+{
+	"readMinutes": 18,
+	"level": "Intermediate",
+	"summary": "Shows how Gorilla, a 7 billion parameter model tuned on public machine learning API documentation, picks the right API call and avoids making up APIs, with or without a retriever.",
+	"problem": "Language models can name a tool, but they often invent a model name or pick a wrong API, and a fixed training set goes out of date when the docs change.",
+	"idea": "Fine-tune a small model on thousands of real API documents with synthetic user questions, and train it to read the retrieved documentation in its prompt so it can adapt when the docs change.",
+	"result": "On the Torch Hub set, Gorilla reaches 59.13 percent accuracy with no retriever, which is 20.43 points above GPT-4 and 10.75 points above GPT-3.5, with 6.98 percent hallucinated calls.",
+	"prerequisites": [
+		{
+			"id": "api_prereq",
+			"title": "What an API call is",
+			"revision": "An API call is a request with a name and arguments. A correct call needs the right name and the right arguments for the task.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "ft_prereq",
+			"title": "Fine-tuning a model",
+			"revision": "Fine-tuning trains a pretrained model further on a smaller dataset. The weights change, so the model learns the new task.",
+			"context": null,
+			"sectionId": "gorilla-model"
+		},
+		{
+			"id": "retrieval_prereq",
+			"title": "Retrieval",
+			"revision": "A retriever finds documents that match a query. The documents can be placed in the prompt so the model can read them.",
+			"context": null,
+			"sectionId": "gorilla-model"
+		},
+		{
+			"id": "ast_prereq",
+			"title": "Syntax trees for code",
+			"revision": "A syntax tree shows how parts of a line of code are nested. Comparing trees can check whether two calls are the same.",
+			"context": null,
+			"sectionId": "ast-matching"
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Large language model",
+			"abbr": "LLM",
+			"definition": "A neural network trained on large amounts of text that can write and answer in natural language.",
+			"why": "The class of models Gorilla is compared with."
+		},
+		"api": {
+			"term": "API",
+			"abbr": "API",
+			"definition": "A set of rules that lets one program call a service or a function in another program.",
+			"why": "The thing the model must call correctly."
+		},
+		"apicall": {
+			"term": "API call",
+			"abbr": null,
+			"definition": "One request to an API, with a name and arguments.",
+			"why": "The output Gorilla is trained to write."
+		},
+		"hub": {
+			"term": "Model hub",
+			"abbr": null,
+			"definition": "A public website where people share pretrained models with documentation.",
+			"why": "Torch Hub, TensorFlow Hub and Hugging Face are the three sources."
+		},
+		"hallu": {
+			"term": "Hallucination",
+			"abbr": "Hallucination",
+			"definition": "When a model makes up a plausible answer that is not grounded in fact, such as a model name that does not exist.",
+			"why": "The main error the paper measures."
+		},
+		"selfinstruct": {
+			"term": "Self-Instruct",
+			"abbr": "Self-Instruct",
+			"definition": "A method where a language model writes new instruction examples from a few seed examples.",
+			"why": "Used to create the 10 questions per API."
+		},
+		"finetune": {
+			"term": "Fine-tuning",
+			"abbr": "Fine-tuning",
+			"definition": "Continuing to train a pretrained model on a narrower dataset so that it changes its weights.",
+			"why": "How Gorilla is built from LLaMA."
+		},
+		"llama": {
+			"term": "LLaMA",
+			"abbr": "LLaMA",
+			"definition": "An open-source language model from Meta, used as the base for Gorilla.",
+			"why": "The base model that Gorilla is fine-tuned from."
+		},
+		"retriever": {
+			"term": "Retriever",
+			"abbr": "Retriever",
+			"definition": "A component that finds and returns the most relevant documents for a query.",
+			"why": "BM25, GPT-Index and an oracle are the retrievers the paper uses."
+		},
+		"bm25": {
+			"term": "BM25",
+			"abbr": "BM25",
+			"definition": "A classic keyword search method that scores documents by how well their words match the query.",
+			"why": "One of the retrievers in the paper."
+		},
+		"oracle": {
+			"term": "Oracle retriever",
+			"abbr": null,
+			"definition": "A retriever that always returns the correct document, used as an upper bound.",
+			"why": "Shows the best case if retrieval were perfect."
+		},
+		"ast": {
+			"term": "Abstract syntax tree",
+			"abbr": "AST",
+			"definition": "A tree that shows the grammatical structure of a line of code.",
+			"why": "The paper compares calls by matching sub-trees of these trees."
+		},
+		"subtree": {
+			"term": "Sub-tree matching",
+			"abbr": null,
+			"definition": "Checking that a smaller tree is contained inside a larger one.",
+			"why": "How the paper checks that a generated call matches a reference call."
+		},
+		"zeroshot": {
+			"term": "Zero-shot",
+			"abbr": "Zero-shot",
+			"definition": "Asking a model to do a task with no examples or documents in the prompt.",
+			"why": "The setting with no retriever."
+		},
+		"gptindex": {
+			"term": "GPT-Index",
+			"abbr": "GPT-Index",
+			"definition": "A retrieval tool that indexes documents and answers queries from them, here with a text-davinci-003 model.",
+			"why": "One of the retrievers in the paper."
+		},
+		"instruction": {
+			"term": "Instruction",
+			"abbr": null,
+			"definition": "A natural language request that a user might type to a model.",
+			"why": "The paper generates 10 instructions per API."
+		},
+		"constraint": {
+			"term": "Constraint",
+			"abbr": null,
+			"definition": "A rule that a chosen API call must respect, such as a minimum accuracy.",
+			"why": "The paper's last test."
+		},
+		"rlhf": {
+			"term": "RLHF",
+			"abbr": "RLHF",
+			"definition": "Reinforcement learning from human feedback, a way to tune a model with human preference data.",
+			"why": "The paper says GPT-3.5 and GPT-4 are tuned this way."
+		},
+		"checkpoint": {
+			"term": "Checkpoint",
+			"abbr": null,
+			"definition": "A saved version of a model at a given point of training or release.",
+			"why": "The exact model versions the paper names."
+		},
+		"overall": {
+			"term": "Overall accuracy",
+			"abbr": null,
+			"definition": "The share of test items where the generated API matches the reference.",
+			"why": "The main score in the tables."
+		},
+		"tokenization": {
+			"term": "Tokenization",
+			"abbr": null,
+			"definition": "Splitting text into the pieces a model reads.",
+			"why": "Not used in detail here, but it helps explain why model names are hard to copy."
+		},
+		"holdout": {
+			"term": "Holdout set",
+			"abbr": null,
+			"definition": "Test examples kept aside and not used in training.",
+			"why": "The paper says it keeps a holdout test set."
+		},
+		"fewshot": {
+			"term": "Few-shot",
+			"abbr": "Few-shot",
+			"definition": "Putting a few worked examples in the prompt so the model copies the pattern.",
+			"why": "The paper's dataset construction uses a few in-context examples."
+		},
+		"torchhub": {
+			"term": "Torch Hub",
+			"abbr": "Torch Hub",
+			"definition": "The PyTorch model hub, with 95 models in the paper's dataset.",
+			"why": "The smallest of the three sources."
+		}
+	},
+	"symbols": {
+		"q": {
+			"name": "q: user prompt",
+			"tex": "q",
+			"meaning": "The natural language request from the user.",
+			"shape": "text",
+			"analogy": "What you type to the assistant."
+		},
+		"d": {
+			"name": "d: retrieved document",
+			"tex": "d",
+			"meaning": "The API documentation returned by a retriever.",
+			"shape": "text",
+			"analogy": "The manual pulled off the shelf."
+		},
+		"r": {
+			"name": "r: model input",
+			"tex": "r",
+			"meaning": "The prompt the model reads, with the document appended when a retriever is used.",
+			"shape": "text",
+			"analogy": "Your question plus the manual."
+		},
+		"n": {
+			"name": "n: test items",
+			"tex": "n",
+			"meaning": "The number of test items in a set.",
+			"shape": "integer",
+			"analogy": "How many questions were asked."
+		},
+		"k": {
+			"name": "k: correct calls",
+			"tex": "k",
+			"meaning": "The number of items where the generated API matches the reference.",
+			"shape": "integer",
+			"analogy": "How many answers were right."
+		},
+		"h": {
+			"name": "h: hallucinated calls",
+			"tex": "h",
+			"meaning": "The number of items where the model invents an API.",
+			"shape": "integer",
+			"analogy": "How many answers were made up."
+		},
+		"e": {
+			"name": "e: wrong-API calls",
+			"tex": "e",
+			"meaning": "The number of items where the model names a real but wrong API.",
+			"shape": "integer",
+			"analogy": "How many answers picked the wrong tool."
+		}
+	},
+	"equations": {
+		"prompt": {
+			"number": 1,
+			"caption": "The input with a retrieved document",
+			"tex": "\\htmlClass{s-r}{r} = \\htmlClass{s-q}{q} \\,\\|\\, \\text{Use this API documentation for reference:} \\,\\|\\, \\htmlClass{s-d}{d}",
+			"plain": "With a retriever, the document is added after the user's question, with a fixed sentence in between.",
+			"symbols": ["r", "q", "d"],
+			"inPaper": "Our notation for the input format the paper describes in words. Without a retriever, the document term is dropped."
+		},
+		"accuracy": {
+			"number": 2,
+			"caption": "Overall accuracy",
+			"tex": "\\text{overall} = \\frac{\\htmlClass{s-k}{k}}{\\htmlClass{s-n}{n}} \\times 100",
+			"plain": "Overall accuracy is the number of correct calls divided by the number of test items, as a percentage.",
+			"symbols": ["k", "n"],
+			"inPaper": "Our notation for the overall score in the paper's main table. The paper reports this as a percentage."
+		},
+		"outcomes": {
+			"number": 3,
+			"caption": "The three outcomes add to 100 percent",
+			"tex": "\\frac{\\htmlClass{s-k}{k}}{\\htmlClass{s-n}{n}} + \\frac{\\htmlClass{s-h}{h}}{\\htmlClass{s-n}{n}} + \\frac{\\htmlClass{s-e}{e}}{\\htmlClass{s-n}{n}} = 1",
+			"plain": "Every test item is either correct, hallucinated or a wrong real API, so the three shares add to one.",
+			"symbols": ["k", "n", "h", "e"],
+			"inPaper": "Our notation. The paper's table columns for overall, hallucination and error follow this rule, which we checked in the script for the main rows."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Gorilla is a fine-tuned LLaMA model that writes correct API calls, and works with a retriever that supplies up-to-date documentation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper introduces Gorilla, a language model that is fine-tuned to call APIs. The authors build a large dataset of machine learning APIs scraped from three public model hubs, and they test how well different models pick the correct call."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares Gorilla with GPT-4, GPT-3.5, Claude and {{llama|LLaMA}}, in settings with no {{retriever|retriever}} and with several retrievers. It also tests how the model reacts when the documentation changes, and whether it can respect a {{constraint|constraint}} such as a minimum accuracy."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Tools expand what a language model can do, but a web-scale set of changing APIs cannot all fit into one prompt.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The introduction says that language models are limited by what they store in their weights, and by a fixed computation graph and a limited context. As the world changes, they need retraining to stay up to date. Giving them tools is a way to reach larger and changing knowledge."
+				},
+				{
+					"type": "p",
+					"text": "The authors point out that many earlier tool-use papers used a small, well-documented set of APIs that can be placed in the prompt. A web-scale collection of millions of APIs cannot be placed in one prompt, and the paper argues that new benchmarks are needed for this setting."
+				},
+				{
+					"type": "p",
+					"text": "The paper's dataset covers TorchHub, TensorHub and HuggingFace. The model Gorilla is a {{llama|LLaMA}}-7B based model with document retrieval, and the authors report that it beats GPT-4 on {{api|API}} accuracy and reduces {{hallu|hallucination}}."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The introduction gives counts of 94 TorchHub calls and 696 TensorHub calls, while the dataset section gives 95 TorchHub models and 626 TensorHub models after filtering. The two sets of counts do not match, and the paper does not explain the difference."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Related work covers large language models, tool use, and LLMs that write programs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The related work covers three areas. The first is large language models in general. The second is tool use, where a model calls external tools, which earlier work has done with search, databases and computation. The third is using LLMs for program synthesis, which means writing code from text."
+				},
+				{
+					"type": "p",
+					"text": "The paper places itself in tool use, and focuses on the step of choosing the right {{api|API}} from a large, overlapping set. That choice is the subject of the rest of the paper."
+				}
+			]
+		},
+		{
+			"id": "dataset",
+			"title": "Dataset collection",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "The dataset is built from the model cards of 1,645 API calls on three model hubs, with 10 synthetic instructions for each.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors recorded the model cards from three sources: the HuggingFace {{hub|model hub}}, PyTorch Hub and TensorFlow Hub. The HuggingFace platform hosts about 203,681 models, but many have poor documentation or lack dependencies. To filter these out, the authors pick the top 20 models from each domain."
+				},
+				{
+					"type": "p",
+					"text": "After filtering, the paper reports 925 HuggingFace models, 626 TensorFlow Hub models from the latest version, and 95 {{torchhub|Torch Hub}} models. Each model card is turned into a structured record with fields such as domain, framework, functionality, {{api|API}} name, {{apicall|API call}}, arguments, environment requirements, example code, performance and description."
+				},
+				{
+					"type": "example",
+					"title": "Dataset arithmetic (our check)",
+					"steps": [
+						"The three counts add up to 1,646, which is one more than the 1,645 the paper states.",
+						"Ten synthetic instructions for each of the 1,645 {{api|API}} calls makes 16,450 {{instruction|instruction}} and API pairs.",
+						"The intro counts of 94 and 696 with the 925 HuggingFace models add up to 1,715, which does not match the dataset section."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The dataset counts are stated in three places with three different totals. A reader should treat the exact counts as approximate."
+				}
+			]
+		},
+		{
+			"id": "instructions",
+			"title": "Instruction generation",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "GPT-4 writes realistic user questions for each API, using 18 hand-written examples as seeds.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Following the {{selfinstruct|Self-Instruct}} idea, the authors use GPT-4 to generate synthetic instructions. The model gets three in-context examples and the reference documentation, and is asked for real-world use cases that call the {{api|API}}. It is told not to use API names or hints in the instructions."
+				},
+				{
+					"type": "p",
+					"text": "The authors wrote six example pairs for each of the three hubs, which makes 18 hand-made points. These are the only hand-made or edited data. For each of the 1,645 API records, three of the six examples are sampled, and the result is ten {{instruction|instruction}} and API pairs per record."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Synthetic questions from a strong model are cheap to make, but they can be too similar to each other. Check a sample of them by hand before trusting a benchmark built this way."
+				}
+			]
+		},
+		{
+			"id": "gorilla-model",
+			"title": "The Gorilla model",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Gorilla is fine-tuned from LLaMA-7B, with retriever-aware training so it learns to read the documentation it is given.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Gorilla is a {{llama|LLaMA}}-7B based model fine-tuned on the {{instruction|instruction}} and {{api|API}} pairs. The paper describes two modes at inference. In {{zeroshot|zero-shot}} mode, the user prompt goes straight to the model. In retrieval mode, a {{retriever|retriever}} first finds the most relevant API documentation, and it is placed in the prompt."
+				},
+				{
+					"type": "eq",
+					"id": "prompt"
+				},
+				{
+					"type": "p",
+					"text": "During training, the authors add the retrieved documentation to the user prompt in the same way. The aim is to teach the model to read the second half of the question, the document, in order to answer the first half. The paper says this helps the model adapt to changes in documentation, improves performance from in-context learning, and reduces {{hallu|hallucination}}."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of an open-book exam. The model is trained to look up the manual, and to trust the manual over its memory when they differ."
+				}
+			]
+		},
+		{
+			"id": "ast-matching",
+			"title": "Verifying calls with AST matching",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "Calls are checked by matching sub-trees of their syntax trees, so default arguments need not be matched.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's evaluation checks whether a generated call matches an {{api|API}} in the dataset. It parses the generated code into a syntax tree and looks for a matching sub-tree in the dataset's tree for each API."
+				},
+				{
+					"type": "p",
+					"text": "Each API defines which arguments must match. The paper's example is a {{torchhub|Torch Hub}} call to load a DenseNet-121 model from pytorch/vision. The check matches the nodes for the function name, the repository and the model, but it does not require an optional argument such as pretrained equal to True, because Python allows defaults."
+				},
+				{
+					"type": "example",
+					"title": "A simple matching example (our example)",
+					"steps": [
+						"The reference call is torch.hub.load with the repository pytorch/vision and the model densenet121.",
+						"A generated call that uses the same name, repository and model matches, even if it leaves out the optional pretrained argument.",
+						"A call that names a different repository does not match, and is counted as an error."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "{{subtree|Sub-tree matching}} depends on which arguments each API lists as required. A poor list can mark a correct call as wrong, so the score depends on that list."
+				}
+			]
+		},
+		{
+			"id": "setup",
+			"title": "Experimental setup",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "The models compared are GPT-4, GPT-3.5, Claude and LLaMA in zero-shot form, with BM25, GPT-Index and an oracle retriever.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The baselines are GPT-4 (gpt-4-0314), GPT-3.5-turbo (gpt-3.5-turbo-0301), Claude (claude-v1) and {{llama|LLaMA}}-7B. The paper describes GPT-4 and GPT-3.5 as {{rlhf|RLHF}}-tuned models for conversation, and Claude as known for long context windows."
+				},
+				{
+					"type": "p",
+					"text": "Each model is run with four {{retriever|retriever}} settings. {{zeroshot|Zero-shot}} uses no {{retriever|retriever}}. {{bm25|BM25}} treats each {{api|API}} as a document and returns the top result. {{gptindex|GPT-Index}} uses a text-davinci-003 retriever. The oracle returns the correct documentation, which gives an upper bound."
+				},
+				{
+					"type": "p",
+					"text": "The holdout test set comes from splitting the {{selfinstruct|self-instruct}} pairs into training and testing sets. For Hugging Face the split is 90 percent training and 10 percent evaluation. For {{torchhub|Torch Hub}} and TensorFlow Hub it is 80 percent training and 20 percent testing."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "For HuggingFace, the paper only checks whether the other models name the right domain, because its dataset is not exhaustive. The HuggingFace scores for other models are therefore on a different scale from the {{torchhub|Torch Hub}} and TensorFlow Hub scores."
+				}
+			]
+		},
+		{
+			"id": "main-results",
+			"title": "Main accuracy results",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "Gorilla is the top zero-shot model on the Torch Hub and HuggingFace sets, and the top score with GPT-Index on the Torch Hub set.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The main table reports three numbers for each model and {{retriever|retriever}} on each hub: {{overall|overall accuracy}}, {{hallu|hallucination}} error, and wrong-{{api|API}} error. Gorilla is bold where it is best in a column."
+				},
+				{
+					"type": "table",
+					"caption": "Selected rows, Torch Hub and HuggingFace (overall, hallucination, error, in percent)",
+					"head": [
+						"Model and retriever",
+						"Torch overall",
+						"Torch hallu",
+						"Torch err",
+						"HF overall",
+						"HF hallu",
+						"HF err"
+					],
+					"rows": [
+						["GPT-4 (zero-shot)", "38.70", "36.55", "24.7", "19.80", "37.16", "43.03"],
+						["GPT-3.5 (zero-shot)", "48.38", "18.81", "32.79", "16.81", "35.73", "47.46"],
+						["Gorilla (zero-shot)", "59.13", "6.98", "33.87", "71.68", "10.95", "17.36"],
+						["GPT-3.5 (BM-25)", "38.17", "6.98", "54.83", "17.26", "8.30", "74.44"],
+						["Gorilla (BM-25)", "40.32", "4.30", "55.37", "17.03", "6.42", "76.55"],
+						["Gorilla (GPT-Index)", "61.82", "0", "38.17", "47.46", "8.19", "44.36"],
+						["Gorilla (oracle)", "67.20", "0", "32.79", "91.26", "7.08", "1.66"]
+					]
+				},
+				{
+					"type": "eq",
+					"id": "accuracy"
+				},
+				{
+					"type": "example",
+					"title": "Gaps from the table (our arithmetic)",
+					"steps": [
+						"Gorilla {{zeroshot|zero-shot}} on {{torchhub|Torch Hub}} scores 59.13 and GPT-4 scores 38.70, a gap of 20.43 points. The paper writes this as 20.43 percent, but it is a gap in percentage points.",
+						"Against GPT-3.5 {{zeroshot|zero-shot}} at 48.38, the gap is 10.75 points, matching the paper's figure.",
+						"On HuggingFace, Gorilla zero-shot (71.68) is 51.88 points above GPT-4 zero-shot (19.80)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text says the improvement over {{llama|LLaMA}} is as big as 83 percent. {{llama|LLaMA}} scores 0 zero-shot on Torch Hub in the table, so that percentage cannot be checked from the table, and the paper does not show how it was computed."
+				}
+			]
+		},
+		{
+			"id": "hallucination",
+			"title": "Hallucination",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "Zero-shot GPT-4 invents model names often, and GPT-3.5 hallucinates less than GPT-4 in every setting the paper tests.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says that {{zeroshot|zero-shot}} prompting of GPT-4 and GPT-3.5 for {{api|API}} calls leads to serious {{hallu|hallucination}}. A common error is a call to AutoModel.from_pretrained with an arbitrary GitHub repository name that does not exist."
+				},
+				{
+					"type": "p",
+					"text": "The authors also found that GPT-3.5 hallucinates less than GPT-4 on {{torchhub|Torch Hub}}, HuggingFace and TensorFlow Hub. This holds in the zero-shot, {{bm25|BM25}}, {{gptindex|GPT-Index}} and oracle settings. The paper suggests that {{rlhf|RLHF}} tuning may play a central role in making a model truthful."
+				},
+				{
+					"type": "eq",
+					"id": "outcomes"
+				},
+				{
+					"type": "example",
+					"title": "Hallucination on Torch Hub, zero-shot (our arithmetic)",
+					"steps": [
+						"GPT-3.5 hallucinates on 18.81 percent of Torch Hub items.",
+						"GPT-4 hallucinates on 36.55 percent of the same items.",
+						"The difference is 17.74 points, so GPT-4 hallucinates almost twice as often in this setting."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you use a model to pick a tool, always check that the name it returns exists. A call with a made-up name fails silently in some systems."
+				}
+			]
+		},
+		{
+			"id": "ground-truth-retriever",
+			"title": "Retrieval during training",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "Training with the correct documentation helps, but test-time retrievers that are not perfect can hurt the model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper shows that {{finetune|fine-tuning}} with a ground-truth {{retriever|retriever}} gives better results than training without one. The authors also found that using a non-optimal retriever at test time can misguide the model and cause more errors."
+				},
+				{
+					"type": "p",
+					"text": "At test time, using the ground-truth retriever rarely helps a model that was trained without retrieval. Using {{bm25|BM25}} or {{gptindex|GPT-Index}} as the retriever at test time drops accuracy by 21.50 points on {{torchhub|Torch Hub}} and 47.57 points on HuggingFace, according to the paper."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says these results show a better retriever is still the better method when one is available. When a good retriever is not available, {{zeroshot|zero-shot}} {{finetune|fine-tuning}} may be the better choice."
+				}
+			]
+		},
+		{
+			"id": "doc-change",
+			"title": "Adapting to documentation changes",
+			"ref": "§5.4",
+			"depth": 2,
+			"simple": "Because training uses retrieved documents, Gorilla adapts when the API documents change, such as a backbone upgrade or a new registry.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The rapid change of {{api|API}} documentation is a major challenge. Documents can change faster than a model can be retrained, which makes a model brittle over time."
+				},
+				{
+					"type": "p",
+					"text": "The paper shows two changes. One upgrades a ResNet-50 backbone to ResNet-101. The other moves the model registry from pytorch/vision to NVIDIA's DeepLearningExamples repository. The authors say Gorilla follows the new documentation in both cases, because it learned to read documents in the prompt."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A model that only memorised the old docs will give the old answer. A model trained to read docs can follow the new docs, as long as the {{retriever|retriever}} brings them back."
+				}
+			]
+		},
+		{
+			"id": "constraints",
+			"title": "Calls under constraints",
+			"ref": "§5.5",
+			"depth": 2,
+			"simple": "Gorilla reaches the highest zero-shot accuracy under an accuracy constraint, but it is below GPT-3.5 with BM25 and GPT-Index.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Real APIs trade off several factors, such as accuracy, number of parameters, size on disk, memory and FLOPS. The paper tests one such {{constraint|constraint}}, an accuracy requirement, on a subset of {{torchhub|Torch Hub}} models that list accuracy in their model card. This subset is 65.26 percent of the Torch Hub set."
+				},
+				{
+					"type": "table",
+					"caption": "Accuracy under the accuracy constraint (percent)",
+					"head": ["Setting", "GPT-3.5", "GPT-4", "Gorilla"],
+					"rows": [
+						["Zero-shot", "43.66", "43.66", "47.88"],
+						["BM25", "33.80", "29.57", "30.28"],
+						["GPT-Index", "33.09", "29.57", "26.76"],
+						["Oracle", "69.01", "59.15", "67.60"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Reading the constraint table (our arithmetic)",
+					"steps": [
+						"Gorilla {{zeroshot|zero-shot}} is 47.88, which is 4.22 points above GPT-3.5 and GPT-4 at 43.66, so it is the highest zero-shot score.",
+						"With {{bm25|BM25}}, Gorilla is 3.52 points below GPT-3.5 (30.28 against 33.80).",
+						"With {{gptindex|GPT-Index}}, Gorilla is 6.33 points below GPT-3.5 (26.76 against 33.09)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says Gorilla matches the best model, GPT-3.5, with {{bm25|BM25}} and {{gptindex|GPT-Index}}. The table shows it is lower in both cases, by 3.52 and 6.33 points, so the claim of a match is too strong."
+				}
+			]
+		},
+		{
+			"id": "tensorflow",
+			"title": "TensorFlow Hub results",
+			"ref": "§5.6",
+			"depth": 2,
+			"simple": "On TensorFlow Hub, Gorilla is far ahead with zero-shot prompting, but GPT-3.5 is slightly better with GPT-Index and with the oracle.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The TensorFlow Hub results show a clear pattern. Without a {{retriever|retriever}}, Gorilla is far ahead of the other models. With {{bm25|BM25}} and {{gptindex|GPT-Index}}, GPT-3.5 is ahead, and with the oracle, GPT-3.5 is again slightly ahead."
+				},
+				{
+					"type": "table",
+					"caption": "TensorFlow Hub overall accuracy (percent)",
+					"head": ["Setting", "GPT-3.5", "Gorilla"],
+					"rows": [
+						["Zero-shot", "41.75", "83.79"],
+						["BM25", "54.16", "41.89"],
+						["GPT-Index", "65.59", "64.96"],
+						["Oracle", "95.03", "94.16"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gaps on TensorFlow Hub (our arithmetic)",
+					"steps": [
+						"{{zeroshot|Zero-shot}}, Gorilla leads GPT-3.5 by 83.79 minus 41.75, which is 42.04 points.",
+						"With BM25, Gorilla trails by 12.27 points (41.89 against 54.16).",
+						"With GPT-Index, Gorilla trails by 0.63 points, and with the oracle by 0.87 points."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's figure caption says Gorilla matches the other models on TensorFlow Hub. The table shows a larger gap than that with BM25, so the caption is only true for the closest settings."
+				}
+			]
+		},
+		{
+			"id": "oracle",
+			"title": "Oracle retriever as an upper bound",
+			"ref": "§5.7",
+			"depth": 2,
+			"simple": "The oracle retriever shows how much a perfect retriever could add to Gorilla on each hub.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The oracle {{retriever|retriever}} returns the correct documentation every time. It shows the best case for each model, so it separates the errors caused by retrieval from the errors caused by the model."
+				},
+				{
+					"type": "example",
+					"title": "Gains from a perfect retriever (our arithmetic)",
+					"steps": [
+						"On HuggingFace, Gorilla rises from 71.68 {{zeroshot|zero-shot}} to 91.26 with the oracle, a gain of 19.58 points.",
+						"On {{torchhub|Torch Hub}}, the rise is from 59.13 to 67.20, a gain of 8.07 points.",
+						"On TensorFlow Hub, the rise is from 83.79 to 94.16, a gain of 10.37 points."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper uses the oracle to show that a better retriever could still help, and that its own retriever results are below this upper bound."
+				}
+			]
+		},
+		{
+			"id": "limitations",
+			"title": "Limitations and social impact",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper notes that ML APIs can yield biased predictions when trained on skewed data, and it releases its dataset to support study.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The limitations section says the authors chose ML APIs because they are functionally similar, which makes the test hard. The downside is that ML APIs can produce biased predictions if they are trained on skewed data, which may disadvantage some groups."
+				},
+				{
+					"type": "p",
+					"text": "To support study of these APIs, the authors release their dataset. The paper says it contains over 11,000 {{instruction|instruction}} and {{api|API}} pairs."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says the released dataset has over 11,000 {{instruction|instruction}} and API pairs. Ten instructions for each of 1,645 APIs would give 16,450 pairs, so the two numbers do not match. The reader should check the released data for the exact count."
+				},
+				{
+					"type": "p",
+					"text": "The dataset section and the limitations are the only places the paper discusses social impact. The paper does not cover misuse of the model in detail, and the authors leave this for later work."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Gorilla shows that a fine-tuned small model with retrieval can beat GPT-4 on API calls, and that it adapts to changes in documentation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The conclusion says Gorilla is a pipeline for {{finetune|fine-tuning}} LLMs to call APIs, and that it outperforms GPT-4 on the three datasets the authors collected. It reduces {{hallu|hallucination}}, adapts to changes in {{api|API}} use, and can respect constraints when picking an API."
+				}
+			]
+		},
+		{
+			"id": "appendix",
+			"title": "Appendix: dataset fields and training",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "The appendix explains the dataset fields, the tasks and the training details.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix explains the three source hubs and their domains. {{torchhub|Torch Hub}} has 6 domains, TensorFlow Hub has 57 and HuggingFace has 37. It also describes the {{api|API}} call task, the provider and explanation fields, and the code field, which the authors deprioritised because they did not test execution."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The Gorilla pipeline in steps, from dataset to answer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the pipeline in steps."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Collect model cards from three hubs and keep the well-documented ones.",
+						"Use GPT-4 with a few examples to write ten user questions per {{api|API}}.",
+						"Fine-tune {{llama|LLaMA}}-7B on the question, the documentation and the reference call, so it learns to read documents in the prompt.",
+						"At use time, optionally add the retrieved documentation, then check the generated call against the reference with {{ast|AST}} matching."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The model is trained to read a manual rather than memorise it. That is why it can keep up when the manual changes."
+				}
+			]
+		}
+	]
+}

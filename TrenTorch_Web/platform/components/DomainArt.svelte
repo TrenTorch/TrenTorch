@@ -151,6 +151,27 @@
 		<text x="378" y="212" class="label">find(75)</text>
 		<text x="378" y="164" class="label strong">find(60) → true</text>
 		<text x="360" y="316" class="label">call stack</text>
+	{:else if id === 'papers'}
+		<text x="64" y="70" class="code"
+			>paper.read("attention"){#if live}<tspan class="caret">▍</tspan>{/if}</text
+		>
+		<path
+			d="M41 100 L70 94 L98 102 L130 95 L162 103 L196 94 L230 102 L266 95 L300 103 L336 94 L370 102 L404 95 L440 103 L476 94 L510 102 L546 95 L595 101 V310 a14 14 0 0 1 -14 14 H55 a14 14 0 0 1 -14 -14 Z"
+			class="inside"
+		/>
+		<rect x="64" y="122" width="236" height="172" rx="10" class="chip" />
+		<path d="M84 146 H260 M84 166 H244 M84 186 H210" class="line thin" />
+		<rect x="82" y="206" width="200" height="36" rx="7" class="frame on" style="--i: 0" />
+		<text x="182" y="229" class="label mid">y = x + F(x)</text>
+		<path d="M84 262 H256 M84 280 H218" class="line faint" />
+		<rect x="352" y="128" width="196" height="44" rx="9" class="chip" />
+		<text x="450" y="155" class="label mid">1 · problem &amp; idea</text>
+		<rect x="352" y="190" width="196" height="44" rx="9" class="cell pick" style="--i: 1" />
+		<text x="450" y="217" class="label mid">2 · maths &amp; code</text>
+		<rect x="352" y="252" width="196" height="44" rx="9" class="chip" />
+		<text x="450" y="279" class="label mid">3 · benchmark</text>
+		<path d="M300 224 C324 224 326 212 352 212" class="line accent draw pulse" />
+		<text x="64" y="316" class="label">guided read &amp; implementation</text>
 	{:else if id === 'system-design'}
 		<text x="64" y="70" class="code"
 			>scale(10_000_000){#if live}<tspan class="caret">▍</tspan>{/if}</text

@@ -1,0 +1,749 @@
+{
+	"readMinutes": 19,
+	"level": "Advanced",
+	"summary": "Deep InfoMax trains an encoder to maximise mutual information between its input and its output, with a local version that works best for classification.",
+	"problem": "Good features need to keep the information that matters for the task, but mutual information is hard to compute for high dimensional deep networks.",
+	"idea": "Train a discriminator to tell matched input and output pairs from mismatched ones, then use that discriminator's score as the mutual information objective, with local patches for classification.",
+	"result": "The local objective reaches 75.21 percent top-1 on CIFAR-10 with a convolutional encoder, close to the 75.39 percent of a fully supervised model, and it beats the other unsupervised methods on all four datasets the paper reports.",
+	"prerequisites": [
+		{
+			"id": "mi",
+			"title": "Mutual information",
+			"revision": "Mutual information measures how much one variable tells you about another. It is zero when the two are independent.",
+			"context": null,
+			"sectionId": "intro"
+		},
+		{
+			"id": "softplus",
+			"title": "Softplus",
+			"revision": "The softplus is log(1 + e^x). It is a smooth version of the ReLU and is almost zero for very negative inputs.",
+			"context": null,
+			"sectionId": "mi-estimate"
+		},
+		{
+			"id": "contrastive",
+			"title": "Contrastive estimation",
+			"revision": "Contrastive estimation tells a true pair from mismatched pairs. The score for true pairs should be high.",
+			"context": null,
+			"sectionId": "infonce-dim"
+		},
+		{
+			"id": "gan",
+			"title": "Adversarial training",
+			"revision": "In adversarial training a discriminator and a generator play a game. Here the encoder plays the generator's role for prior matching.",
+			"context": null,
+			"sectionId": "prior-match"
+		}
+	],
+	"glossary": {
+		"dim": {
+			"term": "Deep InfoMax",
+			"abbr": null,
+			"definition": "The method this paper proposes. It maximises mutual information between an encoder's input and its output.",
+			"why": "The method name."
+		},
+		"mi": {
+			"term": "Mutual information",
+			"abbr": null,
+			"definition": "A measure of how much knowing one variable tells you about another.",
+			"why": "How much a clue tells you about the answer."
+		},
+		"encoder": {
+			"term": "Encoder",
+			"abbr": null,
+			"definition": "A network that maps an input to a representation.",
+			"why": "A reader who writes short notes."
+		},
+		"local": {
+			"term": "Local mutual information",
+			"abbr": null,
+			"definition": "Mutual information between a feature map's local patches and a global summary of the image.",
+			"why": "Checking whether each patch of a picture agrees with the whole picture."
+		},
+		"global": {
+			"term": "Global mutual information",
+			"abbr": null,
+			"definition": "Mutual information between the full input and the full representation.",
+			"why": "Checking whether the whole picture is summarised."
+		},
+		"discriminator": {
+			"term": "Discriminator",
+			"abbr": null,
+			"definition": "A network that scores whether a pair of inputs is matched or mismatched.",
+			"why": "A referee who decides if two items belong together."
+		},
+		"jsd": {
+			"term": "Jensen-Shannon divergence",
+			"abbr": null,
+			"definition": "A symmetric and bounded divergence between two distributions. Here it gives a stable mutual information estimate.",
+			"why": "A fair way of measuring how far two piles of cards differ."
+		},
+		"softplus": {
+			"term": "Softplus",
+			"abbr": null,
+			"definition": "The function log(1 + e^x), a smooth version of the ReLU.",
+			"why": "A soft switch that is almost zero for very negative inputs and almost x for positive ones."
+		},
+		"infonce": {
+			"term": "InfoNCE",
+			"abbr": "InfoNCE",
+			"definition": "A softmax based contrastive estimator of mutual information over positive and negative pairs.",
+			"why": "A multiple-choice test with one right answer."
+		},
+		"dv": {
+			"term": "Donsker-Varadhan bound",
+			"abbr": null,
+			"definition": "A lower bound on mutual information based on the KL divergence.",
+			"why": "A floor built from a log-ratio of two distributions."
+		},
+		"prior": {
+			"term": "Prior matching",
+			"abbr": null,
+			"definition": "Training the encoder's output distribution to match a chosen prior with an adversarial discriminator.",
+			"why": "Asking the output to look like a target shape."
+		},
+		"aae": {
+			"term": "Adversarial autoencoder",
+			"abbr": null,
+			"definition": "An autoencoder whose code is pushed to match a prior with a discriminator.",
+			"why": "A student trained to match a target grade distribution."
+		},
+		"cpc": {
+			"term": "Contrastive Predictive Coding",
+			"abbr": null,
+			"definition": "A method that predicts future local features from a summary of past features, which the paper uses as a baseline.",
+			"why": "Predicting the next part of a story from what came before."
+		},
+		"tiny": {
+			"term": "Tiny ImageNet",
+			"abbr": null,
+			"definition": "A reduced ImageNet with 200 classes at 64 by 64 pixels.",
+			"why": "A smaller version of the big photo library."
+		},
+		"stl": {
+			"term": "STL-10",
+			"abbr": null,
+			"definition": "A dataset of 96 by 96 images with many unlabelled examples and a few labelled ones per class.",
+			"why": "A photo set with many unlabelled photos and a few labelled ones."
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "x: input",
+			"tex": "\\mathbf{x}",
+			"meaning": "The input image.",
+			"shape": "vector",
+			"analogy": "One photo."
+		},
+		"y": {
+			"name": "y: encoding",
+			"tex": "\\mathbf{y}",
+			"meaning": "The encoder output for an input.",
+			"shape": "vector",
+			"analogy": "The notes about the photo."
+		},
+		"T": {
+			"name": "T: discriminator score",
+			"tex": "T_\\omega",
+			"meaning": "The discriminator score for an input and encoding pair.",
+			"shape": "scalar",
+			"analogy": "How well the pair fits."
+		},
+		"I": {
+			"name": "I: mutual information",
+			"tex": "\\mathcal{I}",
+			"meaning": "The mutual information between two variables.",
+			"shape": "scalar",
+			"analogy": "How much one tells about the other."
+		},
+		"sp": {
+			"name": "sp: softplus",
+			"tex": "\\mathrm{sp}",
+			"meaning": "The softplus function log(1 + e^z).",
+			"shape": "function",
+			"analogy": "The soft switch."
+		},
+		"P": {
+			"name": "P: data distribution",
+			"tex": "\\mathbb{P}",
+			"meaning": "The empirical distribution of the inputs.",
+			"shape": "distribution",
+			"analogy": "The photo album."
+		},
+		"Pt": {
+			"name": "P tilde: product of marginals",
+			"tex": "\\tilde{\\mathbb{P}}",
+			"meaning": "The product of the marginals, used for negative pairs.",
+			"shape": "distribution",
+			"analogy": "Pairs made by mixing unrelated photos and notes."
+		},
+		"D": {
+			"name": "D: discriminator",
+			"tex": "\\mathcal{D}",
+			"meaning": "A divergence estimated with a discriminator for prior matching.",
+			"shape": "scalar",
+			"analogy": "The distance to the target shape."
+		},
+		"V": {
+			"name": "V: prior",
+			"tex": "\\mathbb{V}",
+			"meaning": "The prior distribution that the encoding should match.",
+			"shape": "distribution",
+			"analogy": "The target shape."
+		},
+		"F": {
+			"name": "F: encoder map",
+			"tex": "F_\\Phi",
+			"meaning": "The encoder as a parametric map from input to encoding.",
+			"shape": "function",
+			"analogy": "The reader."
+		}
+	},
+	"equations": {
+		"dv": {
+			"number": 1,
+			"caption": "Donsker-Varadhan lower bound on mutual information",
+			"tex": "\\htmlClass{s-I}{\\mathcal{I}}(\\htmlClass{s-x}{X}; \\htmlClass{s-y}{Y}) \\geq \\mathbb{E}_{\\htmlClass{s-P}{\\mathbb{P}}}[\\htmlClass{s-T}{T}(\\htmlClass{s-x}{x}, \\htmlClass{s-y}{y})] - \\log \\mathbb{E}_{\\htmlClass{s-Pt}{\\tilde{\\mathbb{P}}}}[e^{\\htmlClass{s-T}{T}(\\htmlClass{s-x}{x}, \\htmlClass{s-y}{y})}]",
+			"plain": "The mutual information is at least the average score on joint pairs minus the log of the average exponentiated score on mixed pairs.",
+			"symbols": ["I", "x", "y", "P", "Pt", "T"],
+			"inPaper": "The paper's Eq. 1, the DV bound used by MINE. The paper prefers the Jensen-Shannon form for its experiments."
+		},
+		"jsd": {
+			"number": 2,
+			"caption": "Jensen-Shannon mutual information estimate",
+			"tex": "\\widehat{\\htmlClass{s-I}{\\mathcal{I}}}^{\\mathrm{JSD}} = \\mathbb{E}_{\\htmlClass{s-P}{\\mathbb{P}}}[-\\htmlClass{s-sp}{\\mathrm{sp}}(-\\htmlClass{s-T}{T}(x, F(x)))] - \\mathbb{E}_{\\htmlClass{s-P}{\\mathbb{P}} \\times \\htmlClass{s-Pt}{\\tilde{\\mathbb{P}}}}[\\htmlClass{s-sp}{\\mathrm{sp}}(\\htmlClass{s-T}{T}(x', F(x)))]",
+			"plain": "A stable estimate that takes the softplus of the score on joint pairs and on mixed pairs.",
+			"symbols": ["I", "P", "Pt", "sp", "T"],
+			"inPaper": "The paper's Eq. 2, the JSD estimator. The paper says it behaves like binary cross entropy and is more stable."
+		},
+		"nce": {
+			"number": 3,
+			"caption": "InfoNCE estimate",
+			"tex": "\\widehat{\\htmlClass{s-I}{\\mathcal{I}}}^{\\mathrm{infoNCE}} = \\mathbb{E}_{\\htmlClass{s-P}{\\mathbb{P}}}\\left[\\htmlClass{s-T}{T}(\\htmlClass{s-x}{x}, \\htmlClass{s-F}{F}(\\htmlClass{s-x}{x})) - \\mathbb{E}_{\\htmlClass{s-Pt}{\\tilde{\\mathbb{P}}}}\\left[\\log \\sum_{x'} e^{\\htmlClass{s-T}{T}(x', \\htmlClass{s-F}{F}(\\htmlClass{s-x}{x}))}\\right]\\right]",
+			"plain": "The average score of the true pair minus the log of the summed exponentiated scores over candidates.",
+			"symbols": ["I", "P", "Pt", "T", "F", "x"],
+			"inPaper": "The paper's Eq. 3, the softmax version of NCE which it calls infoNCE."
+		},
+		"prior": {
+			"number": 4,
+			"caption": "Prior matching objective",
+			"tex": "\\min_{\\htmlClass{s-F}{F}}\\max_{\\htmlClass{s-D}{D}} \\mathbb{E}_{\\htmlClass{s-V}{\\mathbb{V}}}[\\log \\htmlClass{s-D}{D}(\\htmlClass{s-y}{y})] + \\mathbb{E}_{\\htmlClass{s-P}{\\mathbb{P}}}[\\log(1 - \\htmlClass{s-D}{D}(\\htmlClass{s-F}{F}(\\htmlClass{s-x}{x})))]",
+			"plain": "The discriminator learns to tell prior samples from encodings, and the encoder is trained to fool it.",
+			"symbols": ["V", "P", "F", "D", "x", "y"],
+			"inPaper": "The paper's Eq. 4, written without the parameter subscripts, the adversarial prior matching term. It is similar to adversarial autoencoders but without a generator."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Deep InfoMax learns representations by maximising mutual information between an input and an encoder output, and structure in the input matters.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper investigates unsupervised learning of representations by maximising {{mi|mutual information}} between an input and the output of a deep {{encoder|encoder}}. It calls the method {{dim|Deep InfoMax}}, or DIM."
+				},
+				{
+					"type": "p",
+					"text": "The paper claims two things. Incorporating knowledge about {{local|local}}ity in the input into the objective improves the representation for downstream tasks. And matching the representation to a {{prior|prior}} adversarially lets the authors control its characteristics."
+				},
+				{
+					"type": "p",
+					"text": "The paper says DIM outperforms several popular unsupervised methods and compares favourably with fully supervised learning on several classification tasks."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The plain idea: the {{encoder|encoder}} should keep the information that is shared by every part of the picture, because that is the part a classifier can use."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction: maximise mutual information, and structure matters",
+			"ref": "1",
+			"depth": 1,
+			"simple": "The paper maximises mutual information for representation learning, and finds that local patches matter more than the whole input for classification.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "One core goal of deep learning is to discover useful representations. The paper trains an {{encoder|encoder}} to maximise the {{mi|mutual information}} between its inputs and its outputs. {{mi|Mutual information}} is hard to compute for high dimensional continuous data, but recent estimators make it practical."
+				},
+				{
+					"type": "p",
+					"text": "The paper finds that maximising information between the complete input and the output, which it calls {{global|global}} MI, is often not enough. Maximising the average MI between the representation and {{local|local}} regions, such as patches, can greatly improve the representation for classification. Global MI matters more for reconstructing the whole input."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that usefulness is not only information content. Independence and other characteristics matter too, so the paper combines MI maximisation with {{prior|prior}} matching, in a way similar to {{aae|adversarial autoencoder}}s."
+				},
+				{
+					"type": "p",
+					"text": "The contributions are listed as the formal DIM objective, a way to prioritise global or local information, adversarial matching to a prior, and two new measures of representation quality. One measure is based on MINE, and the other is a neural dependency measure."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's two new quality measures are part of its evaluation, and this guide does not reproduce them. Its headline numbers are classification accuracies."
+				}
+			]
+		},
+		{
+			"id": "motivation",
+			"title": "Motivation: generative and reconstruction models",
+			"ref": "2",
+			"depth": 1,
+			"simple": "Many representation methods exist, and reconstruction error can be related to mutual information.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Classic methods such as independent component analysis and self-organising maps lack the capacity of deep networks. More recent approaches include deep volume-preserving maps, deep clustering, noise as targets, and self-supervised learning. Generative models such as auto{{encoder|encoder}}s are also common."
+				},
+				{
+					"type": "p",
+					"text": "In reconstruction based models, such as denoising, variational and {{aae|adversarial autoencoder}}s, the reconstruction error can be related to {{mi|mutual information}}. The paper uses this link to motivate its objective."
+				}
+			]
+		},
+		{
+			"id": "encoders",
+			"title": "Encoders and the infomax principle",
+			"ref": "3",
+			"depth": 1,
+			"simple": "The encoder is trained to maximise mutual information, and to match a prior distribution where a task needs it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper considers a differentiable parametric {{encoder|encoder}} F that maps inputs to encodings. The marginal distribution of the encodings is what you get by pushing the data through the encoder and sampling."
+				},
+				{
+					"type": "p",
+					"text": "The paper states two training criteria, following the infomax principle. The first is {{mi|mutual information}} maximisation, which can use the complete input or a structured, {{local|local}} subset. The second is a statistical constraint, which makes the marginal of the encodings match a {{prior|prior}} distribution, for example to encourage independence."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (caption paraphrased): the encoder setup",
+					"text": "The paper uses an example image encoder that produces a feature map, which is then summarised into a global feature. The paper says the approach can be adapted to temporal data."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's F is one encoder with two outputs, a local feature map and a {{global|global}} summary. The paper says the encoder and the estimator share layers, because they optimise the same objective."
+				}
+			]
+		},
+		{
+			"id": "mi-estimate",
+			"title": "Mutual information estimation and the DV bound",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "The paper builds on MINE, which bounds mutual information with a discriminator, and shares layers with the encoder.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The basic framework follows MINE. A classifier distinguishes samples from the joint distribution and from the product of marginals. The {{dv|Donsker-Varadhan}} representation gives a lower bound on the KL divergence between them."
+				},
+				{
+					"type": "eq",
+					"id": "dv"
+				},
+				{
+					"type": "p",
+					"text": "The paper changes two things from MINE. First, the {{encoder|encoder}} and the estimator optimise the same objective and share layers. Second, the paper only cares about maximising MI, not its precise value, so it can use non-KL divergences with better trade-offs."
+				},
+				{
+					"type": "p",
+					"text": "The paper's main choice is the {{jsd|Jensen-Shannon}} estimator, which it says is more stable and gives better results than the DV objective in practice."
+				},
+				{
+					"type": "eq",
+					"id": "jsd"
+				},
+				{
+					"type": "p",
+					"text": "The JSD estimator amounts to binary cross entropy. It is a classifier that separates joint pairs from mixed pairs, which the paper says is well understood in neural network optimisation."
+				}
+			]
+		},
+		{
+			"id": "infonce-dim",
+			"title": "The infoNCE estimator and negative samples",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "The infoNCE estimator is a softmax over candidates, and it needs many negatives, whereas the JSD version is less sensitive to their number.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Noise-contrastive estimation was first used as an MI bound and called {{infonce|infoNCE}} by an earlier paper. DIM can also use it, by maximising the softmax form."
+				},
+				{
+					"type": "eq",
+					"id": "nce"
+				},
+				{
+					"type": "p",
+					"text": "The three estimators, DV, JSD and {{infonce|infoNCE}}, differ in whether an expectation sits inside or outside a log. The JSD objective mirrors the original NCE formulation, which treats density estimation as binary classification."
+				},
+				{
+					"type": "p",
+					"text": "The paper generates negative samples from all combinations of {{global|global}} and {{local|local}} features at all locations, across all images in a batch. For a batch of size B on an M by M feature map, that gives on the order of B times M squared negatives per positive."
+				},
+				{
+					"type": "p",
+					"text": "The paper found that infoNCE often outperforms JSD on downstream tasks, though that effect shrinks with harder data. But infoNCE and DV need many negatives to be competitive, and DIM with JSD is insensitive to the number of negatives and outperforms infoNCE when negatives are few."
+				},
+				{
+					"type": "example",
+					"title": "Negative count arithmetic (ours)",
+					"steps": [
+						"On a 7 by 7 feature map, M is 7 and M squared is 49 local positions.",
+						"With a batch of 64 images, each positive has about 64 times 49, which is 3,136 negatives under the paper's scheme.",
+						"So the cost of negatives grows with both the batch size and the number of locations, which is why the paper says it becomes cumbersome."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The 7 by 7 grid is only an illustrative size, though the paper's strided-crop CPC comparison does use 7 by 7 local features. It is not a general rule, so check the paper's architecture appendix for the grid size used in each experiment."
+				}
+			]
+		},
+		{
+			"id": "local",
+			"title": "Local mutual information maximisation",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "Averaging the MI between a global summary and every local patch favours information that is shared across patches.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Maximising MI between the whole input and the representation lets the {{encoder|encoder}} pick any information, including noise specific to a {{local|local}} patch. The paper argues that information specific to some parts does not raise the MI with the other patches, so it is discouraged."
+				},
+				{
+					"type": "p",
+					"text": "The local DIM first encodes the input to a feature map with useful structure, such as spatial locality. It then summarises the local feature map into a {{global|global}} feature, and maximises the average MI between each local feature and the global feature."
+				},
+				{
+					"type": "example",
+					"title": "Why local patches help (ours)",
+					"steps": [
+						"Imagine a patch that contains only pixel noise.",
+						"The global summary cannot gain MI from that noise, because other patches do not contain it.",
+						"So the encoder is pushed to keep information that many patches share, such as object shape or texture."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's experiments support this hypothesis, and the table of results compares the local and global objectives directly."
+				}
+			]
+		},
+		{
+			"id": "prior-match",
+			"title": "Matching the representation to a prior",
+			"ref": "3.3",
+			"depth": 2,
+			"simple": "A discriminator estimates the divergence between a chosen prior and the encoding distribution, and the encoder is trained to shrink it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Good representations can be compact, independent, disentangled and more. For some uses the paper wants the encoding distribution to match a {{prior|prior}}. It trains a {{discriminator|discriminator}} to estimate the divergence between the prior and the encoding distribution, and then trains the {{encoder|encoder}} to minimise that estimate."
+				},
+				{
+					"type": "eq",
+					"id": "prior"
+				},
+				{
+					"type": "p",
+					"text": "This is similar to {{aae|adversarial autoencoder}}s, but there is no generator. The encoder learns to match the noise implicitly, rather than being given prior noise samples as targets."
+				},
+				{
+					"type": "p",
+					"text": "The paper combines the {{global|global}} and {{local|local}} MI terms with {{prior|prior matching}} in one complete objective. The hyperparameters alpha, beta and gamma set how much each term counts, and the paper shows that they change the representations in meaningful ways."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's combined objective has three hyperparameters. The guide does not give their default values, so check the paper's appendix before reproducing the setup."
+				}
+			]
+		},
+		{
+			"id": "sp-example",
+			"title": "Softplus and the estimate, worked (ours)",
+			"ref": "3.1 (example)",
+			"depth": 2,
+			"simple": "Two softplus values show how the JSD estimator scores a pair it should reject and a pair it should accept.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This example is our own. It uses the {{softplus|softplus}} function from the JSD estimate with two made-up scores, to show the arithmetic."
+				},
+				{
+					"type": "example",
+					"title": "Softplus at two scores (ours)",
+					"steps": [
+						"The {{softplus|softplus}} of 0 is log(1 + e^0) = log 2, which is about 0.693.",
+						"The softplus of minus 2 is log(1 + e^(minus 2)), which is about 0.127.",
+						"For a joint pair with score 2, the JSD term uses minus softplus of minus 2, which is about minus 0.127, so the term costs little.",
+						"For a mixed pair with score 2, the softplus is about 2.127, which lowers the estimate. The estimator therefore rewards high scores on joint pairs and low scores on mixed pairs."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The softplus is always positive and near zero for very negative inputs, which keeps the estimate stable when scores are extreme."
+				}
+			]
+		},
+		{
+			"id": "heads",
+			"title": "Three heads on the encoder",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "The paper tests three classifier heads, a convolutional one, a fully connected one with 1024 units, and a Y-shaped head with 64 outputs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The tables use three head types on top of the frozen {{encoder|encoder}}. The conv column uses the convolutional features directly, the fc column uses a fully connected layer with 1024 units, and the Y column uses a 64-dimensional representation."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports the head types side by side. In its CIFAR-10 table the {{infonce|infoNCE}} {{local|local}} objective is the best unsupervised row in all three columns."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Compare heads within the same column group. A conv result and a fc result are different tests, and the paper's tables keep them apart."
+				}
+			]
+		},
+		{
+			"id": "generation",
+			"title": "Generation from the prior alone (appendix)",
+			"ref": "Appendix",
+			"depth": 2,
+			"simple": "The paper's appendix notes that prior matching by itself can train a generator of image data.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says in its appendix that {{prior|prior}} matching can be used alone to train a generator of image data. This is an aside in the paper, and its generation results are not part of the main classification tables."
+				},
+				{
+					"type": "p",
+					"text": "The guide does not quote generation numbers, since the paper describes them only in the appendix and figures. Check the appendix before quoting any sample quality."
+				}
+			]
+		},
+		{
+			"id": "evaluation",
+			"title": "How to judge a representation",
+			"ref": "4.1",
+			"depth": 1,
+			"simple": "The paper uses classification accuracy with a frozen encoder and a small classifier, and it notes that linear separability is only a proxy.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests DIM on four imaging datasets: CIFAR-10 and CIFAR-100 with 32 by 32 images, {{tiny|Tiny ImageNet}} with 200 classes at 64 by 64, and {{stl|STL-10}} with 96 by 96 images and many unlabelled examples. It also uses CelebA in an appendix experiment."
+				},
+				{
+					"type": "p",
+					"text": "The paper says linear separability is a common proxy for disentanglement and {{mi|mutual information}} with the labels. But it does not show whether the representation keeps high MI with the labels when it is not disentangled. Other works freeze the {{encoder|encoder}} and train a small fully connected classifier on top, and the paper follows that approach."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper reports classifier accuracy on top of the frozen encoder with a convolutional, fully connected or Y-shaped head. The three head types are the columns of its tables."
+				}
+			]
+		},
+		{
+			"id": "cifar-results",
+			"title": "CIFAR-10 and CIFAR-100 results",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "On CIFAR-10 the local infoNCE objective reaches 75.21 percent, close to the fully supervised 75.39 percent.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's first table compares unsupervised methods with a fully supervised baseline. The caption says the {{local|local}}-only objective outperforms all other unsupervised methods by a wide margin, and approaches or surpasses the supervised model."
+				},
+				{
+					"type": "table",
+					"caption": "CIFAR-10 and CIFAR-100 classification accuracy, top-1, conv head (from the paper's table, selected rows)",
+					"head": ["Model", "CIFAR-10", "CIFAR-100"],
+					"rows": [
+						["Fully supervised", "75.39", "42.27"],
+						["VAE", "60.71", "37.21"],
+						["BiGAN", "62.57", "37.59"],
+						["DIM(G)", "52.2", "27.68"],
+						["DIM(L) (DV)", "72.66", "48.52"],
+						["DIM(L) (JSD)", "73.25", "48.13"],
+						["DIM(L) (infoNCE)", "75.21", "49.74"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gaps in the table (ours)",
+					"steps": [
+						"The local infoNCE objective is 75.21 minus 75.39, which is about 0.18 points below the supervised model on CIFAR-10.",
+						"The local objective beats the global one, DIM(G) at 52.2, by 23.0 points on CIFAR-10 with the conv head.",
+						"On CIFAR-100 the local infoNCE gets 49.74 against 42.27 for the supervised model, a gain of 7.5 points."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The CIFAR-100 gain is over a supervised number from the paper's table, which the paper marks as a fully supervised baseline. Check the paper's setup before comparing with newer work."
+				}
+			]
+		},
+		{
+			"id": "tiny-stl",
+			"title": "Tiny ImageNet and STL-10 results",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "On Tiny ImageNet and STL-10 the local objectives beat the earlier unsupervised methods, with JSD and infoNCE leading.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's second table covers {{tiny|Tiny ImageNet}} and {{stl|STL-10}}. For {{tiny|Tiny ImageNet}} the paper says the {{local|local}} objective outperforms every other model by a large margin, and approaches the fully supervised classifier."
+				},
+				{
+					"type": "table",
+					"caption": "Tiny ImageNet and STL-10 classification accuracy, top-1, conv head (from the paper's table, selected rows)",
+					"head": ["Model", "Tiny ImageNet", "STL-10"],
+					"rows": [
+						["Fully supervised", "36.60", "68.7"],
+						["BiGAN", "24.38", "71.53"],
+						["DIM(G)", "11.32", "42.03"],
+						["DIM(L) (DV)", "30.35", "69.15"],
+						["DIM(L) (JSD)", "33.54", "72.86"],
+						["DIM(L) (infoNCE)", "34.21", "72.57"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gains (ours)",
+					"steps": [
+						"On Tiny ImageNet, the infoNCE local objective at 34.21 is 9.8 points above the best other method in the table, BiGAN at 24.38.",
+						"On Tiny ImageNet it is 2.4 points below the supervised score of 36.60.",
+						"On {{stl|STL-10}} the JSD local objective at 72.86 is 72.86 minus 71.53, which is 1.33 points above BiGAN."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text says the local objective approaches the supervised classifier on Tiny ImageNet. The gap is small but not zero, and the paper's own caption makes the same point."
+				}
+			]
+		},
+		{
+			"id": "cpc-compare",
+			"title": "Comparison with CPC",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "A table compares DIM with Contrastive Predictive Coding on CIFAR-10 without augmentation and on STL-10 with random crops.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares DIM with {{cpc|CPC}} using a strided crop architecture like the one used in the CPC paper. For CIFAR-10 it uses a ResNet-50 {{encoder|encoder}}, and for {{stl|STL-10}} it uses the same architecture as the second table."
+				},
+				{
+					"type": "table",
+					"caption": "DIM compared with CPC (from the paper's table)",
+					"head": ["Model", "CIFAR-10 (no augmentation)", "STL-10 (random crop)"],
+					"rows": [
+						["DIM(L) single global", "80.95", "76.97"],
+						["CPC", "77.45", "77.81"],
+						["DIM(L) multiple globals", "77.51", "78.21"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Differences (ours)",
+					"steps": [
+						"On CIFAR-10 without augmentation, DIM with a single global is 80.95 minus 77.45, which is 3.5 points above CPC.",
+						"On STL-10, DIM with multiple globals is 78.21 minus 77.81, which is 0.4 points above CPC."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The differences are small on STL-10 and the paper calls DIM competitive with CPC in these settings. This guide does not give run-to-run spreads for this table, so read a 0.4 point gap cautiously."
+				}
+			]
+		},
+		{
+			"id": "ablations",
+			"title": "Ablations and the role of structure",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "The paper's appendix ablations test the number of negatives, the locality choice and the prior, and the main text summarises the trends.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The main text says that DIM with JSD is insensitive to the number of negatives, and outperforms {{infonce|infoNCE}} as the number of negatives gets smaller. The paper's ablation details on sampling and the architecture are in the appendix."
+				},
+				{
+					"type": "p",
+					"text": "The paper also says that {{global|global}} MI is useful for reconstruction, while {{local|local}} MI helps classification. These two statements give the paper's central message that structure matters."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you read the ablations, match each claim to the objective it refers to. Global, local and {{prior|prior}} matching are three separate switches."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "5",
+			"depth": 1,
+			"simple": "DIM is a flexible way to choose what an encoder keeps, by choosing which mutual information to maximise and which prior to match.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that DIM gives a flexible way to shape a representation, by choosing the {{mi|mutual information}} objective and the {{prior|prior}}. It shows that {{local|local}} information helps classification while {{global|global}} information helps reconstruction."
+				},
+				{
+					"type": "p",
+					"text": "The paper also points out that its approach extends to generating images by matching a prior alone, which it explores in its appendix."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one local DIM step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The steps of one local DIM training step, from a batch of images to an updated encoder and discriminator.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The steps below follow the paper's {{local|local}} objective for one batch."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Encode each image into a local feature map of M by M patches.",
+						"Summarise the feature map into a {{global|global}} feature.",
+						"For each patch, score the pair of patch and global feature with the {{discriminator|discriminator}}, and build positive and negative pairs.",
+						"Compute the JSD or {{infonce|infoNCE}} estimate, average over the patches, and update the {{encoder|encoder}} and {{discriminator|discriminator}}.",
+						"Optionally add the {{prior|prior}} matching term, weighted by its hyperparameter."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The encoder learns to build a summary that agrees with every patch, so the summary keeps only what the patches share."
+				}
+			]
+		}
+	]
+}

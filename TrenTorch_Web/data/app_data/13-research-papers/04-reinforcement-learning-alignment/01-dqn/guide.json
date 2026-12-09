@@ -1,0 +1,1017 @@
+{
+	"readMinutes": 25,
+	"level": "Intermediate",
+	"summary": "DQN is the first deep network to learn Atari game controls from raw screen pixels with reinforcement learning, using Q-learning, a replay memory and one fixed architecture for seven games.",
+	"problem": "Reinforcement learning agents had mostly needed hand-built features to play games from images, and training a deep network with reinforcement learning signals seemed unstable.",
+	"idea": "Train a convolutional network to output one action value per possible button, using Q-learning updates on random samples drawn from a memory of past experience.",
+	"result": "The same network and settings beat the best earlier learning method on six of seven games, and beat the expert human on Breakout, Enduro and Pong (for example, Breakout 168 against a human 31).",
+	"prerequisites": [
+		{
+			"id": "bellman",
+			"title": "Bellman equation",
+			"revision": "The Bellman equation says the value of a state is the reward now plus the discounted value of what comes next. It lets an agent estimate values one step at a time.",
+			"context": null,
+			"sectionId": "bellman-identity"
+		},
+		{
+			"id": "qlearning",
+			"title": "Q-learning",
+			"revision": "Q-learning keeps action-value estimates and nudges each one toward a target built from one observed step. DQN keeps this rule and replaces the table with a neural network.",
+			"context": null,
+			"sectionId": "bellman-identity"
+		},
+		{
+			"id": "sgd",
+			"title": "Stochastic gradient descent",
+			"revision": "Gradient descent changes the weights a little in the direction that lowers a loss. The stochastic version estimates that direction from a small random batch.",
+			"context": null,
+			"sectionId": "experiments"
+		},
+		{
+			"id": "convnet",
+			"title": "Convolutional neural network",
+			"revision": "A convolutional network slides small learned filters over an image and keeps the strongest responses. Stacked layers can pick up edges, shapes and objects, and the paper uses two of them before a dense layer.",
+			"context": null,
+			"sectionId": "architecture"
+		}
+	],
+	"glossary": {
+		"rl": {
+			"term": "Reinforcement learning",
+			"abbr": null,
+			"definition": "A way of learning by trial and error: an agent acts, receives a reward, and learns which actions lead to more reward over time.",
+			"why": "This is the setting for the whole paper."
+		},
+		"atari": {
+			"term": "Atari 2600",
+			"abbr": null,
+			"definition": "A home game console from the late 1970s. Its games are small, classic arcade-style titles.",
+			"why": "The paper's test games."
+		},
+		"ale": {
+			"term": "Arcade Learning Environment",
+			"abbr": "ALE",
+			"definition": "A research tool that runs Atari 2600 games in an emulator and gives an agent the screen, the score and the list of legal actions.",
+			"why": "The test bed the paper uses for every experiment."
+		},
+		"dqn": {
+			"term": "Deep Q-Network",
+			"abbr": null,
+			"definition": "A convolutional neural network that outputs one action value per possible action, trained with Q-learning.",
+			"why": "The name the paper gives its model."
+		},
+		"qvalue": {
+			"term": "Action-value function",
+			"abbr": null,
+			"definition": "A function Q(s, a) that estimates the total future reward after taking action a in state s and playing well afterwards.",
+			"why": "The quantity the network learns to predict."
+		},
+		"return": {
+			"term": "Discounted return",
+			"abbr": null,
+			"definition": "The sum of future rewards, with each later reward multiplied by a factor gamma that is less than 1.",
+			"why": "The target the value function tries to predict."
+		},
+		"discount": {
+			"term": "Discount factor",
+			"abbr": null,
+			"definition": "The number gamma between 0 and 1 that makes rewards far in the future count for less.",
+			"why": "The paper's gamma controls how far ahead the agent plans."
+		},
+		"bellman": {
+			"term": "Bellman equation",
+			"abbr": "Bellman identity",
+			"definition": "An identity that says the best value now equals the best immediate reward plus the discounted best value of the next state.",
+			"why": "Gives the learning target used in the loss."
+		},
+		"qlearning": {
+			"term": "Q-learning",
+			"abbr": null,
+			"definition": "A learning rule that updates an action-value estimate toward the observed reward plus the discounted best next value.",
+			"why": "The paper's learning rule, applied to a neural network."
+		},
+		"tdtarget": {
+			"term": "Learning target",
+			"abbr": null,
+			"definition": "The number the prediction is pulled toward on one update. In DQN it is built from the observed reward and the network's own next-state estimate.",
+			"why": "Computed by the piecewise formula in Algorithm 1."
+		},
+		"epsgreedy": {
+			"term": "Epsilon-greedy policy",
+			"abbr": null,
+			"definition": "A rule that picks a random action with probability epsilon and otherwise picks the action with the highest estimated value.",
+			"why": "The paper's exploration rule."
+		},
+		"explore": {
+			"term": "Exploration",
+			"abbr": null,
+			"definition": "Trying actions the agent does not yet know well, so it can find better ones.",
+			"why": "Controlled by the epsilon schedule."
+		},
+		"replay": {
+			"term": "Experience replay",
+			"abbr": null,
+			"definition": "A memory that stores past transitions and lets the learner train on random samples from it.",
+			"why": "The paper's main device for stable training."
+		},
+		"transition": {
+			"term": "Transition",
+			"abbr": null,
+			"definition": "One step of experience: the state, the action, the reward and the next state.",
+			"why": "Each replay memory entry is one transition."
+		},
+		"minibatch": {
+			"term": "Minibatch",
+			"abbr": null,
+			"definition": "A small random group of examples used for one gradient step.",
+			"why": "The paper uses 32 transitions per step."
+		},
+		"sgd": {
+			"term": "Stochastic gradient descent",
+			"abbr": null,
+			"definition": "Updating weights a little at a time using the gradient from a small random batch.",
+			"why": "How the network is trained."
+		},
+		"rmsprop": {
+			"term": "RMSProp",
+			"abbr": null,
+			"definition": "A gradient method that scales each weight's step by a running average of its recent squared gradients.",
+			"why": "The optimiser named in the experiments."
+		},
+		"relu": {
+			"term": "Rectifier unit",
+			"abbr": null,
+			"definition": "A unit that outputs its input if positive and zero otherwise.",
+			"why": "The nonlinearity after each hidden layer."
+		},
+		"frameskip": {
+			"term": "Frame skipping",
+			"abbr": null,
+			"definition": "Choosing a new action only every k-th game frame and repeating the chosen action in between.",
+			"why": "Makes each decision cover several frames."
+		},
+		"perceptual": {
+			"term": "Perceptual aliasing",
+			"abbr": null,
+			"definition": "Two different game situations that look identical on the current screen.",
+			"why": "The reason the paper stacks several frames as input."
+		},
+		"offpolicy": {
+			"term": "Off-policy learning",
+			"abbr": null,
+			"definition": "Learning the value of a greedy policy while acting with a different, more exploratory policy.",
+			"why": "Q-learning is off-policy in this sense."
+		},
+		"modelfree": {
+			"term": "Model-free",
+			"abbr": null,
+			"definition": "Learning directly from experience, without first building a model of how the environment works.",
+			"why": "The paper's method never builds a model of the game."
+		},
+		"tdgammon": {
+			"term": "TD-Gammon",
+			"abbr": null,
+			"definition": "An earlier backgammon program that learned by self-play and a neural value function.",
+			"why": "The paper's main historical reference point."
+		},
+		"neuroevo": {
+			"term": "Neuroevolution",
+			"abbr": null,
+			"definition": "Searching for good network weights with evolutionary methods instead of gradients.",
+			"why": "The HNeat baselines use this approach."
+		},
+		"human_expert": {
+			"term": "Expert human player",
+			"abbr": null,
+			"definition": "The paper's human baseline: the median score of an experienced player after about two hours of practice on each game.",
+			"why": "The bar the paper compares against."
+		},
+		"cnn": {
+			"term": "Convolutional network",
+			"abbr": null,
+			"definition": "A network whose layers apply the same small filters at every image position.",
+			"why": "The paper's architecture for every game."
+		},
+		"rewardclip": {
+			"term": "Reward clipping",
+			"abbr": null,
+			"definition": "Replacing each reward with its sign, so every reward is -1, 0 or 1.",
+			"why": "Mentioned only as a future goal in this version of the paper."
+		}
+	},
+	"symbols": {
+		"s": {
+			"name": "s: state",
+			"tex": "s",
+			"meaning": "The state the agent sees, here a history of recent frames and actions.",
+			"shape": "sequence of frames and actions",
+			"analogy": "What the agent knows about the current game situation."
+		},
+		"a": {
+			"name": "a: action",
+			"tex": "a",
+			"meaning": "One of the legal joystick actions.",
+			"shape": "integer from 1 to K",
+			"analogy": "One button choice."
+		},
+		"r": {
+			"name": "r: reward",
+			"tex": "r",
+			"meaning": "The game score change after an action.",
+			"shape": "scalar",
+			"analogy": "The points you just earned."
+		},
+		"K": {
+			"name": "K: number of actions",
+			"tex": "K",
+			"meaning": "The count of legal actions in a game, between 4 and 18 in the paper.",
+			"shape": "integer",
+			"analogy": "How many buttons the game uses."
+		},
+		"T": {
+			"name": "T: last time-step",
+			"tex": "T",
+			"meaning": "The step at which the game ends.",
+			"shape": "integer",
+			"analogy": "The last move of the game."
+		},
+		"t": {
+			"name": "t: time-step",
+			"tex": "t",
+			"meaning": "The index of a decision in an episode.",
+			"shape": "integer",
+			"analogy": "The turn number."
+		},
+		"gamma": {
+			"name": "γ: discount",
+			"tex": "\\gamma",
+			"meaning": "A number between 0 and 1 that weights future rewards.",
+			"shape": "scalar",
+			"analogy": "How much you care about payoff later."
+		},
+		"Rt": {
+			"name": "R_t: return",
+			"tex": "R_t",
+			"meaning": "The discounted sum of rewards from time t until the end.",
+			"shape": "scalar",
+			"analogy": "The total payoff from this point on."
+		},
+		"Qstar": {
+			"name": "Q*: optimal action value",
+			"tex": "Q^*",
+			"meaning": "The best expected return reachable from a state after taking an action.",
+			"shape": "function of (s, a)",
+			"analogy": "The score you would get from perfect play after this move."
+		},
+		"Q": {
+			"name": "Q: network estimate",
+			"tex": "Q",
+			"meaning": "The neural network's estimate of the action value.",
+			"shape": "function of (s, a; θ)",
+			"analogy": "The network's guess about a move."
+		},
+		"theta": {
+			"name": "θ: network weights",
+			"tex": "\\theta",
+			"meaning": "All learned weights of the Q-network.",
+			"shape": "vector",
+			"analogy": "The network's settings."
+		},
+		"thetaold": {
+			"name": "θ(i-1): previous weights",
+			"tex": "\\theta_{i-1}",
+			"meaning": "The weights from the previous iteration, held fixed while the loss is minimised.",
+			"shape": "vector",
+			"analogy": "A snapshot taken one step earlier."
+		},
+		"Li": {
+			"name": "L_i: loss at iteration i",
+			"tex": "L_i",
+			"meaning": "The squared error the weights are trained to reduce.",
+			"shape": "scalar",
+			"analogy": "How wrong the guess is, squared."
+		},
+		"y": {
+			"name": "y: learning target",
+			"tex": "y",
+			"meaning": "The number the prediction is pulled toward.",
+			"shape": "scalar",
+			"analogy": "The better-informed answer you aim at."
+		},
+		"E": {
+			"name": "ℰ: emulator",
+			"tex": "\\mathcal{E}",
+			"meaning": "The Atari emulator, which produces the next state from the current state and action.",
+			"shape": "environment",
+			"analogy": "The game itself."
+		},
+		"rho": {
+			"name": "ρ: behaviour distribution",
+			"tex": "\\rho",
+			"meaning": "The distribution over states and actions the agent samples from.",
+			"shape": "distribution",
+			"analogy": "Which situations the agent tends to see."
+		},
+		"phi": {
+			"name": "φ: preprocessed input",
+			"tex": "\\phi",
+			"meaning": "The stack of the last four preprocessed frames fed to the network.",
+			"shape": "84 × 84 × 4 array",
+			"analogy": "The last few pictures of the game, cleaned up."
+		},
+		"D": {
+			"name": "D: replay memory",
+			"tex": "\\mathcal{D}",
+			"meaning": "The stored transitions the learner samples from.",
+			"shape": "set of up to N transitions",
+			"analogy": "A diary of past moves."
+		},
+		"N": {
+			"name": "N: memory size",
+			"tex": "N",
+			"meaning": "The number of most recent transitions kept, one million in the paper.",
+			"shape": "integer",
+			"analogy": "How many diary entries you keep."
+		},
+		"eps": {
+			"name": "ε: exploration rate",
+			"tex": "\\epsilon",
+			"meaning": "The chance of picking a random action.",
+			"shape": "scalar in [0.1, 1]",
+			"analogy": "How often you try something random."
+		},
+		"x": {
+			"name": "x: raw screen",
+			"tex": "x",
+			"meaning": "The raw image of one game screen.",
+			"shape": "210 × 160 × 3 pixels",
+			"analogy": "One screenshot."
+		},
+		"pi": {
+			"name": "π: policy",
+			"tex": "\\pi",
+			"meaning": "A rule that maps histories to actions.",
+			"shape": "function",
+			"analogy": "A game plan."
+		}
+	},
+	"equations": {
+		"ret": {
+			"number": 1,
+			"caption": "Discounted return",
+			"tex": "\\htmlClass{s-Rt}{R_t} = \\sum_{t'=t}^{\\htmlClass{s-T}{T}} \\htmlClass{s-gamma}{\\gamma}^{\\,t'-t}\\, \\htmlClass{s-r}{r}_{t'}",
+			"plain": "The total reward from now on, where each later reward counts a little less.",
+			"symbols": ["Rt", "T", "gamma", "r"],
+			"inPaper": "Defines the quantity the agent wants to maximise. The paper uses a discount factor per time-step, so the value of a reward falls geometrically the further away it arrives."
+		},
+		"qstar": {
+			"number": 2,
+			"caption": "Optimal action-value function",
+			"tex": "\\htmlClass{s-Qstar}{Q^*}(\\htmlClass{s-s}{s},\\htmlClass{s-a}{a}) = \\max_{\\htmlClass{s-pi}{\\pi}} \\mathbb{E}\\big[R_t \\mid s_t = \\htmlClass{s-s}{s},\\, a_t = \\htmlClass{s-a}{a},\\, \\htmlClass{s-pi}{\\pi}\\big]",
+			"plain": "The best expected total reward you can get after taking this action in this state.",
+			"symbols": ["Qstar", "s", "a", "pi"],
+			"inPaper": "Names the target that the whole method approximates. The paper writes it as the best achievable value over all policies."
+		},
+		"bellman": {
+			"number": 3,
+			"caption": "Bellman identity for the optimal value",
+			"tex": "\\htmlClass{s-Qstar}{Q^*}(s,a) = \\mathbb{E}_{s' \\sim \\htmlClass{s-E}{\\mathcal{E}}}\\Big[\\htmlClass{s-r}{r} + \\htmlClass{s-gamma}{\\gamma} \\max_{a'} \\htmlClass{s-Qstar}{Q^*}(s', a') \\,\\Big|\\, s, a\\Big]",
+			"plain": "The value of an action equals the reward plus the discounted best value of the next state, on average.",
+			"symbols": ["Qstar", "E", "r", "gamma"],
+			"inPaper": "The identity the paper uses as the basis for its learning rule. It links the value now to the value one step later."
+		},
+		"biter": {
+			"number": 4,
+			"caption": "Bellman value iteration",
+			"tex": "\\htmlClass{s-Q}{Q}_{i+1}(s,a) = \\mathbb{E}\\big[\\htmlClass{s-r}{r} + \\htmlClass{s-gamma}{\\gamma} \\max_{a'} \\htmlClass{s-Q}{Q}_i(s', a') \\mid s, a\\big]",
+			"plain": "Repeating the Bellman update makes the estimate approach the optimal value.",
+			"symbols": ["Q", "r", "gamma"],
+			"inPaper": "The paper says this iteration converges in theory, but notes that it is impractical because it stores a separate value for every sequence."
+		},
+		"loss": {
+			"number": 5,
+			"caption": "The loss for iteration i",
+			"tex": "\\htmlClass{s-Li}{L_i}(\\htmlClass{s-theta}{\\theta}_i) = \\mathbb{E}_{s,a \\sim \\htmlClass{s-rho}{\\rho}(\\cdot)}\\Big[\\big(\\htmlClass{s-y}{y}_i - \\htmlClass{s-Q}{Q}(s,a;\\htmlClass{s-theta}{\\theta}_i)\\big)^2\\Big]",
+			"plain": "The squared gap between the learning target and the network's guess, averaged over the situations the agent sees.",
+			"symbols": ["Li", "theta", "rho", "y", "Q"],
+			"inPaper": "The loss that is minimised at each iteration. The paper notes that the target depends on the weights, unlike in supervised learning."
+		},
+		"grad": {
+			"number": 6,
+			"caption": "Gradient of the loss",
+			"tex": "\\nabla_{\\htmlClass{s-theta}{\\theta}_i} \\htmlClass{s-Li}{L_i}(\\htmlClass{s-theta}{\\theta}_i) = \\mathbb{E}\\Big[\\big(\\htmlClass{s-r}{r} + \\htmlClass{s-gamma}{\\gamma} \\max_{a'} \\htmlClass{s-Q}{Q}(s',a';\\htmlClass{s-thetaold}{\\theta}_{i-1}) - \\htmlClass{s-Q}{Q}(s,a;\\htmlClass{s-theta}{\\theta}_i)\\big) \\nabla_{\\htmlClass{s-theta}{\\theta}_i} \\htmlClass{s-Q}{Q}(s,a;\\htmlClass{s-theta}{\\theta}_i)\\Big]",
+			"plain": "The direction to move the weights: the error times the gradient of the network's output.",
+			"symbols": ["theta", "Li", "r", "gamma", "Q", "thetaold"],
+			"inPaper": "Shows that the update is a Q-learning step written as a gradient. The paper replaces the expectations by single samples to get stochastic gradient descent."
+		},
+		"target": {
+			"number": 7,
+			"caption": "Learning target in Algorithm 1",
+			"tex": "\\htmlClass{s-y}{y}_j = \\begin{cases} \\htmlClass{s-r}{r}_j & \\text{for terminal } \\htmlClass{s-phi}{\\phi}_{j+1} \\\\ \\htmlClass{s-r}{r}_j + \\htmlClass{s-gamma}{\\gamma} \\max_{a'} \\htmlClass{s-Q}{Q}(\\htmlClass{s-phi}{\\phi}_{j+1}, a'; \\htmlClass{s-theta}{\\theta}) & \\text{for non-terminal } \\htmlClass{s-phi}{\\phi}_{j+1} \\end{cases}",
+			"plain": "A terminal step gets just its reward. Any other step gets its reward plus the discounted best next estimate.",
+			"symbols": ["y", "r", "phi", "gamma", "Q", "theta"],
+			"inPaper": "The exact target used in the paper's Algorithm 1. Note that it uses the same weights theta as the prediction."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper shows one convolutional network can learn to play several Atari games from raw pixels, using one training recipe for all of them.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The model is a convolutional network trained with a variant of Q-learning.",
+						"Its input is raw pixels and its output is a value for each action.",
+						"It is applied to seven Atari 2600 games with no change to architecture or learning rule.",
+						"It beats all earlier methods on six of the seven games and beats a human expert on three."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Read the abstract as a promise: the same settings, no game-specific features, and a score comparison that the rest of the guide checks line by line."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "1. Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Learning control straight from images is hard because the reward is sparse, the data are correlated, and the data change as the agent learns.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Reinforcement learning needs an agent to learn from a scalar reward that often arrives long after the action that caused it. Earlier successes mostly used hand-built features with simple value functions. The paper asks whether a deep network can learn those features itself from raw sensory input."
+				},
+				{
+					"type": "p",
+					"text": "The authors name three problems. Deep learning usually assumes labelled data, RL gets only a delayed reward. Deep learning usually assumes independent samples, but consecutive game screens are highly correlated. And as the policy improves, the data distribution moves, which can upset a learner that assumes a fixed distribution."
+				},
+				{
+					"type": "p",
+					"text": "The solution in the paper is a {{replay|experience replay}} memory that stores past steps and trains on random samples from it, combined with a {{qlearning|Q-learning}} update. The network sees only the screen, the reward, the terminal signal and the list of legal actions, as a human player would."
+				},
+				{
+					"type": "p",
+					"text": "The test bed is the {{ale|Arcade Learning Environment}}, which provides Atari 2600 games. The screen is 210 by 160 RGB pixels at 60 Hz. The goal is one agent, with one set of settings, for as many games as possible."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's claim is narrow: one fixed recipe works on seven games. It does not claim general game-playing across all Atari titles."
+				}
+			]
+		},
+		{
+			"id": "background",
+			"title": "2. Background",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The agent interacts with the game, earns discounted rewards, and wants an action-value function that predicts the best reachable return.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "At each step the agent chooses an action from a fixed set of size $K$. The emulator updates its hidden state and the score. The agent sees only the screen image, so it keeps a short history of images and actions as its state."
+				},
+				{
+					"type": "p",
+					"text": "The paper calls the sum of future rewards the {{return|discounted return}} and uses a {{discount|discount factor}} $\\gamma$ per step. The return is defined in equation 1."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of the return as your score from now until the game ends, with later points discounted a little. The discount stops the agent from caring only about the distant future."
+				}
+			]
+		},
+		{
+			"id": "return-q",
+			"title": "The return and the action-value function",
+			"ref": "§2",
+			"depth": 2,
+			"simple": "The optimal action value is the best return reachable after a given action, and it is defined as a maximum over policies.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper defines the {{qvalue|action-value function}} as the best expected return after a state and action, over all policies. Equation 2 writes that definition."
+				},
+				{
+					"type": "eq",
+					"id": "ret"
+				},
+				{
+					"type": "p",
+					"text": "The return in equation 1 is the quantity being averaged. A worked number: rewards 1, 0, 0 and 2 with $\\gamma = 0.9$ give $R = 1 + 0.9^3 \\cdot 2 = 2.458$."
+				},
+				{
+					"type": "eq",
+					"id": "qstar"
+				},
+				{
+					"type": "example",
+					"title": "Discounting by hand",
+					"steps": [
+						"Rewards are 1, 0, 0, 2 and gamma is 0.9.",
+						"The reward at step 0 counts fully: 1.",
+						"The reward at step 3 is multiplied by 0.9 cubed, which is 0.729.",
+						"0.729 times 2 is 1.458, so the total return is 1 + 1.458 = 2.458."
+					]
+				}
+			]
+		},
+		{
+			"id": "bellman-identity",
+			"title": "The Bellman identity and Q-learning",
+			"ref": "§2",
+			"depth": 2,
+			"simple": "The Bellman identity turns the optimal value into a one-step update, and Q-learning uses that update with sampled steps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The optimal value obeys a {{bellman|Bellman equation}}: if the best next values were known, the best action would be the one with the highest expected reward plus discounted next value. Equation 3 writes this identity."
+				},
+				{
+					"type": "eq",
+					"id": "bellman"
+				},
+				{
+					"type": "p",
+					"text": "Repeating the identity as an update, as in equation 4, makes the estimate approach the optimum. The paper says this converges, but it stores one value per sequence and does not generalise, so it is impractical."
+				},
+				{
+					"type": "eq",
+					"id": "biter"
+				},
+				{
+					"type": "p",
+					"text": "A function approximator with weights $\\theta$ replaces the table. Training minimises the loss in equation 5 at each iteration. The paper stresses that the target itself depends on the weights, which is unlike supervised learning."
+				},
+				{
+					"type": "eq",
+					"id": "loss"
+				},
+				{
+					"type": "p",
+					"text": "Replacing the expectations in the gradient of that loss by single samples gives the {{qlearning|Q-learning}} update. The method is {{modelfree|model-free}} and {{offpolicy|off-policy}}: it learns the greedy policy while acting with an exploratory one, usually an {{epsgreedy|epsilon-greedy}} rule."
+				},
+				{
+					"type": "eq",
+					"id": "grad"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Equation 6 is the exact gradient the paper writes. The paper's stochastic version drops the expectations and uses one sampled transition per update."
+				}
+			]
+		},
+		{
+			"id": "related-work",
+			"title": "3. Related work",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Earlier work used hand features, linear value functions, or neural nets on small problems, and the paper explains why deep Q-learning was thought to be unstable.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper starts with {{tdgammon|TD-Gammon}}, a backgammon program that learned by self-play with a neural value function. Attempts to repeat that success in chess, Go and checkers were weaker, so many researchers thought backgammon was a special case."
+				},
+				{
+					"type": "p",
+					"text": "The paper also recalls that Q-learning with non-linear function approximation can diverge, and that off-policy learning can cause the same problem. This is why most work of the time used linear approximators with convergence guarantees."
+				},
+				{
+					"type": "p",
+					"text": "The closest prior work is neural fitted Q-learning (NFQ). NFQ fits the same kind of loss but in batches, with a cost that grows with the data set. The paper's version updates after each step, which the authors say is cheaper."
+				},
+				{
+					"type": "p",
+					"text": "The Atari emulator as a test bed came from an earlier study that used linear methods with generic visual features. Later hand-designed feature sets improved those results, and the paper compares against the best of them."
+				}
+			]
+		},
+		{
+			"id": "deep-q",
+			"title": "4. Deep reinforcement learning",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The method trains a convolutional Q-network with the replay memory, a fixed sampling rule and a simple learning target.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper builds on TD-Gammon's idea of learning a value function online. It changes the training data flow: each step is stored, and updates use random minibatches drawn from the stored steps."
+				},
+				{
+					"type": "p",
+					"text": "The paper's Algorithm 1 is the whole method. It stores each transition, samples a minibatch of 32, forms the learning target and takes one gradient step. The learning rate and optimiser are in the experiments section."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you implement this, the most common bug is to forget the terminal case. A terminal step must not add a next-state value."
+				}
+			]
+		},
+		{
+			"id": "replay",
+			"title": "Experience replay",
+			"ref": "§4",
+			"depth": 2,
+			"simple": "Replay stores each step once and reuses it many times, and random sampling breaks the correlation between consecutive steps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{replay|experience replay}} memory keeps the last $N$ transitions, written as $e_t = (s_t, a_t, r_t, s_{t+1})$. The paper's memory holds the most recent one million frames."
+				},
+				{
+					"type": "p",
+					"text": "Three benefits are listed in the paper. Each step can be used in many updates, which improves data efficiency. Random samples break the correlation between consecutive steps, which lowers the variance of the update. And the training data no longer depend only on the current policy."
+				},
+				{
+					"type": "p",
+					"text": "The memory is limited. It always overwrites the oldest transitions, and uniform sampling does not favour rare or important ones. The paper names both limits."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of a study group that revises random cards from a box of past mistakes instead of only the last page. Old cards come back, and the rare hard cards get seen again."
+				}
+			]
+		},
+		{
+			"id": "algorithm",
+			"title": "Algorithm 1 line by line",
+			"ref": "§4",
+			"depth": 2,
+			"simple": "Each line of Algorithm 1 does one job: choose an action, store the step, sample a batch, form the target and take one gradient step.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Choose a random action with probability epsilon, otherwise the action with the highest estimated value on the preprocessed input.",
+						"Execute the action in the emulator and observe the reward and the next image.",
+						"Store the transition in the replay memory.",
+						"Sample a random minibatch of transitions from the memory.",
+						"Form the target $y_j$ with the piecewise rule in equation 7, using the same weights $\\theta$.",
+						"Take one gradient descent step on the squared error between the target and the prediction."
+					]
+				},
+				{
+					"type": "eq",
+					"id": "target"
+				},
+				{
+					"type": "p",
+					"text": "The paper's target uses the weights $\\theta$ directly. A worked case: reward 1, $\\gamma = 0.99$ and a best next estimate of 3.0 give $y = 1 + 0.99 \\cdot 3.0 = 3.97$. If the step is terminal, the target is just 1."
+				},
+				{
+					"type": "example",
+					"title": "One update by hand",
+					"steps": [
+						"Prediction Q is 3.5 for the stored action.",
+						"Target y is 3.97 (non-terminal case above).",
+						"The error is 3.97 minus 3.5, which is 0.47.",
+						"The squared loss is 0.47 squared, which is 0.2209."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's algorithm does not use a separate, slowly updated target network, and it does not clip the error. Exercises 01 and 03 of this track teach a target network and error clipping. Those are later additions, not what this version of the paper does."
+				}
+			]
+		},
+		{
+			"id": "preprocessing",
+			"title": "Preprocessing",
+			"ref": "§4.1 and §5",
+			"depth": 2,
+			"simple": "Frames are turned to grey, shrunk, cropped and stacked four deep, and the agent acts only every fourth frame.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A raw Atari frame is 210 by 160 pixels with a 128-colour palette. The paper converts it to grey, shrinks it to 110 by 84, and crops an 84 by 84 region around the play area. The crop exists because the GPU convolution code expects square inputs."
+				},
+				{
+					"type": "p",
+					"text": "The function $\\phi$ takes the last four frames and stacks them, giving an input of 84 by 84 by 4. The paper's reason is {{perceptual|perceptual aliasing}}: one screen can hide information about the situation, so the stack gives the network some recent history."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses frame skipping: the agent acts on every $k$-th frame and repeats its action in between. It uses $k = 4$ for all games except Space Invaders, where $k = 3$ keeps the lasers visible. The paper calls this the only hyperparameter that changed between games."
+				},
+				{
+					"type": "example",
+					"title": "Frame arithmetic (ours)",
+					"steps": [
+						"Ten million frames divided by k = 4 gives 2.5 million decisions.",
+						"That is 2.5 million forward passes through the network, instead of 10 million.",
+						"The paper explains that the emulator step is cheap, so skipping lets the agent play about k times more games in the same time."
+					]
+				}
+			]
+		},
+		{
+			"id": "architecture",
+			"title": "The network architecture",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "One convolutional network outputs one value per action, so a single pass gives the value of every action at once.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The network takes the 84 by 84 by 4 stack. The first hidden layer has 16 filters of size 8 by 8 with stride 4, and a rectifier. The second has 32 filters of size 4 by 4 with stride 2, and a rectifier. The third is a fully connected layer of 256 rectifier units."
+				},
+				{
+					"type": "p",
+					"text": "The output layer is linear with one output for each valid action, which the paper says ranges from 4 to 18. The paper contrasts this with feeding the action into the network, which needs one forward pass per action."
+				},
+				{
+					"type": "table",
+					"caption": "Layer sizes (ours, computed from the paper's layer description)",
+					"head": ["Layer", "Filters", "Output size", "Parameters (ours)"],
+					"rows": [
+						["Input", "–", "84 × 84 × 4", "–"],
+						["Conv 1", "16 of 8 × 8, stride 4", "20 × 20 × 16", "4,112"],
+						["Conv 2", "32 of 4 × 4, stride 2", "9 × 9 × 32", "8,224"],
+						["Dense", "256 rectifier units", "256", "663,808"],
+						["Output", "one per action", "K (4 to 18)", "256K + K"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The parameter counts are our arithmetic from the layer sizes, not numbers the paper reports. Use them to check your own implementation's shapes."
+				},
+				{
+					"type": "example",
+					"title": "Shape check (ours)",
+					"steps": [
+						"Conv 1: (84 − 8) / 4 + 1 = 20, so the output is 20 × 20 × 16.",
+						"Conv 2: (20 − 4) / 2 + 1 = 9, so the output is 9 × 9 × 32.",
+						"Flatten: 9 × 9 × 32 = 2,592 numbers into the 256-unit layer."
+					]
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "5. Experiments",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Seven games share one setting: RMSProp, minibatches of 32, a million-frame memory and an exploration rate that falls from 1 to 0.1.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The seven games are Beam Rider, Breakout, Enduro, Pong, Q*bert, Seaquest and Space Invaders. The same architecture, learning rule and hyperparameters are used for all of them."
+				},
+				{
+					"type": "p",
+					"text": "Training uses RMSProp with minibatches of 32. The exploration rate is annealed linearly from 1 to 0.1 over the first million frames and then held at 0.1. Training runs for 10 million frames with a replay memory of one million frames."
+				},
+				{
+					"type": "p",
+					"text": "Evaluation follows the Atari literature: the agent runs an epsilon-greedy policy with epsilon 0.05 for a fixed number of steps, and the average total reward is reported."
+				},
+				{
+					"type": "example",
+					"title": "The exploration schedule (ours)",
+					"steps": [
+						"At frame 0 the rate is 1.0.",
+						"At frame 250,000 the rate is 1 − 0.9 × 0.25 = 0.775.",
+						"At frame 1,000,000 the rate reaches 0.1 and stays there."
+					]
+				}
+			]
+		},
+		{
+			"id": "stability",
+			"title": "5.1 Training and stability",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "The average reward is noisy, but the predicted value rises smoothly, and the authors saw no divergence in any run.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In supervised learning you can track progress with a validation set. In RL the agent's own behaviour changes what it sees, so the average reward is noisy. The paper plots it on Breakout and Seaquest and describes the curves as noisy but improving."
+				},
+				{
+					"type": "p",
+					"text": "The paper also plots the average maximum predicted action value on a held-out set of states. That curve is smoother, and the authors read it as evidence that learning is progressing."
+				},
+				{
+					"type": "p",
+					"text": "The paper admits there are no convergence guarantees for this method. It reports that none of its experiments diverged, which it says suggests stable training in practice."
+				},
+				{
+					"type": "figure",
+					"caption": "Training curves on Breakout and Seaquest (caption)",
+					"text": "Two plots show average reward per episode during training, and two show the average predicted action value on held-out states. One epoch is 50,000 minibatch updates, about 30 minutes of training."
+				}
+			]
+		},
+		{
+			"id": "value-visual",
+			"title": "5.2 Visualizing the value function",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "The predicted value on Seaquest rises when a target appears and peaks just before a hit, which shows the network has learned a useful signal.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper shows the predicted value over a 30-frame segment of Seaquest. The value jumps when an enemy appears on the left (point A), peaks as the torpedo is about to hit (point B), and falls back afterwards."
+				},
+				{
+					"type": "p",
+					"text": "The figure is described here from its caption and the text. The paper reads the curve as the network recognising a threat and a hit, without being told what those are."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A visualisation of one episode shows that the value tracks events in that run. It does not prove the network has a general model of the game."
+				}
+			]
+		},
+		{
+			"id": "main-eval",
+			"title": "5.3 Main evaluation",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "DQN beats Sarsa and Contingency on all seven games and beats both HNeat versions on six, losing only Space Invaders to them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The compared methods are Sarsa with hand-designed features, Contingency, the human player, a random policy, and the neuroevolution method HNeat in two versions. HNeat Best uses a hand-built object detector, and HNeat Pixel uses the emulator's colour map."
+				},
+				{
+					"type": "p",
+					"text": "The paper says HNeat's best scores come from a single deterministic episode, so they may not generalise to random perturbations. DQN is scored on epsilon-greedy episodes, so its numbers measure generalisation more directly."
+				},
+				{
+					"type": "table",
+					"caption": "Average total reward per game (paper Table 1, upper rows; Human and Random as reported)",
+					"head": [
+						"Method",
+						"B. Rider",
+						"Breakout",
+						"Enduro",
+						"Pong",
+						"Q*bert",
+						"Seaquest",
+						"S. Invaders"
+					],
+					"rows": [
+						["Random", "354", "1.2", "0", "-20.4", "157", "110", "179"],
+						["Sarsa", "996", "5.2", "129", "-19", "614", "665", "271"],
+						["Contingency", "1743", "6", "159", "-17", "960", "723", "268"],
+						["DQN", "4092", "168", "470", "20", "1952", "1705", "581"],
+						["Human", "7456", "31", "368", "-3", "18900", "28010", "3690"]
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Best single episode (paper Table 1, lower rows)",
+					"head": [
+						"Method",
+						"B. Rider",
+						"Breakout",
+						"Enduro",
+						"Pong",
+						"Q*bert",
+						"Seaquest",
+						"S. Invaders"
+					],
+					"rows": [
+						["HNeat Best", "3616", "52", "106", "19", "1800", "920", "1720"],
+						["HNeat Pixel", "1332", "4", "91", "-16", "1325", "800", "1145"],
+						["DQN Best", "5184", "225", "661", "21", "4500", "1740", "1075"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Checking the claims against the table (ours)",
+					"steps": [
+						"Breakout: DQN 168 against a human 31 is 5.42 times the human score.",
+						"Breakout: DQN 168 against Sarsa 5.2 is about 32.3 times Sarsa.",
+						"Human beaten on Breakout, Enduro and Pong: 168 > 31, 470 > 368, 20 > -3.",
+						"Only Space Invaders is won by HNeat Best (1720 against 581), so DQN beats all earlier methods on six of seven games."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table compares DQN's average-episode scores with HNeat's best single episode in the lower rows, a different measure. The paper says so in the caption, so read the two tables separately."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "6. Conclusion",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper's conclusion restates the result and names one future goal: training without reward clipping.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents a deep model for control from raw pixels, trained by a variant of online Q-learning with minibatches and replay. It reports state-of-the-art results on six of seven games with no change to architecture or hyperparameters."
+				},
+				{
+					"type": "p",
+					"text": "A commented-out line in the source mentions future work on training without reward clipping, so the agent could tell rewards of different sizes apart. The clipping idea therefore appears as a future aim in this version, not as part of the method."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The conclusion is short because the paper is short. The real content is in the algorithm and the table."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limits the paper names",
+			"ref": "§5 and §6",
+			"depth": 1,
+			"simple": "The paper is open about its limits: no convergence proof, a memory that treats all steps alike, and games where the agent is still far from human level.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says the method has no theoretical convergence guarantee, even though none of its runs diverged. It treats that as an empirical finding rather than a proof."
+				},
+				{
+					"type": "p",
+					"text": "The replay memory overwrites the oldest steps and samples uniformly. The paper notes that this ignores which transitions matter most, which is a motivation for later prioritised schemes (later work)."
+				},
+				{
+					"type": "p",
+					"text": "On Q*bert, Seaquest and Space Invaders the agent is well below the human score. The paper says these games require a strategy that extends over long time scales."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's human scores are much higher than those in an earlier study it cites. Compare DQN against the human column in this paper's table, not against older human numbers."
+				}
+			]
+		},
+		{
+			"id": "exercises",
+			"title": "What the exercises need",
+			"ref": "Exercises",
+			"depth": 1,
+			"simple": "The three exercises build the target, the exploration schedule and the error clip, and two of the three go beyond this paper's text.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Exercise 01 implements the one-step Bellman target with a terminal check. The formula in its README uses a slow-moving target network, which is not part of the algorithm in this version of the paper. Think of it as a later refinement (later work, Mnih et al., 2015)."
+				},
+				{
+					"type": "p",
+					"text": "Exercise 02 implements a linear epsilon schedule that falls from a start value to an end value over a number of steps, then holds the end value. This matches the paper's rule: from 1 to 0.1 over the first million frames."
+				},
+				{
+					"type": "p",
+					"text": "Exercise 03 implements clipping of the TD error to a fixed range. The paper's update is unclipped, and its source only mentions reward clipping as a future goal, so treat this as later practice."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you finish the exercises, compare your target function with equation 7 above. Only the terminal branch and the max over next actions should be in the paper's version."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one training step, shape by shape",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One DQN step takes a screen, picks an action, stores the step, samples a batch and nudges the network toward a better target.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Stack the last four preprocessed frames into an 84 by 84 by 4 input.",
+						"Run the network once to get one value per action.",
+						"Pick a random action with probability epsilon, otherwise the action with the highest value.",
+						"Execute the action, keeping it for k = 4 frames, and store the transition in the replay memory of size N = 1,000,000.",
+						"Sample a minibatch of 32 transitions at random.",
+						"For each sampled transition, form the target from equation 7, using the same weights.",
+						"Take one RMSProp gradient step on the squared error between the target and the prediction.",
+						"Lower epsilon along the schedule (1 to 0.1 over one million frames) and repeat."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Exercise 02 implements the schedule in step 3. Exercises 01 and 03 add a target network and error clipping. Both come from later work, not from this version of the paper's algorithm."
+				}
+			]
+		}
+	]
+}

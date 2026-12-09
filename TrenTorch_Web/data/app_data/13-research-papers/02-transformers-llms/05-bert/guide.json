@@ -1,0 +1,1200 @@
+{
+	"readMinutes": 32,
+	"level": "Intermediate",
+	"summary": "BERT pre-trains a deep bidirectional Transformer by hiding words and predicting them from both sides, then fine-tunes one model for eleven language tasks and sets new results on most of them.",
+	"problem": "Earlier language models read text in one direction, so their representations cannot use the words on both sides of a word, which limits pre-trained models on many tasks.",
+	"idea": "Mask about 15 percent of the input tokens and predict them from the full context, add a next-sentence task, and fine-tune all parameters of the same model for each downstream task.",
+	"result": "BERT-large reaches 80.5 on the official GLUE leaderboard against 72.8 for OpenAI GPT, and gets 86.7 MNLI accuracy on the test set, a gain of 4.6 points over GPT.",
+	"prerequisites": [
+		{
+			"id": "transformer",
+			"title": "Self-attention and Transformers",
+			"revision": "A Transformer layer lets every token look at every other token in the sequence and mix their information by weight. BERT is a stack of such encoder layers.",
+			"context": null,
+			"sectionId": "model-arch"
+		},
+		{
+			"id": "lm",
+			"title": "Language models",
+			"revision": "A language model assigns probabilities to words given their context. Standard models use only the words before a position, which is the left-to-right limit.",
+			"context": null,
+			"sectionId": "pretrain-mlm"
+		},
+		{
+			"id": "ce",
+			"title": "Cross entropy loss",
+			"revision": "Cross entropy is the negative log of the probability given to the correct answer. Lower values mean the model was more confident in the right answer.",
+			"context": null,
+			"sectionId": "pretrain-mlm"
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax",
+			"revision": "Softmax turns scores into positive numbers that add up to one. A larger score gets a larger share of the total.",
+			"context": null,
+			"sectionId": "finetune"
+		},
+		{
+			"id": "span",
+			"title": "Answer spans",
+			"revision": "In reading comprehension the answer is a continuous piece of the passage, given by a start word and an end word. Models score starts and ends separately, then combine them.",
+			"context": null,
+			"sectionId": "squad11"
+		}
+	],
+	"glossary": {
+		"bert": {
+			"term": "BERT",
+			"abbr": "Bidirectional Encoder Representations from Transformers",
+			"definition": "A deep bidirectional Transformer encoder, pre-trained on unlabelled text and then fine-tuned for each task.",
+			"why": "The subject of the paper."
+		},
+		"transformer": {
+			"term": "Transformer",
+			"abbr": null,
+			"definition": "A network built from self-attention layers and feed-forward layers, with no recurrence.",
+			"why": "BERT is a stack of these encoder blocks."
+		},
+		"self_attention": {
+			"term": "Self-attention",
+			"abbr": null,
+			"definition": "A layer in which every token weighs every other token of the same sequence, to build its new representation.",
+			"why": "It lets each token see context on both sides."
+		},
+		"lm": {
+			"term": "Language model",
+			"abbr": null,
+			"definition": "A model that gives a probability to words given their context.",
+			"why": "Standard language models read one way only."
+		},
+		"unidirectional": {
+			"term": "Unidirectional model",
+			"abbr": "Left-to-right model",
+			"definition": "A model that reads its context from one side only, usually left to right.",
+			"why": "The limit that BERT removes."
+		},
+		"mlm": {
+			"term": "Masked language model",
+			"abbr": "MLM",
+			"definition": "A model trained to predict hidden tokens from the surrounding context on both sides.",
+			"why": "BERT's first pre-training task."
+		},
+		"nsp": {
+			"term": "Next sentence prediction",
+			"abbr": "NSP",
+			"definition": "A binary task: decide whether sentence B follows sentence A in the original text.",
+			"why": "BERT's second pre-training task."
+		},
+		"wordpiece": {
+			"term": "WordPiece",
+			"abbr": "WordPiece",
+			"definition": "A subword tokeniser that splits rare words into smaller pieces from a fixed vocabulary.",
+			"why": "BERT uses a 30,000-token WordPiece vocabulary."
+		},
+		"cls": {
+			"term": "CLS token",
+			"abbr": "Classification token",
+			"definition": "A special token placed first in every input, whose final vector serves as the sequence summary.",
+			"why": "The vector C is used for classification and next-sentence prediction."
+		},
+		"sep": {
+			"term": "SEP token",
+			"abbr": null,
+			"definition": "A special token that separates two sentences in one input.",
+			"why": "Helps the model find where sentence A ends."
+		},
+		"segment": {
+			"term": "Segment embedding",
+			"abbr": null,
+			"definition": "A learned vector that tells the model whether a token belongs to sentence A or sentence B.",
+			"why": "Added to every token in the input."
+		},
+		"position": {
+			"term": "Position embedding",
+			"abbr": null,
+			"definition": "A learned vector for a token's place in the sequence.",
+			"why": "Added to every token so that order is known."
+		},
+		"fine_tuning": {
+			"term": "Fine-tuning",
+			"abbr": null,
+			"definition": "Training all the parameters of a pre-trained model further on labelled data for one task.",
+			"why": "The way BERT is applied to each downstream task."
+		},
+		"feature_based": {
+			"term": "Feature-based approach",
+			"abbr": null,
+			"definition": "Taking fixed vectors from a pre-trained model and training a separate model on top of them.",
+			"why": "The alternative that the paper compares with fine-tuning."
+		},
+		"glue": {
+			"term": "GLUE",
+			"abbr": "General Language Understanding Evaluation",
+			"definition": "A benchmark of nine language understanding tasks, scored with one summary number.",
+			"why": "The paper's main comparison."
+		},
+		"mnli": {
+			"term": "MNLI",
+			"abbr": "Multi-Genre Natural Language Inference",
+			"definition": "A natural language inference task that asks whether one sentence follows from, contradicts or is neutral to another.",
+			"why": "The largest GLUE task in the table."
+		},
+		"squad": {
+			"term": "SQuAD",
+			"abbr": "Stanford Question Answering Dataset",
+			"definition": "A reading comprehension benchmark in which the answer is a span of a Wikipedia passage.",
+			"why": "Used for two versions in the paper."
+		},
+		"span": {
+			"term": "Answer span",
+			"abbr": null,
+			"definition": "A continuous run of words in a passage, from a start position to an end position.",
+			"why": "The answer that SQuAD asks the model to find."
+		},
+		"f1": {
+			"term": "F1 score",
+			"abbr": null,
+			"definition": "The harmonic mean of precision and recall, used for span answers.",
+			"why": "The main number reported for SQuAD."
+		},
+		"swag": {
+			"term": "SWAG",
+			"abbr": "Situations With Adversarial Generations",
+			"definition": "A commonsense task that asks for the most plausible continuation of a sentence out of four choices.",
+			"why": "The paper's fourth task."
+		},
+		"ner": {
+			"term": "Named entity recognition",
+			"abbr": "NER",
+			"definition": "Labelling each word of a text with a type, such as person or place.",
+			"why": "The token-level task in the ablation."
+		},
+		"elmo": {
+			"term": "ELMo",
+			"abbr": null,
+			"definition": "A feature-based model that builds contextual vectors from separate left-to-right and right-to-left language models.",
+			"why": "The main feature-based comparison."
+		},
+		"gpt": {
+			"term": "OpenAI GPT",
+			"abbr": "Generative Pre-trained Transformer",
+			"definition": "A left-to-right Transformer language model fine-tuned for downstream tasks.",
+			"why": "The closest comparison, with the same size as BERT-base."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "Turns scores into positive numbers that add up to 1.",
+			"why": "Used at the output of almost every head."
+		},
+		"warmup": {
+			"term": "Learning-rate warmup",
+			"abbr": null,
+			"definition": "Starting with a small learning rate and raising it over the first steps.",
+			"why": "The paper warms up over 10,000 steps."
+		},
+		"tpu": {
+			"term": "Cloud TPU",
+			"abbr": null,
+			"definition": "Google's hardware accelerator for training neural networks.",
+			"why": "The paper's training hardware."
+		}
+	},
+	"symbols": {
+		"Ccls": {
+			"name": "C: classification vector",
+			"tex": "C",
+			"meaning": "The final hidden vector of the CLS token, the sequence summary.",
+			"shape": "vector, H",
+			"analogy": "The summary card for the whole input."
+		},
+		"Tt": {
+			"name": "T_i: token vector",
+			"tex": "T_i",
+			"meaning": "The final hidden vector of the i-th input token.",
+			"shape": "vector, H",
+			"analogy": "The contextual note for one word."
+		},
+		"Wcls": {
+			"name": "W: classifier weights",
+			"tex": "W",
+			"meaning": "The new weights of the classification layer, one row per label.",
+			"shape": "matrix, K by H",
+			"analogy": "The label scorer added for each task."
+		},
+		"Sv": {
+			"name": "S: start vector",
+			"tex": "S",
+			"meaning": "The learned start vector used for span questions.",
+			"shape": "vector, H",
+			"analogy": "A probe that finds where the answer starts."
+		},
+		"Ev": {
+			"name": "E: end vector",
+			"tex": "E",
+			"meaning": "The learned end vector used for span questions.",
+			"shape": "vector, H",
+			"analogy": "A probe that finds where the answer ends."
+		},
+		"ii": {
+			"name": "i: position index",
+			"tex": "i",
+			"meaning": "The index of a token in the passage.",
+			"shape": "integer",
+			"analogy": "A place in the passage."
+		},
+		"jj": {
+			"name": "j: end index",
+			"tex": "j",
+			"meaning": "The index of the end token, at or after the start.",
+			"shape": "integer",
+			"analogy": "The last word of the span."
+		},
+		"Pi": {
+			"name": "P_i: start probability",
+			"tex": "P_i",
+			"meaning": "The probability that token i is the start of the answer.",
+			"shape": "number in 0 to 1",
+			"analogy": "How likely a start is here."
+		},
+		"sij": {
+			"name": "s_ij: span score",
+			"tex": "s_{ij}",
+			"meaning": "The score of the span from token i to token j.",
+			"shape": "number",
+			"analogy": "How good the whole span looks."
+		},
+		"snull": {
+			"name": "s_null: no-answer score",
+			"tex": "s_{\\mathrm{null}}",
+			"meaning": "The score of predicting that there is no answer, from the CLS token.",
+			"shape": "number",
+			"analogy": "The score for saying nothing."
+		},
+		"tau": {
+			"name": "tau: threshold",
+			"tex": "\\tau",
+			"meaning": "A threshold set on the development set to maximise F1.",
+			"shape": "number",
+			"analogy": "How much better an answer must be."
+		}
+	},
+	"equations": {
+		"clf": {
+			"number": 1,
+			"caption": "Classification loss for a single label head",
+			"tex": "\\log\\big(\\mathrm{softmax}(\\htmlClass{s-Ccls}{C}\\,\\htmlClass{s-Wcls}{W}^{\\top})\\big)",
+			"plain": "The log of the probability of the correct label, from the summary vector and the label weights.",
+			"symbols": ["Ccls", "Wcls"],
+			"inPaper": "The paper's classification loss for {{glue|GLUE}}, written as the log of a {{softmax|softmax}} over C W transposed. C is the only input from BERT and W is the only new parameter."
+		},
+		"startprob": {
+			"number": 2,
+			"caption": "Probability of a start position",
+			"tex": "\\htmlClass{s-Pi}{P_{\\htmlClass{s-ii}{i}}} = \\frac{\\exp\\big(\\htmlClass{s-Sv}{S}\\cdot\\htmlClass{s-Tt}{T_{\\htmlClass{s-ii}{i}}}\\big)}{\\sum_{\\htmlClass{s-jj}{j}} \\exp\\big(\\htmlClass{s-Sv}{S}\\cdot\\htmlClass{s-Tt}{T_{\\htmlClass{s-jj}{j}}}\\big)}",
+			"plain": "The chance that word i starts the answer is its score divided by the total score over the passage.",
+			"symbols": ["Pi", "ii", "Sv", "Tt", "jj"],
+			"inPaper": "The paper's start probability for {{squad|SQuAD}}. The end probability is written the same way with the end vector E."
+		},
+		"span": {
+			"number": 3,
+			"caption": "Score of a candidate span",
+			"tex": "\\htmlClass{s-sij}{s_{\\htmlClass{s-ii}{i}\\htmlClass{s-jj}{j}}} = \\htmlClass{s-Sv}{S}\\cdot\\htmlClass{s-Tt}{T_{\\htmlClass{s-ii}{i}}} + \\htmlClass{s-Ev}{E}\\cdot\\htmlClass{s-Tt}{T_{\\htmlClass{s-jj}{j}}}, \\qquad j \\geq i",
+			"plain": "The score of a {{span|span}} is the start score of its first word plus the end score of its last word, with the end not before the start.",
+			"symbols": ["sij", "ii", "jj", "Sv", "Tt", "Ev"],
+			"inPaper": "The paper's span score. The prediction is the span with the largest score, which the paper says is taken over pairs where j is at least i."
+		},
+		"nullrule": {
+			"number": 5,
+			"caption": "No-answer score and the answer rule (SQuAD 2.0)",
+			"tex": "\\htmlClass{s-snull}{s_{\\mathrm{null}}} = \\htmlClass{s-Sv}{S}\\cdot\\htmlClass{s-Ccls}{C} + \\htmlClass{s-Ev}{E}\\cdot\\htmlClass{s-Ccls}{C}, \\qquad \\text{predict an answer if } \\max_{j \\geq i}\\htmlClass{s-sij}{s_{ij}} > \\htmlClass{s-snull}{s_{\\mathrm{null}}} + \\htmlClass{s-tau}{\\tau}",
+			"plain": "The no-answer score comes from the CLS token. An answer is given only when the best span beats it by a margin tau.",
+			"symbols": ["snull", "Sv", "Ccls", "Ev", "sij", "tau"],
+			"inPaper": "The paper's rule for SQuAD 2.0. It treats an unanswerable question as having a span that starts and ends at the CLS token."
+		},
+		"qaobj": {
+			"number": 4,
+			"caption": "Span training objective (our transcription)",
+			"tex": "\\mathcal{L} = \\log \\htmlClass{s-Pi}{P^{\\mathrm{start}}_{\\htmlClass{s-ii}{i}}} + \\log \\htmlClass{s-Pi}{P^{\\mathrm{end}}_{\\htmlClass{s-jj}{j}}}",
+			"plain": "The loss adds the log probability of the correct start and the log probability of the correct end.",
+			"symbols": ["Pi", "ii", "jj"],
+			"inPaper": "The paper states the objective in words as the sum of the log-likelihoods of the correct start and end positions. This symbolic form is our transcription of that sentence, not a formula printed in the paper."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "BERT is a deep {{lm|language model}} that reads text in both directions at once. One pre-trained model, fine-tuned lightly, reaches new results on eleven language tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper introduces {{bert|BERT}}, short for Bidirectional Encoder Representations from {{transformer|Transformers}}. Unlike recent language representation models, {{bert|BERT}} is designed to pre-train deep bidirectional representations from unlabelled text, by conditioning on both left and right context in all layers."
+				},
+				{
+					"type": "p",
+					"text": "The result is a model that needs only one extra output layer for each task. The paper says BERT obtains new state-of-the-art results on eleven natural language processing tasks."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives these headline numbers:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"A {{glue|GLUE}} score of 80.5 on the official leaderboard, which the paper gives as a 7.7 point absolute improvement.",
+						"MultiNLI accuracy of 86.7, a 4.6 point absolute improvement.",
+						"{{squad|SQuAD}} v1.1 question answering and other tasks with new best results, as listed in the experiments."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A simple way to hold the idea (ours, not the paper's wording): hide some words in a sentence and ask the model to guess them from everything around them. A model that does this well must understand both sides of a word."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: the one-way limit and the masked model",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Earlier pre-training used models that read one way. BERT reads both ways by hiding words and predicting them, and fine-tunes one model for many tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{lm|Language model}} pre-training has been shown to help many natural language processing tasks, including sentence-level tasks such as natural language inference and paraphrase, and token-level tasks such as {{ner|named entity}} recognition and question answering."
+				},
+				{
+					"type": "p",
+					"text": "The paper names two existing strategies for applying pre-trained representations. The {{feature_based|feature-based}} approach, such as {{elmo|ELMo}}, uses task-specific architectures that include the pre-trained vectors as extra features. The {{fine_tuning|fine-tuning}} approach, such as OpenAI {{gpt|GPT}}, adds only a few task-specific parameters and trains all pre-trained parameters on the downstream task."
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that current techniques restrict the power of pre-trained representations, especially for {{fine_tuning|fine-tuning}}. The main limit is that standard language models are {{unidirectional|unidirectional}}. For example, in {{gpt|OpenAI GPT}} every token can only attend to the tokens on its left."
+				},
+				{
+					"type": "p",
+					"text": "BERT removes this limit with a {{mlm|masked language model}} objective. Some input tokens are hidden at random, and the model predicts them from the rest. The paper also adds a next-sentence task, which helps with question answering and inference."
+				},
+				{
+					"type": "p",
+					"text": "The contributions the paper lists are three. Bidirectional pre-training matters for language representations. Pre-trained representations reduce the need for heavily engineered task-specific architectures, because BERT is the first fine-tuning model to reach state of the art on a large suite of sentence-level and token-level tasks. And BERT advances the state of the art on eleven tasks. The code and pre-trained models are public."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's claims are about its own experiments with its own training data and hardware. The table comparisons use published numbers from other papers, so small setup differences can affect the exact gaps."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work: feature-based, fine-tuning and supervised transfer",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Pre-trained word vectors, sentence vectors, ELMo and GPT all came before BERT. BERT's difference is that it is deeply bidirectional and fine-tuned end to end.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reviews three families of work. The first is unsupervised feature-based approaches: word vectors learned from text, sentence and paragraph vectors, and {{elmo|ELMo}}, which extracts context-sensitive features from a left-to-right and a right-to-left language model. A related model, context2vec, predicts a single word from left and right context with LSTMs, but is not deeply bidirectional."
+				},
+				{
+					"type": "p",
+					"text": "The second family is unsupervised fine-tuning. The first works pre-trained only word embedding parameters, and later work pre-trained sentence or document encoders that produce contextual token representations, then fine-tuned them for a supervised task. OpenAI GPT is an example."
+				},
+				{
+					"type": "p",
+					"text": "The third family is transfer learning from supervised data, such as natural language inference and machine translation. The paper also mentions computer vision, where models pre-trained on ImageNet are fine-tuned for new tasks."
+				},
+				{
+					"type": "p",
+					"text": "The paper's point is that BERT combines the strengths of these lines. It uses fine-tuning, like GPT, but makes the pre-trained representation deeply bidirectional, which the feature-based ELMo does not."
+				}
+			]
+		},
+		{
+			"id": "bert-overview",
+			"title": "BERT: pre-training and fine-tuning in outline",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "BERT has two steps. Pre-training uses unlabelled text. Fine-tuning starts from the same parameters for every task and trains them all on labelled data.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "There are two steps in the framework. During pre-training, the model is trained on unlabelled data with two tasks. For fine-tuning, the model starts from the pre-trained parameters, and all of them are fine-tuned with labelled data from the downstream task. Each downstream task gets its own fine-tuned model, even though all start from the same pre-trained parameters."
+				},
+				{
+					"type": "p",
+					"text": "A distinctive feature is that the architecture is nearly the same before and after fine-tuning. The question-answering example in the paper's overview figure serves as the running example for this section."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (the paper's caption, in words)",
+					"text": "The overall pre-training and fine-tuning procedures for BERT. Apart from the output layers, the same architectures are used in both stages. The same pre-trained parameters initialise the models for different downstream tasks."
+				}
+			]
+		},
+		{
+			"id": "model-arch",
+			"title": "Model architecture: layers, hidden size and heads",
+			"ref": "§3",
+			"depth": 2,
+			"simple": "BERT is a stack of bidirectional Transformer encoder layers. Two sizes are reported: base with 12 layers and large with 24 layers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "BERT's architecture is a multi-layer bidirectional {{transformer|Transformer}} encoder, based on the original Transformer and its released library. The paper refers readers to the original work for the background, and does not describe the Transformer in full."
+				},
+				{
+					"type": "p",
+					"text": "The paper writes L for the number of layers, H for the hidden size and A for the number of {{self_attention|self-attention}} heads. The feed-forward size is set to 4H, which is 3072 for H equal to 768 and 4096 for H equal to 1024."
+				},
+				{
+					"type": "table",
+					"caption": "The two reported model sizes",
+					"head": ["Model", "Layers L", "Hidden H", "Heads A", "Total parameters"],
+					"rows": [
+						["BERT-base", "12", "768", "12", "110M"],
+						["BERT-large", "24", "1024", "16", "340M"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "BERT-base was chosen to have the same size as OpenAI GPT, for comparison. The key difference is the attention. BERT's Transformer uses bidirectional {{self_attention|self-attention}}, while GPT's uses constrained attention in which every token attends only to the context on its left."
+				},
+				{
+					"type": "example",
+					"title": "Checking the parameter counts (ours, rough)",
+					"steps": [
+						"Per layer, the attention and feed-forward weights, with biases and layer norms, come to about 12 times H squared plus 13 times H numbers.",
+						"For H equal to 768 and 12 layers, summing the layers, the embeddings and the pooler gives about 109.5 million.",
+						"For H equal to 1024 and 24 layers, the same count gives about 335.1 million, a little under the paper's rounded 340 million.",
+						"The gap is rounding and the choice of vocabulary size. It is our estimate, not a figure from the paper."
+					]
+				}
+			]
+		},
+		{
+			"id": "input-rep",
+			"title": "Input and output representations",
+			"ref": "§3",
+			"depth": 2,
+			"simple": "Each input token gets the sum of three learned vectors: its word piece, its sentence segment and its position. A special first token gives the summary for classification.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To handle one sentence or a pair of sentences in one sequence, BERT uses a special input format. In the paper, a sentence can be any arbitrary span of contiguous text, not just a grammatical sentence. A sequence is the whole input to the model."
+				},
+				{
+					"type": "p",
+					"text": "BERT uses {{wordpiece|WordPiece}} embeddings with a 30,000-token vocabulary. The first token of every sequence is always a special classification token, the {{cls|CLS token}}. Its final hidden vector C is used as the sequence representation for classification."
+				},
+				{
+					"type": "p",
+					"text": "Sentence pairs are packed into one sequence in two ways. A special {{sep|SEP token}} separates the sentences. A learned {{segment|segment embedding}} marks each token as belonging to sentence A or sentence B."
+				},
+				{
+					"type": "p",
+					"text": "For a given token, the input representation is the sum of its token embedding, its {{segment|segment embedding}} and its {{position|position embedding}}. The paper's figure shows this sum. Its final hidden vector is T_i for the i-th token."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2 (the paper's caption, in words)",
+					"text": "The BERT input representation. The input embeddings are the sum of the token embeddings, the segmentation embeddings and the position embeddings."
+				},
+				{
+					"type": "example",
+					"title": "The sum for one token (toy values, ours)",
+					"steps": [
+						"Token vector (0.1, 0.2), segment vector (0.0, 0.5) and position vector (0.3, -0.1).",
+						"Add them element by element: the input vector is (0.4, 0.6).",
+						"The model never sees the three pieces separately. It learns to separate them inside the one vector."
+					]
+				}
+			]
+		},
+		{
+			"id": "pretrain-mlm",
+			"title": "Pre-training task 1: the masked language model",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "Fifteen percent of the tokens are chosen. Of those, 80 percent are replaced with a mask token, 10 percent with a random token and 10 percent are left unchanged. The loss is on the chosen tokens only.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Standard conditional language models can only be trained left-to-right or right-to-left, because bidirectional conditioning would let each word indirectly see itself. The paper's answer is to mask some input tokens at random and predict them. The procedure is called a {{mlm|masked language model}}, although the paper notes it is often called a Cloze task."
+				},
+				{
+					"type": "p",
+					"text": "The final hidden vectors at the masked positions go into an output {{softmax|softmax}} over the vocabulary, as in a standard language model. The paper uses 15 percent of all {{wordpiece|WordPiece}} tokens in each sequence. Unlike denoising autoencoders, it predicts only the masked words, not the whole input."
+				},
+				{
+					"type": "p",
+					"text": "A downside is a mismatch: the mask token never appears during fine-tuning. To reduce this, the paper does not always replace a chosen word with the mask token. The rule is:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Replace the chosen token with the mask token 80 percent of the time.",
+						"Replace it with a random token 10 percent of the time.",
+						"Keep the unchanged token 10 percent of the time.",
+						"Predict the original token from its final hidden vector T_i, using cross entropy loss."
+					]
+				},
+				{
+					"type": "example",
+					"title": "The 80/10/10 rule on a 40-token sequence (ours)",
+					"steps": [
+						"15 percent of 40 tokens is 6 chosen positions.",
+						"On average that is 4.8 mask tokens, 0.6 random tokens and 0.6 unchanged tokens.",
+						"Draws below 0.8 give mask, draws from 0.8 to below 0.9 give a random word, and the rest keep the word. For the draws 0.05, 0.55, 0.79, 0.81, 0.89, 0.91 and 0.99, the actions are mask, mask, mask, random, random, keep and keep."
+					]
+				},
+				{
+					"type": "example",
+					"title": "The masked loss on three positions (ours)",
+					"steps": [
+						"Suppose the model gives the correct token probabilities 0.5, 0.25 and 0.8 at three masked positions.",
+						"The negative logs are 0.693, 1.386 and 0.223, and their average is 0.768.",
+						"Unmasked positions do not count, so they never enter the loss."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper's appendix compares several masking mixes on {{mnli|MNLI}} and {{ner|NER}}. The 80/10/10 mix is close to the alternatives on these numbers, so the mix matters less than the bidirectional objective itself."
+				}
+			]
+		},
+		{
+			"id": "pretrain-nsp",
+			"title": "Pre-training task 2: next sentence prediction",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "Half the time sentence B really follows sentence A, and half the time it is a random sentence. The model learns to tell these apart from the CLS vector.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Many important tasks, such as question answering and natural language inference, depend on the relationship between two sentences, which language modelling does not capture directly. So the paper pre-trains a binarised {{nsp|next sentence prediction}} task that can be generated from any monolingual corpus."
+				},
+				{
+					"type": "p",
+					"text": "For each pair, sentence B is the actual next sentence in 50 percent of cases, labelled IsNext. In the other 50 percent it is a random sentence from the corpus, labelled NotNext."
+				},
+				{
+					"type": "p",
+					"text": "The CLS vector C is used for this prediction. The paper's footnote says the final model reaches 97 to 98 percent accuracy on this task. It also says C is not a meaningful sentence representation without fine-tuning, since it was trained for this task."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that pre-training towards this task is very beneficial to both question answering and inference. Section 5.1 tests this."
+				},
+				{
+					"type": "p",
+					"text": "The paper relates the task to earlier representation-learning objectives. The difference it stresses is that earlier work transferred only sentence embeddings, whereas BERT transfers all of its parameters to initialise the end task model."
+				}
+			]
+		},
+		{
+			"id": "pretrain-data",
+			"title": "Pre-training data",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "BERT is pre-trained on the BooksCorpus and English Wikipedia, about 3.3 billion words in total. Only text passages are used from Wikipedia, and the corpus is kept as long documents.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The procedure largely follows the existing literature on language model pre-training. The corpus is BooksCorpus with 800 million words, and English Wikipedia with 2,500 million words. For Wikipedia the paper extracts only text passages and ignores lists, tables and headers."
+				},
+				{
+					"type": "p",
+					"text": "The paper says it is critical to use a document-level corpus rather than a shuffled sentence-level one, such as the Billion Word Benchmark, so that long contiguous sequences can be extracted."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's pre-training is large and uses specific hardware, so most readers will fine-tune a released model rather than repeat it. The appendix gives the pre-training settings."
+				}
+			]
+		},
+		{
+			"id": "finetune",
+			"title": "Fine-tuning BERT for each task",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "For any task, the inputs and outputs are swapped in and all parameters are trained end to end. Text pairs use the same packed format as pre-training, so cross attention between the two texts happens inside the self-attention layers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Fine-tuning is straightforward because self-attention lets BERT model many tasks, whether they involve single texts or text pairs, by swapping the inputs and outputs. For text pairs, the usual pattern encodes each text separately and then applies cross attention. BERT instead uses self-attention on the concatenated pair, which includes bidirectional cross attention between the two sentences."
+				},
+				{
+					"type": "p",
+					"text": "Sentence A and sentence B from pre-training map to task pairs as follows: paraphrase pairs, hypothesis and premise pairs in entailment, question and passage pairs in question answering, and a text paired with an empty second sentence in classification or tagging."
+				},
+				{
+					"type": "p",
+					"text": "At the output, token representations feed an output layer for token-level tasks, and the CLS representation feeds one for classification. The paper says fine-tuning is relatively inexpensive: all results can be replicated in at most one hour on a single Cloud {{tpu|TPU}}, or a few hours on a GPU, from the same pre-trained model. The SQuAD model trains in about 30 minutes on one {{tpu|Cloud TPU}}, to a Dev {{f1|F1}} of 91.0."
+				},
+				{
+					"type": "table",
+					"caption": "Fine-tuning search space the paper uses",
+					"head": ["Hyperparameter", "Values"],
+					"rows": [
+						["Batch size", "16, 32"],
+						["Learning rate (Adam)", "5e-5, 3e-5, 2e-5"],
+						["Number of epochs", "2, 3, 4"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that GPT used one learning rate of 5e-5 for all its fine-tuning experiments. BERT picks a task-specific rate that does best on the development set."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments: eleven tasks",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The experiments cover GLUE, two versions of SQuAD, and {{swag|SWAG}}, and each uses the same model with a small task-specific layer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents BERT fine-tuning results on eleven NLP tasks. The sections below take the groups in order: GLUE, SQuAD v1.1, SQuAD v2.0 and {{swag|SWAG}}."
+				}
+			]
+		},
+		{
+			"id": "glue",
+			"title": "GLUE: the general language understanding benchmark",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "On GLUE, BERT-base averages 79.6 and BERT-large 82.1, against 75.1 for OpenAI GPT. BERT-large is ahead on all tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "GLUE is a collection of diverse natural language understanding tasks. The input is packed as described in Section 3, and the final CLS vector C is the aggregate representation. The only new parameters are the classification weights W, where K is the number of labels. The loss is the log of a softmax over C W transposed, given in equation 1."
+				},
+				{
+					"type": "eq",
+					"id": "clf"
+				},
+				{
+					"type": "p",
+					"text": "The paper uses a batch size of 32 and fine-tunes for 3 epochs. For each task it selects the best learning rate from 5e-5, 4e-5, 3e-5 and 2e-5, on the development set. For BERT-large, fine-tuning was sometimes unstable on small datasets, so the paper runs several random restarts with the same pre-trained checkpoint, and picks the best development model."
+				},
+				{
+					"type": "table",
+					"caption": "GLUE test results, scored by the evaluation server",
+					"head": [
+						"System",
+						"MNLI m/mm",
+						"QQP",
+						"QNLI",
+						"SST-2",
+						"CoLA",
+						"STS-B",
+						"MRPC",
+						"RTE",
+						"Average"
+					],
+					"rows": [
+						[
+							"Pre-OpenAI SOTA",
+							"80.6/80.1",
+							"66.1",
+							"82.3",
+							"93.2",
+							"35.0",
+							"81.0",
+							"86.0",
+							"61.7",
+							"74.0"
+						],
+						[
+							"BiLSTM+ELMo+Attn",
+							"76.4/76.1",
+							"64.8",
+							"79.8",
+							"90.4",
+							"36.0",
+							"73.3",
+							"84.9",
+							"56.8",
+							"71.0"
+						],
+						[
+							"OpenAI GPT",
+							"82.1/81.4",
+							"70.3",
+							"87.4",
+							"91.3",
+							"45.4",
+							"80.0",
+							"82.3",
+							"56.0",
+							"75.1"
+						],
+						[
+							"BERT-base",
+							"84.6/83.4",
+							"71.2",
+							"90.5",
+							"93.5",
+							"52.1",
+							"85.8",
+							"88.9",
+							"66.4",
+							"79.6"
+						],
+						[
+							"BERT-large",
+							"86.7/85.9",
+							"72.1",
+							"92.7",
+							"94.9",
+							"60.5",
+							"86.5",
+							"89.3",
+							"70.1",
+							"82.1"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper states that BERT-base and BERT-large beat all prior systems by a substantial margin, with average gains of 4.5 and 7.0 points over the prior state of the art. The paper notes that BERT-base and OpenAI GPT are nearly identical in architecture, apart from the attention masking."
+				},
+				{
+					"type": "example",
+					"title": "Gains read from the table (computed)",
+					"steps": [
+						"BERT-base average 79.6 minus GPT average 75.1 is 4.50 points.",
+						"BERT-large average 82.1 minus GPT average 75.1 is 7.00 points.",
+						"On {{mnli|MNLI}}, BERT-large at 86.7 minus GPT at 82.1 is 4.60 points, the 4.6 point gain the paper quotes."
+					]
+				},
+				{
+					"type": "p",
+					"text": "On the official GLUE leaderboard, BERT-large scores 80.5, compared with 72.8 for OpenAI GPT at the time of writing. The paper finds that BERT-large beats BERT-base on all tasks, especially on tasks with little training data."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The leaderboard score (80.5) and the table average (82.1) are different numbers. The paper's table footnote says its Average column is slightly different from the official GLUE score. Quote the one you mean, and do not mix them."
+				}
+			]
+		},
+		{
+			"id": "squad11",
+			"title": "SQuAD v1.1: reading comprehension",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "For SQuAD, BERT predicts a start and an end word in a passage with two new vectors, and its single model beats the top ensemble on the test set.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The Stanford Question Answering Dataset v1.1 contains 100 thousand crowdsourced question and answer pairs. Given a question and a Wikipedia passage with the answer, the task is to predict the answer text as a span of the passage."
+				},
+				{
+					"type": "p",
+					"text": "The question and passage are packed as one sequence, with the question using the A embedding and the passage using the B embedding. Only a start vector S and an end vector E are added during fine-tuning."
+				},
+				{
+					"type": "p",
+					"text": "The probability that word i starts the answer is a dot product of T_i with S, followed by a softmax over the words of the passage. The end is handled the same way with E. Equation 2 gives the start probability."
+				},
+				{
+					"type": "eq",
+					"id": "startprob"
+				},
+				{
+					"type": "p",
+					"text": "The score of a candidate span from i to j is the start score of i plus the end score of j, and the prediction is the best span with j at least i. This is equation 3."
+				},
+				{
+					"type": "eq",
+					"id": "span"
+				},
+				{
+					"type": "p",
+					"text": "The training objective is the sum of the log-likelihoods of the correct start and end positions. Equation 4 is our transcription of that sentence. Fine-tuning runs for 3 epochs at learning rate 5e-5 with batch size 32."
+				},
+				{
+					"type": "eq",
+					"id": "qaobj"
+				},
+				{
+					"type": "table",
+					"caption": "SQuAD 1.1 results (EM and F1)",
+					"head": ["System", "Dev EM", "Dev F1", "Test EM", "Test F1"],
+					"rows": [
+						["Human", "-", "-", "82.3", "91.2"],
+						["Rank 1 ensemble (nlnet)", "-", "-", "86.0", "91.7"],
+						["Rank 2 ensemble (QANet)", "-", "-", "84.5", "90.5"],
+						["BiDAF+ELMo (Single)", "-", "85.6", "-", "85.8"],
+						["R.M. Reader (Ensemble)", "81.2", "87.9", "82.3", "88.5"],
+						["BERT-base (Single)", "80.8", "88.5", "-", "-"],
+						["BERT-large (Single)", "84.1", "90.9", "-", "-"],
+						["BERT-large (Ensemble)", "85.8", "91.8", "-", "-"],
+						["BERT-large (Single + TriviaQA)", "84.2", "91.1", "85.1", "91.8"],
+						["BERT-large (Ensemble + TriviaQA)", "86.2", "92.2", "87.4", "93.2"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper uses modest data augmentation: it first fine-tunes on TriviaQA, then on SQuAD. Its best system is 1.5 F1 above the top leaderboard ensemble, and its single BERT model is above the top ensemble in F1. Without the TriviaQA step, the paper loses only 0.1 to 0.4 F1."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says its best system is 1.3 F1 above the top leaderboard system as a single model. The 1.3 figure is 91.8 minus 90.5, and 90.5 is the QANet ensemble row, not the top single system. Compare like with like when you quote these gaps."
+				}
+			]
+		},
+		{
+			"id": "squad20",
+			"title": "SQuAD v2.0: questions with no answer",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "SQuAD 2.0 adds questions with no answer. BERT treats the no-answer case as a span on the CLS token, and gives an answer only when the best span beats that score by a threshold.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The SQuAD 2.0 task extends SQuAD 1.1 by allowing that no short answer exists in the passage. The paper extends the v1.1 model with a simple approach. It treats unanswerable questions as having a span that starts and ends at the {{cls|CLS token}}, and extends the probability space to include that position."
+				},
+				{
+					"type": "p",
+					"text": "For prediction, the no-answer score is compared with the best non-null span score. The threshold tau is chosen on the development set to maximise F1. The paper does not use TriviaQA data for this task."
+				},
+				{
+					"type": "eq",
+					"id": "nullrule"
+				},
+				{
+					"type": "example",
+					"title": "The answer rule with toy numbers (ours)",
+					"steps": [
+						"Suppose the no-answer score is 1.0, the best span scores 1.6, and tau is 0.5.",
+						"The best span must beat 1.0 plus 0.5, which is 1.5. Since 1.6 is larger, the model answers with that span.",
+						"If the best span had scored 1.4, the model would say there is no answer."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper compares the single large model with prior leaderboard entries and top published work, excluding systems that use BERT as a component. It reports a 5.1 F1 gain over the previous best system."
+				},
+				{
+					"type": "table",
+					"caption": "SQuAD 2.0 test results for the systems the paper compares (EM and F1)",
+					"head": ["System", "Test EM", "Test F1"],
+					"rows": [
+						["Human", "86.9", "89.5"],
+						["Rank 1 single (MIR-MRC, F-Net)", "74.8", "78.0"],
+						["Rank 2 single (nlnet)", "74.2", "77.1"],
+						["unet (Ensemble)", "71.4", "74.9"],
+						["SLQA+ (Single)", "71.4", "74.4"],
+						["BERT-large (Single)", "80.0", "83.1"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The 5.1 gain is 83.1 minus 78.0, comparing with the top single system in the table."
+				}
+			]
+		},
+		{
+			"id": "swag",
+			"title": "SWAG: commonsense continuation",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "On SWAG, the model scores four continuations with the CLS vector and picks the most plausible one. BERT-large reaches 86.3 on the test set.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The SWAG dataset contains 113 thousand sentence-pair completion examples that test grounded commonsense inference. Given a sentence, the task is to choose the most plausible continuation out of four."
+				},
+				{
+					"type": "p",
+					"text": "The paper builds four input sequences, each with the given sentence as A and one candidate continuation as B. The only new parameter is a vector whose dot product with the CLS vector gives a score for each choice, and a softmax normalises the four scores."
+				},
+				{
+					"type": "p",
+					"text": "Fine-tuning runs for 3 epochs at learning rate 2e-5 with batch size 16."
+				},
+				{
+					"type": "table",
+					"caption": "SWAG accuracy",
+					"head": ["System", "Dev", "Test"],
+					"rows": [
+						["ESIM+GloVe", "51.9", "52.7"],
+						["ESIM+ELMo", "59.1", "59.2"],
+						["OpenAI GPT", "-", "78.0"],
+						["BERT-base", "81.6", "-"],
+						["BERT-large", "86.6", "86.3"],
+						["Human (expert)", "-", "85.0"],
+						["Human (5 annotations)", "-", "88.0"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says BERT-large outperforms the authors' ESIM+ELMo baseline by 27.1 percent and OpenAI GPT by 8.3 percent."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Those two gaps are percentage points of accuracy (86.3 minus 59.2 and 86.3 minus 78.0), not relative percentages. The paper's wording is ambiguous, so state the gap in points when you quote it."
+				}
+			]
+		},
+		{
+			"id": "ablation",
+			"title": "Ablation studies: what each piece is worth",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Three ablations test the next-sentence task, the bidirectional objective, the model size, and feature-based use of BERT on named entity recognition.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper performs ablation experiments over several facets of BERT, to judge their relative importance. Further ablations are in the appendix."
+				}
+			]
+		},
+		{
+			"id": "task-ablation",
+			"title": "Effect of the pre-training tasks",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "Removing next sentence prediction hurts QNLI, MNLI and SQuAD. A left-to-right model with no masking does worst, especially on MRPC and SQuAD.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares two objectives using the same data, fine-tuning scheme and hyperparameters as BERT-base. The first is No NSP, a bidirectional model trained with the masked language model but without {{nsp|next sentence prediction}}. The second is LTR and No NSP, a left-context-only model trained as a standard left-to-right language model, which is directly comparable to OpenAI GPT."
+				},
+				{
+					"type": "table",
+					"caption": "Ablation over pre-training tasks, BERT-base architecture (dev set)",
+					"head": [
+						"Model",
+						"MNLI-m (Acc)",
+						"QNLI (Acc)",
+						"MRPC (Acc)",
+						"SST-2 (Acc)",
+						"SQuAD (F1)"
+					],
+					"rows": [
+						["BERT-base", "84.4", "88.4", "86.7", "92.7", "88.5"],
+						["No NSP", "83.9", "84.9", "86.5", "92.6", "87.9"],
+						["LTR and No NSP", "82.1", "84.3", "77.5", "92.1", "77.8"],
+						["LTR and No NSP plus BiLSTM", "82.1", "84.1", "75.7", "91.6", "84.9"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Removing NSP hurts QNLI by 3.5 points, and it hurts MNLI and SQuAD by smaller amounts. The left-to-right model is worse than the masked model on every task, with large drops on MRPC and SQuAD. For SQuAD the paper says this is intuitive, because a left-to-right model has no right-side context at the token level."
+				},
+				{
+					"type": "p",
+					"text": "The paper tried to strengthen the left-to-right system by adding a randomly initialised BiLSTM. That helps SQuAD a lot, but the results remain far below the bidirectional models, and the BiLSTM hurts the GLUE tasks."
+				},
+				{
+					"type": "p",
+					"text": "The paper also argues against training separate left-to-right and right-to-left models and concatenating them, as ELMo does. It gives three reasons: the cost is twice that of one bidirectional model; the right-to-left model cannot condition an answer on the question in QA; and it is strictly less powerful than a deep bidirectional model that uses both sides at every layer."
+				}
+			]
+		},
+		{
+			"id": "size-ablation",
+			"title": "Effect of model size",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "Larger models improve fine-tuning accuracy on every task in the paper's table, even on small tasks such as MRPC, once they are pre-trained enough.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains BERT models with different numbers of layers, hidden units and attention heads, keeping the other settings the same. The table reports average dev accuracy over five random restarts of fine-tuning, and masked LM perplexity on held-out training data."
+				},
+				{
+					"type": "table",
+					"caption": "Ablation over BERT model size",
+					"head": ["Layers", "Hidden", "Heads", "LM perplexity", "MNLI-m", "MRPC", "SST-2"],
+					"rows": [
+						["3", "768", "12", "5.84", "77.9", "79.8", "88.4"],
+						["6", "768", "3", "5.24", "80.6", "82.2", "90.7"],
+						["6", "768", "12", "4.68", "81.9", "84.8", "91.3"],
+						["12", "768", "12", "3.99", "84.4", "86.7", "92.9"],
+						["12", "1024", "16", "3.54", "85.7", "86.9", "93.3"],
+						["24", "1024", "16", "3.23", "86.6", "87.8", "93.7"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says larger models lead to a strict accuracy improvement across all the datasets in the table, even for MRPC, which has only 3,600 labelled examples. It also says that the link between model size and large-scale tasks such as machine translation and language modelling has long been known, and that this is the first convincing demonstration that extreme scale helps very small tasks too, once the model is pre-trained enough."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The text says the improvement holds on four datasets, but the table shows three: MNLI, MRPC and SST-2. The claim is clear for the three shown, and the fourth dataset is not in the table."
+				}
+			]
+		},
+		{
+			"id": "feature-ner",
+			"title": "Feature-based use of BERT on named entity recognition",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "Fine-tuning the whole model is best, but using frozen BERT features in a separate BiLSTM is only 0.3 F1 behind on CoNLL-2003 dev.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "All the BERT results so far use fine-tuning. The paper also applies the {{feature_based|feature-based approach}} to CoNLL-2003 named entity recognition, which it frames as a tagging task without a CRF output layer. The input is case-preserving WordPiece, with the maximal document context, and the representation of the first sub-token of each word feeds the classifier."
+				},
+				{
+					"type": "p",
+					"text": "For the feature-based approach, the paper extracts activations from one or more layers without fine-tuning BERT, and passes them to a randomly initialised two-layer 768-dimensional BiLSTM before the classifier."
+				},
+				{
+					"type": "table",
+					"caption": "CoNLL-2003 named entity recognition (F1)",
+					"head": ["System", "Dev F1", "Test F1"],
+					"rows": [
+						["ELMo", "95.7", "92.2"],
+						["CVT", "-", "92.6"],
+						["CSE", "-", "93.1"],
+						["Fine-tuning BERT-large", "96.6", "92.8"],
+						["Fine-tuning BERT-base", "96.4", "92.4"],
+						["Feature-based BERT-base, embeddings", "91.0", "-"],
+						["Feature-based BERT-base, second-to-last hidden", "95.6", "-"],
+						["Feature-based BERT-base, last hidden", "94.9", "-"],
+						["Feature-based BERT-base, weighted sum of last four", "95.9", "-"],
+						["Feature-based BERT-base, concatenate last four", "96.1", "-"],
+						["Feature-based BERT-base, weighted sum of all 12", "95.5", "-"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The best feature-based method concatenates the top four hidden layers, and is only 0.3 F1 behind fine-tuning the whole model. The paper says this shows BERT works for both approaches."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The 0.3 gap compares the feature-based BERT-base result (96.1) with fine-tuned BERT-base (96.4), on dev. It is not a comparison with BERT-large. The paper's own table makes that clear, but the sentence does not."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion: deep bidirectional pre-training",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper concludes that deep bidirectional pre-training lets one model handle a wide range of language tasks, where earlier pre-training had been unidirectional.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says that rich, unsupervised pre-training is an integral part of many language understanding systems, and that low-resource tasks can benefit from it. Its main contribution is to extend these findings from deep unidirectional architectures to deep bidirectional ones, so that one pre-trained model can tackle a broad set of tasks."
+				}
+			]
+		},
+		{
+			"id": "appendix",
+			"title": "Appendix: pre-training settings",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "BERT is trained on batches of 256 sequences for one million steps, with Adam, a {{warmup|warmup}} and a shorter sequence length for most steps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix gives the pre-training settings. The paper uses a batch of 256 sequences of 512 tokens for 1,000,000 steps. It uses Adam with learning rate 1e-4, beta 1 of 0.9, beta 2 of 0.999, an L2 weight decay of 0.01, a warmup over the first 10,000 steps, and linear decay of the learning rate afterwards. Dropout is 0.1 on all layers."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that 256 sequences of 512 tokens give 128,000 tokens per batch. The exact product is 131,072, so the paper rounds."
+				},
+				{
+					"type": "p",
+					"text": "To save time, the paper pre-trains with sequence length 128 for 90 percent of the steps, and then uses sequence length 512 for the last 10 percent, to learn the positional embeddings. Attention cost grows with the square of the sequence length, which is why shorter sequences come first."
+				},
+				{
+					"type": "p",
+					"text": "BERT-base was trained on 4 Cloud TPUs in Pod configuration, 16 chips in total. BERT-large was trained on 16 Cloud TPUs, 64 chips in total. Each pre-training run took 4 days."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Most pre-training runs at length 128, so positions beyond 128 are learned only in the last 10 percent of steps (ours). Keep this in mind if you feed the model very long inputs."
+				}
+			]
+		},
+		{
+			"id": "exercises",
+			"title": "Course exercises: masking, loss and input embedding",
+			"ref": "Exercises",
+			"depth": 1,
+			"simple": "Three exercises rebuild the masking rule, the masked-token loss, and the summed input embedding. Each maps to one paragraph of the paper.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Exercise 01, masking action, asks you to map a uniform draw u to mask, random or keep. Values below 0.8 give mask, values below 0.9 give random, and the rest give keep. This is the 80/10/10 rule of Section 3.1."
+				},
+				{
+					"type": "p",
+					"text": "Exercise 02, masked LM loss, asks you to average the negative log-probability of the correct token over the masked positions only. If no position is masked, return 0.0. This matches the paper's use of cross entropy on chosen tokens only."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper does not write the masked loss as a formula. The exercise's formula is the usual cross entropy restricted to masked positions, which matches the paper's words, but it is the course's transcription (ours)."
+				},
+				{
+					"type": "p",
+					"text": "Exercise 03, input embedding, asks you to look up the token, segment and position vectors, slice the position table to length T, and add the three. This is the sum described in Section 3."
+				},
+				{
+					"type": "example",
+					"title": "Checking exercise 02 by hand (ours)",
+					"steps": [
+						"Take the three masked positions from the loss example in Section 3.1, with correct-token probabilities 0.5, 0.25 and 0.8.",
+						"The loss is the average of the negative logs: 0.768.",
+						"Positions that were not masked contribute nothing, so they can be set to any value."
+					]
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one input through BERT",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Tokenise, sum the three embeddings, run the Transformer stack, then read out either the CLS vector or the token vectors, depending on the task.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is one pass through BERT for one pair of sentences, with the paper's sizes for BERT-base."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Tokenise the two sentences into WordPiece tokens, put the CLS token first and the {{sep|SEP token}} between and after the sentences.",
+						"Look up each token, its segment (A or B) and its position, and add the three vectors for each token.",
+						"Pass the sequence through 12 bidirectional Transformer layers with hidden size 768 and 12 heads, in which every token attends to every other token.",
+						"For pre-training, take the hidden vectors at the masked positions and predict the original tokens, and take the CLS vector for next sentence prediction.",
+						"For classification, feed the CLS vector C into the new classifier W, and take a softmax over the K labels.",
+						"For span questions, take the token vectors T_i, score each start with S and each end with E, and choose the best span, or the CLS span when the question has no answer."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The whole paper rests on one choice: let every token see both sides in every layer, and train it to fill in hidden words. Everything else is bookkeeping for the three embeddings and the task-specific heads."
+				}
+			]
+		}
+	]
+}

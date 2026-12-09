@@ -1,0 +1,879 @@
+{
+	"readMinutes": 21,
+	"level": "Intermediate",
+	"summary": "Shows how one language model can write a draft, critique its own draft, and rewrite it, repeating the loop until the result stops improving, with no extra training.",
+	"problem": "A first answer from a language model is often weaker than it could be, and fixing it usually needs extra training data or human labels.",
+	"idea": "Use the same model three times. It writes a draft, then gives specific actionable feedback on that draft, then rewrites the draft using the feedback, with the history kept in the prompt.",
+	"result": "Across seven tasks and three models, the refined outputs beat the one-pass outputs in every case, with an average gain of about 18.7 points, and GPT-4 gains up to 49.2 points on dialogue.",
+	"prerequisites": [
+		{
+			"id": "llm_prereq",
+			"title": "Large language model",
+			"revision": "A language model generates text from a prompt. In Self-Refine one model plays three roles through three different prompts.",
+			"context": null,
+			"sectionId": "method-overview"
+		},
+		{
+			"id": "fewshot_prereq",
+			"title": "Few-shot prompting",
+			"revision": "A few examples in the prompt show the model the task. The generation, feedback and refinement prompts in the paper are all built this way.",
+			"context": null,
+			"sectionId": "method-overview"
+		},
+		{
+			"id": "feedback_prereq",
+			"title": "Feedback as text",
+			"revision": "Feedback is a written critique of a draft. It names a problem and often suggests a fix.",
+			"context": null,
+			"sectionId": "method-overview"
+		},
+		{
+			"id": "metrics_prereq",
+			"title": "Task metrics",
+			"revision": "Each task has a score, such as solve rate or preference. Self-Refine is judged by how much that score moves.",
+			"context": null,
+			"sectionId": "metrics"
+		}
+	],
+	"glossary": {
+		"llm": {
+			"term": "Large language model",
+			"abbr": "LLM",
+			"definition": "A neural network trained on large amounts of text that can write and answer in natural language.",
+			"why": "The one model used in every role."
+		},
+		"selfrefine": {
+			"term": "Self-refinement",
+			"abbr": null,
+			"definition": "A model improves its own output by critiquing it and then rewriting it.",
+			"why": "The method's name, Self-Refine."
+		},
+		"feedback": {
+			"term": "Feedback",
+			"abbr": null,
+			"definition": "A written critique of a draft that names a problem and often suggests a fix.",
+			"why": "Step two of the loop."
+		},
+		"refine": {
+			"term": "Refinement",
+			"abbr": null,
+			"definition": "Rewriting a draft so that it follows the feedback.",
+			"why": "Step three of the loop."
+		},
+		"fewshot": {
+			"term": "Few-shot prompting",
+			"abbr": "Few-shot",
+			"definition": "Putting a few worked examples in the prompt so the model copies the pattern.",
+			"why": "How all three prompts are written in the paper."
+		},
+		"icl": {
+			"term": "In-context learning",
+			"abbr": "ICL",
+			"definition": "Learning a task from examples given in the prompt, with no change to the model's weights.",
+			"why": "The paper calls few-shot prompting this as well."
+		},
+		"actionable": {
+			"term": "Actionable feedback",
+			"abbr": null,
+			"definition": "Feedback that names a concrete change likely to improve the output.",
+			"why": "One of the two qualities the paper asks for."
+		},
+		"specific": {
+			"term": "Specific feedback",
+			"abbr": null,
+			"definition": "Feedback that points to the exact phrase or line to change.",
+			"why": "The second quality the paper asks for."
+		},
+		"stop": {
+			"term": "Stop condition",
+			"abbr": null,
+			"definition": "The rule that ends the loop, either after a fixed number of rounds or when the feedback says no change is needed.",
+			"why": "The paper caps the loop at 4 rounds."
+		},
+		"solverate": {
+			"term": "Solve rate",
+			"abbr": "Solve rate",
+			"definition": "The share of math problems that a model gets fully right.",
+			"why": "The metric for GSM math tasks."
+		},
+		"preference": {
+			"term": "Human preference",
+			"abbr": "Preference",
+			"definition": "A blind test where a person picks the better of two outputs.",
+			"why": "Used for dialogue, sentiment, readability and acronym tasks."
+		},
+		"gpt4eval": {
+			"term": "GPT-4 as evaluator",
+			"abbr": "GPT-4",
+			"definition": "Using GPT-4 to judge which output is better, as a stand-in for a human judge.",
+			"why": "The paper reports how well this matches human picks."
+		},
+		"greedy": {
+			"term": "Greedy decoding",
+			"abbr": null,
+			"definition": "Always picking the single most likely next word.",
+			"why": "The paper says it uses greedy decoding, which needs care with its temperature setting."
+		},
+		"temperature": {
+			"term": "Temperature",
+			"abbr": null,
+			"definition": "A setting that controls how random a model's word choices are. Zero is deterministic.",
+			"why": "The paper mentions a value of 0.7 in its setup."
+		},
+		"ci": {
+			"term": "Confidence interval",
+			"abbr": "CI",
+			"definition": "A range that is likely to contain the true score, given the sample size.",
+			"why": "Used in the appendix to test the gains."
+		},
+		"significance": {
+			"term": "Statistical significance",
+			"abbr": null,
+			"definition": "A check that a difference is unlikely to be due to chance.",
+			"why": "The paper marks significant gains with an asterisk."
+		},
+		"codex": {
+			"term": "Codex",
+			"abbr": "Codex",
+			"definition": "A code model from OpenAI that writes programs from text.",
+			"why": "Used for code tasks in the paper."
+		},
+		"rl": {
+			"term": "Reinforcement learning",
+			"abbr": "RL",
+			"definition": "Training a model by rewarding good outputs over many tries.",
+			"why": "The paper contrasts its approach with this."
+		},
+		"supervision": {
+			"term": "Supervision",
+			"abbr": null,
+			"definition": "Training on labelled examples of correct outputs.",
+			"why": "The paper's method needs no new supervision."
+		},
+		"beam": {
+			"term": "Sampling",
+			"abbr": null,
+			"definition": "Drawing an output at random from the model's word probabilities.",
+			"why": "The paper compares its refinement with several sampled drafts."
+		},
+		"dialogue": {
+			"term": "Dialogue response generation",
+			"abbr": null,
+			"definition": "Writing a reply in an open conversation.",
+			"why": "One of the seven tasks in the paper."
+		},
+		"codeopt": {
+			"term": "Code optimization",
+			"abbr": null,
+			"definition": "Rewriting a program so that it runs faster or uses less time.",
+			"why": "A task where the paper reports the largest code-related gains."
+		},
+		"acronym": {
+			"term": "Acronym generation",
+			"abbr": null,
+			"definition": "Making an acronym from a set of words that fits a given meaning.",
+			"why": "A new task the paper introduces."
+		},
+		"constrained": {
+			"term": "Constrained generation",
+			"abbr": null,
+			"definition": "Writing a sentence that contains a given set of keywords.",
+			"why": "The paper's harder version uses 20 to 30 keywords."
+		},
+		"vicuna": {
+			"term": "Vicuna",
+			"abbr": "Vicuna",
+			"definition": "An open chat model fine-tuned from LLaMA, used as a weaker base in the paper.",
+			"why": "Tested on the weaker-model question."
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "x: input",
+			"tex": "x",
+			"meaning": "The task input, such as a dialogue context or a problem.",
+			"shape": "text",
+			"analogy": "The question on the desk."
+		},
+		"M": {
+			"name": "M: model",
+			"tex": "\\mathcal{M}",
+			"meaning": "The same language model used for all three roles.",
+			"shape": "function",
+			"analogy": "The one worker doing every job."
+		},
+		"pgen": {
+			"name": "p_gen: generation prompt",
+			"tex": "p_{gen}",
+			"meaning": "The few-shot prompt that asks for a first draft.",
+			"shape": "text",
+			"analogy": "The first instruction sheet."
+		},
+		"pfb": {
+			"name": "p_fb: feedback prompt",
+			"tex": "p_{fb}",
+			"meaning": "The few-shot prompt with examples of feedback.",
+			"shape": "text",
+			"analogy": "The critique instruction sheet."
+		},
+		"prefine": {
+			"name": "p_refine: refine prompt",
+			"tex": "p_{refine}",
+			"meaning": "The few-shot prompt with examples of improved outputs.",
+			"shape": "text",
+			"analogy": "The rewrite instruction sheet."
+		},
+		"y0": {
+			"name": "y_0: first draft",
+			"tex": "y_0",
+			"meaning": "The output from the first pass.",
+			"shape": "text",
+			"analogy": "The rough copy."
+		},
+		"yt": {
+			"name": "y_t: current draft",
+			"tex": "y_t",
+			"meaning": "The draft after t rounds of refinement.",
+			"shape": "text",
+			"analogy": "The copy as it stands now."
+		},
+		"yt1": {
+			"name": "y_{t+1}: next draft",
+			"tex": "y_{t+1}",
+			"meaning": "The draft after one more refinement.",
+			"shape": "text",
+			"analogy": "The next version of the copy."
+		},
+		"fb": {
+			"name": "fb_t: feedback",
+			"tex": "fb_t",
+			"meaning": "The feedback written in round t.",
+			"shape": "text",
+			"analogy": "The editor's notes."
+		},
+		"t": {
+			"name": "t: round",
+			"tex": "t",
+			"meaning": "The round number, starting at zero.",
+			"shape": "integer",
+			"analogy": "Which pass of the loop this is."
+		},
+		"Delta": {
+			"name": "Delta: gain",
+			"tex": "\\Delta",
+			"meaning": "The change in score between two drafts.",
+			"shape": "number",
+			"analogy": "How much better the new copy scored."
+		}
+	},
+	"equations": {
+		"init": {
+			"number": 1,
+			"caption": "First draft",
+			"tex": "\\htmlClass{s-y0}{y_0} = \\htmlClass{s-M}{\\mathcal{M}}\\left(\\htmlClass{s-pgen}{p_{gen}} \\,\\|\\, \\htmlClass{s-x}{x}\\right)",
+			"plain": "The model reads the generation prompt and the input, and writes the first draft.",
+			"symbols": ["y0", "M", "pgen", "x"],
+			"inPaper": "Equation 1 in the paper, with the paper's concatenation symbol written as double bars."
+		},
+		"feedback": {
+			"number": 2,
+			"caption": "Feedback on a draft",
+			"tex": "\\htmlClass{s-fb}{fb_t} = \\htmlClass{s-M}{\\mathcal{M}}\\left(\\htmlClass{s-pfb}{p_{fb}} \\,\\|\\, \\htmlClass{s-x}{x} \\,\\|\\, \\htmlClass{s-yt}{y_t}\\right)",
+			"plain": "The same model reads the feedback prompt, the input and the current draft, and writes a critique.",
+			"symbols": ["fb", "M", "pfb", "x", "yt"],
+			"inPaper": "Equation for the feedback step, as written in the paper."
+		},
+		"refine": {
+			"number": 3,
+			"caption": "Refinement with the latest feedback",
+			"tex": "\\htmlClass{s-yt1}{y_{t+1}} = \\htmlClass{s-M}{\\mathcal{M}}\\left(\\htmlClass{s-prefine}{p_{refine}} \\,\\|\\, \\htmlClass{s-x}{x} \\,\\|\\, \\htmlClass{s-yt}{y_t} \\,\\|\\, \\htmlClass{s-fb}{fb_t}\\right)",
+			"plain": "The model rewrites the current draft using the feedback for that draft.",
+			"symbols": ["yt1", "M", "prefine", "x", "yt", "fb"],
+			"inPaper": "The basic refinement step as written in the paper."
+		},
+		"history": {
+			"number": 4,
+			"caption": "Refinement with the full history",
+			"tex": "\\htmlClass{s-yt1}{y_{t+1}} = \\htmlClass{s-M}{\\mathcal{M}}\\left(\\htmlClass{s-prefine}{p_{refine}} \\,\\|\\, \\htmlClass{s-x}{x} \\,\\|\\, \\htmlClass{s-y0}{y_0} \\,\\|\\, \\htmlClass{s-fb}{fb_0} \\,\\|\\, \\cdots \\,\\|\\, \\htmlClass{s-yt}{y_t} \\,\\|\\, \\htmlClass{s-fb}{fb_t}\\right)",
+			"plain": "In practice the prompt also holds every earlier draft and feedback, so the model can avoid repeating mistakes.",
+			"symbols": ["yt1", "M", "prefine", "x", "y0", "fb", "yt"],
+			"inPaper": "The instantiated form the paper gives, which keeps the earlier rounds."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "A language model improves its own first output by giving itself feedback and rewriting, with no extra training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract says that large language models do not always produce their best output on the first try. The authors take the idea from how people refine written text, and introduce Self-Refine."
+				},
+				{
+					"type": "p",
+					"text": "The main idea is that one model writes an initial output, gives {{feedback|feedback}} on that output, and then uses the {{feedback|feedback}} to refine it. The paper says this needs no supervised training data, no extra training and no {{rl|reinforcement learning}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper tests the method on seven tasks, ranging from dialogue responses to math, with GPT-3.5 variants and {{gpt4eval|GPT-4}}. It reports that refined outputs beat one-pass outputs across the tasks, with an improvement of about 20 percent absolute on average."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Language models can produce a sensible draft, but tasks with many goals or vague goals benefit from repeated improvement.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The introduction says that large language models can write coherent text, but they often fall short when a task has several goals, such as a dialogue reply that must be engaging and understanding, or code that must be readable. Hard-to-define goals make the problem worse."
+				},
+				{
+					"type": "p",
+					"text": "Iterative {{refine|refinement}} usually means training a separate {{refine|refinement}} model on domain data, or using reward models and human labels. The authors say these need large training sets or costly annotation, which may not be possible. They argue for a method that works across tasks with little {{supervision|supervision}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives two everyday examples of {{selfrefine|self-refinement}}. A writer may first send a blunt request for data, then notice that it is impolite and rewrite it. A programmer may write a quick version, then refactor it to be faster and easier to read. The paper's question is whether a language model can do the same thing without extra training."
+				},
+				{
+					"type": "p",
+					"text": "The authors' answer is yes. The method alternates between two generative steps, {{feedback|feedback}} and refinement. {{fewshot|Few-shot prompting}} guides the model through both steps. The paper reports gains of 5 to 40 percent absolute over direct generation with GPT-3.5 variants and GPT-4, and up to 13 percent on code generation with {{codex|Codex}}."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The introduction's 5 to 40 percent range does not match the main table, which reports gains from 0 to 49.2 points. The main table is the better guide to the actual numbers."
+				}
+			]
+		},
+		{
+			"id": "method-overview",
+			"title": "Method overview",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "One model plays three roles, and it stops when a stop condition is met.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Given an input, Self-Refine generates an initial output, asks the same model for {{feedback|feedback}}, and asks it to refine the output. The loop repeats for a set number of rounds or until the model decides no more {{refine|refinement}} is needed."
+				},
+				{
+					"type": "p",
+					"text": "The method uses three prompts, for initial generation, feedback and refinement. It needs a suitable language model and the prompts, and it does not train anything. The paper's figure shows the loop for a dialogue task and a code task."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of one person writing, then reading their own draft with a red pen, then fixing it. The same person does all three jobs, and the red-pen notes are the feedback."
+				}
+			]
+		},
+		{
+			"id": "initial",
+			"title": "Initial generation",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "The first draft is written from a task-specific few-shot prompt and the input.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first draft is produced by reading the input and a few-shot generation prompt. The prompt holds input and output pairs for the task, so the model knows the format the answer should take."
+				},
+				{
+					"type": "eq",
+					"id": "init"
+				},
+				{
+					"type": "p",
+					"text": "The paper's example is code. The model writes functionally correct code for a sum from one to N. That code is correct but slow, which is what the later steps improve."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The generation prompt only has to get a reasonable draft. The later steps are there to improve it, so the first draft does not need to be perfect."
+				}
+			]
+		},
+		{
+			"id": "feedback",
+			"title": "Feedback",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Feedback is written by the same model, and the paper asks that it be actionable and specific.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{feedback|feedback}} step gives the model the feedback prompt, the input and the current draft. The feedback prompt holds examples of input, output and feedback triples, so the model learns to write critiques of that kind."
+				},
+				{
+					"type": "eq",
+					"id": "feedback"
+				},
+				{
+					"type": "p",
+					"text": "The paper asks for two qualities. Feedback is actionable if it contains a concrete action likely to improve the output. Feedback is specific if it names concrete phrases in the output to change. For the code task, the paper's example feedback says the code is slow because it uses a for loop, and that a formula would be better. That is actionable, because it suggests using the formula, and specific, because it names the loop."
+				},
+				{
+					"type": "p",
+					"text": "In {{codeopt|code optimization}} the feedback may address efficiency, readability and overall quality at once. The paper says it is designed to give feedback along several aspects of quality."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's feedback relies on the model's own judgment. Errors in feedback can carry into the next draft, as the error analysis below shows."
+				}
+			]
+		},
+		{
+			"id": "refinement",
+			"title": "Refinement",
+			"ref": "§2.3",
+			"depth": 2,
+			"simple": "The model rewrites the current draft from the feedback, and the refine prompt holds examples of the rewrite.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{refine|refinement}} step gives the model the refine prompt, the input, the current draft and the {{feedback|feedback}}. The refine prompt holds examples of input, draft, feedback and refined output quadruples. These show the model how to apply feedback."
+				},
+				{
+					"type": "eq",
+					"id": "refine"
+				},
+				{
+					"type": "p",
+					"text": "In the paper's code example, the model reads a slow program and its feedback, and writes a shorter version that runs much faster. The refined code uses a formula, so it no longer needs the loop."
+				}
+			]
+		},
+		{
+			"id": "history",
+			"title": "Iterating and keeping history",
+			"ref": "§2.4",
+			"depth": 2,
+			"simple": "Each round keeps the earlier drafts and feedback in the prompt, so the model learns from past mistakes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The loop alternates {{feedback|feedback}} and {{refine|refinement}} until the {{stop|stop condition}} is met. The authors keep the history of earlier feedback and outputs in the prompt. The idea is that the model can learn from past mistakes and avoid repeating them."
+				},
+				{
+					"type": "eq",
+					"id": "history"
+				},
+				{
+					"type": "p",
+					"text": "The paper uses the last refinement as the final output. In its algorithm, the output of the last round is the result."
+				}
+			]
+		},
+		{
+			"id": "stop",
+			"title": "Stopping rules",
+			"ref": "§2.5",
+			"depth": 2,
+			"simple": "The stop rule either fixes the number of rounds or reads a stop score from the feedback.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The {{stop|stop condition}} either stops at a fixed round t, or reads a stopping indicator from the {{feedback|feedback}}, such as a scalar score. In practice the model can be prompted to produce that indicator, and the rule is set per task."
+				},
+				{
+					"type": "p",
+					"text": "In the experiments, the loop runs for at most four iterations, until the output quality or a task-specific criterion is reached."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A stop score is like a teacher writing 'good enough' on a draft. Without it, the loop needs a fixed number of rounds to end."
+				}
+			]
+		},
+		{
+			"id": "tasks",
+			"title": "Tasks",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The paper evaluates seven tasks, five from earlier work and two new ones.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates on seven tasks. Five come from earlier work: {{dialogue|dialogue response generation}}, {{codeopt|code optimization}}, code readability improvement, math reasoning and sentiment reversal. Two are new: {{acronym|acronym generation}}, and a harder {{constrained|constrained generation}} task."
+				},
+				{
+					"type": "p",
+					"text": "In the constrained task, the model writes a sentence that contains 20 to 30 given keywords, instead of the 3 to 5 in the earlier version. The new acronym task asks the model to create an acronym that fits a given meaning."
+				},
+				{
+					"type": "p",
+					"text": "The paper's task descriptions and dataset statistics are in an appendix. The prompts for each task are also listed there, so readers can test the method themselves."
+				}
+			]
+		},
+		{
+			"id": "setup",
+			"title": "Experimental setup",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Three base models are compared with and without Self-Refine, and the main three are GPT-3.5 text, ChatGPT and GPT-4.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares each base model with and without the loop. The three main base models are text-davinci-003, which it calls GPT-3.5 text, gpt-3.5-turbo, which it calls ChatGPT, and GPT-4. For code tasks it also uses {{codex|Codex}}."
+				},
+				{
+					"type": "p",
+					"text": "The authors implemented {{feedback|feedback}} and {{refine|refinement}} as few-shot prompts for all models, including those that follow instructions well, so that the comparison is consistent. They used the same prompts from earlier work where possible."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says it uses {{greedy|greedy decoding}} with a {{temperature|temperature}} of 0.7. {{greedy|Greedy decoding}} picks the most likely word, and a {{temperature|temperature}} of 0.7 adds randomness. The two settings conflict, and the paper does not say which one was applied."
+				}
+			]
+		},
+		{
+			"id": "metrics",
+			"title": "Metrics",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Each task has its own metric, and four tasks use human or GPT-4 preference as the metric.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses three kinds of metric. The first is a task-specific metric from earlier work, such as the {{solverate|solve rate}} for math, the percentage of programs optimized for code, and the coverage of keywords for {{constrained|constrained generation}}."
+				},
+				{
+					"type": "p",
+					"text": "The second is {{preference|human preference}}. For dialogue, readability, sentiment and acronym tasks there is no automated metric, so people run a blind A/B test on a subset of outputs and pick the preferred one."
+				},
+				{
+					"type": "p",
+					"text": "The third is GPT-4 preference. The paper uses GPT-4 as a proxy for {{preference|human preference}}, and reports how often GPT-4 agreed with the human judges: 82 percent for sentiment, 68 percent for acronyms and 71 percent for dialogue. For readability, GPT-4 counts the fraction of variables that have good names."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "A proxy judge is only as good as its agreement with people. The agreement rates above are the paper's evidence that GPT-4 is a reasonable stand-in for these tasks."
+				}
+			]
+		},
+		{
+			"id": "results",
+			"title": "Main results",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Self-Refine improves every base model on most tasks, and the gains are largest on preference-based tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The main table compares the base output with the output after Self-Refine, for each model and task. Bold marks the better of the two."
+				},
+				{
+					"type": "table",
+					"caption": "Main results (base to Self-Refine, metric as defined in the paper)",
+					"head": [
+						"Task",
+						"GPT-3.5 text base",
+						"GPT-3.5 text + Self-Refine",
+						"ChatGPT base",
+						"ChatGPT + Self-Refine",
+						"GPT-4 base",
+						"GPT-4 + Self-Refine"
+					],
+					"rows": [
+						["Sentiment transfer", "8.8", "30.4", "11.4", "43.2", "3.8", "36.2"],
+						["Dialogue response", "36.4", "63.6", "40.1", "59.9", "25.4", "74.6"],
+						["Code optimization", "14.8", "23.0", "23.9", "27.5", "27.3", "36.0"],
+						["Code readability", "37.4", "51.3", "27.7", "63.1", "27.4", "56.2"],
+						["Math (GSM)", "64.1", "64.1", "74.8", "75.0", "92.9", "93.1"],
+						["Acronym generation", "41.6", "56.4", "27.2", "37.2", "30.4", "56.0"],
+						["Constrained generation", "28.0", "37.0", "44.0", "67.0", "15.0", "45.0"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gains from the table (our arithmetic)",
+					"steps": [
+						"Across all 21 model and task pairs, the gains add up to 393.4 points, so the average is about 18.7 points. The paper's abstract rounds this to about 20 points.",
+						"The largest gain is GPT-4 on dialogue, 74.6 minus 25.4, which is 49.2 points.",
+						"The GPT-4 {{codeopt|code optimization}} gain is 36.0 minus 27.3, which is 8.7 points, moving the share of optimized programs from 27.3 percent to 36.0 percent.",
+						"The smallest gains are on math, where GPT-3.5 text gains nothing and ChatGPT and GPT-4 gain 0.2 points each."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says the gains are largest on preference-based tasks such as dialogue, sentiment and {{acronym|acronym generation}}. It also says that {{constrained|Constrained Generation}} gains a lot, because there are more chances to miss a keyword on the first try, and the task has a very large set of good outputs."
+				},
+				{
+					"type": "p",
+					"text": "Gains on math are small. The paper traces this to a failure to spot errors. ChatGPT's {{feedback|feedback}} said everything looked good for 94 percent of the math instances. When an external source can say whether the answer is wrong, the paper reports gains of 5 points or more on math."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says GPT-4 with Self-Refine performs better than the other two models across all tasks. The table does not fully support this: ChatGPT with Self-Refine scores 63.1 on code readability, above GPT-4 with Self-Refine at 56.2."
+				}
+			]
+		},
+		{
+			"id": "significance",
+			"title": "Statistical confidence",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "The appendix checks which gains are statistically significant, and most GPT-4 gains pass the check.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix adds confidence intervals for each cell, using the Wilson method. A gain that is significant is marked with an asterisk in the table. The paper says nearly all GPT-4 gains are significant, ChatGPT gains are significant for 4 of 7 tasks, and GPT-3.5 text gains are significant for 3 of 7."
+				},
+				{
+					"type": "example",
+					"title": "Counting the significant gains (our arithmetic)",
+					"steps": [
+						"GPT-4 has 6 of 7 significant gains, which is about 86 percent, so nearly all.",
+						"ChatGPT has 4 of 7, which is about 57 percent.",
+						"GPT-3.5 text has 3 of 7, which is about 43 percent."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table caption says the confidence intervals are at 95 percent, but the text says 99 percent. The two statements conflict, and the paper does not say which level was used."
+				}
+			]
+		},
+		{
+			"id": "feedback-ablation",
+			"title": "Ablation: feedback quality",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "Specific, actionable feedback gives better results than generic feedback, and no feedback is worst.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first analysis asks how much {{feedback|feedback}} matters. It compares the paper's feedback, generic feedback such as 'improve the efficiency of the code', and no feedback at all. In the no-feedback case the model still refines its output, but without feedback to guide it."
+				},
+				{
+					"type": "table",
+					"caption": "Feedback ablation (higher is better)",
+					"head": ["Task", "Self-Refine feedback", "Generic feedback", "No feedback"],
+					"rows": [
+						["Code optimization", "27.5", "26.0", "24.8"],
+						["Sentiment transfer", "43.2", "31.2", "0"],
+						["Acronym generation", "56.4", "54.0", "48.0"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "The drop in sentiment transfer (our arithmetic)",
+					"steps": [
+						"Going from the paper's feedback to generic feedback lowers sentiment transfer from 43.2 to 31.2, a drop of 12.0 points.",
+						"Without feedback the score is 0, which the paper says means the task fails."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's conclusion is that generic feedback still helps a little, but the best results come from targeted feedback. The effect is biggest in sentiment transfer, and smallest in {{codeopt|code optimization}}."
+				}
+			]
+		},
+		{
+			"id": "iterations",
+			"title": "Multiple rounds",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "Most of the gain comes in the first round, with smaller gains in later rounds.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The second analysis asks whether several rounds are needed. The figure in the paper tracks the score after each round for three tasks, averaged over the three models."
+				},
+				{
+					"type": "table",
+					"caption": "Score after each round",
+					"head": ["Task", "Round 0", "Round 1", "Round 2", "Round 3"],
+					"rows": [
+						["Code optimization", "22.0", "27.0", "27.9", "28.8"],
+						["Sentiment reversal", "33.9", "34.9", "36.1", "36.8"],
+						["Constrained generation", "29.0", "40.3", "46.7", "49.7"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Round gains (our arithmetic)",
+					"steps": [
+						"For {{codeopt|code optimization}}, the gains per round are 5.0, then 0.9, then 0.9. The total is 28.8 minus 22.0, which is 6.8 points.",
+						"For {{constrained|constrained generation}}, the gains are 11.3, 6.4 and 3.0, which total 20.7 points.",
+						"The paper says the gains shrink with each round, which is the pattern shown in the numbers."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper also shows a worked code example. The first code is a six-loop brute-force search over coin combinations. The {{feedback|feedback}} says it is slow because it loops through all combinations, and suggests a better approach. The refined code uses a dynamic programming table, which lowers the time complexity."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's example feedback and code are shown in a figure, and the text describes the change in words. The reader should check the output of any refined code before using it."
+				}
+			]
+		},
+		{
+			"id": "samples-vs-refine",
+			"title": "Refinement versus more samples",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "The paper compares refinement with generating several first drafts, and refinement still wins.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A natural question is whether the gain comes from {{refine|refinement}}, or just from producing more outputs. The paper compares Self-Refine with ChatGPT producing four samples, with no {{feedback|feedback}} or refinement. It runs a one-versus-four human comparison."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that Self-Refine's outputs are still preferred by human judges over all four initial samples. The authors conclude that refinement according to feedback matters more than generating several first drafts."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you compare methods, give the baseline the same budget. Here the baseline gets four samples, which is a fair check on whether the loop is just doing more work."
+				}
+			]
+		},
+		{
+			"id": "weaker-models",
+			"title": "Weaker models",
+			"ref": "§5.4",
+			"depth": 2,
+			"simple": "The method does not transfer well to Vicuna-13B, which often fails to follow the feedback and refinement format.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests whether the method works with a smaller, weaker base, {{vicuna|Vicuna}}-13B. {{vicuna|Vicuna}} can write a first draft, but it struggles with the {{refine|refinement}} process."
+				},
+				{
+					"type": "p",
+					"text": "Vicuna often could not produce {{feedback|feedback}} in the required format. Even with oracle or hard-coded feedback, it often failed to follow the refinement prompt. It sometimes repeated the same output, or made up a conversation. The authors suggest that since Vicuna was trained on conversations, it generalizes less well to few-shot tasks than instruction-following models."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's main limitation is this dependence on model capability. The method is not a free gain for every model, and a weak base can make the loop worse, not better."
+				}
+			]
+		},
+		{
+			"id": "qualitative",
+			"title": "Qualitative error analysis",
+			"ref": "§5.5",
+			"depth": 2,
+			"simple": "A manual review of 70 cases shows that when the loop fails, the feedback is usually the problem, not the rewrite.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors manually analysed 70 samples, with 35 success cases and 35 failure cases, for {{codeopt|code optimization}} and math. In both tasks the {{feedback|feedback}} was mostly actionable, and most of it pointed to real problems."
+				},
+				{
+					"type": "table",
+					"caption": "Causes of failure in the 35 failed cases",
+					"head": ["Cause", "Share of failures"],
+					"rows": [
+						["Feedback pointed to the wrong place", "33 percent"],
+						["Feedback suggested an inappropriate fix", "61 percent"],
+						["Refiner did not apply good feedback", "6 percent"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "In the successful cases, the refiner made precise fixes in 61 percent of cases, and in 33 percent it fixed the problem even though the feedback was partly wrong. The paper calls this resilience to imperfect feedback."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The loop depends on the critic. If the critic points at the wrong line or suggests the wrong fix, the rewriter usually follows it. That is the main failure route in this paper."
+				}
+			]
+		},
+		{
+			"id": "limitations",
+			"title": "Limitations and discussion",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The main limits are the need for capable base models, closed models, English-only tests, and the risk of misuse.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper names four limits. The first is that base models must follow few-shot prompts and instructions well enough to give {{feedback|feedback}} and refine in context. The second is that the models used are not open source, and the paper says their training details are not fully documented. They also cost money to use."
+				},
+				{
+					"type": "p",
+					"text": "The third limit is that all experiments are in English, so the benefits may not hold in other languages. The fourth is that bad actors could use prompting to make models produce harmful text, and the method does not guard against this. The authors release their code, data and prompts to support reproducibility."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Self-Refine is a simple way to use one model's own feedback to improve its output, with no extra training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The conclusion restates that Self-Refine lets a language model refine its own outputs through self-{{feedback|feedback}}, with no extra training data and no {{rl|reinforcement learning}}. The authors say the method works across many tasks and aims to reduce the cost of human creative work."
+				}
+			]
+		},
+		{
+			"id": "appendix",
+			"title": "Appendix: tasks, prompts and extra analysis",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "The appendix gives task descriptions, prompts, human evaluation details, GPT-4 evaluation details and the Vicuna results.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix gives example prompts for each task, the task descriptions and dataset statistics, the human A/B evaluation procedure, the GPT-4 evaluation prompts, and extra results for {{codex|Codex}} and {{vicuna|Vicuna}}."
+				},
+				{
+					"type": "p",
+					"text": "It also covers the dialogue task in detail. Dialogue {{feedback|feedback}} judges each response on 10 qualitative aspects, with 6 in-context examples. The paper says the feedback often points out why a response scores low on an aspect."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The Self-Refine loop in steps, from the first draft to the final output.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the loop in steps."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Write a first draft from the input, using the few-shot generation prompt.",
+						"Ask the same model for {{feedback|feedback}} on that draft, using the feedback prompt.",
+						"Ask the same model to rewrite the draft from the feedback, using the refine prompt.",
+						"Repeat the feedback and rewrite steps until the {{stop|stop condition}} is met, then keep the last draft."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The model is the writer, the critic and the editor at once. The gains in the paper come from the critic and editor working on the writer's own draft."
+				}
+			]
+		}
+	]
+}

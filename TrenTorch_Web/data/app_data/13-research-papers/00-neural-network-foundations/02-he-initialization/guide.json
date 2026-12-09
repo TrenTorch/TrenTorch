@@ -1,0 +1,1233 @@
+{
+	"readMinutes": 34,
+	"level": "Intermediate",
+	"summary": "This paper introduces Parametric ReLU (PReLU), which learns each channel's negative slope, and derives He initialization (weight variance 2/n_in) for rectifiers so 30-layer networks train from scratch and surpass the 5.1% human error estimate on ImageNet.",
+	"problem": "Deep rectifier networks beyond roughly 8 convolutional layers stalled under fixed 0.01 Gaussian weights, and Xavier initialization (which assumed linear activations) completely stalled a 30-layer network, forcing teams into slow stage-wise pre-training or intermediate auxiliary losses.",
+	"idea": "Replace fixed zero clamping with a learnable negative slope a_i (PReLU), and track how rectifiers halve forward second moments and backward gradient variances so setting Gaussian weight variance to 2/n_in (or 2/n_hat) keeps signal scale constant across depth.",
+	"result": "He initialization trains a 30-layer ReLU network from scratch where Xavier completely stalls, PReLU cuts 14-layer ImageNet top-1 error from 33.82% to 32.64%, single-model C+PReLU hits 5.71% top-5 val error, and a 6-model ensemble reaches 4.94% test top-5 error versus 5.1% human performance.",
+	"prerequisites": [
+		{
+			"id": "relu",
+			"title": "ReLU activation",
+			"revision": "ReLU computes max(0, y), passing positive pre-activations unchanged and clamping negative values to zero. Because negative inputs vanish, the output is non-negative and loses half of a zero-symmetric signal's energy.",
+			"context": "He et al. generalize ReLU into PReLU (recovered when a_i = 0) and show why ReLU's asymmetric zero-clamping invalidates Xavier initialization's linear assumption.",
+			"sectionId": "prelu-definition"
+		},
+		{
+			"id": "variance",
+			"title": "Variance and second moments",
+			"revision": "For independent zero-mean weights w and inputs x, the variance of an n-term dot product is n · Var[w] · E[x²]. Crucially, the second moment E[x²] equals Var[x] only when E[x] = 0.",
+			"context": "ReLU outputs x_l = max(0, y_{l-1}) are never negative, so E[x_l] > 0 and E[x_l²] ≠ Var[x_l]. Exploiting zero symmetry of y_{l-1} gives E[x_l²] = 1/2 Var[y_{l-1}], producing the factor of 2 in He initialization.",
+			"sectionId": "forward-variance"
+		},
+		{
+			"id": "conv",
+			"title": "Convolutional layers and fan-in / fan-out",
+			"revision": "A k × k convolutional filter over c input channels computes a dot product of n = k²c inputs per output pixel. A layer with d filters holds a (d, n) weight matrix, meaning (fan_out, fan_in).",
+			"context": "The paper tracks forward fan-in n_l = k_l² c_l and backward fan-out n̂_l = k_l² d_l separately, showing that 2/n_l stabilizes forward activations while 2/n̂_l stabilizes backward gradients.",
+			"sectionId": "backward-variance"
+		},
+		{
+			"id": "backprop",
+			"title": "Backpropagation and the chain rule",
+			"revision": "Gradients multiply backwards through reshaped weight matrices and activation derivatives at every layer. Any per-layer variance factor β ≠ 1 compounds exponentially as β^L across L layers.",
+			"context": "Chain rule gradients drive both PReLU's learned negative slopes a_i and the backward variance proof explaining why fixed 0.01 std shrinks VGG conv10→conv2 gradients by 1/(1.7 × 10⁴).",
+			"sectionId": "prelu-optimization"
+		}
+	],
+	"glossary": {
+		"rectifier": {
+			"term": "Rectifier",
+			"abbr": null,
+			"definition": "A piecewise-linear activation function with slope 1 for positive inputs and zero or a small learned slope for non-positive inputs.",
+			"why": "Rectifiers speed up training compared to sigmoids but break linear-activation initialization rules."
+		},
+		"relu": {
+			"term": "ReLU",
+			"abbr": "Rectified Linear Unit",
+			"definition": "The activation f(y) = max(0, y), passing positive values unchanged and setting negative values to zero.",
+			"why": "Special case of PReLU when a_i = 0; clamping negatives halves signal variance at each layer."
+		},
+		"prelu": {
+			"term": "PReLU",
+			"abbr": "Parametric Rectified Linear Unit",
+			"definition": "A rectifier f(y_i) = y_i for y_i > 0 and a_i y_i for y_i ≤ 0, where the negative slope a_i is learned by backpropagation.",
+			"why": "Improves ImageNet accuracy with negligible compute and almost no extra parameters."
+		},
+		"lrelu": {
+			"term": "Leaky ReLU",
+			"abbr": "LReLU",
+			"definition": "A rectifier with a small fixed negative slope, such as 0.01, designed to keep gradients non-zero for negative inputs.",
+			"why": "Maas et al. (2013) found fixed 0.01 gave negligible accuracy gain, motivating adaptive learning in PReLU."
+		},
+		"gabor": {
+			"term": "Gabor-like filter",
+			"abbr": null,
+			"definition": "An oriented edge or texture detector commonly learned in the first convolutional layer of image networks.",
+			"why": "PReLU keeps a large negative slope (~0.6–0.7) in conv1 so both positive and negative phases of these filters survive."
+		},
+		"fanin": {
+			"term": "Fan-in",
+			"abbr": null,
+			"definition": "The number of input connections feeding each output neuron: n_l = k²c for a k×k convolution over c input channels, or input width for a linear layer.",
+			"why": "Setting Var(W) = 2/n_l keeps forward signal variance constant across depth."
+		},
+		"fanout": {
+			"term": "Fan-out",
+			"abbr": null,
+			"definition": "The number of backward gradient connections n̂_l = k²d feeding each input pixel across d output filters.",
+			"why": "Setting Var(W) = 2/n̂_l keeps backward gradient variance constant across depth."
+		},
+		"xavier": {
+			"term": "Xavier initialization",
+			"abbr": null,
+			"definition": "Glorot and Bengio's (2010) rule Var(W) = 1/n_l (originally uniform), derived by assuming linear activations f(y) ≈ y.",
+			"why": "Missing the rectifier factor of 2 causes Xavier to shrink signal std by (1/√2)^L and stall 30-layer ReLU nets."
+		},
+		"secondmoment": {
+			"term": "Second moment",
+			"abbr": null,
+			"definition": "The expected square E[x²] = Var[x] + (E[x])², which is strictly larger than Var[x] whenever the mean E[x] is not zero.",
+			"why": "Essential in deriving He initialization because ReLU outputs are non-negative and have positive mean."
+		},
+		"backprop": {
+			"term": "Backpropagation",
+			"abbr": null,
+			"definition": "The reverse-mode application of the chain rule that passes loss gradients from the output back to earlier layers and parameters.",
+			"why": "Used both to update PReLU slopes and to analyze how gradient scale propagates across depth."
+		},
+		"momentum": {
+			"term": "Momentum",
+			"abbr": null,
+			"definition": "An SGD update rule that keeps an exponentially decaying running velocity of past gradients to smooth and accelerate training.",
+			"why": "The paper updates PReLU slopes a_i with momentum μ = 0.9."
+		},
+		"weightdecay": {
+			"term": "Weight decay",
+			"abbr": null,
+			"definition": "L2 regularization that shrinks parameters toward zero on every step by adding a penalty proportional to their squared magnitude.",
+			"why": "The paper omits weight decay on PReLU slopes a_i so regularization does not push them back to ReLU (a_i = 0)."
+		},
+		"vanishing": {
+			"term": "Diminishing (vanishing) gradients",
+			"abbr": null,
+			"definition": "Gradients that shrink exponentially toward zero as they travel backward through many layers, stalling weight updates in early layers.",
+			"why": "Explains why fixed 0.01 std and Xavier initialization fail on very deep rectifier networks."
+		},
+		"spp": {
+			"term": "Spatial Pyramid Pooling",
+			"abbr": "SPP",
+			"definition": "Pooling a convolutional feature map into fixed multi-scale grid bins (such as 7×7, 3×3, 2×2, 1×1 = 63 bins) before fully connected layers.",
+			"why": "Lets the network accept arbitrary image scales during dense sliding-window testing."
+		},
+		"stride": {
+			"term": "Stride",
+			"abbr": null,
+			"definition": "The step size in pixels at which a convolutional or pooling window slides across the spatial feature map.",
+			"why": "Model A uses stride 2 in its 7×7 conv1 layer to downsample early and run faster than VGG-19."
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "Randomly zeroing a fraction of unit activations during training (50% in fc1 and fc2 here) to reduce overfitting.",
+			"why": "Used in the paper's fully connected layers alongside aggressive data augmentation."
+		},
+		"scalejitter": {
+			"term": "Scale jittering",
+			"abbr": null,
+			"definition": "Resizing each training image so its shorter side s is sampled randomly from a range (here [256, 512]) before taking random 224×224 crops.",
+			"why": "Applied from epoch 0 to regularize wide models A, B, and C without pre-training."
+		},
+		"tenview": {
+			"term": "10-view testing",
+			"abbr": null,
+			"definition": "Averaging predictions over 10 standard 224×224 crops (4 corners, 1 center, and their 5 horizontal flips) from an image resized to shorter side 256.",
+			"why": "Standard single-scale benchmark used in Tables 2 and 5."
+		},
+		"denseeval": {
+			"term": "Dense multi-scale testing",
+			"abbr": null,
+			"definition": "Running convolutional layers once over full resized images at multiple scales (256, 384, 480) plus flips, then pooling sliding 14×14 feature-map windows with SPP.",
+			"why": "Drives single-model C+PReLU down to 5.71% top-5 error in Table 6."
+		},
+		"imagenet": {
+			"term": "ImageNet (ILSVRC 2012)",
+			"abbr": "ImageNet Large Scale Visual Recognition Challenge 2012",
+			"definition": "A 1000-class object classification benchmark with about 1.2 million training, 50,000 validation, and 100,000 test images.",
+			"why": "The paper's main testbed, where human top-5 error was estimated at 5.1%."
+		},
+		"topk": {
+			"term": "Top-1 / Top-5 error",
+			"abbr": null,
+			"definition": "Top-1 error counts images whose highest-scoring prediction is wrong; top-5 error counts images whose true label is absent from the top 5 predictions.",
+			"why": "Top-5 is the official ILSVRC ranking metric."
+		},
+		"ensemble": {
+			"term": "Multi-model ensemble",
+			"abbr": null,
+			"definition": "Combining class predictions from several separately trained models (here six models) to reduce variance and improve accuracy.",
+			"why": "Reaches 4.94% test top-5 error, beating the 5.1% human estimate."
+		},
+		"caffe": {
+			"term": "Caffe",
+			"abbr": null,
+			"definition": "An open-source C++/CUDA deep learning library developed at UC Berkeley, modified by the authors for multi-GPU data-parallel training.",
+			"why": "Used to achieve 3.8× speedup on 4 GPUs and 6.0× on 8 GPUs."
+		},
+		"fastrcnn": {
+			"term": "Fast R-CNN",
+			"abbr": null,
+			"definition": "An object detection framework that pools region proposals from convolutional feature maps produced by a pre-trained classification backbone.",
+			"why": "Used in Table 8 (ICCV 2015) to show PReLU features transfer better to PASCAL VOC 2007 detection."
+		}
+	},
+	"symbols": {
+		"y": {
+			"name": "y_i: channel pre-activation",
+			"tex": "y_i",
+			"meaning": "Linear filter response entering PReLU on channel i.",
+			"shape": "scalar",
+			"analogy": "Raw score before the rectifier gate."
+		},
+		"a": {
+			"name": "a_i: PReLU negative slope",
+			"tex": "a_i",
+			"meaning": "Learnable slope multiplying negative inputs on channel i (initialized to 0.25; shared a across channels when written without index).",
+			"shape": "scalar (per channel or per layer)",
+			"analogy": "A volume knob for negative filter responses."
+		},
+		"f": {
+			"name": "f(y_i): PReLU output",
+			"tex": "f(y_i)",
+			"meaning": "Equals y_i when y_i > 0 and a_i y_i when y_i ≤ 0.",
+			"shape": "scalar",
+			"analogy": "Asymmetric gate keeping full positive signal."
+		},
+		"E": {
+			"name": "E: objective loss",
+			"tex": "\\mathcal{E}",
+			"meaning": "Scalar training loss differentiated with respect to slopes and weights.",
+			"shape": "scalar",
+			"analogy": "Error signal guiding every parameter update."
+		},
+		"mu": {
+			"name": "μ: momentum coefficient",
+			"tex": "\\mu",
+			"meaning": "Decay factor on the running gradient velocity (0.9 in the paper).",
+			"shape": "scalar",
+			"analogy": "Inertia keeping updates moving smoothly."
+		},
+		"eps": {
+			"name": "ε: learning rate",
+			"tex": "\\epsilon",
+			"meaning": "Step size multiplying the gradient during optimization.",
+			"shape": "scalar",
+			"analogy": "Stride length down the loss surface."
+		},
+		"yvec": {
+			"name": "y_l: pre-activation vector",
+			"tex": "\\mathbf{y}_l",
+			"meaning": "Linear response vector at one output pixel across d_l filters in layer l.",
+			"shape": "vector, d_l × 1",
+			"analogy": "All filter scores at one spatial location."
+		},
+		"Wmat": {
+			"name": "W_l: forward weight matrix",
+			"tex": "\\mathrm{W}_l",
+			"meaning": "Filter weights reshaped so each row is one filter of length n_l = k_l² c_l.",
+			"shape": "matrix, d_l × n_l (fan_out × fan_in)",
+			"analogy": "A stack of d_l filter templates."
+		},
+		"xvec": {
+			"name": "x_l: input patch vector",
+			"tex": "\\mathbf{x}_l",
+			"meaning": "Co-located k_l × k_l pixels across c_l input channels, flattened into a column vector.",
+			"shape": "vector, n_l × 1",
+			"analogy": "The local patch of inputs feeding the filter."
+		},
+		"bvec": {
+			"name": "b_l: bias vector",
+			"tex": "\\mathbf{b}_l",
+			"meaning": "Per-filter bias offsets, initialized to zero.",
+			"shape": "vector, d_l × 1",
+			"analogy": "Baseline shift added to each filter score."
+		},
+		"yl": {
+			"name": "y_l: scalar pre-activation",
+			"tex": "y_l",
+			"meaning": "Random variable representing a single element of y_l at layer l.",
+			"shape": "scalar random variable",
+			"analogy": "One filter's raw response at a pixel."
+		},
+		"xl": {
+			"name": "x_l: scalar activation",
+			"tex": "x_l",
+			"meaning": "Random variable representing a single element of x_l = f(y_{l-1}).",
+			"shape": "scalar random variable",
+			"analogy": "One activated value entering layer l."
+		},
+		"wl": {
+			"name": "w_l: scalar weight",
+			"tex": "w_l",
+			"meaning": "Random variable representing one entry of weight matrix W_l.",
+			"shape": "scalar random variable",
+			"analogy": "A single connection weight before training."
+		},
+		"nl": {
+			"name": "n_l: forward fan-in",
+			"tex": "n_l",
+			"meaning": "Number of input connections per output unit: k_l² c_l for conv, input width for linear.",
+			"shape": "positive integer",
+			"analogy": "How many inputs each neuron sums over."
+		},
+		"sig": {
+			"name": "σ: weight standard deviation",
+			"tex": "\\sigma",
+			"meaning": "Standard deviation of the zero-mean Gaussian used to sample initial weights.",
+			"shape": "positive scalar",
+			"analogy": "The spread of the initial weight bell curve."
+		},
+		"dxvec": {
+			"name": "Δx_l: input gradient vector",
+			"tex": "\\Delta \\mathbf{x}_l",
+			"meaning": "Backpropagated gradient ∂E/∂x_l at a single input pixel across c_l channels.",
+			"shape": "vector, c_l × 1",
+			"analogy": "Error signal handed back to layer l − 1."
+		},
+		"What": {
+			"name": "Ŵ_l: backward weight matrix",
+			"tex": "\\hat{\\mathrm{W}}_l",
+			"meaning": "Rearranged entries of W_l mapping downstream gradients back to input channels.",
+			"shape": "matrix, c_l × n̂_l",
+			"analogy": "The same weights wired in reverse for backprop."
+		},
+		"dyvec": {
+			"name": "Δy_l: pre-activation gradient vector",
+			"tex": "\\Delta \\mathbf{y}_l",
+			"meaning": "Backpropagated gradient ∂E/∂y_l gathered over k_l × k_l pixels in d_l filters.",
+			"shape": "vector, n̂_l × 1",
+			"analogy": "Downstream error patch waiting to pass backward."
+		},
+		"dx": {
+			"name": "Δx_l: scalar input gradient",
+			"tex": "\\Delta x_l",
+			"meaning": "Random variable for one entry of ∂E/∂x_l.",
+			"shape": "scalar random variable",
+			"analogy": "One channel's backward error signal."
+		},
+		"dy": {
+			"name": "Δy_l: scalar pre-activation gradient",
+			"tex": "\\Delta y_l",
+			"meaning": "Random variable for one entry of ∂E/∂y_l = f'(y_l) Δx_{l+1}.",
+			"shape": "scalar random variable",
+			"analogy": "Error after passing backward through the rectifier."
+		},
+		"nhat": {
+			"name": "n̂_l: backward fan-out",
+			"tex": "\\hat{n}_l",
+			"meaning": "Number of backward connections feeding one input pixel: k_l² d_l for conv, output width for linear.",
+			"shape": "positive integer",
+			"analogy": "How many downstream filters read each input pixel."
+		}
+	},
+	"equations": {
+		"prelu": {
+			"number": 1,
+			"caption": "Parametric ReLU (PReLU) activation",
+			"tex": "\\htmlClass{s-f}{f}(\\htmlClass{s-y}{y_i}) = \\begin{cases} \\htmlClass{s-y}{y_i}, & \\text{if } \\htmlClass{s-y}{y_i} > 0 \\\\ \\htmlClass{s-a}{a_i}\\,\\htmlClass{s-y}{y_i}, & \\text{if } \\htmlClass{s-y}{y_i} \\le 0 \\end{cases}",
+			"plain": "Keep positive inputs as they are and multiply non-positive inputs by a learned slope.",
+			"symbols": ["f", "y", "a"],
+			"inPaper": "Equivalently written max(0, y_i) + a_i min(0, y_i), this reduces to ReLU at a_i = 0 and Leaky ReLU at fixed a_i = 0.01. Letting a_i adapt per channel (or once per layer) lets early layers preserve negative Gabor responses while deep layers become sharper."
+		},
+		"prelugrad": {
+			"number": 2,
+			"caption": "Chain-rule gradient for PReLU slopes",
+			"tex": "\\frac{\\partial \\htmlClass{s-E}{\\mathcal{E}}}{\\partial \\htmlClass{s-a}{a_i}} = \\sum_{\\htmlClass{s-y}{y_i}} \\frac{\\partial \\htmlClass{s-E}{\\mathcal{E}}}{\\partial \\htmlClass{s-f}{f}(\\htmlClass{s-y}{y_i})}\\,\\frac{\\partial \\htmlClass{s-f}{f}(\\htmlClass{s-y}{y_i})}{\\partial \\htmlClass{s-a}{a_i}}, \\qquad \\frac{\\partial \\htmlClass{s-f}{f}(\\htmlClass{s-y}{y_i})}{\\partial \\htmlClass{s-a}{a_i}} = \\begin{cases} 0, & \\text{if } \\htmlClass{s-y}{y_i} > 0 \\\\ \\htmlClass{s-y}{y_i}, & \\text{if } \\htmlClass{s-y}{y_i} \\le 0 \\end{cases}",
+			"plain": "Sum the upstream gradient times the input over every non-positive pixel in that channel.",
+			"symbols": ["E", "a", "f", "y"],
+			"inPaper": "Because positive inputs do not depend on a_i, only non-positive spatial positions contribute to the gradient. In the channel-shared variant, the sum runs over all channels as well as all spatial positions."
+		},
+		"preluupdate": {
+			"number": 3,
+			"caption": "Momentum update for PReLU slopes",
+			"tex": "\\Delta \\htmlClass{s-a}{a_i} := \\htmlClass{s-mu}{\\mu}\\,\\Delta \\htmlClass{s-a}{a_i} + \\htmlClass{s-eps}{\\epsilon}\\,\\frac{\\partial \\htmlClass{s-E}{\\mathcal{E}}}{\\partial \\htmlClass{s-a}{a_i}}",
+			"plain": "Update each slope's momentum buffer without applying weight decay.",
+			"symbols": ["a", "mu", "eps", "E"],
+			"inPaper": "The authors initialize a_i = 0.25, leave its range unconstrained, and deliberately exclude L2 weight decay so regularization does not shrink a_i toward 0 (ordinary ReLU). Even without decay, learned magnitudes rarely exceed 1."
+		},
+		"forwardconv": {
+			"number": 4,
+			"caption": "Linear filter response at layer l",
+			"tex": "\\htmlClass{s-yvec}{\\mathbf{y}_l} = \\htmlClass{s-Wmat}{\\mathrm{W}_l}\\,\\htmlClass{s-xvec}{\\mathbf{x}_l} + \\htmlClass{s-bvec}{\\mathbf{b}_l}",
+			"plain": "Multiply a flattened input patch by the layer's filter matrix and add the bias.",
+			"symbols": ["yvec", "Wmat", "xvec", "bvec"],
+			"inPaper": "Writing a convolution as a matrix product at one pixel turns k×k pixels across c channels into a vector of length n = k²c. This exact same form covers fully connected layers when k = 1."
+		},
+		"forwardvar": {
+			"number": 5,
+			"caption": "Forward variance propagation through ReLU",
+			"tex": "\\mathrm{Var}[\\htmlClass{s-yl}{y_l}] = \\htmlClass{s-nl}{n_l}\\,\\mathrm{Var}[\\htmlClass{s-wl}{w_l}]\\,E[\\htmlClass{s-xl}{x_l}^2] = \\frac{1}{2}\\,\\htmlClass{s-nl}{n_l}\\,\\mathrm{Var}[\\htmlClass{s-wl}{w_l}]\\,\\mathrm{Var}[\\htmlClass{s-yl}{y_{l-1}}]",
+			"plain": "Each ReLU layer scales the pre-activation variance by half of fan-in times weight variance.",
+			"symbols": ["yl", "nl", "wl", "xl"],
+			"inPaper": "Unlike linear layers where E[x²] = Var[x], ReLU outputs are non-negative so E[x_l²] ≠ Var[x_l]. When w_{l-1} is symmetric around zero and b_{l-1} = 0, y_{l-1} is symmetric around zero, so ReLU halves its second moment to 1/2 Var[y_{l-1}]."
+		},
+		"hestd": {
+			"number": 6,
+			"caption": "Forward He initialization condition",
+			"tex": "\\mathrm{Var}[\\htmlClass{s-yl}{y_L}] = \\mathrm{Var}[\\htmlClass{s-yl}{y_1}]\\!\\left(\\prod_{l=2}^{L}\\frac{1}{2}\\,\\htmlClass{s-nl}{n_l}\\,\\mathrm{Var}[\\htmlClass{s-wl}{w_l}]\\right), \\qquad \\frac{1}{2}\\,\\htmlClass{s-nl}{n_l}\\,\\mathrm{Var}[\\htmlClass{s-wl}{w_l}] = 1 \\implies \\htmlClass{s-sig}{\\sigma} = \\sqrt{\\frac{2}{\\htmlClass{s-nl}{n_l}}}",
+			"plain": "Set initial Gaussian standard deviation to square root of two over fan-in so forward variance stays constant across all layers.",
+			"symbols": ["yl", "nl", "wl", "sig"],
+			"inPaper": "If each factor in the product differed from 1, signal magnitude would grow or vanish exponentially with depth L. Setting b_l = 0 and sampling zero-mean Gaussian weights with std √(2/n_l) locks every factor to 1, including l = 1 for simplicity."
+		},
+		"backwardconv": {
+			"number": 7,
+			"caption": "Backpropagated gradient at layer l",
+			"tex": "\\htmlClass{s-dxvec}{\\Delta \\mathbf{x}_l} = \\htmlClass{s-What}{\\hat{\\mathrm{W}}_l}\\,\\htmlClass{s-dyvec}{\\Delta \\mathbf{y}_l}, \\qquad \\htmlClass{s-dy}{\\Delta y_l} = f'(\\htmlClass{s-yl}{y_l})\\,\\htmlClass{s-dx}{\\Delta x_{l+1}}",
+			"plain": "Gate the incoming gradient by the activation derivative, then multiply by the rearranged weights.",
+			"symbols": ["dxvec", "What", "dyvec", "dy", "yl", "dx"],
+			"inPaper": "The backward matrix Ŵ_l rearranges the exact same weights W_l across n̂_l = k_l² d_l downstream filter elements. Because ReLU's derivative f'(y_l) is 0 or 1 with equal probability, half of the backward gradients are zeroed out."
+		},
+		"backwardvar": {
+			"number": 8,
+			"caption": "Backward gradient variance through ReLU",
+			"tex": "\\mathrm{Var}[\\htmlClass{s-dx}{\\Delta x_l}] = \\htmlClass{s-nhat}{\\hat{n}_l}\\,\\mathrm{Var}[\\htmlClass{s-wl}{w_l}]\\,\\mathrm{Var}[\\htmlClass{s-dy}{\\Delta y_l}] = \\frac{1}{2}\\,\\htmlClass{s-nhat}{\\hat{n}_l}\\,\\mathrm{Var}[\\htmlClass{s-wl}{w_l}]\\,\\mathrm{Var}[\\htmlClass{s-dx}{\\Delta x_{l+1}}]",
+			"plain": "Each ReLU layer scales backward gradient variance by half of fan-out times weight variance.",
+			"symbols": ["dx", "nhat", "wl", "dy"],
+			"inPaper": "Although the forward derivation used second moments and the backward derivation uses zero-mean derivatives, ReLU introduces the exact same factor of 1/2 in both directions."
+		},
+		"hebw": {
+			"number": 9,
+			"caption": "Backward He initialization condition",
+			"tex": "\\mathrm{Var}[\\htmlClass{s-dx}{\\Delta x_2}] = \\mathrm{Var}[\\htmlClass{s-dx}{\\Delta x_{L+1}}]\\!\\left(\\prod_{l=2}^{L}\\frac{1}{2}\\,\\htmlClass{s-nhat}{\\hat{n}_l}\\,\\mathrm{Var}[\\htmlClass{s-wl}{w_l}]\\right), \\qquad \\frac{1}{2}\\,\\htmlClass{s-nhat}{\\hat{n}_l}\\,\\mathrm{Var}[\\htmlClass{s-wl}{w_l}] = 1 \\implies \\htmlClass{s-sig}{\\sigma} = \\sqrt{\\frac{2}{\\htmlClass{s-nhat}{\\hat{n}_l}}}",
+			"plain": "Set initial Gaussian standard deviation to square root of two over fan-out to keep backward gradient scale constant.",
+			"symbols": ["dx", "nhat", "wl", "sig"],
+			"inPaper": "When backward variance is locked to 1, the forward product telescopes cleanly to c_2 / d_L, which never vanishes exponentially. The paper uses this backward form in its ImageNet experiments, though both fan-in and fan-out converge smoothly."
+		},
+		"preluinit": {
+			"number": 10,
+			"caption": "Unified initialization rule for PReLU",
+			"tex": "\\frac{1}{2}(1 + \\htmlClass{s-a}{a}^2)\\,\\htmlClass{s-nl}{n_l}\\,\\mathrm{Var}[\\htmlClass{s-wl}{w_l}] = 1, \\qquad \\frac{1}{2}(1 + \\htmlClass{s-a}{a}^2)\\,\\htmlClass{s-nhat}{\\hat{n}_l}\\,\\mathrm{Var}[\\htmlClass{s-wl}{w_l}] = 1",
+			"plain": "Divide the two-over-fan rule by one plus the squared initial negative slope.",
+			"symbols": ["a", "nl", "wl", "nhat"],
+			"inPaper": "Negative inputs contribute a²/2 of Var[y_{l-1}] alongside 1/2 from positive inputs. Setting a = 0 recovers ReLU He initialization (2/n_l), while setting a = 1 recovers Xavier's linear rule (1/n_l)."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "He et al. replace fixed ReLU zero-clamping with a learnable negative slope (PReLU) and derive a rectifier-aware weight initialization so very deep networks train from scratch and beat human-level accuracy on ImageNet.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{rectifier|Rectified activation units}} such as {{relu|ReLU}} are essential to modern convolutional neural networks. Yet standard training recipes treated them as minor tweaks rather than modeling their mathematics directly."
+				},
+				{
+					"type": "p",
+					"text": "The authors examine deep rectifier networks from two angles: making the activation shape learnable, and sizing initial weights to match how rectifiers scale signals."
+				},
+				{
+					"type": "p",
+					"text": "The paper makes three central claims, each backed by theory and {{imagenet|ImageNet}} experiments:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"{{prelu|Parametric ReLU (PReLU)}} generalizes ReLU with a learnable negative slope, improving model fitting with near-zero extra compute and minimal overfitting risk.",
+						"A rectifier-specific weight initialization rule (now called He or Kaiming initialization) enables extremely deep models (up to 30 layers) to converge directly from scratch.",
+						"Built on PReLU networks, a 6-model {{ensemble}} reaches 4.94% {{topk|top-5 test error}} on ImageNet 2012—a 26% relative reduction over ILSVRC 2014 winner GoogLeNet (6.66%) and the first result to surpass the 5.1% human-level benchmark."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Everything in this paper rests on one fact: rectifiers are asymmetric around zero. That asymmetry both motivates letting negative responses leak through a learned slope and introduces an exact factor of 1/2 into signal and gradient variance."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: why rectifiers needed a deeper look",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "CNNs had already matched humans on narrow tasks like traffic signs and digits, so the authors target 1000-class ImageNet by fixing the gap in how rectifier networks are initialized and parameterized.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "By 2015, convolutional neural networks already matched or surpassed humans on focused tasks such as traffic sign recognition, face verification, and handwritten digits. The open challenge was generic 1000-class object recognition on {{imagenet|ImageNet}}."
+				},
+				{
+					"type": "p",
+					"text": "Recent recognition gains came along two fronts. First, models grew more expressive through extra depth, wider channels, smaller {{stride|strides}}, better nonlinearities, and multi-scale layer designs."
+				},
+				{
+					"type": "p",
+					"text": "Second, generalization improved via {{dropout|dropout}}, aggressive data augmentation, and million-image datasets. Inside these models, {{relu|ReLU}} replaced sigmoids because it trains faster and reaches stronger optima."
+				},
+				{
+					"type": "p",
+					"text": "Despite ReLU's ubiquity, theoretical guidelines for training them (Glorot and Bengio, 2010; Saxe et al., 2013) rarely focused on rectifier properties; Glorot and Bengio's derivation in particular assumed linear activations. Meanwhile, almost everyone kept ReLU's negative half fixed at zero."
+				},
+				{
+					"type": "p",
+					"text": "Addressing both gaps unlocks end-to-end training of 19- to 30-layer rectifier models from scratch. On ImageNet 2012, the resulting PReLU-nets reach 5.71% single-model top-5 validation error (beating all prior ensembles) and 4.94% multi-model test error."
+				}
+			]
+		},
+		{
+			"id": "approach",
+			"title": "Approach: overview of PReLU, initialization, and scaling",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Section 2 unfolds in three steps: learning negative slopes with PReLU, deriving exact weight variance rules for rectifiers, and designing fast, high-capacity architectures A, B, and C.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The method section builds the paper's full toolkit in three logical stages:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Parametric Rectifiers (§2.1): generalize ReLU with a learnable negative slope, derive its {{backprop|backpropagation}} gradients, and test it on a 14-layer model.",
+						"Rectifier Weight Initialization (§2.2): derive forward and backward variance formulas for ReLU and PReLU, diagnose why fixed 0.01 std and {{xavier|Xavier initialization}} stall deep networks, and test 22- and 30-layer convergence.",
+						"Architectures (§2.3): design three large ImageNet models (A, B, and C) that improve runtime speed over VGG-19 and scale capacity by widening filters rather than over-deepening plain layers."
+					]
+				}
+			]
+		},
+		{
+			"id": "prelu-definition",
+			"title": "Parametric ReLU (PReLU): definition and variants",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "Instead of throwing away every negative filter response, PReLU multiplies negative values by a learnable slope a_i, adding almost zero parameters or compute.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Standard {{relu|ReLU}} sets every non-positive filter output to zero, discarding potentially useful negative signal. The authors ask whether letting the network learn a slope for negative inputs improves accuracy."
+				},
+				{
+					"type": "eq",
+					"id": "prelu"
+				},
+				{
+					"type": "p",
+					"text": "Here $y_i$ is the linear input on channel $i$ and $a_i$ is a learned coefficient. Equivalently, $f(y_i) = \\max(0, y_i) + a_i \\min(0, y_i)$."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: ReLU vs. PReLU",
+					"text": "Two piecewise-linear curves plotted through the origin. Left (ReLU): flat at zero for y_i ≤ 0 and slope 1 for y_i > 0. Right (PReLU): gentle positive slope a_i for y_i ≤ 0 and slope 1 for y_i > 0, with a_i marked as adaptively learned."
+				},
+				{
+					"type": "p",
+					"text": "Setting $a_i = 0$ recovers ordinary ReLU. Fixing $a_i = 0.01$ recovers {{lrelu|Leaky ReLU (LReLU)}}, which Maas et al. (2013) introduced to avoid zero gradients—yet experiments showed LReLU had negligible accuracy benefit over ReLU."
+				},
+				{
+					"type": "p",
+					"text": "By contrast, {{prelu|PReLU}} learns $a_i$ jointly with all network weights. Channel-wise PReLU adds one parameter per channel, while a channel-shared variant $f(y_i) = \\max(0, y_i) + a \\min(0, y_i)$ adds only a single scalar parameter per layer."
+				},
+				{
+					"type": "example",
+					"title": "PReLU forward pass in code (Exercise 3)",
+					"steps": [
+						"Take pre-activation vector y = [2.0, −1.5, 0.0, −4.0] and negative slope a = 0.25.",
+						"Positive entries (y > 0) pass unchanged: 2.0 → 2.0.",
+						"Non-positive entries (y ≤ 0) scale by a: −1.5 × 0.25 = −0.375, 0.0 × 0.25 = 0.0, −4.0 × 0.25 = −1.0.",
+						"Output: [2.0, −0.375, 0.0, −1.0]. Notice y = 0 gives 0.0 for any a, matching ReLU at the boundary (np.where(x > 0, x, a * x))."
+					]
+				},
+				{
+					"type": "p",
+					"text": "In the paper's 14-layer model, channel-shared PReLU adds just 13 parameters across the entire network. Even channel-wise PReLU adds only one parameter per channel (about ten thousand for this model, counted from Table 1), which is negligible next to the total number of weights, so the paper expects no extra overfitting risk."
+				}
+			]
+		},
+		{
+			"id": "prelu-optimization",
+			"title": "Training PReLU: gradients, momentum, and no weight decay",
+			"ref": "§2.1 (Optimization)",
+			"depth": 2,
+			"simple": "PReLU slopes train jointly via backpropagation and momentum, initialized at 0.25 with no range clamp and no L2 weight decay so regularization does not force them back to ReLU.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Because $f(y_i)$ is piecewise linear in both $y_i$ and $a_i$, {{prelu|PReLU}} trains end-to-end with {{backprop|backpropagation}} alongside the convolutional and linear weights. Applying the chain rule to the objective $\\mathcal{E}$ gives:"
+				},
+				{
+					"type": "eq",
+					"id": "prelugrad"
+				},
+				{
+					"type": "p",
+					"text": "The sum runs over all spatial positions of channel $i$'s feature map. In the channel-shared variant, the sum also runs across every channel $i$ in that layer: $\\partial \\mathcal{E}/\\partial a = \\sum_i \\sum_{y_i} (\\partial \\mathcal{E}/\\partial f(y_i))(\\partial f(y_i)/\\partial a)$."
+				},
+				{
+					"type": "p",
+					"text": "Notice that forward and backward overhead is tiny: both passes simply inspect the sign of $y_i$ and multiply non-positive entries by a scalar."
+				},
+				{
+					"type": "example",
+					"title": "Computing the PReLU slope gradient by hand",
+					"steps": [
+						"Suppose channel i has 4 spatial entries y = [2.0, −1.5, 0.0, −4.0] and upstream loss gradient ∂E/∂f(y) = [0.5, −2.0, 1.0, 0.5].",
+						"Entry 1 (y = 2.0 > 0) has ∂f/∂a = 0, so it contributes 0.5 × 0 = 0.",
+						"Entries 2, 3, and 4 (y ≤ 0) have ∂f/∂a = y_i, contributing (−2.0)(−1.5) + (1.0)(0.0) + (0.5)(−4.0) = 3.0 + 0.0 − 2.0 = 1.0.",
+						"Total slope gradient: ∂E/∂a_i = 1.0."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The authors initialize every slope at $a_i = 0.25$ and update it using {{momentum|momentum}}:"
+				},
+				{
+					"type": "eq",
+					"id": "preluupdate"
+				},
+				{
+					"type": "p",
+					"text": "Two training details are critical. First, the authors impose no sign or range constraint on $a_i$, allowing even non-monotonic curves (though learned $|a_i|$ rarely exceeded 1)."
+				},
+				{
+					"type": "p",
+					"text": "Second, they omit L2 {{weightdecay|weight decay}} when updating $a_i$. Weight decay pulls parameters toward zero, which would systematically bias PReLU back toward ordinary ReLU ($a_i = 0$)."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Watch two implementation details: first, never put L2 weight decay on PReLU slopes a_i (in PyTorch, separate them into a param group with weight_decay=0). Second, notice Eq. (4) in the paper writes + ε (∂E/∂a_i) rather than − ε (∂E/∂a_i), matching Caffe's convention where the accumulated velocity Δa_i is subtracted from a_i (a_i := a_i − Δa_i)."
+				}
+			]
+		},
+		{
+			"id": "prelu-experiments",
+			"title": "PReLU vs. ReLU on the 14-layer model and learned slopes",
+			"ref": "§2.1 (Experiments)",
+			"depth": 2,
+			"simple": "Replacing ReLU with PReLU in a 14-layer model cuts ImageNet top-1 error by 1.18%, and reveals that the first layer keeps large negative slopes (~0.6–0.7) while deeper layers turn sharper.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Before testing huge models, He et al. run controlled experiments on a fast 14-weight-layer CNN from He et al. (2014a) using {{spp|Spatial Pyramid Pooling (SPP)}}. ReLU or PReLU is placed after every conv layer and after the first two fully connected layers."
+				},
+				{
+					"type": "table",
+					"caption": "Table 1: 14-layer model architecture and learned PReLU slopes (channel-wise shows layer mean)",
+					"head": [
+						"Layer",
+						"Spec (kernel, filters, stride)",
+						"Channel-shared a",
+						"Channel-wise mean a_i"
+					],
+					"rows": [
+						["conv1", "7×7, 64, /2", "0.681", "0.596"],
+						["pool1", "3×3, /3", "–", "–"],
+						["conv2_1", "2×2, 128", "0.103", "0.321"],
+						["conv2_2", "2×2, 128", "0.099", "0.204"],
+						["conv2_3", "2×2, 128", "0.228", "0.294"],
+						["conv2_4", "2×2, 128", "0.561", "0.464"],
+						["pool2", "2×2, /2", "–", "–"],
+						["conv3_1", "2×2, 256", "0.126", "0.196"],
+						["conv3_2", "2×2, 256", "0.089", "0.152"],
+						["conv3_3", "2×2, 256", "0.124", "0.145"],
+						["conv3_4", "2×2, 256", "0.062", "0.124"],
+						["conv3_5", "2×2, 256", "0.008", "0.134"],
+						["conv3_6", "2×2, 256", "0.210", "0.198"],
+						["spp", "{6, 3, 2, 1}", "–", "–"],
+						["fc1", "4096", "0.063", "0.074"],
+						["fc2", "4096", "0.031", "0.075"],
+						["fc3", "1000", "–", "–"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "All three variants train from scratch for 75 epochs on {{imagenet|ImageNet}} 2012 (shorter side 256, 224×224 crops) and are evaluated with {{tenview|10-view testing}}."
+				},
+				{
+					"type": "table",
+					"caption": "Table 2: ReLU vs. PReLU on the 14-layer model (ImageNet 2012, 10-view testing)",
+					"head": ["Activation", "Extra params", "Top-1 error (%)", "Top-5 error (%)"],
+					"rows": [
+						["ReLU", "0", "33.82", "13.34"],
+						["PReLU, channel-shared", "13", "32.71", "12.87"],
+						["PReLU, channel-wise", "~10,300", "32.64", "12.75"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Channel-wise PReLU cuts top-1 error from 33.82% to 32.64%—a 1.18 percentage point (paper rounds to 1.2%) improvement. Even channel-shared PReLU, with just 13 extra numbers in the whole network, wins 1.11 percentage points (32.71%)."
+				},
+				{
+					"type": "p",
+					"text": "Inspecting Table 1 uncovers two striking patterns about what deep networks want from their activations:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Early linearity in conv1: conv1 learns large slopes (0.681 shared, 0.596 channel-wise). Because conv1 filters act as {{gabor|Gabor-like edge and texture detectors}}, keeping negative responses helps a compact 64-filter layer preserve both light-to-dark and dark-to-light edges.",
+						"Stronger nonlinearity with depth: for the channel-wise version, deeper layers in general have smaller mean coefficients (0.596 in conv1 versus roughly 0.07–0.46 in later layers), so the activations become more nonlinear at increasing depth and the model keeps more information in earlier stages and becomes more discriminative in deeper stages."
+					]
+				}
+			]
+		},
+		{
+			"id": "init-problem",
+			"title": "Initialization of filter weights for rectifiers: why old rules fail",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Fixed 0.01 Gaussian weights stall deep networks past 8 conv layers, and Xavier initialization misses a factor of 2 per layer because it assumed linear activations instead of rectifiers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Although rectifier networks train faster than sigmoid networks, poor weight initialization can still freeze a deeply stacked system before learning begins."
+				},
+				{
+					"type": "p",
+					"text": "Following AlexNet (Krizhevsky et al., 2012), most CNNs drew initial weights from a zero-mean Gaussian with fixed standard deviation $\\sigma = 0.01$. Beyond roughly 8 convolutional layers, training stalled."
+				},
+				{
+					"type": "p",
+					"text": "To work around this, VGG had to pre-train an 8-layer model first and use it to initialize deeper models—costing extra training time and risking poorer local optima. GoogLeNet added auxiliary classifiers to intermediate layers to inject gradients directly."
+				},
+				{
+					"type": "p",
+					"text": "Earlier, Glorot and Bengio (2010)—often called {{xavier|Xavier initialization}}—scaled uniform weights inversely with layer width. However, their derivation explicitly assumed linear activations ($f(y) \\approx y$) in the initialized regime."
+				},
+				{
+					"type": "p",
+					"text": "For ReLU and PReLU, that linear assumption fails completely because negative pre-activations are clamped or shrunk. Next, He et al. re-derive the variance equations with rectifiers built in."
+				}
+			]
+		},
+		{
+			"id": "forward-variance",
+			"title": "Forward propagation variance and the 2/n_in rule",
+			"ref": "§2.2 (Forward)",
+			"depth": 2,
+			"simple": "ReLU zeroes half of symmetric pre-activations, cutting the second moment E[x²] to half of Var[y]; multiplying weight variance by 2/n_in cancels that halving at every layer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Write one pixel's linear response at convolutional layer $l$ in matrix form:"
+				},
+				{
+					"type": "eq",
+					"id": "forwardconv"
+				},
+				{
+					"type": "p",
+					"text": "Here $\\mathbf{x}_l = f(\\mathbf{y}_{l-1})$ flattens $k_l \\times k_l$ co-located pixels across $c_l$ input channels into a vector of length $n_l = k_l^2 c_l$. Matrix $\\mathrm{W}_l$ has shape $d_l \\times n_l$ (one row per output filter, with $c_l = d_{l-1}$)."
+				},
+				{
+					"type": "p",
+					"text": "Assume entries of $\\mathrm{W}_l$ are i.i.d. with mean zero, entries of $\\mathbf{x}_l$ are i.i.d., and $\\mathrm{W}_l$ is independent of $\\mathbf{x}_l$. Summing $n_l$ independent zero-mean products gives $\\mathrm{Var}[y_l] = n_l \\mathrm{Var}[w_l x_l] = n_l \\mathrm{Var}[w_l] E[x_l^2]$."
+				},
+				{
+					"type": "p",
+					"text": "Here is the crucial step missed by linear theory: the {{secondmoment|second moment}} $E[x_l^2]$ equals $\\mathrm{Var}[x_l]$ only if $x_l$ has zero mean. For ReLU, $x_l = \\max(0, y_{l-1}) \\ge 0$, so $E[x_l] > 0$ and $E[x_l^2] \\neq \\mathrm{Var}[x_l]$."
+				},
+				{
+					"type": "p",
+					"text": "Instead, if $w_{l-1}$ is symmetric around zero and bias $b_{l-1} = 0$, then $y_{l-1}$ is symmetric around zero with zero mean. ReLU keeps only the positive half of that symmetric distribution, giving $E[x_l^2] = \\frac{1}{2} \\mathrm{Var}[y_{l-1}]$:"
+				},
+				{
+					"type": "eq",
+					"id": "forwardvar"
+				},
+				{
+					"type": "p",
+					"text": "Chaining this variance relation from layer $1$ to layer $L$ multiplies $\\mathrm{Var}[y_1]$ by a product over all remaining layers. Requiring every factor in that product to equal $1$ yields the forward He initialization rule:"
+				},
+				{
+					"type": "eq",
+					"id": "hestd"
+				},
+				{
+					"type": "p",
+					"text": "Concretely, initialize biases to $\\mathbf{b}_l = 0$ and draw weights from $\\mathcal{N}(0, 2/n_l)$, where $n_l$ is {{fanin|fan_in}}. Although layer $l = 1$ has no ReLU before the raw image (suggesting $n_1 \\mathrm{Var}[w_1] = 1$), the authors apply $2/n_1$ there too because a single factor of $1/2$ does not compound with depth."
+				},
+				{
+					"type": "example",
+					"title": "He vs. Xavier vs. 0.01 across 30 layers (n_l = 512)",
+					"steps": [
+						"Take a stack of layers with fan_in n_l = 512 (for instance, linear layers of width 512 or 2×2 convs over 128 channels).",
+						"He initialization (Exercise 1): std = √(2 / 512) = 1/16 = 0.0625, Var[w_l] = 2/512 = 1/256. Per-layer factor (1/2) · 512 · (2/512) = 1.0. After 30 layers, variance scale is 1.0^29 = 1.0.",
+						"Xavier initialization: std = √(1 / 512) ≈ 0.0442, Var[w_l] = 1/512. Per-layer factor is 0.5. Over 29 transitions (l = 2..30), signal variance shrinks to 0.5^29 ≈ 1.86 × 10^(−9) (std ≈ 4.32 × 10^(−5)).",
+						"Fixed σ = 0.01: Var[w_l] = 0.0001. Per-layer factor is (1/2) · 512 · 0.0001 = 0.0256 (std factor 0.16). After just 7 transitions (8 layers), variance collapses to 0.0256^7 ≈ 7.21 × 10^(−12)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Matching Exercise 2: in linear layers stored as shape (fan_out, fan_in), each row is one output unit's filter, so fan_in is the number of columns. Sampling rng.normal(0, sqrt(2 / fan_in), size=(fan_out, fan_in)) lets y = x @ W.T preserve variance across fan_in inputs."
+				}
+			]
+		},
+		{
+			"id": "backward-variance",
+			"title": "Backward propagation variance and the 2/n_hat rule",
+			"ref": "§2.2 (Backward)",
+			"depth": 2,
+			"simple": "Tracking gradients backwards through ReLU's derivative introduces the same factor of 1/2, yielding the fan-out rule σ = √(2/n̂_l)—which automatically keeps forward signals bounded too.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Preserving forward activations is only half the battle; gradients also flow backward through $L$ layers during {{backprop|backpropagation}}. Write $\\Delta \\mathbf{x}_l = \\partial \\mathcal{E}/\\partial \\mathbf{x}_l$ and $\\Delta \\mathbf{y}_l = \\partial \\mathcal{E}/\\partial \\mathbf{y}_l$:"
+				},
+				{
+					"type": "eq",
+					"id": "backwardconv"
+				},
+				{
+					"type": "p",
+					"text": "Here $\\Delta \\mathbf{y}_l$ gathers $k_l \\times k_l$ spatial gradients across $d_l$ output filters into a vector of length $\\hat{n}_l = k_l^2 d_l$, which is the layer's {{fanout|fan-out}}. Note that $\\hat{n}_l = k_l^2 d_l$ differs from forward fan-in $n_l = k_l^2 c_l$ whenever $c_l \\neq d_l$."
+				},
+				{
+					"type": "p",
+					"text": "The matrix $\\hat{\\mathrm{W}}_l$ (shape $c_l \\times \\hat{n}_l$) simply rearranges the entries of $\\mathrm{W}_l$ in reverse. Assuming $w_l$ is zero-mean symmetric and independent of $\\Delta y_l$, $\\Delta x_l$ has zero mean at every layer."
+				},
+				{
+					"type": "p",
+					"text": "For ReLU, the derivative $f'(y_l)$ is $0$ or $1$ with equal probability when $y_l$ is symmetric around zero. Assuming $f'(y_l)$ and $\\Delta x_{l+1}$ are independent gives $E[\\Delta y_l] = 0$ and $\\mathrm{Var}[\\Delta y_l] = \\frac{1}{2} \\mathrm{Var}[\\Delta x_{l+1}]$."
+				},
+				{
+					"type": "eq",
+					"id": "backwardvar"
+				},
+				{
+					"type": "p",
+					"text": "Even though the forward proof relied on second moments and the backward proof relied on zero-mean derivatives, ReLU introduces the exact same $1/2$ factor in both directions. Chaining across $L$ layers gives the backward condition:"
+				},
+				{
+					"type": "eq",
+					"id": "hebw"
+				},
+				{
+					"type": "p",
+					"text": "Which rule should you pick: $\\sqrt{2/n_l}$ (fan-in) or $\\sqrt{2/\\hat{n}_l}$ (fan-out)? The paper proves a neat duality: either one alone keeps both directions healthy."
+				},
+				{
+					"type": "p",
+					"text": "If you use the backward rule $\\mathrm{Var}[w_l] = 2/\\hat{n}_l$, the backward variance product is $1$, while the forward product telescopes cleanly because $n_l = k_l^2 d_{l-1}$ and $\\hat{n}_l = k_l^2 d_l$:"
+				},
+				{
+					"type": "example",
+					"title": "Duality check: telescoping forward variance under backward init",
+					"steps": [
+						"Consider a 4-layer 3×3 conv stack with channel widths c_1 = 3 → d_1 = 64 → d_2 = 128 → d_3 = 256 → d_4 = 512.",
+						"Use backward init Var[w_l] = 2 / n̂_l = 2 / (9 d_l), so layer stds are √(2/576) ≈ 0.0589, √(2/1152) ≈ 0.0417, √(2/2304) ≈ 0.0295, and √(2/4608) ≈ 0.0208.",
+						"At layer l ≥ 2, the forward factor (1/2) n_l Var[w_l] equals (1/2)(9 d_{l-1})(2 / (9 d_l)) = d_{l-1} / d_l.",
+						"Multiplying across l = 2, 3, 4 gives (64/128) × (128/256) × (256/512) = 64/512 = c_2 / d_4 = 0.125—bounded and independent of how many layers lie in between."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Paper vs. library convention: He et al. use the backward fan-out rule √(2/n̂_l) in their ImageNet experiments, whereas PyTorch's torch.nn.init.kaiming_normal_ defaults to mode='fan_in' (√(2/n_l)) and Exercises 1–2 implement the fan-in rule. Both converge cleanly on deep networks, so always match the mode expected by your API."
+				}
+			]
+		},
+		{
+			"id": "init-discussions",
+			"title": "Why fixed 0.01 stalls VGG, unnormalized inputs, and PReLU initialization",
+			"ref": "§2.2 (Discussions)",
+			"depth": 2,
+			"simple": "He et al. explain why 0.01 std shrank VGG's gradients by 17,000×, how unnormalized pixel inputs require smaller fc scales to stop softmax overflow, and how He init generalizes to PReLU.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "If every layer multiplies forward or backward variance by a constant $\\beta \\neq 1$, signals scale by $\\beta^L$ over $L$ layers. For large $L$, $\\beta > 1$ explodes outputs to infinity, while $\\beta < 1$ shrinks signals until learning stalls."
+				},
+				{
+					"type": "p",
+					"text": "The paper adds a practical diagnostic footnote: when L2 {{weightdecay|weight decay}} is active, total parameter gradients may look non-zero even when loss gradients have vanished, because the weight-decay term dominates. Checking whether the gradient comes solely from regularization reveals {{vanishing|diminishing gradients}}."
+				},
+				{
+					"type": "p",
+					"text": "This formula explains why some deeper networks stalled under fixed $\\sigma = 0.01$ in Simonyan and Zisserman (2014). He et al. take their Model B as the example; it has 10 $3 \\times 3$ convolutional layers with filter counts $d_l$ doubling from $64$ to $512$."
+				},
+				{
+					"type": "example",
+					"title": "VGG Model B gradient collapse under fixed 0.01 std",
+					"steps": [
+						"Model B's 10 conv layers (3×3) have filter counts d_l: 64 (×2), 128 (×2), 256 (×2), 512 (×4).",
+						"Backward He std √(2 / (9 d_l)) gives 0.0589 (≈0.059) for 64, 0.0417 (≈0.042) for 128, 0.0295 (≈0.029) for 256, and 0.0208 (≈0.021) for 512.",
+						"Comparing fixed σ = 0.01 against these derived stds from conv10 back to conv2 (9 transitions: one 64, two 128, two 256, four 512) gives a std ratio of 1 / (5.9 × 4.2² × 2.9² × 2.1⁴) ≈ 1 / 17,023 (about 1 / (1.7 × 10⁴) in the paper; using unrounded stds gives 1 / 16,729).",
+						"Gradients reaching conv2 are more than ten thousand times smaller than needed, explaining why VGG could not train from scratch with σ = 0.01."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Next, the authors address a subtle pitfall: preserving variance from layer 1 to the output can overflow softmax if input pixels are not normalized to unit scale (here pixels lie in $[-128, 128]$ after mean subtraction)."
+				},
+				{
+					"type": "p",
+					"text": "Rather than re-tuning hyperparameters for normalized inputs or inserting a $(1/128)^{1/L}$ factor at every layer, they simply initialize the first two fully connected layers with smaller std $0.01$ and the final classification layer with $0.001$ (instead of $\\sqrt{2/4096} \\approx 0.0221$)."
+				},
+				{
+					"type": "p",
+					"text": "Finally, the derivation extends effortlessly to {{prelu|PReLU}} initialized with negative slope $a$. Because $y_{l-1}$ is symmetric around zero, the negative half contributes $a^2 / 2 \\cdot \\mathrm{Var}[y_{l-1}]$ to $E[x_l^2]$ alongside $+1/2 \\cdot \\mathrm{Var}[y_{l-1}]$ from the positive half:"
+				},
+				{
+					"type": "eq",
+					"id": "preluinit"
+				},
+				{
+					"type": "example",
+					"title": "Comparing ReLU, PReLU (a = 0.25), and linear weights at n_l = 512",
+					"steps": [
+						"ReLU (a = 0): (1/2)(1 + 0) = 1/2, so Var[w] = 2/512 = 0.003906 and σ = √(2/512) = 0.0625.",
+						"PReLU initialized at a = 0.25: 1 + a² = 1.0625, so Var[w] = 2 / (1.0625 × 512) ≈ 0.003676 and σ ≈ 0.0606.",
+						"Linear activation (a = 1): 1 + a² = 2, so Var[w] = 1/512 ≈ 0.001953 and σ ≈ 0.0442 (Xavier's Gaussian rule)."
+					]
+				}
+			]
+		},
+		{
+			"id": "xavier-comparison",
+			"title": "Comparisons with Xavier initialization: 22-layer vs. 30-layer networks",
+			"ref": "§2.2 (vs. Xavier)",
+			"depth": 2,
+			"simple": "He initialization starts lowering error faster than Xavier on a 22-layer model, and succeeds on a 30-layer ReLU model where Xavier stalls with vanishing gradients.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The core distinction between He and {{xavier|Xavier initialization}} is accounting for the rectifier nonlinearity (minor differences are that Xavier used a uniform distribution and averaged forward and backward fan sizes)."
+				},
+				{
+					"type": "p",
+					"text": "Using Gaussian weights with Xavier's forward std $\\sqrt{1/n_l}$ produces weights $1/\\sqrt{2}$ smaller per layer, or $(1/\\sqrt{2})^L$ smaller across $L$ layers."
+				},
+				{
+					"type": "p",
+					"text": "Up to 22 layers, that $(1/\\sqrt{2})^L$ gap is not yet fatal. On the 14-layer ReLU model, Xavier reaches 33.90% / 13.44% top-1 / top-5 error versus 33.82% / 13.34% for He initialization—essentially tied in final accuracy."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: Convergence of a 22-layer large model (Model B with ReLU)",
+					"text": "Training epochs on the x-axis versus top-1 center-crop error on 3,000 random validation samples on the y-axis. Both He initialization (red) and Xavier initialization (blue) converge to similar error, but the red He curve drops sharply much earlier in training."
+				},
+				{
+					"type": "p",
+					"text": "To stress-test extreme depth, the authors expand the 14-layer model to 30 weight layers (27 conv + 3 fc) by inserting 16 additional $2 \\times 2$ conv layers with 256 filters."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3: Convergence of a 30-layer small model (ReLU)",
+					"text": "Training epochs versus validation top-1 error on 3,000 samples. The red curve (He initialization) drops steadily and converges smoothly, whereas the blue curve (Xavier initialization) completely stalls, its gradients are all diminishing, and it does not converge even given more epochs."
+				},
+				{
+					"type": "p",
+					"text": "Monitoring the stalled 30-layer Xavier run confirmed that its gradients diminished to zero. He initialization solved the optimization barrier for deep rectifiers."
+				},
+				{
+					"type": "p",
+					"text": "Yet an intriguing puzzle remained: even when the 30-layer plain ReLU network converged, its 10-view ImageNet error degraded to 38.56% top-1 / 16.59% top-5—much worse than the 14-layer model's 33.82% / 13.34%."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Notice what this paper uncovered: He initialization fixes vanishing gradients in 30-layer plain nets, yet accuracy still degrades with plain depth. The paper itself only notes that accuracy saturation or degradation with depth had also been seen elsewhere. As general context (not from this paper), residual networks with skip connections were later proposed to address this degradation."
+				}
+			]
+		},
+		{
+			"id": "architectures",
+			"title": "Large model architectures: Models A, B, and C",
+			"ref": "§2.3",
+			"depth": 2,
+			"simple": "Guided by speed and the depth-degradation observation, the authors design 19- and 22-layer Models A, B, and wide C, replacing VGG-19's early heavy convs with a 7×7 stride-2 stem and SPP.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "He et al. design three large architectures—Models A, B, and C—starting from VGG-19 (Simonyan and Zisserman, 2014) as a reference."
+				},
+				{
+					"type": "table",
+					"caption": "Table 3: Architectures of large models compared against VGG-19 ('/2' denotes stride 2)",
+					"head": ["Input size / stage", "VGG-19", "Model A", "Model B", "Model C"],
+					"rows": [
+						["224 × 224", "2× (3×3, 64), 2×2 pool /2", "7×7, 96, /2", "7×7, 96, /2", "7×7, 96, /2"],
+						[
+							"112 × 112",
+							"2× (3×3, 128), 2×2 pool /2",
+							"2×2 maxpool /2",
+							"2×2 maxpool /2",
+							"2×2 maxpool /2"
+						],
+						[
+							"56 × 56",
+							"4× (3×3, 256), 2×2 pool /2",
+							"5× (3×3, 256), pool /2",
+							"6× (3×3, 256), pool /2",
+							"6× (3×3, 384), pool /2"
+						],
+						[
+							"28 × 28",
+							"4× (3×3, 512), 2×2 pool /2",
+							"5× (3×3, 512), pool /2",
+							"6× (3×3, 512), pool /2",
+							"6× (3×3, 768), pool /2"
+						],
+						[
+							"14 × 14",
+							"4× (3×3, 512), 2×2 pool /2",
+							"5× (3×3, 512), spp {7,3,2,1}",
+							"6× (3×3, 512), spp {7,3,2,1}",
+							"6× (3×3, 896), spp {7,3,2,1}"
+						],
+						[
+							"fc1 / fc2 / fc3",
+							"4096 / 4096 / 1000",
+							"4096 / 4096 / 1000",
+							"4096 / 4096 / 1000",
+							"4096 / 4096 / 1000"
+						],
+						["Depth (conv+fc)", "19", "19", "22", "22"],
+						["Complexity (×10¹⁰ ops)", "1.96", "1.90", "2.32", "5.30"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Baseline Model A (19 layers) modifies VGG-19 in three ways: (i) conv1 uses $7 \\times 7$ filters with {{stride|stride}} 2; (ii) three conv layers are moved from the huge $224$ and $112$ feature maps down to the $56$, $28$, and $14$ maps; and (iii) the final pool is replaced by 4-level {{spp|SPP}} ($7\\times 7$, $3\\times 3$, $2\\times 2$, $1\\times 1$ = $63$ bins)."
+				},
+				{
+					"type": "p",
+					"text": "Moving convolutions onto smaller spatial maps keeps total operation count near VGG-19 ($1.90 \\times 10^{10}$ vs $1.96 \\times 10^{10}$ ops) while running faster in practice: 2.6 s per 128-image mini-batch versus 3.0 s for reproduced VGG-19 on four Nvidia K20 GPUs."
+				},
+				{
+					"type": "p",
+					"text": "Model B deepens Model A to 22 layers by adding one conv layer per stage ($2.32 \\times 10^{10}$ ops). Model C keeps 22 layers but widens filter counts from 256/512/512 up to 384/768/896 ($5.30 \\times 10^{10}$ ops, 2.3× Model B)."
+				},
+				{
+					"type": "p",
+					"text": "Why widen Model C instead of adding even more layers? When they added 3 to 9 extra layers onto Model B, both training and test error degraded over the first 20 epochs—so they expanded width instead. Training A/B on 4 K20 GPUs or C on 8 K40 GPUs took 3–4 weeks, and aggressive augmentation prevented overfitting."
+				}
+			]
+		},
+		{
+			"id": "implementation",
+			"title": "Implementation details: training, dense testing, and multi-GPU",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Models train end-to-end from scratch for ~80 epochs with scale jittering from epoch 0, backward He init, and 50% fc dropout, and test via dense multi-scale sliding windows on 4 to 8 GPUs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Every large model is trained directly from scratch using the backward He initialization rule (Eq. (14)), avoiding VGG's stage-wise pre-training so optimization is less likely to get trapped in shallow local optima."
+				},
+				{
+					"type": "p",
+					"text": "Key training hyperparameters and augmentation choices are:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Sampling and augmentation: resize shorter side $s$ randomly in $[256, 512]$ ({{scalejitter|scale jittering}}) from epoch 0, extract random $224 \\times 224$ crops, subtract per-pixel mean, apply 50% horizontal flips, and apply random color altering.",
+						"Optimizer schedule: mini-batch size 128, {{momentum|momentum}} 0.9, {{weightdecay|weight decay}} 0.0005 (applied to weights, not PReLU slopes), 50% {{dropout|dropout}} in fc1 and fc2.",
+						"Learning rate and duration: step learning rate through $10^{-2}$, $10^{-3}$, and $10^{-4}$ when validation error plateaus, running about 80 epochs total."
+					]
+				},
+				{
+					"type": "p",
+					"text": "At test time, the authors combine SPP-net's feature-map evaluation with {{denseeval|dense sliding-window testing}}. Convolutional layers run once on the full resized image, then every $14 \\times 14$ window of the final conv feature map is pooled with SPP and scored by the fc layers."
+				},
+				{
+					"type": "p",
+					"text": "Scores are averaged across all dense windows, horizontal flips, and multiple image scales ($s \\in \\{256, 384, 480\\}$)."
+				},
+				{
+					"type": "p",
+					"text": "For multi-GPU training in a modified {{caffe|Caffe}} codebase, convolutional layers use data parallelism across GPUs, then synchronize before running fc layers on a single GPU. Keeping mini-batch size fixed at 128 (so accuracy does not drop) yields a $3.8\\times$ speedup on 4 GPUs and $6.0\\times$ on 8 GPUs."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments on ImageNet: overview",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Evaluations run on the 1000-class ImageNet 2012 dataset (~1.2M train, 50K validation, 100K test) using top-1 and official top-5 error rates with no external training data.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "All large-scale experiments evaluate on the 1000-class {{imagenet|ImageNet 2012}} dataset: approximately 1.2 million training images, 50,000 validation images, and 100,000 held-out test images (whose labels are evaluated on the official server)."
+				},
+				{
+					"type": "p",
+					"text": "No external training data is used. Validation results appear in Tables 4–6, while the final {{ensemble|multi-model}} comparison on the official test set appears in Table 7, ranked by the official {{topk|top-5 error}} metric."
+				}
+			]
+		},
+		{
+			"id": "exp-relu-prelu",
+			"title": "ReLU vs. PReLU on large Model A",
+			"ref": "§4 (ReLU vs. PReLU)",
+			"depth": 2,
+			"simple": "Channel-wise PReLU beats ReLU at every test scale on the 19-layer Model A, dropping multi-scale top-1 error by 1.05% and top-5 error by 0.23%.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To verify that PReLU helps full-scale models as well as the 14-layer model, the authors train 19-layer Model A with ReLU and with channel-wise PReLU for the exact same number of epochs and identical learning-rate switch points."
+				},
+				{
+					"type": "table",
+					"caption": "Table 4: Model A ReLU vs. PReLU on ImageNet 2012 validation set (dense testing)",
+					"head": [
+						"Test scale s",
+						"ReLU top-1 (%)",
+						"ReLU top-5 (%)",
+						"PReLU top-1 (%)",
+						"PReLU top-5 (%)"
+					],
+					"rows": [
+						["256", "26.25", "8.25", "25.81", "8.08"],
+						["384", "24.77", "7.26", "24.20", "7.03"],
+						["480", "25.46", "7.63", "24.83", "7.39"],
+						["multi-scale", "24.02", "6.51", "22.97", "6.28"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Among single scales, $s = 384$ performs best, possibly because it sits in the middle of the $[256, 512]$ training jitter range, as the paper suggests. Combining all three scales with PReLU cuts top-1 error by $1.05$ percentage points ($24.02\\% \\to 22.97\\%$) and top-5 error by $0.23$ points ($6.51\\% \\to 6.28\\%$)."
+				}
+			]
+		},
+		{
+			"id": "exp-single-model",
+			"title": "Comparisons of single-model results (10-view and multi-scale)",
+			"ref": "§4 (Single-model)",
+			"depth": 2,
+			"simple": "Single-model C+PReLU hits 7.38% top-5 error under 10-view testing and 5.71% under multi-scale dense testing—beating every earlier multi-model ensemble.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "First, the paper compares single models on standard {{tenview|10-view testing}} ($224 \\times 224$ crops from shorter side 256). Note that VGG-16's 10-view numbers were evaluated by the authors from the public weights because Simonyan and Zisserman did not report 10-view testing."
+				},
+				{
+					"type": "table",
+					"caption": "Table 5: Single-model 10-view validation error on ImageNet 2012",
+					"head": ["Model", "Top-1 error (%)", "Top-5 error (%)"],
+					"rows": [
+						["SPP (He et al., 2014)", "29.68", "10.95"],
+						["VGG-16 (Simonyan & Zisserman, 2014)", "28.07", "9.33"],
+						["GoogLeNet (Szegedy et al., 2014)", "–", "9.15"],
+						["Model A, ReLU", "26.48", "8.59"],
+						["Model A, PReLU", "25.59", "8.23"],
+						["Model B, PReLU", "25.53", "8.13"],
+						["Model C, PReLU", "24.27", "7.38"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Next, Table 6 compares full {{denseeval|multi-scale and multi-view (dense)}} single-model validation results. Even the baseline A+ReLU (6.51%) beats VGG-19's reported single-model result of 7.1% (arXiv v5), which the authors attribute to end-to-end training from scratch without shallow pre-training."
+				},
+				{
+					"type": "table",
+					"caption": "Table 6: Single-model multi-scale/dense validation error on ImageNet 2012",
+					"head": ["Model", "Top-1 error (%)", "Top-5 error (%)"],
+					"rows": [
+						["SPP (He et al., 2014)", "27.86", "9.08"],
+						["GoogLeNet (Szegedy et al., 2014)", "–", "7.89"],
+						["VGG (arXiv v2)", "24.8", "7.5"],
+						["VGG (arXiv v5)", "24.4", "7.1"],
+						["Model A, ReLU", "24.02", "6.51"],
+						["Model A, PReLU", "22.97", "6.28"],
+						["Model B, PReLU", "22.85", "6.27"],
+						["Model C, PReLU", "21.59", "5.71"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Going from deeper Model B (6.27%) to wider Model C (5.71%) drops top-5 error by 0.56 percentage points, confirming that widening convolutional filters adds substantial capacity. Remarkably, single-model C+PReLU (5.71%) outperforms every prior multi-model ensemble in Table 7."
+				}
+			]
+		},
+		{
+			"id": "exp-multi-model",
+			"title": "Comparisons of multi-model results and error analysis",
+			"ref": "§4 (Multi-model & Analysis)",
+			"depth": 2,
+			"simple": "Combining six models reaches 4.94% test top-5 error, beating the 5.1% human estimate; error analysis shows zero errors on 113 classes alongside struggles on small, context-heavy objects.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors combine predictions from six trained models (including those in Table 6, though only one wide Model C had been trained at the time) and submit to the ImageNet 2012 test server."
+				},
+				{
+					"type": "table",
+					"caption": "Table 7: Multi-model ensemble results on the ImageNet 2012 test set",
+					"head": ["Method", "Top-5 test error (%)"],
+					"rows": [
+						["SPP (ILSVRC 14)", "8.06"],
+						["VGG (ILSVRC 14)", "7.32"],
+						["GoogLeNet (ILSVRC 14 winner)", "6.66"],
+						["VGG (post-ILSVRC, arXiv v5)", "6.8"],
+						["MSRA PReLU-nets (6-model ensemble)", "4.94"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The 4.94% test top-5 error is a 26% relative reduction over GoogLeNet (6.66%) and the first system to beat Russakovsky et al.'s (2014) 5.1% human-level estimate measured on 1,500 test images."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 4: Correctly classified validation examples and their top-5 predictions",
+					"text": "Sample ImageNet validation photos showing the ground-truth class alongside all five predicted labels. In multi-object scenes, the remaining four top-5 predictions frequently name other real objects visible in the image, showing strong multi-object recognition."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 5: Hardest classes and failure examples",
+					"text": "Validation failures drawn from the three highest-error ImageNet categories—letter opener (49% top-5 error), spotlight (38%), and restaurant (36%)—alongside their wrong top-5 predictions, illustrating errors driven by tiny objects, multiple overlapping items, and broad scene context."
+				},
+				{
+					"type": "p",
+					"text": "Analyzing validation errors clarifies why machines beat humans overall while still trailing on specific scenes. The model achieves 0% top-5 error on 113 ImageNet categories and excels at fine-grained species such as the 120 dog breeds, where humans often guess wrong."
+				},
+				{
+					"type": "p",
+					"text": "Conversely, the model struggles on small or context-dependent categories like 'letter opener' (49% error), 'spotlight' (38%), and 'restaurant' (36%), where human common-sense context remains stronger."
+				},
+				{
+					"type": "p",
+					"text": "The version of the paper checked here (the arXiv source) contains no object-detection results. Later versions are reported to add a {{fastrcnn|Fast R-CNN}} transfer experiment on PASCAL VOC 2007 with PReLU models; those numbers are not covered in this guide."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: initializing and running a rectifier layer step by step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Everything in the paper and all three coding exercises comes together in one end-to-end pass: compute He std, sample weights, run linear + PReLU forward, and propagate gradients without decaying a_i.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Consider a single linear or convolutional layer with fan_in $= n_{\\text{in}}$ inputs per unit and fan_out $= n_{\\text{out}}$ output units, feeding into {{prelu|PReLU}} with initial slope $a = 0.25$ (or ReLU when $a = 0$). Every step below maps directly to the paper and the three coding exercises:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Compute He standard deviation (Exercise 1): for ReLU ($a = 0$), $\\sigma = \\sqrt{2 / n_{\\text{in}}}$; for PReLU initialized at $a$, $\\sigma = \\sqrt{2 / ((1 + a^2)\\, n_{\\text{in}})}$. (Use $\\hat{n}_l = n_{\\text{out}}$ instead of $n_{\\text{in}}$ for the paper's backward-mode variant.)",
+						"Sample the weight matrix (Exercise 2): draw $W$ of shape (fan_out, fan_in) independently from $\\mathcal{N}(0, \\sigma^2)$ and set bias $b = 0$ of shape (fan_out,). For a concrete check with fan_in = 4 and fan_out = 3, $\\sigma = \\sqrt{2/4} \\approx 0.7071$ and $W$ has shape (3, 4).",
+						"Linear forward pass: given input batch $x$ of shape (B, fan_in), compute $y = x \\, W^{\\top} + b$ of shape (B, fan_out). With $x = [1, -1, 2, 0]$ and a (3, 4) matrix $W$ whose rows are $[0.8, -0.5, 0.4, -0.9]$, $[-0.6, 0.7, -0.3, 0.5]$, $[0.2, 0.9, -0.8, -0.4]$, we get $y = [2.1, -1.9, -2.3]$.",
+						"PReLU forward pass (Exercise 3): apply $f(y_i) = y_i$ for $y_i > 0$ and $a_i y_i$ for $y_i \\le 0$ element-wise, preserving shape (B, fan_out). On $y = [2.1, -1.9, -2.3]$, ReLU ($a=0$) outputs $[2.1, 0.0, 0.0]$, while PReLU ($a=0.25$) outputs $[2.1, -0.475, -0.575]$.",
+						"Backward pass and slope update: pass upstream gradients back through $f'(y_i)$ ($1$ if $y_i > 0$, $a_i$ if $y_i \\le 0$), accumulate $\\partial \\mathcal{E}/\\partial a_i$ across non-positive entries, and update $a_i$ with momentum $\\mu = 0.9$ and zero L2 weight decay while weights $W$ receive weight decay $0.0005$."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "If you can follow these five steps and explain why the factor of 2 comes from E[x²] = 1/2 Var[y], why a_i gets no weight decay, and why either fan_in or fan_out stabilizes all 30 layers, you have mastered the entire paper and all three exercises."
+				}
+			]
+		}
+	]
+}

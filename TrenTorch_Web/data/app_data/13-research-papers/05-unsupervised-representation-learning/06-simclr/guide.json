@@ -1,0 +1,924 @@
+{
+	"readMinutes": 24,
+	"level": "Advanced",
+	"summary": "SimCLR learns image features by making two random views of the same picture agree, and pushing views of different pictures apart.",
+	"problem": "Labelled images are expensive, and earlier self-supervised methods needed special architectures, memory banks or hand-made pretext tasks to work well.",
+	"idea": "Use strong random crops and colour changes to make two views of each image, pass them through one network with a small extra head, and train with a softmax loss over cosine similarities inside a big batch.",
+	"result": "A linear classifier on top of frozen features reaches 76.5 percent top-1 accuracy on ImageNet with a 4x wider ResNet-50, which the paper says matches a supervised ResNet-50.",
+	"prerequisites": [
+		{
+			"id": "contrastive",
+			"title": "Contrastive learning",
+			"revision": "A contrastive method asks the model to pick the matching item from a set. Matching items are pulled together in feature space and the others are pushed apart.",
+			"context": null,
+			"sectionId": "intro"
+		},
+		{
+			"id": "cosine",
+			"title": "Cosine similarity",
+			"revision": "Cosine similarity measures the angle between two vectors and ignores their lengths. A value of one means the same direction and minus one means opposite directions.",
+			"context": null,
+			"sectionId": "method"
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax and cross entropy",
+			"revision": "Softmax turns scores into probabilities. Cross entropy measures how much probability the model gives the correct answer.",
+			"context": null,
+			"sectionId": "loss"
+		},
+		{
+			"id": "resnet",
+			"title": "Convolutional networks and ResNets",
+			"revision": "A convolutional network learns filters over images. A ResNet adds shortcut paths so that very deep stacks still train well.",
+			"context": null,
+			"sectionId": "arch"
+		}
+	],
+	"glossary": {
+		"simclr": {
+			"term": "SimCLR",
+			"abbr": null,
+			"definition": "The framework this paper proposes. It learns visual features by making two augmented views of an image agree.",
+			"why": "The method name, short for a simple contrastive learning framework."
+		},
+		"contrastive": {
+			"term": "Contrastive learning",
+			"abbr": null,
+			"definition": "A way of training where the model must tell which of several items is the matching one. Matching items are pulled together and mismatched items pushed apart.",
+			"why": "Like a matching game where you must pick the twin out of a line-up."
+		},
+		"positive": {
+			"term": "Positive pair",
+			"abbr": null,
+			"definition": "Two views that come from the same source image. The model should give them similar features.",
+			"why": "Two photos of the same dog."
+		},
+		"negative": {
+			"term": "Negative example",
+			"abbr": null,
+			"definition": "Any other image in the batch. The model should give these features that are different from the positive.",
+			"why": "Photos of other dogs and cats in the same room."
+		},
+		"augment": {
+			"term": "Data augmentation",
+			"abbr": null,
+			"definition": "A random change made to an image, such as a crop, a colour change or a blur. The image keeps its content but its pixels change.",
+			"why": "Looking at a photo from a slightly different angle and with different lighting."
+		},
+		"encoder": {
+			"term": "Base encoder",
+			"abbr": null,
+			"definition": "The main network that turns an image into a feature vector. After training it is kept and used for other tasks.",
+			"why": "The part of the camera that reads the scene."
+		},
+		"projection": {
+			"term": "Projection head",
+			"abbr": null,
+			"definition": "A small network placed after the encoder. It is used only during training and is thrown away later.",
+			"why": "A temporary adapter used only while practising."
+		},
+		"cosine": {
+			"term": "Cosine similarity",
+			"abbr": null,
+			"definition": "A number between minus one and one that measures how much two vectors point in the same direction. It ignores their lengths.",
+			"why": "Two arrows: they score high when they point the same way."
+		},
+		"temperature": {
+			"term": "Temperature",
+			"abbr": null,
+			"definition": "A number that scales similarities before the softmax. A small value makes the softmax sharper.",
+			"why": "A dial that makes the model more or less strict about the right answer."
+		},
+		"ntxent": {
+			"term": "NT-Xent loss",
+			"abbr": null,
+			"definition": "Normalized temperature-scaled cross entropy. The loss SimCLR uses, a softmax cross entropy over cosine similarities in a batch.",
+			"why": "A multiple-choice test where the right answer is the other view."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "A function that turns a list of scores into probabilities that add to one.",
+			"why": "Sharing a fixed amount of attention between candidates."
+		},
+		"lars": {
+			"term": "LARS optimizer",
+			"abbr": null,
+			"definition": "An optimizer that scales each layer's learning rate by the ratio of its weight size to its gradient size. It keeps very large batches stable.",
+			"why": "Giving each layer its own speed limit."
+		},
+		"linear": {
+			"term": "Linear evaluation",
+			"abbr": null,
+			"definition": "Freeze the encoder, train only a linear classifier on its features, and report test accuracy.",
+			"why": "Judging a painter by only the paint, not by changing the painting."
+		},
+		"finetune": {
+			"term": "Fine-tuning",
+			"abbr": null,
+			"definition": "Continue training the whole network on a new task with labels.",
+			"why": "Retraining a skilled cook on one new recipe."
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": null,
+			"definition": "A large image dataset with over a million labelled photos in a thousand classes.",
+			"why": "A huge library of labelled photos."
+		},
+		"resnet": {
+			"term": "ResNet",
+			"abbr": null,
+			"definition": "A deep convolutional network that uses skip connections to train very deep stacks of layers.",
+			"why": "A stack of layers with shortcut paths."
+		},
+		"batchnorm": {
+			"term": "Batch normalization",
+			"abbr": null,
+			"definition": "A layer that rescales activations using the mean and variance of the current minibatch.",
+			"why": "Making every student's test score fair by using the class average."
+		},
+		"memorybank": {
+			"term": "Memory bank",
+			"abbr": null,
+			"definition": "A stored list of past features used as extra negatives. SimCLR does not use one.",
+			"why": "A notebook of old answers the model can compare against."
+		},
+		"tpu": {
+			"term": "Cloud TPU",
+			"abbr": null,
+			"definition": "Google's accelerator chips for training neural networks. The paper uses them.",
+			"why": "A specialised engine for deep learning."
+		}
+	},
+	"symbols": {
+		"u": {
+			"name": "u: first vector",
+			"tex": "\\mathbf{u}",
+			"meaning": "A generic input vector to the similarity.",
+			"shape": "vector",
+			"analogy": "One arrow."
+		},
+		"v": {
+			"name": "v: second vector",
+			"tex": "\\mathbf{v}",
+			"meaning": "A second generic input vector to the similarity.",
+			"shape": "vector",
+			"analogy": "Another arrow."
+		},
+		"h": {
+			"name": "h: representation",
+			"tex": "\\mathbf{h}",
+			"meaning": "The feature vector after the encoder and its average pooling.",
+			"shape": "vector",
+			"analogy": "The notes the reader writes down."
+		},
+		"g": {
+			"name": "g: projection head",
+			"tex": "g",
+			"meaning": "The small projection head that maps h to z.",
+			"shape": "function",
+			"analogy": "A temporary adapter."
+		},
+		"z": {
+			"name": "z: projection",
+			"tex": "\\mathbf{z}",
+			"meaning": "The projected vector on which the contrastive loss is computed.",
+			"shape": "vector",
+			"analogy": "The notes after the adapter translates them."
+		},
+		"sim": {
+			"name": "sim: cosine similarity",
+			"tex": "\\mathrm{sim}",
+			"meaning": "Cosine similarity between two projected vectors.",
+			"shape": "function",
+			"analogy": "How close two arrows point."
+		},
+		"tau": {
+			"name": "tau: temperature",
+			"tex": "\\tau",
+			"meaning": "A positive constant that scales similarities.",
+			"shape": "scalar",
+			"analogy": "The strictness dial."
+		},
+		"N": {
+			"name": "N: batch size",
+			"tex": "N",
+			"meaning": "The number of source images in a minibatch.",
+			"shape": "integer",
+			"analogy": "The number of photos in one class."
+		},
+		"ell": {
+			"name": "ell: pair loss",
+			"tex": "\\ell",
+			"meaning": "The loss for one positive pair.",
+			"shape": "scalar",
+			"analogy": "The penalty for a wrong pick."
+		},
+		"L": {
+			"name": "L: total loss",
+			"tex": "\\mathcal{L}",
+			"meaning": "The average loss over all positive pairs in the minibatch.",
+			"shape": "scalar",
+			"analogy": "The class's average score."
+		}
+	},
+	"equations": {
+		"sim": {
+			"number": 1,
+			"caption": "Cosine similarity between two projections",
+			"tex": "\\htmlClass{s-sim}{\\mathrm{sim}}(\\htmlClass{s-u}{\\mathbf{u}}, \\htmlClass{s-v}{\\mathbf{v}}) = \\frac{\\htmlClass{s-u}{\\mathbf{u}}^\\top \\htmlClass{s-v}{\\mathbf{v}}}{\\lVert \\htmlClass{s-u}{\\mathbf{u}}\\rVert\\,\\lVert \\htmlClass{s-v}{\\mathbf{v}}\\rVert}",
+			"plain": "The dot product of the two vectors, divided by the product of their lengths.",
+			"symbols": ["sim", "u", "v"],
+			"inPaper": "The paper defines sim as the dot product of l2 normalised vectors, which is the cosine similarity."
+		},
+		"ell": {
+			"number": 2,
+			"caption": "NT-Xent loss for one positive pair",
+			"tex": "\\htmlClass{s-ell}{\\ell}_{i,j} = -\\log \\frac{\\exp(\\htmlClass{s-sim}{\\mathrm{sim}}(\\htmlClass{s-z}{\\mathbf{z}}_i, \\htmlClass{s-z}{\\mathbf{z}}_j)/\\htmlClass{s-tau}{\\tau})}{\\sum_{k=1}^{2\\htmlClass{s-N}{N}} \\mathbf{1}_{k \\neq i}\\exp(\\htmlClass{s-sim}{\\mathrm{sim}}(\\htmlClass{s-z}{\\mathbf{z}}_i, \\htmlClass{s-z}{\\mathbf{z}}_k)/\\htmlClass{s-tau}{\\tau})}",
+			"plain": "The score of the true partner, divided by the sum of scores for all other views, then take minus the log.",
+			"symbols": ["ell", "sim", "z", "tau", "N"],
+			"inPaper": "The per-pair NT-Xent loss. The sum runs over the 2N views, leaving out the anchor itself."
+		},
+		"total": {
+			"number": 3,
+			"caption": "Average NT-Xent loss over a minibatch",
+			"tex": "\\htmlClass{s-L}{\\mathcal{L}} = \\frac{1}{2\\htmlClass{s-N}{N}} \\sum_{k=1}^{\\htmlClass{s-N}{N}} \\left[\\htmlClass{s-ell}{\\ell}(2k-1, 2k) + \\htmlClass{s-ell}{\\ell}(2k, 2k-1)\\right]",
+			"plain": "Add up the loss for both orders of every positive pair, then divide by the number of views.",
+			"symbols": ["L", "ell", "N"],
+			"inPaper": "The paper counts both (i, j) and (j, i) as positive pairs in each minibatch."
+		},
+		"proj": {
+			"number": 4,
+			"caption": "Two-layer projection head",
+			"tex": "\\htmlClass{s-z}{\\mathbf{z}} = \\htmlClass{s-g}{g}(\\htmlClass{s-h}{\\mathbf{h}}) = W^{(2)}\\sigma(W^{(1)}\\htmlClass{s-h}{\\mathbf{h}})",
+			"plain": "The head is a linear map, a ReLU, then another linear map.",
+			"symbols": ["z", "g", "h"],
+			"inPaper": "The paper uses one hidden layer with a ReLU. W1 and W2 are the two weight matrices."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "SimCLR is a simple way to learn image features without labels, using strong augmentations, a projection head and a large-batch contrastive loss.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents {{simclr|SimCLR}}, a framework for {{contrastive|contrastive learning}} of visual representations. It simplifies earlier contrastive methods, and it needs neither special architectures nor a {{memorybank|memory bank}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper claims three main findings. Composing random {{augment|augmentation}}s is critical to define good prediction tasks. A learnable nonlinear head between the representation and the loss improves the features. Contrastive learning gains more from bigger batches and longer training than supervised learning does."
+				},
+				{
+					"type": "p",
+					"text": "The reported results are a 76.5 percent top-1 linear accuracy on {{imagenet|ImageNet}} with a 4x wider {{resnet|ResNet}}-50, and 85.8 percent top-5 accuracy when fine-tuned with only one percent of the labels. The paper says these are state of the art for self-supervised and semi-supervised learning on ImageNet."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The core idea, in plain words: take one photo, make two random versions of it, and train the network so those two versions get similar features. Other photos in the batch act as the wrong answers."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction: why a simpler contrastive method",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Labels are costly, so the paper asks how far a simple contrastive learner can go on images without them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Learning good visual features without human labels is a long-standing problem. Generative methods model pixels, which is expensive and may not be needed for learning features. Discriminative methods use pretext tasks, which often depend on hand-made heuristics that may limit how general the features are."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that {{contrastive|contrastive learning}} in latent space has recently achieved strong results. Earlier versions needed special architectures or a {{memorybank|memory bank}} of past features. {{simclr|SimCLR}} avoids both."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (caption paraphrased): ImageNet accuracy of linear classifiers",
+					"text": "Each point is a self-supervised method, with its linear classifier accuracy on ImageNet. A gray cross marks a supervised ResNet-50. SimCLR is shown in bold, and the paper says it outperforms earlier methods."
+				},
+				{
+					"type": "p",
+					"text": "The paper lists four findings. First, composing several {{augment|augmentation}}s defines useful prediction tasks, and unsupervised learning benefits from stronger augmentation than supervised learning. Second, a nonlinear {{projection|projection head}} improves the features before it. Third, normalised embeddings and a tuned {{temperature|temperature}} help the loss. Fourth, bigger batches and longer training help contrastive learning more than supervised learning."
+				},
+				{
+					"type": "p",
+					"text": "Combined, these findings give the paper's results. On {{imagenet|ImageNet}}, a linear classifier reaches 76.5 percent top-1 accuracy, which the paper says is a 7 percent relative improvement over the previous state of the art. When fine-tuned on other natural image classification datasets, SimCLR matches or beats a strong supervised baseline on 10 of 12 datasets."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The 10 of 12 result is about {{finetune|fine-tuning}} on other datasets, not about the ImageNet linear result. Keep the two claims separate when you read the paper."
+				}
+			]
+		},
+		{
+			"id": "method",
+			"title": "Method: the contrastive framework",
+			"ref": "2",
+			"depth": 1,
+			"simple": "A random augmenter makes two views of each image, a shared encoder and projection head map them, and a contrastive loss pulls matching views together.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "{{simclr|SimCLR}} learns by maximising agreement between two augmented views of the same image. The loss is applied in a latent space, and the framework has four parts that work together."
+				},
+				{
+					"type": "p",
+					"text": "The paper calls this a simple framework because each part is standard. Only the way the parts are combined is new, and the paper shows that each choice matters."
+				}
+			]
+		},
+		{
+			"id": "parts",
+			"title": "The four parts of the framework",
+			"ref": "2.1",
+			"depth": 2,
+			"simple": "The framework has an augmenter, a base encoder, a projection head and a contrastive loss, and only the encoder is kept at the end.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"A stochastic data {{augment|augmentation}} module. It makes two correlated views of each example, called a {{positive|positive pair}}. The paper uses a random crop with resize, random colour distortion and random Gaussian blur, in that order.",
+						"A base {{encoder|encoder}} f. The paper uses a {{resnet|ResNet}}, and h is the vector after average pooling. The paper says the framework allows any encoder architecture.",
+						"A small {{projection|projection head}} g. It is an MLP with one hidden layer and a ReLU, giving z = g(h). The loss is defined on z rather than on h.",
+						"A contrastive loss for the prediction task. Given one view, the task is to find its partner among the other views in the set."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The figure in the paper shows the flow. Two augmentations of one input pass through the same encoder and head, and the loss maximises agreement between the two projections. After training, the head is discarded and the encoder's h is used for other tasks."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2 (caption paraphrased): the SimCLR framework",
+					"text": "An input is augmented twice, each view goes through the encoder to h and the head to z, and the two z values are pulled together. The paper says the projection head is thrown away after training."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep the naming straight. In the paper, h is the representation you keep and z is the projection used only for the loss. Many mistakes come from mixing the two."
+				}
+			]
+		},
+		{
+			"id": "nt-xent",
+			"title": "The NT-Xent loss",
+			"ref": "2.1 (loss)",
+			"depth": 2,
+			"simple": "Each positive pair is scored with a softmax over cosine similarities, with every other view in the batch as a wrong answer.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Sample a minibatch of N images. Augment each image twice, which gives 2N views. The paper does not sample {{negative|negative}}s explicitly. Instead, for each {{positive|positive pair}}, the other 2(N-1) views in the batch are treated as negatives."
+				},
+				{
+					"type": "p",
+					"text": "The similarity used is the {{cosine|cosine similarity}} of the two projected vectors. The paper defines it as the dot product of l2 normalised vectors, which means the length of each vector is removed."
+				},
+				{
+					"type": "eq",
+					"id": "sim"
+				},
+				{
+					"type": "p",
+					"text": "The loss for one positive pair is a {{softmax|softmax}} cross entropy. The numerator is the scaled similarity of the true partner. The denominator sums the scaled similarities of all other views, and the anchor itself is left out."
+				},
+				{
+					"type": "eq",
+					"id": "ell"
+				},
+				{
+					"type": "p",
+					"text": "The paper calls this loss {{ntxent|NT-Xent}}, for normalised {{temperature|temperature}}-scaled cross entropy. The same loss has been used in earlier work, so the contribution is in how {{simclr|SimCLR}} combines it with the other parts."
+				},
+				{
+					"type": "p",
+					"text": "The final loss is averaged over all positive pairs in the minibatch, counting both orders. Each image contributes two terms, one with each view as the anchor."
+				},
+				{
+					"type": "eq",
+					"id": "total"
+				},
+				{
+					"type": "p",
+					"text": "In plain words (ours), the loss for one view is small when its partner scores much higher than every other view in the batch. Averaged over the batch, the loss falls when the model picks out each partner clearly from the crowd."
+				},
+				{
+					"type": "p",
+					"text": "The loss uses only the two projected vectors. It needs no labels, class names or fixed prototypes, which is why it can be trained on any unlabelled photo collection."
+				}
+			]
+		},
+		{
+			"id": "nt-xent-example",
+			"title": "Worked example of the NT-Xent loss (ours)",
+			"ref": "2.1 (example)",
+			"depth": 2,
+			"simple": "A small numeric example shows how a high positive score and low negative scores give a small loss.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The examples below are our own, not from the paper. They use the same formula to show the arithmetic step by step."
+				},
+				{
+					"type": "example",
+					"title": "Cosine similarity of two small vectors (ours)",
+					"steps": [
+						"Take u = (1, 2, 2) and v = (2, 0, 1).",
+						"The dot product is 1 times 2, plus 2 times 0, plus 2 times 1, which is 4.",
+						"The lengths are the square root of 9, which is 3, and the square root of 5, about 2.236.",
+						"The cosine is 4 divided by 3 times 2.236, which is about 0.596."
+					]
+				},
+				{
+					"type": "example",
+					"title": "NT-Xent for one anchor with temperature 0.5 (ours)",
+					"steps": [
+						"Say the positive similarity is 0.9 and the three negatives are 0.1, 0.0 and minus 0.2.",
+						"Divide each by the temperature 0.5. The positive becomes 1.8, and the negatives become 0.2, 0.0 and minus 0.4.",
+						"The denominator is exp(1.8) plus exp(0.2) plus exp(0) plus exp(minus 0.4), which is about 9.0 in total.",
+						"The loss is minus 1.8 plus the log of that sum, which comes to about 0.391.",
+						"The loss is small because the positive dominates the softmax."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The example uses few {{negative|negative}}s. A real batch has 2N minus 2 negatives per anchor, so the loss is averaged over many more candidates."
+				}
+			]
+		},
+		{
+			"id": "large-batch",
+			"title": "Large batches and the LARS optimizer",
+			"ref": "2.2",
+			"depth": 2,
+			"simple": "SimCLR trains with batches from 256 to 8192, uses LARS for stability, and aggregates batch norm statistics across devices.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper does not use a {{memorybank|memory bank}}. Instead it varies the training batch size N from 256 to 8192. With N equal to 8192, each {{positive|positive pair}} has 16382 {{negative|negative}}s from both views."
+				},
+				{
+					"type": "p",
+					"text": "Large batches can be unstable with plain SGD and a linear learning rate scaling. The paper therefore uses the {{lars|LARS}} optimizer for all batch sizes. In the default setting the learning rate is 4.8, which is 0.3 times the batch size divided by 256."
+				},
+				{
+					"type": "example",
+					"title": "Batch arithmetic (ours)",
+					"steps": [
+						"For a batch of N = 4096 images there are 8192 views, so each anchor sees 2N minus 2 equals 8190 negatives.",
+						"For a batch of 8192 images, each anchor sees 2 times 8192 minus 2, which is 16382 negatives, matching the paper.",
+						"The default learning rate is 0.3 times 4096 divided by 256, which is 4.8."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper also points out a leak. Standard {{resnet|ResNet}}s compute {{batchnorm|batch norm}} statistics on each device. Because the positive pair is on the same device, the model can exploit local statistics without learning better features. The paper fixes this by aggregating batch norm mean and variance over all devices during training."
+				},
+				{
+					"type": "p",
+					"text": "A practical reading tip (ours): when the paper says a batch of 4096 is 'default', it means the setting used for the main ablations, not the largest batch the paper tried. The largest batch in the study is 8192."
+				},
+				{
+					"type": "p",
+					"text": "The paper trained on Cloud {{tpu|TPU}}s with 32 to 128 cores depending on batch size. Its footnote says that about 1.5 hours with 128 TPU v3 cores trains ResNet-50 with batch 4096 for 100 epochs."
+				}
+			]
+		},
+		{
+			"id": "protocol",
+			"title": "Evaluation protocol",
+			"ref": "2.3",
+			"depth": 2,
+			"simple": "Most studies use ImageNet pretraining and linear evaluation, and transfer tests cover many other datasets.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Most of the study pretrains the {{encoder|encoder}} without labels on {{imagenet|ImageNet}}. CIFAR-10 pretraining appears in the appendix. The paper also tests the pretrained encoder on many other datasets for transfer."
+				},
+				{
+					"type": "p",
+					"text": "To judge a representation, the paper uses {{linear|linear evaluation}}. The encoder is frozen, a linear classifier is trained on top, and its test accuracy is the proxy for quality. The paper also reports semi-supervised and transfer results."
+				},
+				{
+					"type": "p",
+					"text": "The paper's transfer study follows a second protocol. It evaluates across 12 natural image datasets, both with a frozen encoder and with {{finetune|fine-tuning}}. For every model and dataset pair, the paper tunes hyperparameters and selects them on a validation set, following an earlier benchmark study."
+				},
+				{
+					"type": "p",
+					"text": "Why does the protocol matter? A frozen encoder shows what the features already contain, while fine-tuning shows how easily the whole network can be adapted. The paper reports both, so a single number should not be read as the whole story (ours)."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Linear evaluation tests the features alone. A high score means the features already separate classes, even without fine-tuning the network."
+				}
+			]
+		},
+		{
+			"id": "aug",
+			"title": "Data augmentation defines the task",
+			"ref": "3",
+			"depth": 1,
+			"simple": "The choice of random transformations is the main lever, because without the right mix the contrastive task is too easy or useless.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Augmentation has been used in both supervised and unsupervised learning, but the paper argues it has not been used as a systematic way to define the contrastive task. Many earlier methods instead changed the architecture, for example by limiting the receptive field or by using fixed image splits."
+				},
+				{
+					"type": "p",
+					"text": "The paper studies crops, rotations, cutout, colour distortion, Gaussian blur and Sobel filtering. Crop and resize is always applied, because {{imagenet|ImageNet}} images differ in size."
+				}
+			]
+		},
+		{
+			"id": "aug-composition",
+			"title": "Composing augmentations is crucial",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "No single augmentation learns good features, but a composition of crop with a colour change does.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To study single transformations, the paper uses an asymmetric setup. Images are always cropped and resized first, and the studied transformation is applied only to one branch, while the other branch is the identity. The paper notes that this asymmetry hurts performance, but it removes the crop confound."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that no single transformation suffices to learn good representations, even though the model can almost perfectly identify the {{positive|positive pair}}s. When transformations are composed, the task becomes harder and the representation improves dramatically."
+				},
+				{
+					"type": "figure",
+					"caption": "Heatmap of pairwise augmentations (caption paraphrased)",
+					"text": "Linear evaluation accuracy under single and paired transformations, applied to one branch. Diagonal entries are single transformations and off-diagonal entries are sequential pairs. The paper's text draws its conclusions from this figure; the exact values are in the figure, not in the text."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's heatmap values are only in the figure. This guide does not quote numbers from it, so check the PDF for exact cell values."
+				}
+			]
+		},
+		{
+			"id": "aug-strength",
+			"title": "Stronger augmentation than supervised learning",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "Unsupervised learning gains from strong colour distortion, while supervised learning does not.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper varies colour distortion strength and reports {{linear|linear evaluation}} results for {{simclr|SimCLR}} and supervised {{resnet|ResNet}}-50. The strength is shown as 1/8, 1/4, 1/2, 1, and 1 with blur. The paper's default policy is strength 1 with blur."
+				},
+				{
+					"type": "table",
+					"caption": "Top-1 accuracy under colour strength (from the paper's table)",
+					"head": ["Method", "1/8", "1/4", "1/2", "1", "1 with blur", "AutoAugment"],
+					"rows": [
+						["SimCLR", "59.6", "61.0", "62.6", "63.2", "64.5", "61.1"],
+						["Supervised", "77.0", "76.7", "76.5", "75.7", "75.4", "77.1"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gain from stronger colour (ours)",
+					"steps": [
+						"SimCLR goes from 59.6 at strength 1/8 to 64.5 at the default, which is a gain of 4.9 points.",
+						"The supervised model goes the other way, from 77.0 down to 75.4.",
+						"So stronger colour helps the unsupervised model and slightly hurts the supervised one."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says AutoAugment, a policy found with supervised learning, does not beat simple cropping with stronger colour distortion. It concludes that unsupervised {{contrastive|contrastive learning}} benefits from stronger {{augment|augmentation}} than supervised learning."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The supervised footnote says longer supervised training improves stronger augmentation by about 0.5 percent. The gap is still large, but the comparison uses 90 epochs for supervised models."
+				}
+			]
+		},
+		{
+			"id": "arch",
+			"title": "Architectures for the encoder and head",
+			"ref": "4",
+			"depth": 1,
+			"simple": "Bigger encoders help, and a nonlinear head before the loss is a large gain.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper studies two architecture questions. Does the unsupervised method benefit from bigger {{encoder|encoder}}s? Does a {{projection|projection head}} help the features before it? The answers are yes to both."
+				}
+			]
+		},
+		{
+			"id": "arch-size",
+			"title": "Bigger models help unsupervised learning",
+			"ref": "4.1",
+			"depth": 2,
+			"simple": "Wider and deeper ResNets give higher linear accuracy, which the paper says is the same pattern as supervised learning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper varies the depth and width of {{resnet|ResNet}}s. Models trained for 100 epochs and models trained for 1000 epochs are both plotted, along with supervised ResNets trained for 90 epochs. The paper says the unsupervised gain from size is larger than the supervised gain."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3 (caption paraphrased): linear evaluation of depth and width",
+					"text": "Blue points are the paper's models trained for 100 epochs, red stars are trained for 1000 epochs, and green crosses are supervised ResNets trained for 90 epochs. The paper notes that longer training does not improve supervised ResNets."
+				},
+				{
+					"type": "p",
+					"text": "Like supervised learning, {{contrastive|contrastive learning}} benefits from deeper and wider networks. The paper's conclusion is that bigger {{encoder|encoder}}s are a direct route to better features in this framework."
+				}
+			]
+		},
+		{
+			"id": "arch-head",
+			"title": "A nonlinear projection head improves the layer before it",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "A one-hidden-layer MLP head works better than a linear head or no head, and the features before the head are the ones to keep.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares three heads: the identity, a linear projection, and the default nonlinear projection with one extra hidden layer and a ReLU. It reports that a nonlinear projection is about 3 percent better than a linear one, and more than 10 percent better than no projection."
+				},
+				{
+					"type": "eq",
+					"id": "proj"
+				},
+				{
+					"type": "p",
+					"text": "The paper conjectures why. The projection z is trained to be invariant to the {{augment|augmentation}}s, so the head can remove information such as colour or orientation that may help a downstream task. Keeping the representation h before the head preserves that information."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The 3 percent and 10 percent figures are from the paper's text and its figure. The conjecture about lost information is the paper's hypothesis, which it tests with a transformation prediction experiment, not a proof."
+				}
+			]
+		},
+		{
+			"id": "loss",
+			"title": "Loss functions and batch size",
+			"ref": "5",
+			"depth": 1,
+			"simple": "NT-Xent beats margin and logistic losses, and temperature and normalisation both matter.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares {{ntxent|NT-Xent}} against other contrastive losses, tunes each one, and reports the best results. It then tests the role of normalisation and {{temperature|temperature}} in its default loss."
+				}
+			]
+		},
+		{
+			"id": "loss-compare",
+			"title": "NT-Xent beats the alternatives",
+			"ref": "5.1",
+			"depth": 2,
+			"simple": "A softmax over normalised similarities weights hard negatives automatically, unlike the margin or logistic losses.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares {{ntxent|NT-Xent}} with the logistic loss and the margin loss. Its gradient argument is that normalisation with a {{temperature|temperature}} weights examples by how hard they are, while the other losses do not. The other losses therefore need semi-hard {{negative|negative}} mining, which the paper also tests."
+				},
+				{
+					"type": "table",
+					"caption": "Linear evaluation top-1 for loss functions (from the paper's table)",
+					"head": [
+						"Margin",
+						"NT-Logistic",
+						"Margin (semi-hard)",
+						"NT-Logistic (semi-hard)",
+						"NT-Xent"
+					],
+					"rows": [["50.9", "51.6", "57.5", "57.9", "63.9"]]
+				},
+				{
+					"type": "p",
+					"text": "Semi-hard mining helps the other losses, but the best of them is still well below NT-Xent in the paper's table."
+				},
+				{
+					"type": "example",
+					"title": "Gap to the next best loss (ours)",
+					"steps": [
+						"NT-Xent scores 63.9 and the best alternative with mining scores 57.9.",
+						"The gap is 6.0 points in top-1 linear accuracy."
+					]
+				}
+			]
+		},
+		{
+			"id": "loss-temp",
+			"title": "Normalisation and temperature",
+			"ref": "5.1",
+			"depth": 2,
+			"simple": "Without normalisation and a tuned temperature, the representation is clearly worse under linear evaluation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests normalisation, that is cosine versus dot product, together with the {{temperature|temperature}}. The table reports the contrastive task accuracy and the entropy as well as the top-1 linear accuracy."
+				},
+				{
+					"type": "table",
+					"caption": "Linear evaluation for normalisation and temperature (from the paper's table)",
+					"head": ["l2 norm", "Temperature", "Entropy", "Contrastive accuracy", "Top-1"],
+					"rows": [
+						["Yes", "0.05", "1.0", "90.5", "59.7"],
+						["Yes", "0.1", "4.5", "87.8", "64.4"],
+						["Yes", "0.5", "8.2", "68.2", "60.7"],
+						["Yes", "1", "8.3", "59.1", "58.0"],
+						["No", "10", "0.5", "91.7", "57.2"],
+						["No", "100", "0.5", "92.1", "57.0"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper reads the table this way. Without normalisation the contrastive task is easier, with accuracy above 90 percent, but the linear accuracy is lower. A temperature of 0.1 with normalisation gives the best top-1 score in the table."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table's contrastive accuracy is over 4096 examples. The paper's best temperature in its table is 0.1, but the default configuration in the text is a different setting, so check the paper's appendix before copying it."
+				}
+			]
+		},
+		{
+			"id": "batch",
+			"title": "Larger batches and longer training",
+			"ref": "5.2",
+			"depth": 2,
+			"simple": "Large batches help most when training is short, and the gap shrinks with more epochs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains models with different batch sizes for different numbers of epochs. When training is short, such as 100 epochs, larger batches have a clear advantage. With more steps the gaps shrink or disappear, provided batches are randomly resampled."
+				},
+				{
+					"type": "p",
+					"text": "The paper explains the difference from supervised learning. In {{contrastive|contrastive learning}} a larger batch gives more {{negative|negative}} examples, which speeds convergence. Training longer also gives more negatives, which improves the results."
+				},
+				{
+					"type": "p",
+					"text": "The paper's default setting trains for 100 epochs, and its footnote says maximum performance is not reached in 100 epochs. The paper uses that setting for fair and efficient ablations, and reserves the 1000 epoch models for its state-of-the-art comparison."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of negatives as practice opponents. A bigger batch gives the model more opponents in every round, so each round teaches more."
+				}
+			]
+		},
+		{
+			"id": "sota",
+			"title": "Comparison with the state of the art",
+			"ref": "6",
+			"depth": 1,
+			"simple": "With wider ResNets trained for 1000 epochs, SimCLR beats earlier self-supervised methods on linear and semi-supervised tests.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For these comparisons the paper uses {{resnet|ResNet}}-50 with three widths, 1x, 2x and 4x, and trains for 1000 epochs for better convergence. It compares with previous self-supervised methods on {{linear|linear evaluation}}, semi-supervised learning and transfer."
+				}
+			]
+		},
+		{
+			"id": "sota-linear",
+			"title": "Linear evaluation on ImageNet",
+			"ref": "6",
+			"depth": 2,
+			"simple": "Linear accuracy rises from 69.3 to 76.5 as the encoder widens from 1x to 4x.",
+			"blocks": [
+				{
+					"type": "table",
+					"caption": "ImageNet linear evaluation (from the paper's table, selected rows)",
+					"head": ["Method", "Architecture", "Params (M)", "Top 1", "Top 5"],
+					"rows": [
+						["MoCo", "ResNet-50", "24", "60.6", "-"],
+						["PIRL", "ResNet-50", "24", "63.6", "-"],
+						["CPC v2", "ResNet-50", "24", "63.8", "85.3"],
+						["SimCLR (ours)", "ResNet-50", "24", "69.3", "89.0"],
+						["CPC v2", "ResNet-161", "305", "71.5", "90.1"],
+						["SimCLR (ours)", "ResNet-50 (2x)", "94", "74.2", "92.0"],
+						["SimCLR (ours)", "ResNet-50 (4x)", "375", "76.5", "93.2"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gain from width (ours)",
+					"steps": [
+						"Going from the 1x to the 4x ResNet-50 raises top-1 linear accuracy from 69.3 to 76.5.",
+						"That is a gain of 7.2 points, while the parameter count goes from 24 million to 375 million."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table compares models of very different sizes. The 4x model has about fifteen times the parameters of the 1x model, so the gain is not from the method alone."
+				}
+			]
+		},
+		{
+			"id": "sota-semi",
+			"title": "Semi-supervised learning with few labels",
+			"ref": "6",
+			"depth": 2,
+			"simple": "Fine-tuning with one percent of the labels, SimCLR reaches 85.8 percent top-5 with the 4x model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper follows an earlier setup and samples one percent or ten percent of the {{imagenet|ImageNet}} training labels in a class-balanced way. This is about 12.8 and about 128 images per class."
+				},
+				{
+					"type": "table",
+					"caption": "ImageNet top-5 accuracy with few labels (from the paper's table, selected rows)",
+					"head": ["Method", "Architecture", "1 percent", "10 percent"],
+					"rows": [
+						["Supervised baseline", "ResNet-50", "48.4", "80.4"],
+						["PIRL", "ResNet-50", "57.2", "83.8"],
+						["CPC v2", "ResNet-161", "77.9", "91.2"],
+						["SimCLR (ours)", "ResNet-50", "75.5", "87.8"],
+						["SimCLR (ours)", "ResNet-50 (2x)", "83.0", "91.2"],
+						["SimCLR (ours)", "ResNet-50 (4x)", "85.8", "92.6"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gap to the supervised baseline (ours)",
+					"steps": [
+						"At one percent of labels, the supervised baseline has 48.4 top-5 and the 4x SimCLR has 85.8.",
+						"That is a gap of 37.4 points."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "This table reports top-5 accuracy, not top-1. The 1 percent and 10 percent columns use different label subsets, so do not read the rows as a single fair test without the paper's appendix."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "7",
+			"depth": 1,
+			"simple": "A simple contrastive framework with strong augmentation, a projection head and large batches gives state-of-the-art self-supervised features.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that its simple framework, without special architectures or a {{memorybank|memory bank}}, gives strong results on {{imagenet|ImageNet}}. The three main levers are the {{augment|augmentation}} mix, the nonlinear {{projection|projection head}} and large batches with normalised embeddings."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports transfer results on 12 natural image datasets, where {{simclr|SimCLR}} matches or beats the supervised baseline on 10 of them."
+				},
+				{
+					"type": "p",
+					"text": "Limits (ours, from the paper's own text): the ablation results come from 100 epoch models, the footnote says these are not at maximum performance, and the state-of-the-art numbers need large models trained for 1000 epochs. A reader on a small budget should expect smaller gains than the headline numbers."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one NT-Xent step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The steps of one SimCLR training step, from a minibatch to an updated encoder.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The steps below follow the paper's algorithm for one minibatch of N images."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Sample a minibatch of N images.",
+						"For each image, draw two {{augment|augmentation}}s and make two views.",
+						"Pass each view through the {{encoder|encoder}} f to get h, then through the head g to get z.",
+						"Compute the {{cosine|cosine similarity}} of every pair of z vectors.",
+						"Compute the {{ntxent|NT-Xent}} loss for each {{positive|positive pair}}, average over the 2N views, and update f and g.",
+						"After training, throw away g and keep f for downstream tasks."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The loss does two things at once: it pulls each view towards its partner and pushes it away from every other view in the batch."
+				}
+			]
+		}
+	]
+}

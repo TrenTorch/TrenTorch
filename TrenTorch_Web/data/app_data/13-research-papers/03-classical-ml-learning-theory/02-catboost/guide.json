@@ -1,0 +1,1212 @@
+{
+	"readMinutes": 35,
+	"level": "Advanced",
+	"summary": "CatBoost is a gradient boosting library that avoids target leakage by computing categorical statistics and gradients only from earlier examples in a random order.",
+	"problem": "Standard gradient boosting uses the same data to fit a model and to compute the gradients that train it, so the model's training predictions look better than its predictions on new data. Categorical features make this worse when they are turned into numbers with the target.",
+	"idea": "Introduce random permutations as an artificial time order: each example's statistics and gradients are computed only from examples that come before it, which removes the leakage.",
+	"result": "In the paper's benchmark on nine datasets, CatBoost has the lowest logloss on all of them, with its raw setting already matching classical gradient boosting quality.",
+	"prerequisites": [
+		{
+			"id": "gbdt_prereq",
+			"title": "Gradient boosting",
+			"revision": "Gradient boosting adds models one at a time, each fitted to the negative gradient of the loss. The final model is the sum of the stages.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "trees_prereq",
+			"title": "Decision trees",
+			"revision": "A decision tree splits the data with simple questions until each end point holds a prediction. Each end point is a leaf.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "target_mean",
+			"title": "Target mean encoding",
+			"revision": "Mean encoding replaces each category by the average target of its examples. It is simple, but it can leak the target into training.",
+			"context": null,
+			"sectionId": "categorical"
+		},
+		{
+			"id": "overfit",
+			"title": "Overfitting and generalisation",
+			"revision": "A model overfits when it fits quirks of its training data that do not hold on new data. Good practice checks performance on held-out examples.",
+			"context": null,
+			"sectionId": "pred-shift"
+		},
+		{
+			"id": "perm_prereq",
+			"title": "Random permutations",
+			"revision": "A random permutation is a random reordering of a list. Each order is equally likely when the shuffle is fair.",
+			"context": null,
+			"sectionId": "ordered-boosting"
+		}
+	],
+	"glossary": {
+		"oblivious": {
+			"term": "Oblivious tree",
+			"abbr": null,
+			"definition": "A tree in which every node on the same level uses the same split question, so the tree is balanced.",
+			"why": "CatBoost's base predictor."
+		},
+		"catfeat": {
+			"term": "Categorical feature",
+			"abbr": null,
+			"definition": "A feature whose values are labels, such as a country or a user ID, with no natural order.",
+			"why": "The feature type this paper targets."
+		},
+		"onehot": {
+			"term": "One-hot encoding",
+			"abbr": null,
+			"definition": "Replacing a category with one yes-or-no column for each possible value.",
+			"why": "Works poorly when a feature has many categories, such as user IDs."
+		},
+		"ts": {
+			"term": "Target statistic",
+			"abbr": "TS",
+			"definition": "A number that replaces a category, usually the average target for examples with that category.",
+			"why": "The numerical feature CatBoost builds from a category."
+		},
+		"leakage": {
+			"term": "Target leakage",
+			"abbr": null,
+			"definition": "Using the label of an example to build a feature or a gradient that is then used to predict that same example.",
+			"why": "The cause of both problems in the paper."
+		},
+		"shift": {
+			"term": "Conditional shift",
+			"abbr": null,
+			"definition": "The situation where the distribution of a feature given the target differs between training and test data.",
+			"why": "The paper's name for the mismatch that leakage creates."
+		},
+		"predshift": {
+			"term": "Prediction shift",
+			"abbr": null,
+			"definition": "The mismatch between the predictions the model makes on its own training examples and on new examples.",
+			"why": "The main problem the paper identifies in standard boosting."
+		},
+		"perm": {
+			"term": "Random permutation",
+			"abbr": null,
+			"definition": "A random ordering of the training examples, used as an artificial time order.",
+			"why": "The tool that the whole paper is built on."
+		},
+		"loo": {
+			"term": "Leave-one-out",
+			"abbr": null,
+			"definition": "A statistic computed over all other examples, leaving out the current one.",
+			"why": "Looks safe, but still leaks in the paper's example."
+		},
+		"logloss": {
+			"term": "Logloss",
+			"abbr": null,
+			"definition": "The average negative log of the probability given to the correct label. Lower is better.",
+			"why": "The main quality metric in the experiments."
+		},
+		"zeroone": {
+			"term": "Zero-one loss",
+			"abbr": null,
+			"definition": "The share of wrong predictions after picking the most likely class.",
+			"why": "The second metric in the tables."
+		},
+		"lgbm": {
+			"term": "LightGBM",
+			"abbr": null,
+			"definition": "A fast gradient boosting library that the paper uses as a baseline.",
+			"why": "One of the two baselines in the comparison."
+		},
+		"xgb": {
+			"term": "XGBoost",
+			"abbr": null,
+			"definition": "A gradient boosting library, also used as a baseline in this paper.",
+			"why": "The other baseline in the comparison."
+		},
+		"oob": {
+			"term": "Out-of-bag estimate",
+			"abbr": null,
+			"definition": "A prediction for each example from models that did not see that example during training.",
+			"why": "The idea behind the iterated bagging alternative."
+		},
+		"bagging": {
+			"term": "Bagging",
+			"abbr": null,
+			"definition": "Training many models on random samples and averaging them.",
+			"why": "Breiman's iterated bagging builds on it."
+		},
+		"crossval": {
+			"term": "Cross-validation",
+			"abbr": "CV",
+			"definition": "A way to test a model by splitting the training data into parts, training on all but one part, and testing on the part left out. The parts take turns.",
+			"why": "The paper tunes each library with 5-fold cross-validation."
+		}
+	},
+	"symbols": {
+		"F": {
+			"name": "F: model",
+			"tex": "F^t",
+			"meaning": "The ensemble after t boosting steps.",
+			"shape": "function",
+			"analogy": "The total of all the corrections added so far."
+		},
+		"ht": {
+			"name": "h: base predictor",
+			"tex": "h^t",
+			"meaning": "The tree added at step t.",
+			"shape": "function",
+			"analogy": "The new correction at this step."
+		},
+		"alpha": {
+			"name": "α: step size",
+			"tex": "\\alpha",
+			"meaning": "How far to move along the new tree.",
+			"shape": "scalar",
+			"analogy": "A dial on how big each correction is."
+		},
+		"gr": {
+			"name": "g: gradient",
+			"tex": "g^t",
+			"meaning": "The negative gradient used as the target of the new tree.",
+			"shape": "function of x and y",
+			"analogy": "The direction the prediction should move."
+		},
+		"y": {
+			"name": "y: target",
+			"tex": "y_k",
+			"meaning": "The label of an example.",
+			"shape": "scalar",
+			"analogy": "The true answer written on the card."
+		},
+		"xk": {
+			"name": "x: features",
+			"tex": "\\mathbf{x}_k",
+			"meaning": "The feature vector of example k.",
+			"shape": "vector of length m",
+			"analogy": "A row of features for one example."
+		},
+		"prior": {
+			"name": "p: prior",
+			"tex": "p",
+			"meaning": "The average target, used as a starting guess.",
+			"shape": "scalar",
+			"analogy": "A default answer before seeing any evidence."
+		},
+		"sm": {
+			"name": "a: smoothing weight",
+			"tex": "a",
+			"meaning": "How strongly the prior pulls a statistic toward itself.",
+			"shape": "scalar",
+			"analogy": "How many pretend examples at the prior value we add."
+		},
+		"Dk": {
+			"name": "D_k: allowed history",
+			"tex": "\\mathcal{D}_k",
+			"meaning": "The examples used to compute the statistic for example k.",
+			"shape": "set",
+			"analogy": "The earlier pages of a diary."
+		},
+		"sig": {
+			"name": "σ: permutation",
+			"tex": "\\sigma",
+			"meaning": "A random order of the training examples.",
+			"shape": "permutation",
+			"analogy": "A shuffled deck of cards."
+		},
+		"bj": {
+			"name": "b_j: leaf value",
+			"tex": "b_j",
+			"meaning": "The value of leaf j in a tree.",
+			"shape": "scalar",
+			"analogy": "The number written on a box."
+		},
+		"Rj": {
+			"name": "R_j: leaf region",
+			"tex": "R_j",
+			"meaning": "The region of feature space that leaf j covers.",
+			"shape": "set",
+			"analogy": "The part of the map that goes to one box."
+		},
+		"fs": {
+			"name": "f*: true function",
+			"tex": "f^*",
+			"meaning": "The true dependence in the paper's toy example.",
+			"shape": "function",
+			"analogy": "The real rule behind the data."
+		},
+		"cc": {
+			"name": "c_2: toy coefficient",
+			"tex": "c_2",
+			"meaning": "A constant in the toy example that sets the size of the bias.",
+			"shape": "scalar",
+			"analogy": "The strength of the hidden effect."
+		},
+		"nn": {
+			"name": "n: sample size",
+			"tex": "n",
+			"meaning": "The number of training examples.",
+			"shape": "integer",
+			"analogy": "How many cards are in the deck."
+		},
+		"sp": {
+			"name": "s: number of permutations",
+			"tex": "s",
+			"meaning": "The number of random permutations used for the supporting models, besides the first one.",
+			"shape": "integer",
+			"analogy": "How many shuffled decks the game keeps."
+		}
+	},
+	"equations": {
+		"step": {
+			"number": 1,
+			"caption": "One boosting step",
+			"tex": "\\htmlClass{s-F}{F}^{t} = \\htmlClass{s-F}{F}^{t-1} + \\htmlClass{s-alpha}{\\alpha}\\, \\htmlClass{s-ht}{h}^{t}",
+			"plain": "The model after step t is the model after step t minus one, plus a small multiple of the new tree.",
+			"symbols": ["F", "alpha", "ht"],
+			"inPaper": "The general gradient boosting recursion that the paper starts from in its background section."
+		},
+		"gstep": {
+			"number": 2,
+			"caption": "Gradient step as a regression",
+			"tex": "\\htmlClass{s-ht}{h}^{t} = \\arg\\min_{h \\in H} \\mathbb{E}\\left(-\\htmlClass{s-gr}{g}^{t}(\\htmlClass{s-xk}{\\mathbf{x}}, \\htmlClass{s-y}{y}) - h(\\htmlClass{s-xk}{\\mathbf{x}})\\right)^2",
+			"plain": "The new tree is the one that best predicts the negative gradient.",
+			"symbols": ["ht", "gr", "xk", "y"],
+			"inPaper": "The paper's form of the gradient step. The expectation is unknown in practice, which causes the problem studied in Section 4."
+		},
+		"leaf": {
+			"number": 3,
+			"caption": "Tree as a sum of leaf values",
+			"tex": "h(\\htmlClass{s-xk}{\\mathbf{x}}) = \\sum_{j=1}^{J} \\htmlClass{s-bj}{b_j}\\, \\mathbf{1}_{\\{\\htmlClass{s-xk}{\\mathbf{x}} \\in \\htmlClass{s-Rj}{R_j}\\}}",
+			"plain": "A tree returns the value of the one region its example falls into.",
+			"symbols": ["xk", "bj", "Rj"],
+			"inPaper": "The paper's definition of a base predictor. The leaf values b_j are fitted in the last step of each iteration."
+		},
+		"greedy": {
+			"number": 4,
+			"caption": "Greedy target statistic with prior",
+			"tex": "\\htmlClass{s-xk}{\\hat x}_{k}^{i} = \\frac{\\sum_{j=1}^{n} \\mathbf{1}_{\\{x_j^i = x_k^i\\}} \\cdot \\htmlClass{s-y}{y_j} + \\htmlClass{s-sm}{a}\\, \\htmlClass{s-prior}{p}}{\\sum_{j=1}^{n} \\mathbf{1}_{\\{x_j^i = x_k^i\\}} + \\htmlClass{s-sm}{a}}",
+			"plain": "A category is replaced by its average target over all examples, smoothed toward a prior.",
+			"symbols": ["xk", "y", "sm", "prior"],
+			"inPaper": "The simplest target statistic. The paper shows it leaks, because the sum includes example k's own target."
+		},
+		"ordered": {
+			"number": 5,
+			"caption": "Target statistic over an allowed history",
+			"tex": "\\htmlClass{s-Dk}{\\mathcal{D}_k} = \\{\\mathbf{x}_j : \\htmlClass{s-sig}{\\sigma}(j) < \\htmlClass{s-sig}{\\sigma}(k)\\}",
+			"plain": "For the ordered version, example k may only use examples that come before it in the permutation.",
+			"symbols": ["Dk", "sig"],
+			"inPaper": "The rule that makes the ordered target statistic leakage free. The same statistic formula is used, summed over this set."
+		},
+		"shift": {
+			"number": 6,
+			"caption": "Bias of the same-data gradient step (toy regression)",
+			"tex": "\\mathbb{E}_{\\mathcal{D}} \\htmlClass{s-fs}{F}^2(\\mathbf{x}) = \\htmlClass{s-fs}{f^*}(\\mathbf{x}) - \\frac{1}{\\htmlClass{s-nn}{n}-1}\\htmlClass{s-cc}{c_2}\\left(x^2 - \\frac{1}{2}\\right) + O\\!\\left(2^{-\\htmlClass{s-nn}{n}}\\right)",
+			"plain": "When the same data is reused at every step, the model is biased by an amount that shrinks as the data grows.",
+			"symbols": ["fs", "nn", "cc"],
+			"inPaper": "Part 2 of the paper's proposition. Part 1, with fresh data at each step, has no bias term, which is the ideal that ordered boosting approximates."
+		},
+		"npred": {
+			"number": 7,
+			"caption": "Count of supporting predictions in ordered mode",
+			"tex": "N_{pred} = (\\htmlClass{s-sp}{s}+1) \\sum_{j=1}^{\\lceil \\log_2 \\htmlClass{s-nn}{n}\\rceil} 2^{j+1} < (\\htmlClass{s-sp}{s}+1)\\, 2^{\\log_2 \\htmlClass{s-nn}{n} + 3} = 8(\\htmlClass{s-sp}{s}+1)\\htmlClass{s-nn}{n}",
+			"plain": "The number of stored predictions grows only linearly with n, because the level sizes form a geometric sum.",
+			"symbols": ["sp", "nn"],
+			"inPaper": "The paper bounds the number of supporting predictions used by ordered mode. The bound is 8(s+1)n, so the cost stays linear in the number of examples."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "CatBoost is a boosting toolkit whose two key ideas are ordered boosting and a new way of handling categorical features.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract says the paper presents the algorithmic techniques behind CatBoost, a new gradient boosting toolkit. It says the combination of these techniques gives better quality than other public boosting implementations on a variety of datasets."
+				},
+				{
+					"type": "p",
+					"text": "It names two advances. The first is ordered boosting, a permutation-driven alternative to classic boosting. The second is an algorithm for processing categorical features. The abstract says both techniques address a problem that the paper calls {{predshift|prediction shift}} and {{leakage|target leakage}}."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A mental model (ours): imagine grading exams while the students are still writing. If each grade is based only on the answers that came before, the grades are honest. CatBoost applies this idea to training."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: two problems, one principle",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Standard gradient boosting trains on the same data it uses to compute gradients, which shifts predictions; categorical features need a leakage-free encoding.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Gradient boosting is described as a powerful technique that gives state-of-the-art results on many tasks, including web search, recommendations and weather forecasting. The paper says it has long been the main method for heterogeneous features, noisy data, and complex dependencies."
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that all existing implementations of gradient boosting face one statistical issue. After several steps, the model relies on the targets of all training examples. This shifts the distribution of the prediction for a training example away from the distribution for a test example. The paper calls this {{predshift|prediction shift}}."
+				},
+				{
+					"type": "p",
+					"text": "The authors propose an ordering principle to solve both this problem and the problem of categorical features. From it they derive ordered boosting, which avoids {{leakage|target leakage}}, and a new way of processing categorical features. Together they form the CatBoost library, which is open source."
+				},
+				{
+					"type": "p",
+					"text": "Section 2 gives the background on boosting. Section 3 covers categorical features. Section 4 analyses prediction shift and presents ordered boosting. Section 5 describes the practical implementation, and Section 6 gives the experiments."
+				}
+			]
+		},
+		{
+			"id": "background",
+			"title": "Background: boosting and trees",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Boosting builds a sequence of trees, each one fitted to the negative gradient of the loss at the current model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper assumes a dataset of n examples, where each example has m features and a target. Examples are independent and identically distributed. The goal is to learn a function that predicts the target from the features well on new data."
+				},
+				{
+					"type": "p",
+					"text": "Gradient boosting builds a sequence of approximations F^t, each obtained from the previous one by adding a base predictor h^t scaled by a step size alpha. The paper writes the recursion as shown in equation 1."
+				},
+				{
+					"type": "eq",
+					"id": "step"
+				},
+				{
+					"type": "p",
+					"text": "The base predictor is chosen to minimise the expected loss of the new model. Usually this is approximated by a Newton step with a second-order expansion, or by a gradient step. The gradient step chooses h^t to approximate the negative gradient g^t of the loss, which is equation 2."
+				},
+				{
+					"type": "eq",
+					"id": "gstep"
+				},
+				{
+					"type": "p",
+					"text": "In practice the expectation in equation 2 is unknown and is replaced by an average over the same training data. That replacement is the source of the problem studied in Section 4."
+				},
+				{
+					"type": "p",
+					"text": "CatBoost uses binary decision trees as base predictors. A tree splits the feature space into disjoint regions, which are its leaves. The output is a constant b_j on each leaf region R_j, as in equation 3."
+				},
+				{
+					"type": "eq",
+					"id": "leaf"
+				},
+				{
+					"type": "example",
+					"title": "Two steps by hand (toy example, our numbers)",
+					"steps": [
+						"Start with F^0 = 0 and a step size alpha = 0.1.",
+						"Suppose the first tree gives a leaf value b = 2 for an example in its region.",
+						"Then F^1 = 0 + 0.1 times 2 = 0.2 for that example.",
+						"Suppose the second tree gives -1 for the same region's residual.",
+						"Then F^2 = 0.2 + 0.1 times (-1) = 0.1."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The step size alpha and the number of trees are usually tuned together. Lower alpha needs more trees, but often generalises better."
+				}
+			]
+		},
+		{
+			"id": "categorical",
+			"title": "Categorical features and target statistics",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Categories are replaced by numbers computed from the target, but that replacement must avoid leaking each example's own label.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A {{catfeat|categorical feature}} has discrete values that cannot be compared, such as a user ID. {{onehot|One-hot encoding}} creates a new column per category. That works for a few categories, but high-cardinality features make it impractical. The paper says target statistics, which turn a category into one number, are the most efficient method with minimum information loss."
+				},
+				{
+					"type": "p",
+					"text": "The paper leaves out {{onehot|one-hot encoding}} and gradient statistics, and focuses on how to calculate target statistics. A {{ts|target statistic}} estimates the expected target given the category, as in the formula for the greedy version."
+				}
+			]
+		},
+		{
+			"id": "ts-methods",
+			"title": "Ways to compute target statistics",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Greedy statistics leak, holdout and leave-one-out fix some leaks but waste data or still leak, and ordered statistics use only the past.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The greedy approach averages the target over all training examples with the same category, smoothed toward a prior p with weight a, as in equation 4. This estimate is noisy for rare categories."
+				},
+				{
+					"type": "eq",
+					"id": "greedy"
+				},
+				{
+					"type": "p",
+					"text": "The problem is target leakage. The statistic for example k uses y_k itself, so it carries information about its own label. This creates a {{shift|conditional shift}}: the distribution of the statistic given the target is different for training and test examples. The paper gives an extreme example to show how strongly this can affect generalisation."
+				},
+				{
+					"type": "p",
+					"text": "A general fix computes the statistic for example k on a subset D_k that excludes the example. The holdout version splits the training data in two parts, computes statistics on one and trains on the other. It avoids leakage but uses only part of the data, which the paper says is wasteful."
+				},
+				{
+					"type": "p",
+					"text": "The {{loo|leave-one-out}} version uses all other examples for training points and all examples for test points. The paper shows that this still leaks. With a constant {{catfeat|categorical feature}}, the statistic for each training example depends on its own label, so the training set can be split perfectly by a single threshold."
+				},
+				{
+					"type": "p",
+					"text": "CatBoost uses ordered target statistics. It takes a {{perm|random permutation}} sigma as an artificial time order, and sets D_k to the examples that come before example k, as in equation 5. Test examples use the whole training set."
+				},
+				{
+					"type": "eq",
+					"id": "ordered"
+				},
+				{
+					"type": "example",
+					"title": "Leakage in one category (our numbers)",
+					"steps": [
+						"Take one category with three training examples with targets 1, 0 and 1, prior p = 0.5, and a = 1.",
+						"Greedy statistic for an example with target 1: (1 + 0 + 1 + 0.5) / (3 + 1) = 0.6250, which includes its own target.",
+						"{{loo|Leave-one-out}} for a positive example: (2 - 1 + 0.5) / (2 + 1) = 0.5000. The sum still depends on the example's own label, which is the leak.",
+						"Leave-one-out for a negative example: (2 - 0 + 0.5) / (2 + 1) = 0.8333. The two values differ, so a threshold can separate them.",
+						"Ordered statistics: the first example sees only the prior 0.50, and later examples see only earlier targets."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's extreme example is described in a short sentence in the source. The reading in this guide (each category appearing once) is ours; check the source before relying on it."
+				}
+			]
+		},
+		{
+			"id": "pred-shift",
+			"title": "Prediction shift",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Gradients computed on the same data used to fit the model are biased, so the trained model drifts away from the true function.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reveals a problem it calls prediction shift, which was neither recognised nor addressed before. It is caused by a kind of target leakage similar to the one in target statistics. The solution, ordered boosting, resembles the ordered statistic method."
+				},
+				{
+					"type": "p",
+					"text": "In practice the expectation in equation 2 is replaced by an average over the same training set. The residual of an example then depends on the same labels the current model was built from."
+				},
+				{
+					"type": "p",
+					"text": "The paper describes a chain of shifts. First, the conditional distribution of the gradient for a training example differs from the one for a test example. Second, the base predictor fitted to these gradients is biased. Third, that bias hurts generalisation."
+				},
+				{
+					"type": "p",
+					"text": "Earlier work noticed the gradient shift but did not define or prove it. Breiman proposed iterated {{bagging|bagging}}, which builds a base predictor on out-of-bag examples. The paper analyses iterated {{bagging|bagging}} separately in its appendix."
+				}
+			]
+		},
+		{
+			"id": "prediction-shift-analysis",
+			"title": "Analysis in a simple regression case",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "In a toy regression with squared loss, using the same data at every step biases the model by an amount that shrinks as the data grows.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper restricts the analysis to regression with squared loss. In this case the negative gradient is the residual, so the base predictor is a plain fit to the residuals. The two cases compared are fresh data at each step, and the same data reused at each step."
+				},
+				{
+					"type": "p",
+					"text": "The theorem has two parts. If two independent samples of size n estimate the two steps, the expected model equals the true function up to an exponentially small term. If the same dataset is used for both steps, the expected model has a bias. That bias is minus c_2 times x^2 minus one half, divided by n minus 1."
+				},
+				{
+					"type": "eq",
+					"id": "shift"
+				},
+				{
+					"type": "p",
+					"text": "The bias is inversely proportional to the data size n. So with the same data reused, the model is pushed away from the truth, and the effect is largest for small datasets."
+				},
+				{
+					"type": "example",
+					"title": "Size of the bias (our numbers)",
+					"steps": [
+						"Take n = 10, c_2 = 2 and x^2 = 1.",
+						"Bias = minus (1 divided by 9) times 2 times (1 minus 0.5).",
+						"That is minus (1 divided by 9) times 1, which is about -0.1111.",
+						"With n = 100 the same settings give about -0.0101, ten times smaller."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "This is a toy setting with binary inputs and a specific loss. The paper says the ordered approach does not need this setting, but the guarantee it proves is for this case only."
+				}
+			]
+		},
+		{
+			"id": "ordered-boosting",
+			"title": "Ordered boosting",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Ordered boosting keeps a separate model for each prefix of a random permutation, so each example's gradient is computed without its own label.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "With unlimited data, one could draw a new dataset at each step, compute residuals with the current model on fresh examples, and avoid the shift. In practice data is limited, so the paper uses the permutation to simulate fresh data."
+				},
+				{
+					"type": "p",
+					"text": "Ordered boosting uses a model M_i for each example i, trained only on examples before i in the permutation. The residual of example i is computed with the model built from earlier examples. Section 5 explains how this is made efficient."
+				},
+				{
+					"type": "p",
+					"text": "The paper also says that when categorical features are present, the permutation for target statistics and the permutation for ordered boosting should be the same. Using the same permutation makes sure the target of example i is not used for training the model that predicts it."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A mental model (ours): the model for each example is like a student who has only seen the lessons before the test. It cannot have memorised the answer."
+				}
+			]
+		},
+		{
+			"id": "implementation",
+			"title": "Practical implementation",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "CatBoost has two modes, uses oblivious trees, and makes ordered boosting affordable by storing only a few models per example.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "CatBoost has two boosting modes. Ordered mode is the efficient version of the algorithm described in Section 4. Plain mode is the standard gradient boosting algorithm, with ordered target statistics built in. The full algorithm is in the appendix."
+				},
+				{
+					"type": "p",
+					"text": "The implementation generates s plus one independent random permutations. The first s are used to evaluate splits that define tree structures. The last one, sigma_0, chooses the leaf values of the finished trees."
+				}
+			]
+		},
+		{
+			"id": "oblivious",
+			"title": "Oblivious trees",
+			"ref": "§5",
+			"depth": 2,
+			"simple": "CatBoost's trees use the same split question across a whole level, which makes them balanced and fast to evaluate.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "CatBoost's base predictors are oblivious decision trees. In such a tree the same splitting criterion is used across an entire level. The paper says such trees are balanced, less prone to overfitting, and fast to evaluate at test time."
+				},
+				{
+					"type": "p",
+					"text": "When a tree is built, each candidate split is scored with a cosine-based loss between the gradient and an average of the gradients within each leaf. In Ordered mode the averages use only earlier examples in the permutation, so each example's leaf value does not depend on its own gradient."
+				},
+				{
+					"type": "p",
+					"text": "Leaf values of the final model are computed by the standard gradient boosting procedure in both modes. At test time, target statistics are computed from the whole training set."
+				}
+			]
+		},
+		{
+			"id": "complexity",
+			"title": "Complexity",
+			"ref": "§5",
+			"depth": 2,
+			"simple": "A trick stores only logarithmically many models per example, which makes ordered boosting practical.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A naive ordered implementation would store and update O(s n squared) values, one for each example and prefix. The paper reduces this by storing only models at prefixes of sizes that are powers of two. The number of stored values then falls to O(s n)."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives the cost of each step of one iteration in a table. Computing gradients costs O(s n), building the tree costs O(|C| n) for the candidate set C, and updating the model costs O(s n). Computing ordered target statistics costs O(N_TS n), where N_TS is the number of statistics computed at the iteration."
+				},
+				{
+					"type": "table",
+					"caption": "Table: computational complexity per iteration (as reported by the paper)",
+					"head": ["Procedure", "Complexity"],
+					"rows": [
+						["Calculate gradient", "O(s · n)"],
+						["Build tree T", "O(|C| · n)"],
+						["Calculate all leaf values", "O(n)"],
+						["Update models M", "O(s · n)"],
+						["Calculate ordered TS", "O(N_TS · n)"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's table omits the constant factors. Speed comparisons in its experiments are run on different hardware and setups, so the table gives orders, not timings."
+				}
+			]
+		},
+		{
+			"id": "features",
+			"title": "Feature combinations and other details",
+			"ref": "§5",
+			"depth": 2,
+			"simple": "CatBoost combines categorical features into new ones to capture joint effects, and offers subsampling and a rule for the first examples in a permutation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "CatBoost can combine categorical features into new categorical features. This captures high-order dependencies, such as the joint effect of a user ID and an ad topic. The number of combinations grows exponentially, so the paper limits them with a maximum combination size c_max."
+				},
+				{
+					"type": "p",
+					"text": "CatBoost also supports dataset subsampling at each iteration, as proposed by Friedman. The paper says subsampling alone cannot fully avoid prediction shift, so it is offered as an option next to ordering, not as a replacement."
+				},
+				{
+					"type": "p",
+					"text": "A third detail concerns the first examples in a permutation. Their gradients come from very few earlier examples, so their variance is high. CatBoost discards their contribution when it computes the split loss, so the early noisy examples do not drive the choice of trees."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper compares CatBoost with LightGBM and XGBoost on nine public datasets, and tests its own modes and statistics.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments use nine public datasets, from census income to click prediction. Each dataset is split 80 percent for training and 20 percent for testing. Parameters are tuned with five-fold {{crossval|cross-validation}} and 50 steps of a sequential optimizer."
+				},
+				{
+					"type": "p",
+					"text": "The main metrics are {{logloss|logloss}} and {{zeroone|zero-one loss}}. The paper reports CatBoost's absolute values, and the relative increase for each baseline."
+				}
+			]
+		},
+		{
+			"id": "baselines",
+			"title": "Comparison with baselines",
+			"ref": "§6",
+			"depth": 2,
+			"simple": "On all nine datasets, CatBoost has the lowest logloss and zero-one loss, even in a raw setting close to classical boosting.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper first shows that its raw implementation of plain boosting is a fair baseline. It takes a setting of CatBoost close to classical gradient boosting, and shows that this setting already gives state-of-the-art quality."
+				},
+				{
+					"type": "table",
+					"caption": "Table: logloss / zero-one loss (CatBoost absolute, baselines as relative increase)",
+					"head": ["Dataset", "CatBoost", "LightGBM", "XGBoost"],
+					"rows": [
+						["Adult", "0.270 / 0.127", "+2.4% / +1.9%", "+2.2% / +1.0%"],
+						["Amazon", "0.139 / 0.044", "+17% / +21%", "+17% / +21%"],
+						["Click", "0.392 / 0.156", "+1.2% / +1.2%", "+1.2% / +1.2%"],
+						["Epsilon", "0.265 / 0.109", "+1.5% / +4.1%", "+11% / +12%"],
+						["Appetency", "0.072 / 0.018", "+0.4% / +0.2%", "+0.4% / +0.7%"],
+						["Churn", "0.232 / 0.072", "+0.1% / +0.6%", "+0.5% / +1.6%"],
+						["Internet", "0.209 / 0.094", "+6.8% / +8.6%", "+7.9% / +8.0%"],
+						["Upselling", "0.166 / 0.049", "+0.3% / +0.1%", "+0.04% / +0.3%"],
+						["Kick", "0.286 / 0.095", "+3.5% / +4.4%", "+3.2% / +4.1%"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "For the Adult dataset, our arithmetic on the table shows {{lgbm|LightGBM}}'s {{logloss|logloss}} is about 0.276, 2.4 percent above CatBoost's 0.270. This is a check of the table's relative numbers, not a new result."
+				},
+				{
+					"type": "p",
+					"text": "In running time on the Epsilon dataset, the paper reports that CatBoost Plain and {{lgbm|LightGBM}} are the fastest, and that Ordered mode is about 1.7 times slower."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table is the paper's own benchmark. Each library was tuned with 50 steps of the same optimizer, but the comparison is still the authors' choice of datasets."
+				}
+			]
+		},
+		{
+			"id": "modes",
+			"title": "Ordered and Plain modes",
+			"ref": "§6",
+			"depth": 2,
+			"simple": "Ordered mode helps most on the small datasets, such as Adult and Internet.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares Plain and Ordered modes on all datasets. The gain from Ordered mode is largest on Adult and Internet, which are small. On the largest datasets the two modes are close."
+				},
+				{
+					"type": "p",
+					"text": "The paper also shows that Ordered mode is not tied to particular CatBoost options. It repeats the comparison in the raw setting and reports the same conclusion. In the appendix's raw-setting runs, using the same permutation for target statistics and for boosting improves both metrics."
+				},
+				{
+					"type": "p",
+					"text": "In that setting the paper reports that the relative difference with Plain becomes about 0.6 percent in logloss and 0.9 percent in {{zeroone|zero-one loss}} on average."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "If a dataset is small, try Ordered mode first. On large datasets Plain mode is usually faster and the quality is similar."
+				}
+			]
+		},
+		{
+			"id": "ts-comparison",
+			"title": "Comparing target statistics",
+			"ref": "§6",
+			"depth": 2,
+			"simple": "Within CatBoost's ordered mode, ordered target statistics beat greedy, holdout and leave-one-out on every dataset.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares target statistics while keeping the rest of CatBoost fixed. The table shows the relative increase in each loss compared with ordered target statistics. Greedy statistics are clearly worse, with increases of up to 57 percent in logloss on Upselling. Holdout and leave-one-out are closer, but still worse on most datasets."
+				},
+				{
+					"type": "table",
+					"caption": "Table: relative change compared with ordered target statistics (logloss / zero-one)",
+					"head": ["Dataset", "Greedy", "Holdout", "Leave-one-out"],
+					"rows": [
+						["Adult", "+1.1% / +0.8%", "+2.1% / +2.0%", "+5.5% / +3.7%"],
+						["Amazon", "+40% / +32%", "+8.3% / +8.3%", "+4.5% / +5.6%"],
+						["Click", "+13% / +6.7%", "+1.5% / +0.5%", "+2.7% / +0.9%"],
+						["Appetency", "+24% / +0.7%", "+1.6% / -0.5%", "+8.5% / +0.7%"],
+						["Churn", "+12% / +2.1%", "+0.9% / +1.3%", "+1.6% / +1.8%"],
+						["Internet", "+33% / +22%", "+2.6% / +1.8%", "+27% / +19%"],
+						["Upselling", "+57% / +50%", "+1.6% / +0.9%", "+3.9% / +2.9%"],
+						["Kick", "+22% / +28%", "+1.3% / +0.32%", "+3.7% / +3.3%"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says a similar experiment pairing the statistics with Plain mode gave very similar conclusions."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Appetency's holdout zero-one entry is negative, so on that single metric holdout beats ordered statistics. The paper does not discuss this case in detail."
+				}
+			]
+		},
+		{
+			"id": "combos-perms",
+			"title": "Feature combinations and number of permutations",
+			"ref": "§6",
+			"depth": 2,
+			"simple": "Allowing feature combinations and more permutations each improve logloss a little.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Allowing combinations of up to two categorical features improves logloss by about 1.86 percent on average, reaching 11.3 percent on some datasets. The paper's figure shows the effect of larger combination sizes in its appendix."
+				},
+				{
+					"type": "p",
+					"text": "Increasing the number of permutations s slightly decreases logloss. Compared with s = 1, the paper reports an average gain of 0.19 percent for s = 3 and 0.38 percent for s = 9."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "More permutations are like more independent rounds of the same exam. Each round adds a little variety, so the average is less noisy."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Prediction shift is real, and ordering fixes it for both gradients and categorical statistics.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors identify prediction shift in all existing gradient boosting implementations. They propose ordered boosting with ordered target statistics as a general solution, and implement it in CatBoost."
+				},
+				{
+					"type": "p",
+					"text": "The paper says its empirical results show CatBoost outperforming leading gradient boosting packages on quality. It also suggests that the ordering principle could be applied more broadly."
+				}
+			]
+		},
+		{
+			"id": "appendix-proof",
+			"title": "Appendix: the proof idea for Theorem 1",
+			"ref": "Appendix A",
+			"depth": 1,
+			"simple": "The appendix proves the bias formula for a two-variable binary example by counting how many examples fall in each cell.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The proof defines counts of examples in each cell of the two binary features. It then writes the first tree's leaf value for a test example, and its expectation over the random sample. The expectation for a training example differs by a term of order 1 over n."
+				},
+				{
+					"type": "p",
+					"text": "The paper calls the independent-sample case the unbiased case, and the same-sample case the biased case. The appendix shows the same-sample case matches the bias term in equation 6, up to an exponentially small term."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The appendix proof is long and uses many steps. This guide summarises the structure only, and does not reproduce every algebra step."
+				}
+			]
+		},
+		{
+			"id": "appendix-formal",
+			"title": "Appendix B: the formal CatBoost algorithm",
+			"ref": "Appendix B",
+			"depth": 1,
+			"simple": "The appendix writes CatBoost as pseudo-code, showing how the random permutations decide which examples feed each gradient and each leaf.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This appendix gives the full algorithm. It is the formal version of the ordered mode described in the implementation section, with the small speed-up tricks included."
+				},
+				{
+					"type": "p",
+					"text": "The inputs are the training examples, the number of trees I, a step size alpha, a loss L, the number of supporting permutations s, and the mode, which is Plain or Ordered. The algorithm first draws s + 1 random permutations sigma_0 to sigma_s of the example indices."
+				},
+				{
+					"type": "p",
+					"text": "Model M_0 starts at zero for every example. In Ordered mode the algorithm also keeps one set of supporting predictions for each permutation r and each level j of a power-of-two scheme. Level j of example i uses only examples that come earlier in the permutation sigma_r."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"For each iteration t, build a tree with a helper procedure called BuildTree, using the current supporting models and a {{perm|random permutation}}.",
+						"Send every example to a leaf of the new tree using the first permutation sigma_0. This is the function GetLeaf.",
+						"Compute the gradient of the loss at the current model M_0, and average the negative gradient in each leaf to get the leaf value b_j.",
+						"Add alpha times the leaf value to M_0 for every example.",
+						"After all iterations, return the model F, which sums alpha times the leaf values of every tree."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The helper BuildTree chooses a random permutation index r and computes the gradient on the supporting models. It then grows the tree top-down. For each candidate split, it forms the vector of averaged gradients Delta over the examples in each leaf, and scores the split with the cosine between Delta and the gradient G."
+				},
+				{
+					"type": "p",
+					"text": "After the best split is chosen, the leaf values for every supporting permutation are updated. In Ordered mode each level j is updated only with the examples whose position in the permutation is small enough for that level."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The pseudo-code selects the split with the argmin of the cosine between Delta and G. Both vectors are built from gradients, so one would expect the split that best matches the gradient, which is the argmax, or a negated target. The paper does not explain the sign, so we cannot settle it from the source. Check the released code before you use this rule."
+				}
+			]
+		},
+		{
+			"id": "appendix-complexity",
+			"title": "Appendix C: time complexity and running times",
+			"ref": "Appendix C",
+			"depth": 1,
+			"simple": "The ordered mode keeps a number of predictions that grows only linearly with the data, so each tree costs about the same as plain mode, and measured times show it is about 1.7 times slower than plain mode on Epsilon.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix first gives the cost per iteration of each step. The table below lists the procedures and their costs, where n is the number of examples and s is the number of permutations."
+				},
+				{
+					"type": "table",
+					"caption": "Computational complexity of one iteration (paper table)",
+					"head": ["Procedure", "Complexity for iteration t"],
+					"rows": [
+						["CalcGradient", "O(s n)"],
+						["Build tree T", "O(|C| n)"],
+						["Calc leaf values b", "O(n)"],
+						["Update M", "O(s n)"],
+						["Calc ordered TS", "O(N_TS,t n)"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "To prove the bound for ordered mode, the paper counts the predictions it must keep. The count is the sum over the power-of-two levels, and the paper bounds it by a multiple of n."
+				},
+				{
+					"type": "eq",
+					"id": "npred"
+				},
+				{
+					"type": "example",
+					"title": "Checking the bound (ours, script-checked)",
+					"steps": [
+						"Take n equal to 1000 examples and s equal to 3 permutations.",
+						"The number of supporting predictions is 16,368, computed from the sum above.",
+						"The paper's bound is 8 times (s + 1) times n, which is 32,000. The count is below the bound, as the paper claims."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper derives CalcGradient as O(s n) from this count. The ordered {{ts|TS}} for one categorical feature is computed in one pass through the permutation, with n additions and n divisions. Ours: the count is linear in n because each level has about twice the size of the one before it, so the total is a geometric sum."
+				},
+				{
+					"type": "p",
+					"text": "The paper also says every component of Plain mode costs no more than the same component of Ordered mode, and no less than the bound in the table. So the two modes have the same asymptotic cost."
+				},
+				{
+					"type": "p",
+					"text": "For the running time, the paper says that libraries are hard to compare, because each has many parameters that change speed, quality and model size in different ways. The experiment was run on the same machine for all algorithms."
+				},
+				{
+					"type": "p",
+					"text": "The machine had an Intel Xeon E3 at 2.6 GHz with 16 cores and 64 GB of RAM, and all algorithms used 16 threads. The learning rate was set so that each algorithm starts to overfit after about 7000 trees, and the time to train 8000 trees was averaged over trees."
+				},
+				{
+					"type": "table",
+					"caption": "Mean tree construction time on Epsilon (paper table)",
+					"head": ["Method", "Time per tree"],
+					"rows": [
+						["CatBoost Plain", "1.1 s"],
+						["CatBoost Ordered", "1.9 s"],
+						["XGBoost", "3.9 s"],
+						["LightGBM", "1.1 s"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Speed ratios (ours, from the table)",
+					"steps": [
+						"Ordered over Plain: 1.9 divided by 1.1 is about 1.73, matching the main text's about 1.7 times slower.",
+						"{{xgb|XGBoost}} over CatBoost Plain: 3.9 divided by 1.1 is about 3.55 times."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper also says CatBoost has a GPU implementation whose timings are outside the scope of the article, and gives them on its GitHub page. We do not report them here."
+				}
+			]
+		},
+		{
+			"id": "appendix-setup",
+			"title": "Appendix D: datasets and experimental setup",
+			"ref": "Appendix D",
+			"depth": 1,
+			"simple": "The appendix lists the datasets, the random splits, the missing-value rules, and the search ranges used to tune each library.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix lists the datasets and their sizes. The table below lists all nine."
+				},
+				{
+					"type": "table",
+					"caption": "Datasets used in the experiments (paper table, instances and features)",
+					"head": ["Dataset", "Instances", "Features"],
+					"rows": [
+						["Adult", "48842", "15"],
+						["Amazon", "32769", "10"],
+						["Click Prediction", "399482", "12"],
+						["Epsilon", "400000", "2000"],
+						["KDD appetency", "50000", "231"],
+						["KDD churn", "50000", "231"],
+						["KDD Internet", "10108", "69"],
+						["KDD upselling", "50000", "231"],
+						["Kick prediction", "72983", "36"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Each dataset is randomly split into 80 percent for training and 20 percent for testing. The training part is split again into 5 equal folds, stratified by class, and the folds are used to tune each model."
+				},
+				{
+					"type": "p",
+					"text": "For missing values, the paper treats missing categories as a special category. For missing numbers, it fills in zero and adds a binary dummy feature that marks the imputed entries."
+				},
+				{
+					"type": "p",
+					"text": "For {{xgb|XGBoost}}, LightGBM and the raw setting of CatBoost, categorical features are preprocessed separately for each fold, as described in the paper's setup."
+				},
+				{
+					"type": "p",
+					"text": "Each library's key parameters are tuned with 50 steps of the Tree Parzen Estimator in the Hyperopt library. For CatBoost the ranges are these. The learning rate is log-uniform between e to the minus 7 and 1. Random strength is one of 1 or 20. The one-hot limit is one of 0 or 25. The L2 leaf penalty is log-uniform from 1 to 10. Bagging temperature is uniform from 0 to 1. Gradient iterations is one of 1 or 10."
+				},
+				{
+					"type": "p",
+					"text": "After the other parameters are fixed, the paper searches the number of trees from 1 to 5000, using the logloss at each iteration on each fold."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper lists Adult with 48,842 instances and 15 features, a small benchmark by boosting standards."
+				}
+			]
+		},
+		{
+			"id": "appendix-bagging",
+			"title": "Appendix E: iterated bagging",
+			"ref": "Appendix E",
+			"depth": 1,
+			"simple": "Iterated bagging builds several models on bootstrap samples, and the appendix shows that its residual estimates are still shifted, at a cost K times that of classic boosting.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The main text mentions Breiman's iterated bagging as an alternative to ordered boosting. It builds on the {{oob|out-of-bag estimate}}, which predicts each example using only the models that did not see it."
+				},
+				{
+					"type": "p",
+					"text": "Iterated bagging constructs K models at the same time. Each model is trained on its own bootstrap subsample of the data. The paper states that the computational complexity of this method is larger than classic gradient boosting by a factor of K."
+				},
+				{
+					"type": "p",
+					"text": "The paper's claim is that the residual estimates produced this way are still shifted. The appendix gives the formal argument, and the main text says the bagging scheme increases the learning time by the number of data buckets."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Ours: bagging is a fair way to make a prediction for an example, because the model that predicts it never saw it. The paper's point is that the gradients used for boosting still depend on the same examples, so the shift is not removed."
+				}
+			]
+		},
+		{
+			"id": "appendix-combination",
+			"title": "Appendix F: ordered boosting with categorical features",
+			"ref": "Appendix F",
+			"depth": 1,
+			"simple": "When the permutation for categorical statistics is the same as the one for boosting, the model never uses an example's own target, and the paper shows this removes the shift.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The main text uses two permutations. One, sigma_cat, is used to compute the target statistics. The other, sigma_boost, is used by ordered boosting. Combined in one algorithm, the paper suggests taking sigma_cat equal to sigma_boost."
+				},
+				{
+					"type": "p",
+					"text": "With that choice, the target y_i of example i is not used to train the model that predicts it. It is not used for the target statistic, and it is not used for the gradient estimate of the model that the algorithm uses for that example."
+				},
+				{
+					"type": "p",
+					"text": "The paper proves that the prediction for example i from the model M_{sigma(i)-1} is not shifted, because the target of that example was not used for training that model."
+				},
+				{
+					"type": "p",
+					"text": "The paper's experiments in the appendix test the choice. In a second modification, it sets sigma_boost equal to sigma_cat, and reports that this remarkably improves both metrics compared with the other setting."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Practical reading (ours): if you implement the method, use one shuffle for both the statistics and the boosting order. Mixing two shuffles brings back a small leak that the proof rules out."
+				}
+			]
+		},
+		{
+			"id": "appendix-results",
+			"title": "Appendix G: detailed experimental results",
+			"ref": "Appendix G",
+			"depth": 1,
+			"simple": "The detailed baseline table gives every logloss and zero-one loss, and the appendix confirms that the advantage of ordered mode does not depend on CatBoost's extra options.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix repeats the baseline comparison with more digits. Each cell gives the logloss and the zero-one loss, with the relative increase in brackets for LightGBM and XGBoost."
+				},
+				{
+					"type": "table",
+					"caption": "Comparison with baselines, logloss and zero-one loss (paper supplementary table)",
+					"head": ["Dataset", "CatBoost", "LightGBM", "XGBoost"],
+					"rows": [
+						[
+							"Adult",
+							"0.2695 / 0.1267",
+							"0.2760 (+2.4%) / 0.1291 (+1.9%)",
+							"0.2754 (+2.2%) / 0.1280 (+1.0%)"
+						],
+						[
+							"Amazon",
+							"0.1394 / 0.0442",
+							"0.1636 (+17%) / 0.0533 (+21%)",
+							"0.1633 (+17%) / 0.0532 (+21%)"
+						],
+						[
+							"Click",
+							"0.3917 / 0.1561",
+							"0.3963 (+1.2%) / 0.1580 (+1.2%)",
+							"0.3962 (+1.2%) / 0.1581 (+1.2%)"
+						],
+						[
+							"Epsilon",
+							"0.2647 / 0.1086",
+							"0.2703 (+1.5%) / 0.114 (+4.1%)",
+							"0.2993 (+11%) / 0.1276 (+12%)"
+						],
+						[
+							"Appetency",
+							"0.0715 / 0.01768",
+							"0.0718 (+0.4%) / 0.01772 (+0.2%)",
+							"0.0718 (+0.4%) / 0.01780 (+0.7%)"
+						],
+						[
+							"Churn",
+							"0.2319 / 0.0719",
+							"0.2320 (+0.1%) / 0.0723 (+0.6%)",
+							"0.2331 (+0.5%) / 0.0730 (+1.6%)"
+						],
+						[
+							"Internet",
+							"0.2089 / 0.0937",
+							"0.2231 (+6.8%) / 0.1017 (+8.6%)",
+							"0.2253 (+7.9%) / 0.1012 (+8.0%)"
+						],
+						[
+							"Upselling",
+							"0.1662 / 0.0490",
+							"0.1668 (+0.3%) / 0.0491 (+0.1%)",
+							"0.1663 (+0.04%) / 0.0492 (+0.3%)"
+						],
+						[
+							"Kick",
+							"0.2855 / 0.0949",
+							"0.2957 (+3.5%) / 0.0991 (+4.4%)",
+							"0.2946 (+3.2%) / 0.0988 (+4.1%)"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper also runs the comparison of Ordered and Plain modes in the raw setting, which uses none of CatBoost's extra options. It concludes that the advantage of Ordered mode is not caused by an interaction with those options."
+				},
+				{
+					"type": "p",
+					"text": "The appendix gives figures for the effect of feature combinations and of the number of permutations. The text in the main section is the only description we use here, because we cannot read the plotted values from the captions."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The main-text baseline table rounds the CatBoost Adult logloss to 0.270, and the appendix gives 0.2695. The values agree, but readers should quote the appendix digits when they compare numbers."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one ordered boosting step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The ordered version of one boosting round, in order.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is one iteration of the Ordered mode, following the paper's structure."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Draw s plus one random permutations of the training examples. Keep the first s for split search and the last for leaf values.",
+						"Pick one permutation at random for this iteration.",
+						"Compute the gradient of each example using only the model built from earlier examples in the chosen permutation.",
+						"Build an {{oblivious|oblivious tree}}: for each candidate split, add it, compute each example's leaf value from earlier examples in its leaf, and score the split by the cosine with the gradient.",
+						"Keep the split with the best score, and repeat level by level.",
+						"Set leaf values from the last permutation, and update the stored prefix models with the new tree.",
+						"Compute ordered target statistics for categorical features from earlier examples only."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The key test is simple: for every example, no value it uses in training should depend on its own label."
+				}
+			]
+		}
+	]
+}

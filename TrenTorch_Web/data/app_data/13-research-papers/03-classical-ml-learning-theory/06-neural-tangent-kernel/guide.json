@@ -1,0 +1,703 @@
+{
+	"readMinutes": 23,
+	"level": "Advanced",
+	"summary": "The Neural Tangent Kernel shows that in the infinite-width limit a neural network trained by gradient descent evolves like kernel regression with a fixed kernel.",
+	"problem": "Neural network training is a non-convex problem in the parameters, so it is hard to say what gradient descent converges to, or why wide networks generalise.",
+	"idea": "Describe the network as a function, not as parameters. During gradient descent its change follows kernel gradient descent with a kernel, the NTK, that stays constant as the width grows.",
+	"result": "The paper proves the NTK converges in probability to a deterministic kernel at initialization and during training, and shows numerically that wide networks approach this limit.",
+	"prerequisites": [
+		{
+			"id": "gd_pre",
+			"title": "Gradient descent",
+			"revision": "Gradient descent moves the parameters a small step against the gradient of the loss. Small enough steps trace a smooth path.",
+			"context": null,
+			"sectionId": "tangent-kernel"
+		},
+		{
+			"id": "kernel_pre",
+			"title": "Kernel methods",
+			"revision": "A kernel is a similarity function that stands in for an inner product in a feature space. Kernel methods solve problems with it without computing the features.",
+			"context": null,
+			"sectionId": "initialization"
+		},
+		{
+			"id": "gp_pre",
+			"title": "Gaussian processes",
+			"revision": "A Gaussian process is a random function whose values at any finite set of points are jointly Gaussian. It is set by a mean and a covariance kernel.",
+			"context": null,
+			"sectionId": "initialization"
+		},
+		{
+			"id": "jac_pre",
+			"title": "Jacobians",
+			"revision": "A Jacobian is the matrix of all first derivatives of a vector function. Here it holds how each output moves with each parameter.",
+			"context": null,
+			"sectionId": "tangent-kernel"
+		}
+	],
+	"glossary": {
+		"kmat": {
+			"term": "kernel matrix",
+			"abbr": null,
+			"definition": "A table of kernel values for every pair of inputs. For N training points it is an N by N table.",
+			"why": "The inverse of this matrix appears in the closed form of the limit function."
+		},
+		"power": {
+			"term": "Power iteration",
+			"abbr": null,
+			"definition": "A method that finds the largest eigenvalue and eigenvector of a matrix by repeatedly multiplying a vector by the matrix and rescaling it.",
+			"why": "The paper uses it to find the first principal components of the NTK on MNIST."
+		},
+		"ntk": {
+			"term": "Neural Tangent Kernel",
+			"abbr": "NTK",
+			"definition": "A kernel built from the gradients of the network output with respect to its parameters. In the infinite-width limit it is fixed.",
+			"why": "The central object of the paper."
+		},
+		"kernel": {
+			"term": "Kernel",
+			"abbr": null,
+			"definition": "A function that measures similarity between two inputs. Kernel methods fit models in an implicit feature space.",
+			"why": "The paper's NTK and covariance are kernels."
+		},
+		"kgd": {
+			"term": "Kernel gradient descent",
+			"abbr": null,
+			"definition": "Gradient descent in a function space, where the step direction is measured with a kernel.",
+			"why": "The dynamics that the network function follows."
+		},
+		"relu": {
+			"term": "ReLU",
+			"abbr": "Rectified Linear Unit",
+			"definition": "The unit that outputs its input when positive and zero otherwise.",
+			"why": "The nonlinearity used in the experiments."
+		},
+		"pd": {
+			"term": "Positive definite kernel",
+			"abbr": null,
+			"definition": "A kernel for which every quadratic form it defines is positive, so gradient descent converges to a critical point.",
+			"why": "Needed for the convergence results."
+		},
+		"pca": {
+			"term": "Principal components",
+			"abbr": null,
+			"definition": "Directions that capture the most variance in data. Kernel principal components do the same in a feature space.",
+			"why": "The eigenfunctions of the Jacobian in the least-squares case."
+		},
+		"eig": {
+			"term": "Eigenvalue",
+			"abbr": null,
+			"definition": "A number λ such that applying an operator to its eigenvector scales it by λ.",
+			"why": "Sets how fast each component is learned."
+		},
+		"earlystop": {
+			"term": "Early stopping",
+			"abbr": null,
+			"definition": "Stopping training before the loss is fully minimised.",
+			"why": "The paper gives a theoretical motivation for it."
+		},
+		"ridge": {
+			"term": "Kernel ridge regression",
+			"abbr": null,
+			"definition": "Regression with a kernel and a penalty on the fit, solved in closed form.",
+			"why": "The mean of the limit network equals this."
+		},
+		"map": {
+			"term": "Maximum a posteriori estimate",
+			"abbr": null,
+			"definition": "The most probable parameter value under a prior and the data.",
+			"why": "The mean of the limiting network has this interpretation."
+		},
+		"width": {
+			"term": "Width",
+			"abbr": null,
+			"definition": "The number of neurons in a hidden layer.",
+			"why": "The limit in the paper is taken as width grows."
+		},
+		"bias": {
+			"term": "Bias term",
+			"abbr": null,
+			"definition": "A constant added before the nonlinearity, here scaled by beta.",
+			"why": "Its scale beta is set to 0.1 in the experiments."
+		},
+		"mnist": {
+			"term": "MNIST",
+			"abbr": null,
+			"definition": "A dataset of handwritten digits with 60,000 training images and 10,000 test images.",
+			"why": "One of the two datasets in the experiments."
+		}
+	},
+	"symbols": {
+		"theta": {
+			"name": "θ: parameters",
+			"tex": "\\theta",
+			"meaning": "All weights and biases of the network.",
+			"shape": "vector of length P",
+			"analogy": "The settings on every knob."
+		},
+		"ff": {
+			"name": "f: network function",
+			"tex": "f_\\theta",
+			"meaning": "The function from inputs to outputs.",
+			"shape": "function",
+			"analogy": "What the network computes, ignoring its wiring."
+		},
+		"NTK": {
+			"name": "Θ: NTK",
+			"tex": "\\Theta^{(L)}",
+			"meaning": "The neural tangent kernel of a depth-L network.",
+			"shape": "kernel",
+			"analogy": "How much two inputs move together during training."
+		},
+		"tt": {
+			"name": "t: time",
+			"tex": "t",
+			"meaning": "Training time, in gradient flow units.",
+			"shape": "scalar",
+			"analogy": "How far training has gone."
+		}
+	},
+	"equations": {
+		"ntkdef": {
+			"number": 1,
+			"caption": "Neural tangent kernel",
+			"tex": "\\htmlClass{s-NTK}{\\Theta^{(L)}}(\\htmlClass{s-theta}{\\theta}) = \\sum_{p=1}^{P} \\partial_{\\htmlClass{s-theta}{\\theta_p}} \\htmlClass{s-ff}{F^{(L)}}(\\htmlClass{s-theta}{\\theta}) \\otimes \\partial_{\\htmlClass{s-theta}{\\theta_p}} \\htmlClass{s-ff}{F^{(L)}}(\\htmlClass{s-theta}{\\theta})",
+			"plain": "The NTK adds up, over all parameters, the outer product of the gradients of the network function.",
+			"symbols": ["NTK", "theta", "ff"],
+			"inPaper": "The definition in the paper's neural tangent kernel section. At finite width it depends on the parameters, so it changes during training."
+		},
+		"kgd": {
+			"number": 2,
+			"caption": "Training flow in function space",
+			"tex": "\\partial_{\\htmlClass{s-tt}{t}} \\htmlClass{s-ff}{f_{\\theta(t)}} = -\\nabla_{\\htmlClass{s-NTK}{\\Theta^{(L)}}} C|_{\\htmlClass{s-ff}{f_{\\theta(t)}}}",
+			"plain": "The network function moves along the negative kernel gradient of the cost.",
+			"symbols": ["tt", "ff", "NTK"],
+			"inPaper": "The paper's kernel gradient descent view of training, valid for a convex functional cost."
+		},
+		"limit": {
+			"number": 4,
+			"caption": "Limiting kernel recursion",
+			"tex": "\\Theta^{(L+1)}_\\infty(x,x') = \\Theta^{(L)}_\\infty(x,x')\\,\\dot{\\Sigma}^{(L+1)}(x,x') + \\Sigma^{(L+1)}(x,x'), \\qquad \\Theta^{(1)}_\\infty = \\Sigma^{(1)}",
+			"plain": "Each layer's kernel is the previous kernel times a derivative term, plus the covariance of the new layer.",
+			"symbols": [],
+			"inPaper": "The paper's recursion for the deterministic limit of the NTK at initialization, with dot-Sigma the expected product of derivatives of the nonlinearity."
+		},
+		"cov": {
+			"number": 3,
+			"caption": "Covariance recursion at initialization",
+			"tex": "\\Sigma^{(1)}(x,x') = \\frac{1}{n_0}x^\\top x' + \\beta^2, \\qquad \\Sigma^{(L+1)}(x,x') = \\mathbb{E}_{f}[\\sigma(f(x))\\sigma(f(x'))] + \\beta^2",
+			"plain": "The covariance at the first layer is the scaled dot product plus the bias term, and each later layer takes an expectation over a Gaussian.",
+			"symbols": [],
+			"inPaper": "The paper's Proposition: the output functions tend to iid Gaussian processes with this covariance in the infinite-width limit."
+		},
+		"ls": {
+			"number": 5,
+			"caption": "Least-squares flow",
+			"tex": "\\partial_t f_t = \\Phi_{K}\\left(\\left\\langle f^* - f, \\cdot \\right\\rangle_{p^{in}}\\right)",
+			"plain": "For squared loss, the function moves toward the target along the kernel.",
+			"symbols": [],
+			"inPaper": "The paper's dynamics for least squares in the infinite-width limit. The cost is one half of the squared distance to f*."
+		},
+		"solve": {
+			"number": 6,
+			"caption": "Closed-form solution of the flow",
+			"tex": "f_t = f^* + e^{-t\\Pi}(f_0 - f^*)",
+			"plain": "The solution is the target plus a decaying copy of the initial error.",
+			"symbols": [],
+			"inPaper": "The paper's solution using the exponential of the operator Pi."
+		},
+		"modes": {
+			"number": 7,
+			"caption": "Decomposition along eigenfunctions",
+			"tex": "f_{t} = f^* + \\Delta^0_f + \\sum_{i} e^{-t \\lambda_i} \\Delta^i_f",
+			"plain": "Each kernel principal component is learned at its own speed, set by its eigenvalue.",
+			"symbols": [],
+			"inPaper": "The paper's decomposition. Components with large eigenvalues are learned first, which is the motivation for early stopping."
+		},
+		"mean": {
+			"number": 8,
+			"caption": "Limit function at training end",
+			"tex": "f_{\\infty,k}(x) = \\kappa_{x,k}^{\\top} \\tilde{K}^{-1} y^* + \\left(f_{0,k}(x) - \\kappa_{x,k}^{\\top} \\tilde{K}^{-1} y_0\\right)",
+			"plain": "The final function is a kernel regression on the targets, plus a term that remembers the start.",
+			"symbols": [],
+			"inPaper": "The paper's limit function. The first term is the MAP estimate under a Gaussian prior, equivalently kernel ridge regression."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: a kernel describes training",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "In the infinite-width limit, a neural network's training follows a fixed kernel, the Neural Tangent Kernel.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract says that at initialization, artificial neural networks are equivalent to Gaussian processes in the infinite-{{width|width}} limit. This connects them to {{kernel|kernel}} methods. The paper proves that the evolution of a network during training can also be described by a {{kernel|kernel}}."
+				},
+				{
+					"type": "p",
+					"text": "During gradient descent on the parameters, the network function follows the kernel gradient of a functional cost, which is convex, unlike the cost in the parameters. The kernel is called the {{ntk|neural tangent kernel}}, and the paper says it is central to the generalization features of networks."
+				},
+				{
+					"type": "p",
+					"text": "For least-squares regression, the network function follows a linear differential equation in the infinite-{{width|width}} limit. The fastest convergence is along the largest kernel {{pca|principal components}}, which suggests a theoretical motivation for {{earlystop|early stopping}}."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A mental model (ours): a very wide network is like a large crowd of tiny workers. Each worker barely moves, so the crowd's total behaviour follows one stable rule, and that rule is the kernel."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: what does training converge to?",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Neural networks can approximate any function, but the optimization of their training is hard to describe, so the paper uses the infinite-width limit.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The introduction recalls that networks can approximate any function with enough hidden neurons, but it is not known what their optimization converges to. The loss surface of a network is non-convex in its parameters, which makes the training problem hard to analyse."
+				},
+				{
+					"type": "p",
+					"text": "A puzzle is that large networks can fit random labels, yet generalise well on real data. The paper notes that, in the infinite-width limit, networks at initialization behave like Gaussian processes with a known kernel, which are used for Bayesian inference and for kernel machines."
+				},
+				{
+					"type": "p",
+					"text": "The paper shows that the same limit describes the network during training, through a related kernel. It calls this the {{ntk|neural tangent kernel}}."
+				},
+				{
+					"type": "p",
+					"text": "The contributions are: the dynamics of the network function follow {{kgd|kernel gradient descent}} with a limiting kernel; positive definiteness of this kernel on the sphere; a linear differential equation for least squares; and numerical checks on a circle dataset and on {{mnist|MNIST}}."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "All the main results are asymptotic: they describe networks whose hidden widths go to infinity. The numbers in the experiments are finite widths, so the paper's claims about them are about approximation to the limit."
+				}
+			]
+		},
+		{
+			"id": "network",
+			"title": "Neural networks and the realization function",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The paper defines fully connected networks with a 1 over the square root of width scaling, and a bias scale beta.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The network has layers from 0 to L, with widths n_0 to n_L. Its nonlinearity sigma is Lipschitz and twice differentiable with a bounded second derivative. The parameters are the weight matrices and bias vectors."
+				},
+				{
+					"type": "p",
+					"text": "The paper's preactivations are scaled by 1 over the square root of the width of the previous layer, and the bias is multiplied by the scale beta. This scaling is what keeps the infinite-width limit consistent."
+				},
+				{
+					"type": "p",
+					"text": "The paper's remark says the usual LeCun initialization omits these factors. The factors reduce the influence of the weights during training when the width is large, which is why the paper keeps them."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The theorems assume sigma is twice differentiable with a bounded second derivative. The experiments use {{relu|ReLU}}, which is not twice differentiable. The paper's footnote says these smoothness assumptions can be relaxed, so check that footnote before applying the theorems to {{relu|ReLU}} networks."
+				}
+			]
+		},
+		{
+			"id": "kernel-gradient",
+			"title": "Kernel gradient descent",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Training a network is gradient descent on the parameters, but its effect on the function is a gradient descent with respect to a kernel.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A kernel K maps a pair of inputs to a matrix. Such a kernel defines an inner product on functions, with respect to a data distribution. The paper defines the kernel gradient of a cost as the direction that best reduces the cost in that inner product."
+				},
+				{
+					"type": "p",
+					"text": "The paper assumes the input distribution is the empirical distribution on a finite dataset. In that case the inner product is an average over the data points. A kernel is positive definite when every nonzero function has a positive norm under it."
+				},
+				{
+					"type": "p",
+					"text": "Positive definiteness matters because it guarantees that {{kgd|kernel gradient descent}} converges to a critical point of the cost. The paper later uses this to justify its convergence claims."
+				}
+			]
+		},
+		{
+			"id": "tangent-kernel",
+			"title": "The neural tangent kernel",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The NTK is the sum over parameters of the outer product of the network's gradients, and it changes during training for finite width.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For a network trained by gradient descent on a composite cost, the function evolves along the negative kernel gradient, with the NTK as the kernel. The NTK is defined as the sum over all parameters of the outer product of gradients of the network function."
+				},
+				{
+					"type": "eq",
+					"id": "ntkdef"
+				},
+				{
+					"type": "p",
+					"text": "Even for a convex cost, the composite cost in the parameters is highly non-convex. The NTK is random at initialization and changes during training for finite networks, because the network is not linear in its parameters."
+				},
+				{
+					"type": "p",
+					"text": "The paper then shows that in the infinite-width limit the NTK becomes deterministic at initialization and stays constant during training. Since the function at initialization is Gaussian in that limit, the training behaviour can be written as a flow in function space."
+				},
+				{
+					"type": "p",
+					"text": "The training equation is written in terms of kernel gradient descent with respect to the NTK, as in equation 2."
+				},
+				{
+					"type": "eq",
+					"id": "kgd"
+				}
+			]
+		},
+		{
+			"id": "initialization",
+			"title": "Initialization: the limit kernel",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "At initialization, the network's outputs become Gaussian processes, and the NTK converges to a deterministic kernel built recursively from the nonlinearity.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The output functions tend, as the hidden widths go to infinity, to independent centred Gaussian processes. Their covariance is built recursively: the first layer uses the scaled dot product of inputs plus the {{bias|bias term}}, and each later layer takes an expectation over the previous covariance."
+				},
+				{
+					"type": "eq",
+					"id": "cov"
+				},
+				{
+					"type": "p",
+					"text": "The first key result of the paper is that the NTK converges in probability to a deterministic limit. The limit is a scalar kernel times the identity on the output dimension. It is defined recursively, using the covariance and the expected product of derivatives of the nonlinearity."
+				},
+				{
+					"type": "eq",
+					"id": "limit"
+				},
+				{
+					"type": "example",
+					"title": "One step of the recursion (our toy numbers)",
+					"steps": [
+						"Take Sigma^(1) = 0.50 and the derivative term Sigma-dot^(2) = 0.80.",
+						"Theta^(1) equals Sigma^(1), so Theta^(1) = 0.50.",
+						"Take Sigma^(2) = 0.60. Then Theta^(2) = 0.50 times 0.80 plus 0.60, which is 1.00.",
+						"These numbers are invented to show the arithmetic. They are not values from the paper."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The limit depends only on the nonlinearity, the depth, and the variance of the parameters at initialization. The paper notes that the derivative is defined almost everywhere, by Rademacher's theorem."
+				}
+			]
+		},
+		{
+			"id": "training",
+			"title": "Training: the NTK stays constant",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "During training the NTK stays at its initial limit, so the network's training dynamics are a fixed kernel flow.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The second key result is that the NTK stays asymptotically constant during training. The paper proves this for a slightly more general training rule, where the parameters are updated along a direction d_t in function space. Gradient descent is the special case where d_t is the negative of the kernel gradient."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the convergence holds uniformly over a finite time interval, under the condition that the integral of the size of d_t stays stochastically bounded. Under this condition, the dynamics of the function is described by a linear differential equation with the limiting kernel."
+				},
+				{
+					"type": "p",
+					"text": "The remark in the paper says the variation of each hidden activation shrinks as its width grows, but the collective variation is significant. This is what lets the lower layers still learn."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that the same analysis applies in principle to training directions that depend on another network, as in generative adversarial networks."
+				}
+			]
+		},
+		{
+			"id": "least-squares",
+			"title": "Least-squares regression",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "For squared loss, the network function follows a linear equation, and the fastest-learned directions are the kernel principal components.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Take the cost one half of the squared distance between the network and a target function f*. The training direction is then the residual f* minus f, and its norm decreases during training, which keeps the integral bounded. So the NTK theorems apply to this cost."
+				},
+				{
+					"type": "eq",
+					"id": "ls"
+				},
+				{
+					"type": "p",
+					"text": "The solution of this equation is the target plus a decaying copy of the initial error. The operator Pi is the map that applies the kernel to a function's inner product. Its exponential gives the flow."
+				},
+				{
+					"type": "eq",
+					"id": "solve"
+				},
+				{
+					"type": "p",
+					"text": "If Pi can be diagonalised with eigenfunctions f_i and eigenvalues lambda_i, then the exponential has the same eigenfunctions with eigenvalues e to the minus t lambda_i. For a finite dataset, the eigenfunctions are the kernel {{pca|principal components}} of the data."
+				},
+				{
+					"type": "p",
+					"text": "Decomposing the initial error along these eigenspaces gives equation 7. Components with large eigenvalues are learned quickly, and components with small eigenvalues are learned slowly. The paper says this is the motivation for {{earlystop|early stopping}}: it focuses convergence on the most relevant components."
+				},
+				{
+					"type": "example",
+					"title": "Two components, two speeds (our numbers)",
+					"steps": [
+						"Take eigenvalues lambda = 2.0 and 0.1, and stop at t = 1.0.",
+						"Large component: e to the minus 2.0 equals 0.1353, so most of the error is removed.",
+						"Small component: e to the minus 0.1 equals 0.9048, so almost none of its error is removed.",
+						"Stopping early therefore keeps the small components unlearned, which acts as a regulariser."
+					]
+				},
+				{
+					"type": "eq",
+					"id": "modes"
+				}
+			]
+		},
+		{
+			"id": "limit-function",
+			"title": "The limit function and kernel regression",
+			"ref": "§5 (continued)",
+			"depth": 2,
+			"simple": "The network at the end of training is a kernel regression on the targets, plus a term that remembers the initial function.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "With a finite dataset and a {{pd|positive definite kernel}}, the limit function has a closed form. Its mean is written with the cross-kernel vector kappa, the inverse of the training {{kmat|kernel matrix}}, and the targets."
+				},
+				{
+					"type": "eq",
+					"id": "mean"
+				},
+				{
+					"type": "p",
+					"text": "The first term is the {{map|maximum a posteriori estimate}} under a Gaussian prior on functions with covariance equal to the limiting kernel, conditioned on the training points. It is also equal to {{ridge|kernel ridge regression}}."
+				},
+				{
+					"type": "p",
+					"text": "The second term is the initial random function minus its kernel projection. As training ends, this term stays, which is why the final network depends on its random initialization in the limit."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Numerical experiments",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper compares finite networks with their infinite-width limit on a circle dataset and on MNIST.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments use fully connected networks with equal hidden widths n, ReLU nonlinearity, and output dimension 1. The bias scale beta is set to 0.1. In the first experiments the input dimension is 2, and the inputs lie on the unit circle."
+				},
+				{
+					"type": "p",
+					"text": "The paper motivates the unit circle by noting that centred high-dimensional data often has roughly equal norms. It is a simple setting where the limit can be checked numerically."
+				}
+			]
+		},
+		{
+			"id": "exp-ntk",
+			"title": "Convergence of the NTK",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "A four-layer network's NTK, at two widths, approaches a fixed limit.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first experiment looks at the NTK of a depth-4 network for widths 500 and 10,000. It plots the kernel at a fixed input and points around the circle."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure: NTK convergence",
+					"text": "The figure shows the NTK at two widths and two times, as the caption describes. The plot itself is not described beyond the caption."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper describes the NTK as a distribution over random draws, so each curve summarises many draws, not one run. The text does not give the number of draws in the figure."
+				}
+			]
+		},
+		{
+			"id": "exp-regression",
+			"title": "Network functions near convergence",
+			"ref": "§6.2",
+			"depth": 2,
+			"simple": "Near convergence, the spread of network outputs across random initializations is shown by percentiles of the Gaussian limit.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The second experiment compares the network function near convergence, for two widths, with the 10th, 50th and 90th percentiles of the asymptotic Gaussian distribution."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure: network functions near convergence",
+					"text": "The figure compares finite-width outputs with percentile bands of the Gaussian limit, as its caption says. The image is not described further."
+				}
+			]
+		},
+		{
+			"id": "exp-pc",
+			"title": "Convergence along a principal component",
+			"ref": "§6.3",
+			"depth": 2,
+			"simple": "On MNIST, the first principal components of the NTK have very different eigenvalues, so the directions are learned at very different speeds.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The last experiment uses {{mnist|MNIST}} digits, with 28 by 28 grey images, so the input has dimension 784. The paper computes the first three principal components of a batch of 512 digits with respect to the NTK of a network of width 10,000, which approximates the limiting kernel."
+				},
+				{
+					"type": "p",
+					"text": "The paper uses {{power|power iteration}} for this. The eigenvalues it reports are 0.0457 for the first component, 0.00108 for the second and 0.00078 for the third."
+				},
+				{
+					"type": "example",
+					"title": "Speeds from the eigenvalues (ours, script-checked)",
+					"steps": [
+						"The first {{eig|eigenvalue}} is about 42.3 times the second.",
+						"Under the time scale 1 over lambda, the three components take about 21.9, 925.9, 1282.1 units of time to shrink by a factor e.",
+						"So the second and third directions are much slower, which matches the idea that early stopping focuses on the large eigenvalues."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's non-centred kernel PCA gives a first component that is almost a constant function. The authors then choose the target as the initial function plus half of the second component, and they check how the network follows that direction."
+				},
+				{
+					"type": "p",
+					"text": "The paper tests widths of 100, 1000 and 10,000. It splits the difference between the network and the target into a part along the second component and a part orthogonal to it. In the infinite-width limit the first part decays exponentially at rate lambda 2."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure: convergence along the second and third principal components",
+					"text": "The caption says the figure shows the 2nd and 3rd principal components of MNIST, and the text describes the decay of the two parts of the difference. The plotted curves are not read here."
+				},
+				{
+					"type": "p",
+					"text": "A surprising observation in the paper is that smaller networks appear to converge faster than wider ones. The paper suggests this may come from the inflation of the NTK seen in the first experiment, since multiplying the NTK by a factor is like multiplying the learning rate by the same factor."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper only conjectures the link between NTK inflation and the faster convergence of narrow networks. Treat it as a hypothesis from the paper, not a proven result."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Wide networks follow a fixed kernel during training, which links them to kernel methods and to early stopping.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that the NTK describes the dynamics of wide networks, and that its convergence properties are tied to positive definiteness. For least squares, the kernel principal components explain the speed of learning and motivate early stopping."
+				},
+				{
+					"type": "p",
+					"text": "The authors call for further work on finite width and on the role of depth and nonlinearity in the kernel."
+				}
+			]
+		},
+		{
+			"id": "pos-def",
+			"title": "Positive definiteness on the sphere",
+			"ref": "Appendix (positive definiteness)",
+			"depth": 2,
+			"simple": "On the unit sphere, the limiting NTK is positive definite for networks with at least two layers and a non-polynomial nonlinearity.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The convergence of kernel gradient descent to a critical point is guaranteed for positive definite kernels. The paper shows that the restriction of the limiting NTK to the unit sphere is positive definite, when the nonlinearity is non-polynomial and Lipschitz and the depth is at least 2."
+				},
+				{
+					"type": "p",
+					"text": "The paper proves this using recent results on dual activation functions. It also states that the span of the derivatives of the network with respect to its parameters becomes dense in the limit, which is the reason the NTK is positive definite."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The positive-definiteness result needs data on the unit sphere. The paper motivates this by noting that centred high-dimensional data often has roughly the same norm, so the sphere is a reasonable model for such data."
+				}
+			]
+		},
+		{
+			"id": "appendix-summary",
+			"title": "Appendix: asymptotics and positive definiteness",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "The appendix gives the proofs behind the NTK theorems, covering the behaviour at initialization, the control of training, and positive definiteness.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix is long and technical, so this guide only describes its structure. It has four parts. The paper's own headings are asymptotics at initialization, asymptotics during training, a priori control during training, and positive definiteness of the limiting NTK."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Asymptotics at initialization: the paper shows the NTK and the network function converge in probability as the width grows, when the hidden layers are equally wide.",
+						"Asymptotics during training: the paper argues that the NTK stays close to its initial limit while the parameters move during gradient descent.",
+						"A priori control during training: the paper bounds the size of the changes that training makes, so the limit holds along the whole trajectory.",
+						"Positive definiteness: the paper uses results on dual activation functions to show that the limiting NTK is positive definite on the unit sphere."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The appendix proofs are not reproduced here. Use the paper's own statements for the exact assumptions, which include the width scaling and the non-polynomial nonlinearity."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: the NTK recipe",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The chain of ideas, in order.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the logic of the paper, step by step."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Write the network function f_theta. At initialization its outputs become Gaussian processes with covariance Sigma, from equation 3.",
+						"Define the NTK as the sum of outer products of parameter gradients (equation 1). At large width it becomes deterministic.",
+						"Compute the limiting NTK recursively (equation 4). It stays fixed during training.",
+						"For squared loss, the function follows a linear flow (equation 5), with solution in equation 6.",
+						"Decompose the error along eigenfunctions. Large-{{eig|eigenvalue}} components are learned first (equation 7).",
+						"Stop early to focus on those components, or let training run to get the kernel regression of equation 8."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Check the sphere assumption first. The positive-definiteness result and the kernel regression both use it."
+				}
+			]
+		}
+	]
+}

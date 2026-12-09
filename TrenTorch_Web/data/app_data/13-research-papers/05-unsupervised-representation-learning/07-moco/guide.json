@@ -1,0 +1,796 @@
+{
+	"readMinutes": 20,
+	"level": "Advanced",
+	"summary": "MoCo trains an image encoder by matching each query to a large queue of past keys, where the key encoder changes slowly through a momentum average.",
+	"problem": "Contrastive learning needs many negatives, but a big batch costs memory, and a memory bank of old features goes stale.",
+	"idea": "Keep the keys in a first-in first-out queue, and update the key encoder as a slow moving average of the query encoder so the stored keys stay consistent.",
+	"result": "A standard ResNet-50 pre-trained with MoCo reaches 60.6 percent linear accuracy on ImageNet, and the paper reports that MoCo beats supervised ImageNet pre-training on several detection and segmentation tasks.",
+	"prerequisites": [
+		{
+			"id": "contrastive",
+			"title": "Contrastive learning",
+			"revision": "A contrastive method asks a model to pick the matching item from a set. Matching items are pulled together in feature space and the others are pushed apart.",
+			"context": null,
+			"sectionId": "intro"
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax and cross entropy",
+			"revision": "Softmax turns scores into probabilities that add to one. Cross entropy is the loss that is small when the correct class gets high probability.",
+			"context": null,
+			"sectionId": "infonce"
+		},
+		{
+			"id": "dotprod",
+			"title": "Dot products and normalisation",
+			"revision": "A dot product multiplies matching entries of two vectors and adds them up. Normalising a vector divides it by its length, so only its direction is left.",
+			"context": null,
+			"sectionId": "method"
+		},
+		{
+			"id": "resnet",
+			"title": "Residual networks",
+			"revision": "A ResNet is a deep convolutional network with shortcut connections. The paper uses a standard ResNet-50 as its encoder.",
+			"context": null,
+			"sectionId": "experiments"
+		}
+	],
+	"glossary": {
+		"moco": {
+			"term": "Momentum Contrast",
+			"abbr": null,
+			"definition": "The method this paper proposes. It builds a large and consistent dictionary of keys with a queue and a slowly moving key encoder.",
+			"why": "The method name."
+		},
+		"contrastive": {
+			"term": "Contrastive loss",
+			"abbr": null,
+			"definition": "A loss that is low when a query is close to its positive key and far from the negatives.",
+			"why": "A game of picking the matching card from a pile."
+		},
+		"query": {
+			"term": "Query",
+			"abbr": null,
+			"definition": "An encoded image that is matched against a dictionary of keys.",
+			"why": "The question you ask the dictionary."
+		},
+		"key": {
+			"term": "Key",
+			"abbr": null,
+			"definition": "An encoded image stored in the dictionary. The matching key is the positive, and the rest are negatives.",
+			"why": "An entry in a catalogue."
+		},
+		"dictionary": {
+			"term": "Dictionary",
+			"abbr": null,
+			"definition": "The set of keys a query is compared with. In MoCo it is a queue of recent keys.",
+			"why": "A word list you look words up in."
+		},
+		"queue": {
+			"term": "Queue",
+			"abbr": null,
+			"definition": "A first-in first-out list. New keys join at one end and the oldest leave from the other.",
+			"why": "A line at a shop, where the first person in is the first out."
+		},
+		"momentum": {
+			"term": "Momentum update",
+			"abbr": null,
+			"definition": "An update where the key encoder becomes a weighted average of its old value and the query encoder.",
+			"why": "A heavy wheel that changes speed slowly."
+		},
+		"infonce": {
+			"term": "InfoNCE loss",
+			"abbr": "InfoNCE",
+			"definition": "A softmax cross entropy over dot products, with one positive key and many negatives.",
+			"why": "A multiple-choice test with one right answer."
+		},
+		"temperature": {
+			"term": "Temperature",
+			"abbr": null,
+			"definition": "A number that scales dot products before the softmax. MoCo sets it to 0.07.",
+			"why": "A dial that sharpens or softens the choice."
+		},
+		"membank": {
+			"term": "Memory bank",
+			"abbr": null,
+			"definition": "A stored list of features for every training image, used as the negatives. MoCo does not use one.",
+			"why": "A notebook with one old answer per student."
+		},
+		"endtoend": {
+			"term": "End-to-end update",
+			"abbr": null,
+			"definition": "Training where the keys come from the same batch, so gradients flow through all of them.",
+			"why": "Judging only the people standing in front of you."
+		},
+		"bn": {
+			"term": "Batch normalization",
+			"abbr": null,
+			"definition": "A layer that normalises activations with the mean and variance of the current minibatch.",
+			"why": "Grading each class against its own average."
+		},
+		"shufflebn": {
+			"term": "Shuffling BN",
+			"abbr": null,
+			"definition": "A trick where the key batch is shuffled across GPUs so that positive pairs do not share batch statistics.",
+			"why": "Shuffling a deck so two cards cannot be linked by where they sit."
+		},
+		"instdisc": {
+			"term": "Instance discrimination",
+			"abbr": null,
+			"definition": "A pretext task where each image is its own class, and two views of one image form a positive pair.",
+			"why": "Recognising a face, not a kind of face."
+		},
+		"linear": {
+			"term": "Linear classification protocol",
+			"abbr": null,
+			"definition": "Freeze the features and train only a linear classifier on them. Accuracy is the test score.",
+			"why": "Judging paint, not the painter."
+		},
+		"transfer": {
+			"term": "Transfer learning",
+			"abbr": null,
+			"definition": "Using features learned on one task to help another task, often by fine-tuning.",
+			"why": "Using notes from one course to study another."
+		},
+		"ap": {
+			"term": "Average precision",
+			"abbr": null,
+			"definition": "A detection score that averages precision over recall levels. AP50 uses a 50 percent overlap threshold.",
+			"why": "How often a detector is right and finds the objects."
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": null,
+			"definition": "A large labelled photo dataset with 1000 classes, here used with its labels removed for pre-training.",
+			"why": "A huge library of labelled photos."
+		}
+	},
+	"symbols": {
+		"q": {
+			"name": "q: query",
+			"tex": "\\mathbf{q}",
+			"meaning": "The encoded query vector.",
+			"shape": "vector",
+			"analogy": "The question."
+		},
+		"kp": {
+			"name": "k plus: positive key",
+			"tex": "k_+",
+			"meaning": "The key that matches the query.",
+			"shape": "vector",
+			"analogy": "The right answer."
+		},
+		"ki": {
+			"name": "k i: keys",
+			"tex": "k_i",
+			"meaning": "The keys in the dictionary, including the positive.",
+			"shape": "vector",
+			"analogy": "The candidate answers."
+		},
+		"K": {
+			"name": "K: dictionary size",
+			"tex": "K",
+			"meaning": "The number of negative keys.",
+			"shape": "integer",
+			"analogy": "How many wrong answers there are."
+		},
+		"tau": {
+			"name": "tau: temperature",
+			"tex": "\\tau",
+			"meaning": "The temperature that scales dot products.",
+			"shape": "scalar",
+			"analogy": "The strictness dial."
+		},
+		"m": {
+			"name": "m: momentum",
+			"tex": "m",
+			"meaning": "The momentum coefficient, between 0 and 1.",
+			"shape": "scalar",
+			"analogy": "How slowly the key encoder changes."
+		},
+		"thk": {
+			"name": "theta k: key parameters",
+			"tex": "\\theta_k",
+			"meaning": "The parameters of the key encoder.",
+			"shape": "vector",
+			"analogy": "The key encoder's settings."
+		},
+		"thq": {
+			"name": "theta q: query parameters",
+			"tex": "\\theta_q",
+			"meaning": "The parameters of the query encoder.",
+			"shape": "vector",
+			"analogy": "The query encoder's settings."
+		},
+		"Lq": {
+			"name": "L q: query loss",
+			"tex": "\\mathcal{L}_q",
+			"meaning": "The InfoNCE loss for one query.",
+			"shape": "scalar",
+			"analogy": "The penalty for a wrong pick."
+		}
+	},
+	"equations": {
+		"infonce": {
+			"number": 1,
+			"caption": "InfoNCE loss for one query",
+			"tex": "\\htmlClass{s-Lq}{\\mathcal{L}_q} = -\\log \\frac{\\exp(\\htmlClass{s-q}{q}\\cdot\\htmlClass{s-kp}{k_+}/\\htmlClass{s-tau}{\\tau})}{\\sum_{i=0}^{\\htmlClass{s-K}{K}}\\exp(\\htmlClass{s-q}{q}\\cdot\\htmlClass{s-ki}{k_i}/\\htmlClass{s-tau}{\\tau})}",
+			"plain": "The score of the matching key, divided by the sum of scores over all keys, then minus the log.",
+			"symbols": ["Lq", "q", "kp", "ki", "K", "tau"],
+			"inPaper": "The paper's Eq. 1. The sum has one positive and K negatives, so it is a K plus one way softmax classifier."
+		},
+		"momentum": {
+			"number": 2,
+			"caption": "Momentum update of the key encoder",
+			"tex": "\\htmlClass{s-thk}{\\theta_k} \\leftarrow \\htmlClass{s-m}{m}\\,\\htmlClass{s-thk}{\\theta_k} + (1 - \\htmlClass{s-m}{m})\\,\\htmlClass{s-thq}{\\theta_q}",
+			"plain": "The key encoder is copied towards the query encoder a little at each step, and it never gets gradients.",
+			"symbols": ["thk", "m", "thq"],
+			"inPaper": "The paper's Eq. 2. Only the query parameters are updated by back-propagation."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "MoCo builds a large, consistent dictionary of keys on the fly, and its features transfer well to detection and segmentation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents {{moco|Momentum Contrast}}, {{moco|MoCo}}, for unsupervised visual representation learning. It views {{contrastive|contrastive}} learning as a {{dictionary|dictionary}} look-up, and builds the {{dictionary|dictionary}} with a {{queue|queue}} and a moving-averaged encoder."
+				},
+				{
+					"type": "p",
+					"text": "The paper claims two things. Under the common linear protocol on {{imagenet|ImageNet}}, MoCo gives competitive results. More importantly, its representations {{transfer|transfer}} well, and MoCo can outperform supervised pre-training on seven detection and segmentation tasks on PASCAL VOC, COCO and other datasets."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The plain idea: keep a long line of recent image features as wrong answers, and make the feature maker change slowly so that the line stays consistent."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction: large and consistent dictionaries",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Language models use discrete tokens, but images are continuous, so the paper asks how to build a large and consistent dictionary of image keys.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Unsupervised learning works very well in language, as GPT and BERT show. Supervised pre-training still dominates computer vision, where unsupervised methods usually lag behind. The paper suggests one reason: words form a discrete set that can be made into a {{dictionary|dictionary}}, but images are a continuous, high dimensional signal."
+				},
+				{
+					"type": "p",
+					"text": "Many recent {{contrastive|contrastive}} methods can be seen as building dynamic dictionaries. The {{key|key}}s are sampled from data and encoded by a network. An encoded {{query|query}} should be similar to its matching {{key|key}} and dissimilar to the others."
+				},
+				{
+					"type": "p",
+					"text": "The paper argues that a good dictionary has two properties. It should be large, so it samples the visual space well. It should also be consistent, so keys encoded at different times can be compared fairly. Existing methods usually lose one of the two."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (caption paraphrased): the MoCo mechanism",
+					"text": "A query is matched to a dictionary of keys with a contrastive loss. The keys form a queue, where the current mini-batch joins and the oldest leaves. The keys come from a slowly progressing encoder, updated by momentum."
+				},
+				{
+					"type": "p",
+					"text": "{{moco|MoCo}} keeps the dictionary as a {{queue|queue}}, which decouples its size from the mini-batch size. The key encoder is a {{momentum|momentum}} average of the {{query|query}} encoder, which keeps the keys consistent. The paper uses a simple {{instdisc|instance discrimination}} task, where two crops of one image form a positive pair."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that MoCo gives competitive linear accuracy on {{imagenet|ImageNet}}, and that its features {{transfer|transfer}} well to downstream tasks. It also tests a larger billion-image Instagram dataset, which is less curated than {{imagenet|ImageNet}}."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's claim that the gap has largely closed is about the tasks it tested. Its linear ImageNet numbers are still below the best supervised results at the same model size."
+				}
+			]
+		},
+		{
+			"id": "method",
+			"title": "Method: contrastive learning as dictionary look-up",
+			"ref": "3",
+			"depth": 1,
+			"simple": "A query should match its key and not the dictionary, and MoCo makes the dictionary large and consistent.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper treats {{contrastive|contrastive}} learning as a {{dictionary|dictionary}} look-up. Consider a {{query|query}} q and a set of {{key|key}}s k_0, k_1, and so on. One key k_+ matches the query, and the others are negatives. A {{contrastive|contrastive loss}} is low when the query is close to k_+ and far from the rest."
+				}
+			]
+		},
+		{
+			"id": "infonce",
+			"title": "The InfoNCE loss",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "InfoNCE is a softmax classifier that asks which key is the true match, with dot products as scores.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses a loss called {{infonce|InfoNCE}}, with dot product similarity. The loss is the log loss of a K plus one way softmax classifier that tries to classify the {{query|query}} as the positive {{key|key}}."
+				},
+				{
+					"type": "eq",
+					"id": "infonce"
+				},
+				{
+					"type": "p",
+					"text": "The {{temperature|temperature}} tau is a hyper-parameter, following an earlier work. The sum runs over one positive and K negatives. A lower loss means the query picks its own key out of the {{dictionary|dictionary}} more clearly."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that other forms of {{contrastive|contrastive}} loss exist, such as margin losses and NCE variants. It chooses {{infonce|InfoNCE}} for its experiments."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Do not confuse the query with the key. The query comes from one encoder and the key from another, even though both are images of the same scene."
+				}
+			]
+		},
+		{
+			"id": "infonce-example",
+			"title": "Worked example of the InfoNCE loss (ours)",
+			"ref": "3.1 (example)",
+			"depth": 2,
+			"simple": "A numeric example shows that a query close to its key and far from three negatives gives a loss near two.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The numbers below are our own, chosen to show the arithmetic. They are not from the paper."
+				},
+				{
+					"type": "example",
+					"title": "InfoNCE for one query with K = 3 negatives (ours)",
+					"steps": [
+						"Take the dot product with the positive key as 0.5 and with each of three negatives as 0.6.",
+						"Divide each by the {{temperature|temperature}} 0.07. The positive becomes about 7.14 and each negative about 8.57.",
+						"exp(7.14) is about 1,260 and exp(8.57) is about 5,270, so the denominator is about 1,260 plus three times 5,270, which is about 17,000.",
+						"The loss is minus 7.14 plus the log of about 17,000, which is about 2.6 nats, so the model is still unsure.",
+						"A higher positive dot product, or lower negatives, would bring the loss down."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The example uses K = 3 for clarity. The paper uses K = 65536, which makes the denominator much larger and the task much harder."
+				}
+			]
+		},
+		{
+			"id": "momentum-section",
+			"title": "Momentum contrast: queue and momentum encoder",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "The queue holds many keys, and the key encoder moves slowly so that the stored keys agree with each other.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The first idea is a {{queue|queue}}. The encoded {{key|key}}s of the current mini-batch join the {{queue|queue}}, and the oldest mini-batch leaves. The queue decouples the {{dictionary|dictionary}} size from the mini-batch size, so the dictionary can be large and set on its own. The oldest keys are also the least consistent, so removing them is useful."
+				},
+				{
+					"type": "p",
+					"text": "The second idea is the {{momentum|momentum}} update. Back-propagating through all keys in the queue is not practical. A simple option is to copy the {{query|query}} encoder to the key encoder without gradients, but the paper reports that this gives poor results. It hypothesises that the rapidly changing encoder makes the keys inconsistent."
+				},
+				{
+					"type": "eq",
+					"id": "momentum"
+				},
+				{
+					"type": "p",
+					"text": "Here m is a momentum coefficient in [0, 1). The paper's default is m = 0.999. A large m makes the key encoder evolve more smoothly than the query encoder, so keys from different mini-batches still come from nearly the same encoder."
+				},
+				{
+					"type": "example",
+					"title": "How slowly the key encoder moves (ours)",
+					"steps": [
+						"Suppose the query encoder's value stays fixed and the key starts at 1.0.",
+						"With m = 0.999, after 1000 updates the key is 0.999 to the power 1000, which is about 0.368.",
+						"With m = 0.9, after only 10 updates the key is 0.9 to the power 10, which is about 0.349.",
+						"So a large m keeps the key encoder changing slowly over many steps, which is the point of the design."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's ablation shows the effect. With m = 0 the training fails to converge, and m = 0.9 gives 55.2 percent. m = 0.999 gives 59.0 percent, which is 3.8 points higher, and m = 0.9999 gives 58.9 percent."
+				}
+			]
+		},
+		{
+			"id": "momentum-table",
+			"title": "Momentum ablation table",
+			"ref": "4.1 (ablation)",
+			"depth": 2,
+			"simple": "A table of accuracy against the momentum value shows that a slow key encoder is needed and that very large m stops helping.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports the effect of the {{momentum|momentum}} coefficient m on {{imagenet|ImageNet}} accuracy, with K = 4096 in pre-training. The values are in the table below."
+				},
+				{
+					"type": "table",
+					"caption": "ResNet-50 accuracy against momentum m (from the paper's table)",
+					"head": ["m", "0", "0.9", "0.99", "0.999", "0.9999"],
+					"rows": [["Accuracy (%)", "fail", "55.2", "57.8", "59.0", "58.9"]]
+				},
+				{
+					"type": "p",
+					"text": "The paper says the accuracy is reasonable between 0.99 and 0.9999. At m = 0 the training loss oscillates and does not converge, and at m = 0.9 the drop is considerable. The paper takes this as evidence that a slowly progressing {{key|key}} encoder is beneficial."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table is for K = 4096, which is smaller than the K = 65536 used for the main results. The paper's conclusion about m is drawn from this smaller setting."
+				}
+			]
+		},
+		{
+			"id": "shuffle-bn",
+			"title": "Shuffling BN explained",
+			"ref": "3.3",
+			"depth": 2,
+			"simple": "Batch norm lets a positive pair share a hidden statistic, so the model cheats. Shuffling the key batch across GPUs removes that shared statistic.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Standard ResNets use {{bn|batch norm}}alization, and the paper's encoders do too. The paper found that with batch norm the model learns a cheat solution to the pretext task and reaches a low loss without learning good features. It suspects intra-batch communication among samples leaks information."
+				},
+				{
+					"type": "p",
+					"text": "The fix is simple to state. Each GPU normalises its own samples. For the {{key|key}} encoder, the sample order of the mini-batch is shuffled before it is split across GPUs, and shuffled back after encoding. The {{query|query}} encoder keeps its order. So the batch statistics used for a query and for its positive key come from different subsets."
+				},
+				{
+					"type": "example",
+					"title": "A toy picture of shuffling BN (ours)",
+					"steps": [
+						"Imagine 8 images split across 2 GPUs, so each GPU has 4 images.",
+						"Without shuffling, a query and its positive key are on the same GPU, so they share the same batch mean.",
+						"Shuffling the keys before the split puts the positive key on a different GPU from the query, so it cannot share that mean.",
+						"The model then has to match features by content rather than by shared batch statistics."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says shuffled BN is used in both its method and its {{endtoend|end-to-end}} ablation. It is not needed for the {{membank|memory bank}}, because the positive keys there come from earlier mini-batches."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "This explanation of why BN leaks is the paper's hypothesis, supported by its ablation figure. The paper's ablation plots the pretext task accuracy during training, and the exact curves are in the figure."
+				}
+			]
+		},
+		{
+			"id": "mechanisms",
+			"title": "How MoCo relates to earlier mechanisms",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "End-to-end training is consistent but small, and a memory bank is large but stale; MoCo aims to get both.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares {{moco|MoCo}} with two earlier mechanisms. In an {{endtoend|end-to-end}} design, the {{dictionary|dictionary}} is the current mini-batch, so {{key|key}}s are consistent, but the dictionary size is tied to the batch size and to GPU memory. Large batch training is also hard."
+				},
+				{
+					"type": "p",
+					"text": "A {{membank|memory bank}} stores a feature for every training image and samples negatives from it. This supports a large dictionary, but each stored feature was computed at a different time, so the keys come from very different encoders. MoCo also avoids storing every sample, which the paper says makes it more memory efficient and suitable for billion-scale data."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "End-to-end has consistent but few keys, a {{membank|memory bank}} has many but mixed-age keys, and MoCo keeps many keys that are all from a slowly changing encoder."
+				}
+			]
+		},
+		{
+			"id": "pretext",
+			"title": "Pretext task and technical details",
+			"ref": "3.3",
+			"depth": 2,
+			"simple": "The pretext task is instance discrimination with two random views of each image, using a ResNet with a 128-dimensional output.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses {{instdisc|instance discrimination}}. A {{query|query}} and a {{key|key}} form a positive pair if they come from the same image, and otherwise they are a negative pair. Two random views of the same image form the positive pair."
+				},
+				{
+					"type": "p",
+					"text": "The encoder is a ResNet, whose last fully connected layer gives a 128-dimensional output. The output is normalised by its L2 norm. The {{temperature|temperature}} is 0.07. The augmentation is a 224 by 224 crop from a randomly resized image, with colour jittering, horizontal flip and random grayscale."
+				},
+				{
+					"type": "p",
+					"text": "The paper also describes the {{bn|batch norm}} problem. With standard batch norm, the model finds a cheat solution, because the positive key and query share batch statistics. The paper calls its fix {{shufflebn|shuffling BN}}. The key batch is shuffled across GPUs before encoding and shuffled back afterwards, so the query and its positive key come from different subsets."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "{{shufflebn|Shuffling BN}} is needed for the {{endtoend|end-to-end}} and {{moco|MoCo}} designs. The {{membank|memory bank}} design does not need it, because its positives come from earlier mini-batches."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experimental setup: datasets",
+			"ref": "4",
+			"depth": 1,
+			"simple": "ImageNet is used for pre-training and linear tests, and a billion-image Instagram set is used for a larger test.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper pre-trains on {{imagenet|ImageNet}}-1M, which is the ImageNet training set without its class labels, about 1.28 million images. It also pre-trains on IG-1B, about 940 million public Instagram images from about 1500 hashtags, which is less curated and long-tailed."
+				}
+			]
+		},
+		{
+			"id": "training",
+			"title": "Training settings",
+			"ref": "4",
+			"depth": 2,
+			"simple": "MoCo uses SGD with momentum 0.9 and weight decay 0.0001, with different batch and schedule settings for the two datasets.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses SGD as its optimizer, with weight decay 0.0001 and {{momentum|momentum}} 0.9 for the SGD update."
+				},
+				{
+					"type": "p",
+					"text": "On {{imagenet|ImageNet}} the batch size is 256 across 8 GPUs and the learning rate starts at 0.03. Training runs for 200 epochs with the learning rate multiplied by 0.1 at epochs 120 and 160. The paper reports about 53 hours for ResNet-50. For IG-1B the batch size is 1024 across 64 GPUs, and training takes about six days."
+				},
+				{
+					"type": "p",
+					"text": "The paper's batch size and {{queue|queue}} choices are linked. A larger queue means more negatives per {{query|query}} at the same batch size, which is the point of the queue."
+				},
+				{
+					"type": "example",
+					"title": "Batch and queue arithmetic (ours)",
+					"steps": [
+						"A batch of 256 across 8 GPUs gives 256 divided by 8, which is 32 images per GPU.",
+						"The default queue has K = 65536 keys, which is 65536 divided by 256, so the queue holds 256 mini-batches.",
+						"So the dictionary covers the last 256 mini-batches of keys, while only one batch is encoded per step."
+					]
+				}
+			]
+		},
+		{
+			"id": "linear",
+			"title": "Linear classification on ImageNet",
+			"ref": "4.1",
+			"depth": 2,
+			"simple": "A linear classifier on frozen MoCo features reaches 60.6 percent top-1 with a standard ResNet-50.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper pre-trains on {{imagenet|ImageNet}}, freezes the features, and trains a {{linear|linear classifier}} for 100 epochs. It reports one-crop top-1 accuracy on the ImageNet validation set."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares the three mechanisms under the same pretext task and the same {{infonce|InfoNCE}} loss. All three benefit from a larger K. The {{endtoend|end-to-end}} design performs similarly to {{moco|MoCo}} when K is small, but its batch size is capped at 1024 on the paper's hardware. The {{membank|memory bank}} is 2.6 points worse than MoCo."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that a memory bank result of 58.0 percent reflects its improved implementation. The paper reports that the original memory bank setting with NCE and K = 4096 gives about 54.3 percent in its reproduction."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The end-to-end comparison uses the linear learning rate scaling rule. The paper says that without it accuracy drops by about 2 percent at batch size 1024, so the comparison depends on that tuning."
+				}
+			]
+		},
+		{
+			"id": "imagenet-compare",
+			"title": "Comparison with previous results",
+			"ref": "4.1",
+			"depth": 2,
+			"simple": "MoCo with a standard ResNet-50 beats earlier methods of similar size, and wider models reach 68.6 percent.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares accuracy against parameter count, because earlier unsupervised methods differ in size. It also reports wider variants of ResNet-50, following an earlier study."
+				},
+				{
+					"type": "table",
+					"caption": "ImageNet linear accuracy (from the paper's table, selected rows)",
+					"head": ["Method", "Architecture", "Params (M)", "Accuracy"],
+					"rows": [
+						["InstDisc", "R50", "24", "54.0"],
+						["LocalAgg", "R50", "24", "58.8"],
+						["CMC", "R50 (L plus ab)", "47", "64.1"],
+						["MoCo", "R50", "24", "60.6"],
+						["MoCo", "RX50", "46", "63.9"],
+						["MoCo", "R50 (2x wide)", "94", "65.4"],
+						["MoCo", "R50 (4x wide)", "375", "68.6"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gains from MoCo (ours)",
+					"steps": [
+						"Going from MoCo R50 at 60.6 to the 4x wide model at 68.6 is a gain of 8.0 points.",
+						"MoCo R50 is 2.6 points better than the memory bank result of 58.0 in the paper's ablation."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that a standard ResNet-50 is enough, with no patchified inputs or special receptive fields. It also notes that {{moco|MoCo}} v2, a later extension with small changes to augmentation and the output projection head, reaches 71.1 percent with R50."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Some rows use stronger pre-training that the paper marks with a dagger, such as FastAutoAugment, which uses {{imagenet|ImageNet}} labels. Those rows are not a fair unsupervised comparison, and the table in the paper marks them."
+				}
+			]
+		},
+		{
+			"id": "transfer",
+			"title": "Transfer to detection on PASCAL VOC",
+			"ref": "4.2",
+			"depth": 1,
+			"simple": "MoCo pre-training beats supervised ImageNet pre-training on PASCAL VOC detection, and the Instagram version does best.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper fine-tunes detectors on PASCAL VOC and reports {{ap|AP}}50, AP and AP75. The main point is that unsupervised pre-training can match or beat supervised pre-training on these detection tasks."
+				},
+				{
+					"type": "table",
+					"caption": "PASCAL VOC detection with a C4 backbone (from the paper's table)",
+					"head": ["Pre-training", "AP50", "AP", "AP75"],
+					"rows": [
+						["Random init", "60.2", "33.8", "33.1"],
+						["Supervised ImageNet", "81.3", "53.5", "58.8"],
+						["MoCo ImageNet", "81.5", "55.9", "62.6"],
+						["MoCo Instagram", "82.2", "57.2", "63.7"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gains over two baselines (ours)",
+					"steps": [
+						"Random initialisation gives AP 33.8, and MoCo on Instagram gives AP 57.2, a gain of 23.4 points.",
+						"Supervised ImageNet pre-training gives AP 53.5, so MoCo on Instagram is 3.7 points better."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text describes these as averages over five trials. The table here shows the means only, and the paper's table gives the spreads that this guide does not copy."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports COCO detection and segmentation results, and a set of other downstream tasks, where {{moco|MoCo}} is compared with supervised {{imagenet|ImageNet}} pre-training. Those numbers are in the paper's tables, not repeated here."
+				}
+			]
+		},
+		{
+			"id": "instagram",
+			"title": "Billion-scale pre-training on Instagram",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "MoCo pre-trained on one billion uncurated Instagram images does better than ImageNet pre-training on several detection tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses IG-1B to test a more real-world setting. The images are from about 1500 hashtags related to {{imagenet|ImageNet}} categories, so they are uncurated, unbalanced and long-tailed, and they include scene-level images as well as iconic objects."
+				},
+				{
+					"type": "p",
+					"text": "Training on IG-1B uses batch size 1024 across 64 GPUs. The learning rate is 0.12 and is decayed by 0.9 every 62.5 thousand iterations. The run covers 1.25 million iterations, which the paper says is about 1.4 epochs of IG-1B, and takes about six days for ResNet-50."
+				},
+				{
+					"type": "example",
+					"title": "Iterations and images (ours)",
+					"steps": [
+						"62.5 thousand iterations at batch size 1024 is 64 million images, which matches the paper's note.",
+						"The full run of 1.25 million iterations at batch size 1024 is about 1.28 billion image views.",
+						"Dividing by about 940 million images gives about 1.4 passes, which matches the paper's epoch count."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper's detection results on PASCAL VOC show the Instagram version as the strongest in the table, with {{ap|AP}} 57.2 on the C4 backbone. The paper says this suggests {{moco|MoCo}} works at billion-image scale, not only on curated data."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Instagram images are not checked by hand, so any bias in the hashtags also appears in the features. The paper describes the set as relatively uncurated and does not claim it is clean."
+				}
+			]
+		},
+		{
+			"id": "other-tasks",
+			"title": "Other downstream tasks",
+			"ref": "4.2",
+			"depth": 2,
+			"simple": "The paper also reports COCO, segmentation and other tasks, and MoCo is compared with supervised ImageNet pre-training on each.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports object detection and instance segmentation results on COCO, with {{moco|MoCo}} compared against supervised {{imagenet|ImageNet}} pre-training. It also reports a longer COCO fine-tuning schedule, which it calls a 2x versus 6x schedule comparison, and an ablation on {{shufflebn|shuffling BN}}."
+				},
+				{
+					"type": "p",
+					"text": "The paper lists further tasks in its appendix, including {{key|key}}point detection, dense pose, LVIS instance segmentation, semantic segmentation and iNaturalist fine-grained classification. The paper's claim that MoCo surpasses supervised pre-training on seven tasks is based on these results."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you read the COCO tables, check whether the row is MoCo or supervised. The paper's tables put the two side by side, and the difference is the point of the comparison."
+				}
+			]
+		},
+		{
+			"id": "reading",
+			"title": "Reading the results: what the ablations show (ours)",
+			"ref": "Discussion",
+			"depth": 1,
+			"simple": "The ablations point to two needs, a large dictionary and a consistent one, and each design choice serves one of them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's hypothesis is that a good {{dictionary|dictionary}} is large and consistent. The ablations support this. The {{queue|queue}} lets K grow without growing the batch, and the {{momentum|momentum}} keeps the {{key|key}}s consistent."
+				},
+				{
+					"type": "p",
+					"text": "This reading is ours, not the paper's wording. Each design choice maps to one need. The queue serves size. The momentum encoder serves consistency. Shuffling BN removes a shortcut that would hide the consistency problem."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A large queue is not free. The keys in it are from many past steps, so the queue must be stored in memory, and the momentum encoder doubles the parameter count during training."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Discussion and conclusion",
+			"ref": "5",
+			"depth": 1,
+			"simple": "A simple mechanism for large and consistent dictionaries closes much of the gap to supervised pre-training on several vision tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that {{moco|MoCo}} is a general mechanism for {{contrastive|contrastive}} learning, with a large {{queue|queue}} of negatives and a slowly moving {{key|key}} encoder. It says the gap between unsupervised and supervised learning is largely closed in many vision tasks."
+				},
+				{
+					"type": "p",
+					"text": "The paper also says that the mechanism is independent of the pretext task, so it can be combined with other tasks and augmentations. The later MoCo v2 result is one example."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one MoCo training step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The steps of one MoCo training step, from a mini-batch to an updated queue.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The steps below follow the paper's pseudo-code for one mini-batch of N images."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Encode two random views of each image: the queries with the {{query|query}} encoder, and the {{key|key}}s with the key encoder.",
+						"Compute {{infonce|InfoNCE}} using the positive key and the keys in the {{queue|queue}} as negatives.",
+						"Back-propagate the loss into the query encoder only.",
+						"Update the key encoder by the {{momentum|momentum}} rule.",
+						"Enqueue the current keys and dequeue the oldest mini-batch."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The queue gives many wrong answers, and the momentum rule keeps those answers comparable over time."
+				}
+			]
+		}
+	]
+}

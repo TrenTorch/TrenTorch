@@ -1,0 +1,1190 @@
+{
+	"readMinutes": 34,
+	"level": "Intermediate",
+	"summary": "Adam computes adaptive per-parameter learning rates from bias-corrected exponential moving averages of the gradient and squared gradient, giving fast, stable training with little tuning.",
+	"problem": "Stochastic gradient descent uses one global learning rate, which struggles when gradients are noisy, sparse, or vary wildly in scale across parameters.",
+	"idea": "Maintain two exponential moving averages per parameter—the gradient mean and uncentered squared-gradient variance—divide out their zero-initialization bias, and scale steps by their ratio.",
+	"result": "Adam matches SGD-Nesterov on dense MNIST logistic regression, matches AdaGrad on sparse IMDB features, outperforms all tested baselines on MNIST MLPs, beats AdaGrad on CIFAR-10 CNNs while matching or slightly edging SGD-Nesterov without per-layer tuning, and stabilizes VAEs with β₂ near 1.",
+	"prerequisites": [
+		{
+			"id": "sgd",
+			"title": "Gradient descent and mini-batch SGD",
+			"revision": "Gradient descent moves θ opposite to the loss gradient ∇f(θ). Mini-batch SGD estimates that gradient on a small random batch each step, making updates cheap but noisy.",
+			"context": "Adam replaces the raw stochastic gradient step with smoothed, per-parameter rescaled estimates.",
+			"sectionId": "introduction"
+		},
+		{
+			"id": "ema",
+			"title": "Exponential moving average (EMA)",
+			"revision": "An EMA blends the prior average and current value using weights β and (1 − β) with β near 1, so older terms decay geometrically as β^k.",
+			"context": "Both Adam moment vectors are EMAs updated every step and implemented in Exercise 1.",
+			"sectionId": "algorithm"
+		},
+		{
+			"id": "momentum",
+			"title": "Classical momentum",
+			"revision": "Momentum accumulates past gradients so consistent directions build speed while opposite oscillations cancel.",
+			"context": "Adam's first moment m_t acts as smoothed momentum normalized by recent gradient magnitude.",
+			"sectionId": "algorithm"
+		},
+		{
+			"id": "adagrad-rmsprop",
+			"title": "Adaptive scaling (AdaGrad and RMSProp)",
+			"revision": "AdaGrad divides steps by the root sum of all past squared gradients, helping sparse features but slowing down permanently. RMSProp uses a moving average instead so learning continues on non-stationary problems.",
+			"context": "Adam combines AdaGrad's sparse-feature strength with RMSProp's moving average and adds bias correction.",
+			"sectionId": "related-work"
+		},
+		{
+			"id": "convex-regret",
+			"title": "Online convex optimization and regret",
+			"revision": "An optimizer picks θ_t before seeing convex loss f_t. Regret R(T) measures total excess loss compared to the best fixed parameter θ* in hindsight.",
+			"context": "Section 4 analyzes Adam's convergence by bounding R(T) at O(√T).",
+			"sectionId": "convergence"
+		}
+	],
+	"glossary": {
+		"stochastic": {
+			"term": "Stochastic objective function",
+			"abbr": null,
+			"definition": "An objective whose value and gradient vary randomly across steps due to mini-batch sampling or dropout noise.",
+			"why": "Every mini-batch training loss is stochastic."
+		},
+		"gradient": {
+			"term": "Gradient",
+			"abbr": null,
+			"definition": "The vector of partial derivatives of the loss with respect to all trainable parameters.",
+			"why": "Adam consumes one gradient vector g_t per step."
+		},
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "Updating parameters against a mini-batch gradient estimate using one global learning rate.",
+			"why": "The baseline first-order optimizer Adam improves upon."
+		},
+		"nesterov": {
+			"term": "Nesterov momentum",
+			"abbr": null,
+			"definition": "A momentum variant that evaluates the gradient at a lookahead point ahead of the current velocity.",
+			"why": "Used as a strong classical baseline (SGD-Nesterov) in Section 6."
+		},
+		"adagrad": {
+			"term": "AdaGrad",
+			"abbr": "Adaptive Gradient Algorithm",
+			"definition": "An optimizer dividing each coordinate's step by the square root of all its past squared gradients.",
+			"why": "Works well on sparse gradients, though its step size shrinks monotonically."
+		},
+		"rmsprop": {
+			"term": "RMSProp",
+			"abbr": "Root Mean Square Propagation",
+			"definition": "An optimizer dividing gradients by the square root of an exponential moving average of squared gradients.",
+			"why": "Handles non-stationary objectives, though without initialization bias correction."
+		},
+		"moment": {
+			"term": "Moment estimate",
+			"abbr": null,
+			"definition": "The n-th raw moment is E[X^n]; the first moment is the mean and the second raw moment is the uncentered variance E[X²].",
+			"why": "Adam stands for Adaptive Moment Estimation."
+		},
+		"ema": {
+			"term": "Exponential moving average",
+			"abbr": "EMA",
+			"definition": "A running average multiplying the prior value by β ∈ [0, 1) and adding (1 − β) times the new sample.",
+			"why": "Uses constant memory while giving older gradients exponentially decaying weight."
+		},
+		"bias": {
+			"term": "Initialization bias",
+			"abbr": null,
+			"definition": "Systematic underestimation when an EMA starts at zero, pulling early estimates toward zero.",
+			"why": "Severe when β₂ is near 1 unless divided out."
+		},
+		"snr": {
+			"term": "Signal-to-noise ratio",
+			"abbr": "SNR",
+			"definition": "In Adam, the ratio m̂_t / √v̂_t comparing the average gradient direction to its typical magnitude.",
+			"why": "Shrinks steps near an optimum when gradients fluctuate around zero."
+		},
+		"trustregion": {
+			"term": "Trust region",
+			"abbr": null,
+			"definition": "A bounded region around the current weights limiting how far one step can move.",
+			"why": "Since |Δ_t| is roughly bounded by α, Adam enforces an implicit trust region."
+		},
+		"diagonal": {
+			"term": "Diagonal rescaling invariance",
+			"abbr": null,
+			"definition": "Multiplying each parameter's gradient by any positive constant leaves updates unchanged.",
+			"why": "Keeps training stable across layers with different gradient scales."
+		},
+		"sparse": {
+			"term": "Sparse gradients",
+			"abbr": null,
+			"definition": "Gradients that are zero on most steps and nonzero only rarely, such as rare-word weights.",
+			"why": "Requires β₂ close to 1 so rare updates are remembered."
+		},
+		"nonstationary": {
+			"term": "Non-stationary objective",
+			"abbr": null,
+			"definition": "A problem whose gradient distribution shifts over time due to mini-batches, dropout, or changing data.",
+			"why": "Exponential decay lets Adam forget stale curvature estimates."
+		},
+		"epsilon": {
+			"term": "Epsilon",
+			"abbr": null,
+			"definition": "A tiny constant (default 10⁻⁸) added to √v̂_t in the denominator to prevent division by zero.",
+			"why": "Guards against zero gradients."
+		},
+		"regret": {
+			"term": "Regret",
+			"abbr": null,
+			"definition": "Cumulative excess loss of online choices θ_t relative to the best fixed θ* in hindsight.",
+			"why": "Standard metric in Section 4's convergence proof."
+		},
+		"fisher": {
+			"term": "Fisher information matrix",
+			"abbr": null,
+			"definition": "Curvature matrix measuring log-likelihood sensitivity; squared gradients approximate its diagonal.",
+			"why": "Connects Adam to natural gradient descent."
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "Randomly zeroing a fraction of activations or features during each training pass.",
+			"why": "Adds stochastic noise tested in Section 6."
+		},
+		"vae": {
+			"term": "Variational Autoencoder",
+			"abbr": "VAE",
+			"definition": "A generative latent-variable network trained by optimizing a stochastic variational lower bound.",
+			"why": "Used in Section 6.4 to test bias correction."
+		},
+		"adamax": {
+			"term": "AdaMax",
+			"abbr": null,
+			"definition": "An Adam variant replacing the L₂ norm in v_t with the L_∞ norm, yielding a running maximum rule.",
+			"why": "Introduced in Section 7.1."
+		},
+		"polyak": {
+			"term": "Polyak-Ruppert averaging",
+			"abbr": null,
+			"definition": "Averaging past parameter iterates rather than keeping only the noisy final iterate.",
+			"why": "Inspires the exponential parameter averaging in Section 7.2."
+		},
+		"elementwise": {
+			"term": "Element-wise (Hadamard) operation",
+			"abbr": null,
+			"definition": "An operation applied independently to each coordinate of a vector or tensor.",
+			"why": "Keeps Adam's memory and compute linear in parameter count."
+		}
+	},
+	"symbols": {
+		"mt": {
+			"name": "m_t: first moment vector",
+			"tex": "m_t",
+			"meaning": "Biased exponential moving average of gradients at step t.",
+			"shape": "vector/tensor, same shape as θ",
+			"analogy": "Smoothed velocity tracking where gradients have pushed recently."
+		},
+		"vt": {
+			"name": "v_t: second raw moment vector",
+			"tex": "v_t",
+			"meaning": "Biased exponential moving average of element-wise squared gradients at step t.",
+			"shape": "vector/tensor, same shape as θ",
+			"analogy": "Energy meter recording how large each coordinate's slopes have been."
+		},
+		"gt": {
+			"name": "g_t: gradient",
+			"tex": "g_t",
+			"meaning": "Stochastic gradient ∇_θ f_t(θ_{t−1}) evaluated at step t.",
+			"shape": "vector/tensor, same shape as θ",
+			"analogy": "The local terrain slope measured from the current mini-batch."
+		},
+		"beta1": {
+			"name": "β₁: first-moment decay rate",
+			"tex": "\\beta_1",
+			"meaning": "Exponential decay rate for the gradient average in [0, 1). Default 0.9.",
+			"shape": "scalar",
+			"analogy": "Memory retention of the velocity compass."
+		},
+		"beta2": {
+			"name": "β₂: second-moment decay rate",
+			"tex": "\\beta_2",
+			"meaning": "Exponential decay rate for the squared-gradient average in [0, 1). Default 0.999.",
+			"shape": "scalar",
+			"analogy": "Memory retention of the slope-magnitude meter."
+		},
+		"mhat": {
+			"name": "m̂_t: bias-corrected first moment",
+			"tex": "\\hat{m}_t",
+			"meaning": "First moment divided by (1 − β₁^t) to remove zero-initialization lag.",
+			"shape": "vector/tensor, same shape as θ",
+			"analogy": "Velocity estimate after compensating for starting at rest."
+		},
+		"vhat": {
+			"name": "v̂_t: bias-corrected second moment",
+			"tex": "\\hat{v}_t",
+			"meaning": "Second raw moment divided by (1 − β₂^t) to remove zero-initialization lag.",
+			"shape": "vector/tensor, same shape as θ",
+			"analogy": "Squared-slope estimate after removing cold-start bias."
+		},
+		"t": {
+			"name": "t: timestep counter",
+			"tex": "t",
+			"meaning": "1-based index of the current optimization step (t = 1, 2, ..., T).",
+			"shape": "scalar (positive integer)",
+			"analogy": "Ticking clock driving the bias-correction schedule."
+		},
+		"theta": {
+			"name": "θ_t: parameter vector",
+			"tex": "\\theta_t",
+			"meaning": "Trainable model weights after step t.",
+			"shape": "vector/tensor in ℝ^d",
+			"analogy": "Your current coordinates on the loss surface."
+		},
+		"alpha": {
+			"name": "α: stepsize (learning rate)",
+			"tex": "\\alpha",
+			"meaning": "Base step-size hyperparameter. Default 0.001 for Adam, 0.002 for AdaMax.",
+			"shape": "scalar",
+			"analogy": "Target stride length when gradient direction is steady."
+		},
+		"eps": {
+			"name": "ε: numerical stabilizer",
+			"tex": "\\epsilon",
+			"meaning": "Tiny constant added to √v̂_t to avoid dividing by zero. Default 10⁻⁸.",
+			"shape": "scalar",
+			"analogy": "Safety floor beneath the denominator."
+		},
+		"Delta": {
+			"name": "Δ_t: effective update step",
+			"tex": "\\Delta_t",
+			"meaning": "Signed step α · m̂_t / √v̂_t applied to the parameters (ignoring ε).",
+			"shape": "vector/tensor, same shape as θ",
+			"analogy": "The actual move taken in parameter space at step t."
+		},
+		"zeta": {
+			"name": "ζ: non-stationarity residual",
+			"tex": "\\zeta",
+			"meaning": "Error term in E[v_t] caused by shifts in the true second moment E[g_i²] over past steps.",
+			"shape": "vector",
+			"analogy": "Drift left over when terrain bumpiness changes over time."
+		},
+		"RT": {
+			"name": "R(T): cumulative regret",
+			"tex": "R(T)",
+			"meaning": "Total excess loss accumulated over T online steps compared to the best fixed θ*.",
+			"shape": "scalar",
+			"analogy": "Extra cost paid for learning on the fly instead of knowing θ* upfront."
+		},
+		"T": {
+			"name": "T: horizon length",
+			"tex": "T",
+			"meaning": "Total number of optimization steps.",
+			"shape": "scalar (positive integer)",
+			"analogy": "Total duration of training."
+		},
+		"ft": {
+			"name": "f_t: convex loss at step t",
+			"tex": "f_t",
+			"meaning": "Stochastic or online convex objective function encountered at step t.",
+			"shape": "scalar-valued function",
+			"analogy": "The mini-batch loss landscape revealed at step t."
+		},
+		"thetastar": {
+			"name": "θ*: optimal fixed parameter",
+			"tex": "\\theta^*",
+			"meaning": "Single fixed parameter minimizing cumulative loss ∑ f_t(θ) in hindsight.",
+			"shape": "vector in ℝ^d",
+			"analogy": "Best fixed destination if all future batches were known upfront."
+		},
+		"D": {
+			"name": "D: L₂ parameter diameter",
+			"tex": "D",
+			"meaning": "Upper bound on Euclidean distance ‖θ_n − θ_m‖₂ between any iterates.",
+			"shape": "scalar",
+			"analogy": "Overall width of the parameter region."
+		},
+		"Dinf": {
+			"name": "D_∞: L_∞ parameter diameter",
+			"tex": "D_{\\infty}",
+			"meaning": "Upper bound on max-coordinate distance ‖θ_n − θ_m‖_∞ between iterates.",
+			"shape": "scalar",
+			"analogy": "Maximum width along any single coordinate axis."
+		},
+		"Ginf": {
+			"name": "G_∞: L_∞ gradient bound",
+			"tex": "G_{\\infty}",
+			"meaning": "Upper bound on largest absolute gradient coordinate ‖∇f_t(θ)‖_∞.",
+			"shape": "scalar",
+			"analogy": "Steepest possible slope along any single axis."
+		},
+		"gamma": {
+			"name": "γ: decay ratio",
+			"tex": "\\gamma",
+			"meaning": "Defined as β₁² / √β₂; Theorem 4.1 requires γ < 1.",
+			"shape": "scalar",
+			"analogy": "Balance check ensuring m_t forgets faster than √v_t."
+		},
+		"lambda": {
+			"name": "λ: β₁ decay factor",
+			"tex": "\\lambda",
+			"meaning": "Factor near 1 shrinking β₁,t = β₁ λ^{t−1} in the convergence proof.",
+			"shape": "scalar in (0, 1)",
+			"analogy": "Slow fade-out dial on momentum for theoretical guarantees."
+		},
+		"gHist": {
+			"name": "g_{1:T,i}: coordinate gradient history",
+			"tex": "g_{1:T,i}",
+			"meaning": "Vector of all T gradient values for the i-th coordinate: (g_{1,i}, ..., g_{T,i}).",
+			"shape": "vector in ℝ^T",
+			"analogy": "Complete logbook of slopes experienced by parameter i."
+		},
+		"ut": {
+			"name": "u_t: AdaMax infinity-norm tracker",
+			"tex": "u_t",
+			"meaning": "Exponentially weighted infinity norm max(β₂ u_{t−1}, |g_t|) used by AdaMax.",
+			"shape": "vector/tensor, same shape as θ",
+			"analogy": "Decaying peak-hold meter tracking the largest recent gradient."
+		},
+		"thetabar": {
+			"name": "θ̄_t: raw parameter EMA",
+			"tex": "\\bar{\\theta}_t",
+			"meaning": "Biased exponential moving average of parameter iterates θ_t.",
+			"shape": "vector/tensor, same shape as θ",
+			"analogy": "Running smoothed position along the optimization path."
+		},
+		"thetahat": {
+			"name": "θ̂_t: bias-corrected parameter average",
+			"tex": "\\hat{\\theta}_t",
+			"meaning": "Temporally averaged parameters θ̄_t / (1 − β₂^t) for evaluation.",
+			"shape": "vector/tensor, same shape as θ",
+			"analogy": "Final denoised parameter checkpoint after removing startup lag."
+		}
+	},
+	"equations": {
+		"moments": {
+			"number": 1,
+			"caption": "Exponential moving averages of the first and second moments (Algorithm 1)",
+			"tex": "\\htmlClass{s-mt}{m_t} = \\htmlClass{s-beta1}{\\beta_1} m_{t-1} + (1 - \\htmlClass{s-beta1}{\\beta_1}) \\htmlClass{s-gt}{g_t}, \\qquad \\htmlClass{s-vt}{v_t} = \\htmlClass{s-beta2}{\\beta_2} v_{t-1} + (1 - \\htmlClass{s-beta2}{\\beta_2}) \\htmlClass{s-gt}{g_t}^2",
+			"plain": "Blend the previous first moment with the new gradient g_t, and the previous second moment with the element-wise squared gradient g_t².",
+			"symbols": ["mt", "beta1", "gt", "vt", "beta2"],
+			"inPaper": "These two lines from Algorithm 1 form Adam's optimizer state. The first moment m_t acts like smoothed momentum, while v_t estimates the uncentered variance of each coordinate's gradient."
+		},
+		"biascorr": {
+			"number": 2,
+			"caption": "Initialization bias correction for both moments (Algorithm 1)",
+			"tex": "\\htmlClass{s-mhat}{\\hat{m}_t} = \\frac{\\htmlClass{s-mt}{m_t}}{1 - \\htmlClass{s-beta1}{\\beta_1}^{\\htmlClass{s-t}{t}}}, \\qquad \\htmlClass{s-vhat}{\\hat{v}_t} = \\frac{\\htmlClass{s-vt}{v_t}}{1 - \\htmlClass{s-beta2}{\\beta_2}^{\\htmlClass{s-t}{t}}}",
+			"plain": "Divide each running average by one minus its decay rate raised to step t so early estimates are not pulled toward zero.",
+			"symbols": ["mhat", "mt", "beta1", "t", "vhat", "vt", "beta2"],
+			"inPaper": "Because m₀ and v₀ start at 0, early updates underestimate both moments, especially when β₂ is 0.999. Dividing by 1 − β^t cancels that startup pull and approaches 1 as t grows."
+		},
+		"update": {
+			"number": 3,
+			"caption": "Adam parameter update rule (Algorithm 1)",
+			"tex": "\\htmlClass{s-theta}{\\theta_t} = \\theta_{t-1} - \\htmlClass{s-alpha}{\\alpha} \\cdot \\frac{\\htmlClass{s-mhat}{\\hat{m}_t}}{\\sqrt{\\htmlClass{s-vhat}{\\hat{v}_t}} + \\htmlClass{s-eps}{\\epsilon}}",
+			"plain": "Subtract α times the bias-corrected mean gradient divided by the square root of the bias-corrected second moment plus ε.",
+			"symbols": ["theta", "alpha", "mhat", "vhat", "eps"],
+			"inPaper": "This element-wise rule gives every parameter its own adaptive step size. When gradients are steady, m̂_t / √v̂_t ≈ ±1 so each parameter moves by roughly α regardless of gradient scale."
+		},
+		"effstep": {
+			"number": 4,
+			"caption": "Effective stepsize and trust-region bound (§2.1)",
+			"tex": "\\htmlClass{s-Delta}{\\Delta_t} = \\htmlClass{s-alpha}{\\alpha} \\frac{\\htmlClass{s-mhat}{\\hat{m}_t}}{\\sqrt{\\htmlClass{s-vhat}{\\hat{v}_t}}}, \\qquad |\\htmlClass{s-Delta}{\\Delta_t}| \\le \\begin{cases} \\htmlClass{s-alpha}{\\alpha} \\frac{1 - \\htmlClass{s-beta1}{\\beta_1}}{\\sqrt{1 - \\htmlClass{s-beta2}{\\beta_2}}} & \\text{if } (1 - \\htmlClass{s-beta1}{\\beta_1}) > \\sqrt{1 - \\htmlClass{s-beta2}{\\beta_2}} \\\\ \\htmlClass{s-alpha}{\\alpha} & \\text{otherwise} \\end{cases}",
+			"plain": "Ignoring ε, the magnitude of each update Δ_t is bounded by α in typical regimes, and at most α(1 − β₁)/√(1 − β₂) under extreme sparsity.",
+			"symbols": ["Delta", "alpha", "mhat", "vhat", "beta1", "beta2"],
+			"inPaper": "Presented in Section 2.1 to explain why tuning α is intuitive: α sets a trust-region radius around θ_{t−1} beyond which a noisy batch cannot throw the weights."
+		},
+		"unroll": {
+			"number": 5,
+			"caption": "Unrolled second moment and its expectation (Paper eq. 1–4)",
+			"tex": "\\htmlClass{s-vt}{v_t} = (1 - \\htmlClass{s-beta2}{\\beta_2}) \\sum_{i=1}^{\\htmlClass{s-t}{t}} \\htmlClass{s-beta2}{\\beta_2}^{\\htmlClass{s-t}{t}-i} g_i^2, \\qquad \\mathbb{E}[\\htmlClass{s-vt}{v_t}] = \\mathbb{E}[\\htmlClass{s-gt}{g_t}^2]\\,(1 - \\htmlClass{s-beta2}{\\beta_2}^{\\htmlClass{s-t}{t}}) + \\htmlClass{s-zeta}{\\zeta}",
+			"plain": "Writing v_t as a geometric sum of past squared gradients shows its expectation equals the true second moment scaled by (1 − β₂^t) plus a small drift term ζ.",
+			"symbols": ["vt", "beta2", "t", "gt", "zeta"],
+			"inPaper": "Equations (1) through (4) in Section 3 derive this identity to justify dividing by (1 − β₂^t). When gradients are stationary ζ = 0; otherwise exponential decay keeps ζ small."
+		},
+		"regret": {
+			"number": 6,
+			"caption": "Online convex optimization regret (Paper eq. 5)",
+			"tex": "\\htmlClass{s-RT}{R(T)} = \\sum_{t=1}^{\\htmlClass{s-T}{T}} \\big[\\htmlClass{s-ft}{f_t}(\\htmlClass{s-theta}{\\theta_t}) - \\htmlClass{s-ft}{f_t}(\\htmlClass{s-thetastar}{\\theta^*})\\big]",
+			"plain": "Regret R(T) sums how much higher the online loss f_t(θ_t) is than the loss of the best fixed parameter θ* across T steps.",
+			"symbols": ["RT", "T", "ft", "theta", "thetastar"],
+			"inPaper": "Equation (5) in Section 4 frames convergence in online convex optimization, where proving R(T) = O(√T) means average regret R(T)/T vanishes as T → ∞."
+		},
+		"theorem": {
+			"number": 7,
+			"caption": "Theorem 4.1 regret upper bound",
+			"tex": "\\htmlClass{s-RT}{R(T)} \\le \\frac{\\htmlClass{s-D}{D}^2}{2\\htmlClass{s-alpha}{\\alpha}(1 - \\htmlClass{s-beta1}{\\beta_1})} \\sum_{i=1}^d \\sqrt{\\htmlClass{s-T}{T}\\,\\htmlClass{s-vhat}{\\hat{v}_{T,i}}} + \\frac{\\htmlClass{s-alpha}{\\alpha}(1 + \\htmlClass{s-beta1}{\\beta_1})\\htmlClass{s-Ginf}{G_{\\infty}}}{(1 - \\htmlClass{s-beta1}{\\beta_1})\\sqrt{1 - \\htmlClass{s-beta2}{\\beta_2}}(1 - \\htmlClass{s-gamma}{\\gamma})^2} \\sum_{i=1}^d \\|\\htmlClass{s-gHist}{g_{1:T,i}}\\|_2 + \\sum_{i=1}^d \\frac{\\htmlClass{s-Dinf}{D_{\\infty}}^2 \\htmlClass{s-Ginf}{G_{\\infty}} \\sqrt{1 - \\htmlClass{s-beta2}{\\beta_2}}}{2\\htmlClass{s-alpha}{\\alpha}(1 - \\htmlClass{s-beta1}{\\beta_1})(1 - \\htmlClass{s-lambda}{\\lambda})^2}",
+			"plain": "Under bounded parameters, bounded gradients, α_t = α/√t, β₁,t = β₁λ^{t−1}, and γ = β₁²/√β₂ < 1, regret is bounded by three sums scaling at most as O(√T).",
+			"symbols": [
+				"RT",
+				"D",
+				"alpha",
+				"beta1",
+				"T",
+				"vhat",
+				"Ginf",
+				"beta2",
+				"gamma",
+				"gHist",
+				"Dinf",
+				"lambda"
+			],
+			"inPaper": "Theorem 4.1 shows Adam inherits AdaGrad's favorable O(∑ ||g_{1:T,i}||₂) scaling on sparse gradients. Later work by Reddi et al. (2018) noted gaps in the proof when β₁, β₂ stay fixed."
+		},
+		"adamax": {
+			"number": 8,
+			"caption": "AdaMax infinity-norm tracker and parameter update (Algorithm 2, eq. 12)",
+			"tex": "\\htmlClass{s-ut}{u_t} = \\max(\\htmlClass{s-beta2}{\\beta_2} u_{t-1},\\ |\\htmlClass{s-gt}{g_t}|), \\qquad \\htmlClass{s-theta}{\\theta_t} = \\theta_{t-1} - \\frac{\\htmlClass{s-alpha}{\\alpha}}{1 - \\htmlClass{s-beta1}{\\beta_1}^{\\htmlClass{s-t}{t}}} \\frac{\\htmlClass{s-mt}{m_t}}{\\htmlClass{s-ut}{u_t}}",
+			"plain": "Track a decaying running maximum of |g_t| in u_t, and update θ using the bias-corrected first moment divided by u_t.",
+			"symbols": ["ut", "beta2", "gt", "theta", "alpha", "beta1", "t", "mt"],
+			"inPaper": "Algorithm 2 and Equation (12) in Section 7.1 take the p → ∞ limit of L_p scaling. Notably, u_t needs no bias correction of its own."
+		},
+		"tempavg": {
+			"number": 9,
+			"caption": "Exponential temporal averaging of parameters (§7.2)",
+			"tex": "\\htmlClass{s-thetabar}{\\bar{\\theta}_t} = \\htmlClass{s-beta2}{\\beta_2} \\bar{\\theta}_{t-1} + (1 - \\htmlClass{s-beta2}{\\beta_2}) \\htmlClass{s-theta}{\\theta_t}, \\qquad \\htmlClass{s-thetahat}{\\hat{\\theta}_t} = \\frac{\\htmlClass{s-thetabar}{\\bar{\\theta}_t}}{1 - \\htmlClass{s-beta2}{\\beta_2}^{\\htmlClass{s-t}{t}}}",
+			"plain": "Smooth the parameter trajectory with an EMA and divide out its zero-initialization bias.",
+			"symbols": ["thetabar", "beta2", "theta", "thetahat", "t"],
+			"inPaper": "Section 7.2 adapts Polyak-Ruppert averaging to non-stationary deep learning using Section 3's bias correction."
+		},
+		"lemma103": {
+			"number": 10,
+			"caption": "Lemma 10.3 inverse-root gradient sum bound",
+			"tex": "\\sum_{t=1}^{\\htmlClass{s-T}{T}} \\frac{g_{t,i}^2}{\\sqrt{\\htmlClass{s-t}{t}}} \\le 2 \\htmlClass{s-Ginf}{G_{\\infty}} \\|\\htmlClass{s-gHist}{g_{1:T,i}}\\|_2",
+			"plain": "Summing squared gradients weighted by 1/√t is bounded by twice G_∞ times the Euclidean norm of that coordinate's gradient history.",
+			"symbols": ["T", "t", "Ginf", "gHist"],
+			"inPaper": "Appendix 10.1 proves Lemma 10.3 by induction, though the printed ICLR 2015 PDF contains a square-root typo around g_{t,i}²/t; the intended inequality shown here matches the units and subsequent proof steps."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Kingma and Ba introduce Adam, an optimizer that computes adaptive per-parameter learning rates from first- and second-moment gradient estimates.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Before Adam, practitioners training neural networks had to choose between plain {{sgd|SGD}}, {{adagrad|AdaGrad}} (good on sparse features, but stalls as its denominator grows), and {{rmsprop|RMSProp}} (handles non-stationary tasks, but lacks startup bias correction)."
+				},
+				{
+					"type": "p",
+					"text": "Diederik P. Kingma and Jimmy Lei Ba (ICLR 2015) propose Adam, derived from adaptive {{moment|moment estimation}}. It gives each parameter an adaptive learning rate from estimates of lower-order moments of the {{gradient|gradients}}."
+				},
+				{
+					"type": "p",
+					"text": "The abstract makes five claims tested across the paper:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Simple and lightweight: straightforward to implement, computationally efficient, and needs little memory (two state vectors matching the parameter shape).",
+						"Scale-friendly: parameter updates are invariant to {{diagonal|diagonal rescaling}} of the gradients.",
+						"Built for scale: well suited for large datasets, high-dimensional parameters, {{nonstationary|non-stationary objectives}}, and very noisy or {{sparse|sparse gradients}}.",
+						"Theoretically grounded: hyperparameters have intuitive interpretations and the authors prove a regret bound in online convex optimization.",
+						"Empirically strong and extensible: experiments compare favorably to other {{stochastic|stochastic}} optimizers, and the authors introduce {{adamax|AdaMax}} based on the infinity norm."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Keep one picture in mind: Adam separates direction from scale. The first moment tracks where gradients have pushed recently, and the square root of the second moment measures how large they have been so every weight takes a normalized stride."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: why stochastic optimization needs adaptive steps",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Machine learning minimizes noisy objectives over huge parameter vectors, so we need a fast first-order optimizer that adapts per parameter instead of tuning one global step size.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Most machine learning tasks minimize a scalar {{stochastic|stochastic objective function}} $f(\\theta)$ over a high-dimensional parameter vector $\\theta$. Stochasticity enters whenever objectives sum subfunctions over random data subsamples (mini-batches) or inject regularization noise such as {{dropout|dropout}}."
+				},
+				{
+					"type": "p",
+					"text": "In high-dimensional parameter spaces, higher-order methods that form or invert curvature matrices are ill-suited. First-order methods using only partial derivatives $\\nabla_\\theta f_t(\\theta)$ have the same computational cost as evaluating the function itself."
+				},
+				{
+					"type": "p",
+					"text": "Yet plain {{sgd|SGD}} applies the same global learning rate $\\alpha$ to every parameter. When one feature has frequent slopes near $100$ and a rare feature has slopes near $0.01$, no single global $\\alpha$ serves both well."
+				},
+				{
+					"type": "p",
+					"text": "Adam combines the advantages of {{adagrad|AdaGrad}} (Duchi et al., 2011) for {{sparse|sparse gradients}} and {{rmsprop|RMSProp}} (Tieleman and Hinton, 2012) for online and {{nonstationary|non-stationary}} settings."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Update magnitudes are invariant to rescaling of the gradient.",
+						"Effective steps are approximately bounded by the stepsize hyperparameter $\\alpha$.",
+						"Works naturally with {{sparse|sparse gradients}} and non-stationary objectives.",
+						"Naturally performs a form of step-size annealing."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Adam uses no Hessian, no second-order derivatives, and no line search. All adaptivity comes solely from first-order gradients and their element-wise squares."
+				}
+			]
+		},
+		{
+			"id": "algorithm",
+			"title": "The Adam algorithm: adaptive moment estimation",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "At each step t, Adam updates exponential moving averages of the gradient and squared gradient, divides out their startup zero-bias, and moves parameters against their ratio.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Algorithm 1 requires four inputs: stepsize $\\alpha$, exponential decay rates $\\beta_1, \\beta_2 \\in [0, 1)$, stochastic objective $f(\\theta)$, and initial parameters $\\theta_0$, plus stabilizer $\\epsilon$. You initialize $m_0 = 0$, $v_0 = 0$, and $t = 0$."
+				},
+				{
+					"type": "p",
+					"text": "Each loop step increments $t \\leftarrow t + 1$ and evaluates the {{stochastic|stochastic}} {{gradient|gradient}} $g_t = \\nabla_\\theta f_t(\\theta_{t-1})$. It then updates both biased raw {{moment|moment estimates}} using {{ema|exponential moving averages}}:"
+				},
+				{
+					"type": "eq",
+					"id": "moments"
+				},
+				{
+					"type": "p",
+					"text": "Here $g_t^2$ denotes the {{elementwise|element-wise square}} $g_t \\odot g_t$, not a dot product. Exercise 1 implements these two lines in adam_update_moments."
+				},
+				{
+					"type": "p",
+					"text": "Because $m_0$ and $v_0$ start as vectors of zeros, early estimates are biased toward zero, especially when $\\beta_1, \\beta_2$ are close to $1$. Algorithm 1 removes this {{bias|initialization bias}} before updating the weights:"
+				},
+				{
+					"type": "eq",
+					"id": "biascorr"
+				},
+				{
+					"type": "p",
+					"text": "Finally, Adam updates every parameter independently by dividing the corrected mean gradient by the square root of the corrected second moment plus {{epsilon}}:"
+				},
+				{
+					"type": "eq",
+					"id": "update"
+				},
+				{
+					"type": "table",
+					"caption": "Paper default hyperparameters for tested machine learning problems (Algorithm 1)",
+					"head": ["Hyperparameter", "Default", "Role in Algorithm 1"],
+					"rows": [
+						["α (stepsize)", "0.001", "Target scale of each parameter update"],
+						["β₁ (first-moment decay)", "0.9", "Memory of m_t (10% weight on new g_t)"],
+						["β₂ (second-moment decay)", "0.999", "Memory of v_t (0.1% weight on new g_t²)"],
+						["ε (epsilon)", "10⁻⁸", "Prevents division by zero when √v̂_t is tiny"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Hand trace on f(x) = x² from θ₀ = 1.0 (matches Exercise 3)",
+					"steps": [
+						"Set α = 0.1, β₁ = 0.9, β₂ = 0.999, ε = 10⁻⁸, starting from θ₀ = 1.0, m₀ = 0, v₀ = 0.",
+						"Step t = 1: g₁ = 2(1.0) = 2.0. Moments: m₁ = 0.1(2.0) = 0.2, v₁ = 0.001(4.0) = 0.004.",
+						"Bias correction: m̂₁ = 0.2 / 0.1 = 2.0, v̂₁ = 0.004 / 0.001 = 4.0. Update: θ₁ = 1.0 − 0.1 · 2.0 / (2.0 + 10⁻⁸) = 0.9000.",
+						"Step t = 2: g₂ = 2(0.9) = 1.8. Moments: m₂ = 0.9(0.2) + 0.1(1.8) = 0.36, v₂ = 0.999(0.004) + 0.001(3.24) = 0.007236.",
+						"Bias correction: m̂₂ = 0.36 / 0.19 = 1.8947, v̂₂ = 0.007236 / 0.001999 = 3.6198, so √v̂₂ = 1.9026.",
+						"Update: θ₂ = 0.9 − 0.1 · 1.8947 / 1.9026 = 0.8004, matching Exercise 3's sanity check."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes an algebraic optimization that trades clarity for speed: fold both bias factors into a scalar $\\alpha_t = \\alpha \\sqrt{1 - \\beta_2^t} / (1 - \\beta_1^t)$ and update $\\theta_t = \\theta_{t-1} - \\alpha_t m_t / (\\sqrt{v_t} + \\hat{\\epsilon})$."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Watch out when coding that folded form: pulling √(1 − β₂^t) out into α_t requires scaling ε into ε̂ = ε √(1 − β₂^t) for exact equivalence. Exercise 2 uses the direct Algorithm 1 form where ε adds directly to √v̂_t."
+				},
+				{
+					"type": "example",
+					"title": "Diagonal rescaling invariance across two parameters",
+					"steps": [
+						"Parameter A always sees g_A = 0.01, while parameter B sees g_B = 100.0 (10,000× larger), with α = 0.001.",
+						"At t = 1: for A, m̂₁ = 0.01 and √v̂₁ = 0.01, giving step 0.001 · (0.01 / (0.01 + 10⁻⁸)) = 0.000999999.",
+						"For B, m̂₁ = 100.0 and √v̂₁ = 100.0, giving step 0.001 · (100.0 / (100.0 + 10⁻⁸)) = 0.001000000.",
+						"Despite a 10,000× gradient gap, both parameters move by almost exactly α = 0.001."
+					]
+				}
+			]
+		},
+		{
+			"id": "update-rule",
+			"title": "Adam's update rule: effective step size, SNR, and trust region",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "Dividing the mean gradient by the root-mean-square gradient acts like a signal-to-noise ratio that bounds each step near α and shrinks steps when gradients oscillate.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Setting $\\epsilon = 0$ reveals why $\\alpha$ is easy to tune. The effective step $\\Delta_t = \\alpha \\cdot \\hat{m}_t / \\sqrt{\\hat{v}_t}$ obeys two upper bounds:"
+				},
+				{
+					"type": "eq",
+					"id": "effstep"
+				},
+				{
+					"type": "p",
+					"text": "With defaults $\\beta_1 = 0.9$ and $\\beta_2 = 0.999$, $1 - \\beta_1 = 0.1 > \\sqrt{1 - \\beta_2} \\approx 0.0316$, so the first case gives a worst-case ceiling of $3.162\\alpha$. However, the paper notes this bound only occurs in the severest {{sparse|sparsity}} case—when a gradient was $0$ at all previous steps and nonzero only at step $t$."
+				},
+				{
+					"type": "p",
+					"text": "When $(1 - \\beta_1) = \\sqrt{1 - \\beta_2}$, $|\\hat{m}_t / \\sqrt{\\hat{v}_t}| < 1$, and in common scenarios $\\hat{m}_t / \\sqrt{\\hat{v}_t} \\approx \\pm 1$ since $|\\mathbb{E}[g]/\\sqrt{\\mathbb{E}[g^2]}| \\le 1$. Thus $|\\Delta_t|$ is roughly bounded by $\\alpha$."
+				},
+				{
+					"type": "example",
+					"title": "Steady vs. oscillating vs. sparse gradients (α = 0.001)",
+					"steps": [
+						"Steady [5, 5, 5, 5]: m̂_t = 5.0 and √v̂_t = 5.0 at every step, so SNR = 1.000 and |Δ_t| = 0.001.",
+						"Oscillating [+5, −5, +5, −5]: at t = 2, signs cancel in m̂₂ = −0.263 while √v̂₂ = 5.000, shrinking |SNR| to 0.0526 and |Δ₂| to 0.000053.",
+						"Extreme sparse spike at t = 5000 (g = 0 for steps 1..4999, then g = 10): m̂₅₀₀₀ = 1.000, √v̂₅₀₀₀ = 0.3173, giving SNR = 3.152 near the 3.162 ceiling."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Kingma and Ba term $\\hat{m}_t / \\sqrt{\\hat{v}_t}$ the {{snr|signal-to-noise ratio (SNR)}}. Near an optimum where stochastic gradients flip sign, $\\hat{m}_t$ drops while $\\sqrt{\\hat{v}_t}$ stays positive, automatically annealing the step size."
+				},
+				{
+					"type": "p",
+					"text": "Consequently, $\\alpha$ establishes a {{trustregion|trust region}} around $\\theta_{t-1}$ and preserves {{diagonal|diagonal rescaling invariance}}: scaling any coordinate's gradients by $c > 0$ scales $\\hat{m}_t$ by $c$ and $\\hat{v}_t$ by $c^2$, which cancels in $(c\\hat{m}_t)/\\sqrt{c^2\\hat{v}_t}$."
+				}
+			]
+		},
+		{
+			"id": "bias-correction",
+			"title": "Initialization bias correction: deriving the 1 − β^t factor",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Starting an EMA at zero shrinks early values. Expanding the geometric series in equations (1)–(4) reveals the exact 1 − β^t factor needed to unbias it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Initializing $m_0 = 0$ and $v_0 = 0$ creates a strong {{bias|initialization bias}} toward zero during early steps. Section 3 derives the fix explicitly for $v_t$, noting the exact same derivation holds for $m_t$."
+				},
+				{
+					"type": "p",
+					"text": "Unrolling $v_t = \\beta_2 v_{t-1} + (1 - \\beta_2) g_t^2$ from $v_0 = 0$ and taking expectations gives paper equations (1)–(4):"
+				},
+				{
+					"type": "eq",
+					"id": "unroll"
+				},
+				{
+					"type": "p",
+					"text": "Writing $\\mathbb{E}[g_i^2] = \\mathbb{E}[g_t^2] + (\\mathbb{E}[g_i^2] - \\mathbb{E}[g_t^2])$ splits the expectation into two pieces:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"The finite geometric sum $(1 - \\beta_2) \\sum_{i=1}^t \\beta_2^{t-i} = 1 - \\beta_2^t$ multiplying $\\mathbb{E}[g_t^2]$.",
+						"A residual $\\zeta$ collecting past distribution shifts $(\\mathbb{E}[g_i^2] - \\mathbb{E}[g_t^2])$ weighted by $(1 - \\beta_2)\\beta_2^{t-i}$."
+					]
+				},
+				{
+					"type": "p",
+					"text": "When the true second moment is stationary, $\\zeta = 0$. Otherwise, choosing the decay rate close to $1$ assigns tiny weights to distant past steps so $\\zeta$ stays small."
+				},
+				{
+					"type": "p",
+					"text": "Dividing $v_t$ by $(1 - \\beta_2^t)$ removes the remaining deterministic shrinkage at every step $t \\ge 1$."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Paper typos in Section 3: after equation (4), the text writes that 'β₁ can (and should) be chosen' small/decaying instead of β₂ (the equation is for v_t). Immediately below, it also writes 'chosing [sic] a small value of β₂' for averaging over many sparse gradients, meaning a small value of (1 − β₂), i.e., β₂ close to 1 (matching §2 and §6.4)."
+				},
+				{
+					"type": "table",
+					"caption": "Bias-correction multiplier 1/(1 − β^t) across training steps",
+					"head": ["Step t", "β₁ = 0.9", "β₂ = 0.999", "β₂ = 0.9999"],
+					"rows": [
+						["1", "10.000×", "1000.000×", "10000.000×"],
+						["2", "5.263×", "500.250×", "5000.250×"],
+						["10", "1.535×", "100.451×", "1000.450×"],
+						["100", "1.000×", "10.503×", "100.496×"],
+						["1,000", "1.000×", "1.582×", "10.508×"],
+						["5,000", "1.000×", "1.007×", "2.541×"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Why missing bias correction explodes early steps",
+					"steps": [
+						"Set β₁ = 0.9, β₂ = 0.9999, and gradient g₁ = 2.0 at step t = 1.",
+						"Raw moments: m₁ = 0.2 and v₁ = 0.0004, so √v₁ = 0.02.",
+						"Without bias correction: m₁ / √v₁ = 0.2 / 0.02 = 10.0, taking a step 10× larger than α (or 100× if β₁ = 0).",
+						"With bias correction: m̂₁ = 2.0 and √v̂₁ = 2.0, restoring the ratio to 1.00."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "At step 1 with default β₁ = 0.9 and β₂ = 0.999, raw m₁ is 10× too small while √v₁ is √1000 ≈ 31.6× too small. Without correcting both, their ratio still overshoots by 3.16×."
+				}
+			]
+		},
+		{
+			"id": "convergence",
+			"title": "Convergence analysis: regret bounds in online convex optimization",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Section 4 models training as online convex optimization and states Theorem 4.1 and Corollary 4.2, showing average regret vanishes as O(1/√T).",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Kingma and Ba analyze convergence in Zinkevich's (2003) online convex optimization framework. At each step $t = 1, \\dots, T$, the optimizer picks $\\theta_t$, then suffers an unknown convex cost $f_t(\\theta_t)$."
+				},
+				{
+					"type": "p",
+					"text": "Performance is measured by cumulative {{regret|regret}} $R(T)$ relative to the best fixed parameter $\\theta^* = \\arg\\min_{\\theta \\in \\mathcal{X}} \\sum_{t=1}^T f_t(\\theta)$ in hindsight (equation 5):"
+				},
+				{
+					"type": "eq",
+					"id": "regret"
+				},
+				{
+					"type": "example",
+					"title": "Computing regret R(T) over T = 4 online steps",
+					"steps": [
+						"Let f_t(θ) = (θ − y_t)² with targets y = [1.0, 0.8, 1.2, 1.0]. Best fixed θ* = 1.0 suffers losses [0, 0.04, 0.04, 0], summing to 0.08.",
+						"Suppose online iterates θ_t = [0.0, 0.2, 0.4, 0.6] suffer losses [1.00, 0.36, 0.64, 0.16], summing to 2.16.",
+						"Regret is R(4) = 2.16 − 0.08 = 2.08, so average regret is R(4)/4 = 0.52."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Theorem 4.1 adds three decay conditions: $\\alpha_t = \\alpha / \\sqrt{t}$, $\\beta_{1,t} = \\beta_1 \\lambda^{t-1}$ with $\\lambda \\in (0, 1)$ (typically close to $1$, e.g. $1 - 10^{-8}$), and $\\gamma \\triangleq \\beta_1^2 / \\sqrt{\\beta_2} < 1$. Assuming bounded gradients ($\\|\\nabla f_t(\\theta)\\|_2 \\le G$, $\\|\\nabla f_t(\\theta)\\|_\\infty \\le G_\\infty$) and bounded diameters ($\\|\\theta_n - \\theta_m\\|_2 \\le D$, $\\|\\theta_m - \\theta_n\\|_\\infty \\le D_\\infty$), Theorem 4.1 proves:"
+				},
+				{
+					"type": "eq",
+					"id": "theorem"
+				},
+				{
+					"type": "p",
+					"text": "Like {{adagrad|AdaGrad}}, when data features are {{sparse|sparse}} and gradients bounded, $\\sum_{i=1}^d \\|g_{1:T,i}\\|_2 \\ll d G_\\infty \\sqrt{T}$ and $\\sum_{i=1}^d \\sqrt{T \\hat{v}_{T,i}} \\ll d G_\\infty \\sqrt{T}$, improving expected regret from $O(\\sqrt{dT})$ for non-adaptive methods to $O(\\log d \\sqrt{T})$."
+				},
+				{
+					"type": "p",
+					"text": "Corollary 4.2 substitutes $\\sum_{i=1}^d \\|g_{1:T,i}\\|_2 \\le d G_\\infty \\sqrt{T}$ into Theorem 4.1 to obtain $R(T)/T = O(1/\\sqrt{T})$, giving vanishing average regret $\\lim_{T \\to \\infty} R(T)/T = 0$."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Post-publication note (outside the paper): Reddi, Kale, and Kumar (ICLR 2018) found a technical flaw in the proof of Lemma 10.4 / Theorem 4.1 and gave convex counterexamples where Adam with fixed β₁, β₂ fails to converge because v̂_t can shrink faster than α_t decays. Variants like AMSGrad fix this by keeping max v̂_t non-decreasing."
+				}
+			]
+		},
+		{
+			"id": "related-work",
+			"title": "Related work: RMSProp, AdaGrad, and curvature methods",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Section 5 contrasts Adam with RMSProp and AdaGrad, and relates v_t to diagonal approximations of the Fisher information matrix.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper identifies {{rmsprop|RMSProp}} (Tieleman and Hinton, 2012; Graves, 2013) as Adam's closest relative, since both track an EMA of squared gradients on {{nonstationary|non-stationary}} tasks."
+				},
+				{
+					"type": "p",
+					"text": "Section 5 highlights two key differences separating Adam from RMSProp with momentum:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Order of operations: RMSProp with momentum applies momentum to the rescaled gradient, whereas Adam estimates raw first and second moments separately and divides their bias-corrected values.",
+						"Bias correction: RMSProp omits $(1 - \\beta_2^t)^{-1}$, risking very large stepsizes and divergence when $\\beta_2$ is close to $1$ (required for sparse gradients)."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Compared to {{adagrad|AdaGrad}} (Duchi et al., 2011), if we set $\\beta_1 = 0$, take $\\beta_2 \\to 1^-$ so $\\lim_{\\beta_2 \\to 1} \\hat{v}_t = t^{-1}\\sum_{i=1}^t g_i^2$, and replace $\\alpha$ by $\\alpha_t = \\alpha t^{-1/2}$, Adam reduces identically to AdaGrad's update $\\theta_t - \\alpha g_t / \\sqrt{\\sum_{i=1}^t g_i^2}$. Without bias correction, taking $\\beta_2 \\to 1^-$ would cause infinite bias."
+				},
+				{
+					"type": "p",
+					"text": "The authors also discuss vSGD (Schaul et al., 2012), AdaDelta (Zeiler, 2012), natural Newton (Roux and Fitzgibbon, 2010), the Sum-of-Functions Optimizer SFO (Sohl-Dickstein et al., 2014, whose memory scales linearly in the number of mini-batch partitions), and {{fisher|natural gradient descent}} (Amari, 1998). Here $\\hat{v}_t$ approximates the diagonal of the Fisher information matrix, and preconditioning by $\\sqrt{\\hat{v}_t}^{-1}$ instead of $\\hat{v}_t^{-1}$ makes Adam more conservative than vanilla NGD."
+				},
+				{
+					"type": "table",
+					"caption": "Comparing Adam against predecessor optimizers (§5)",
+					"head": [
+						"Method",
+						"Gradient smoothing",
+						"Second-moment memory",
+						"Bias correction",
+						"Conservative √ scaling"
+					],
+					"rows": [
+						["SGD + Nesterov", "Momentum", "None (global α)", "No", "No"],
+						["AdaGrad", "None", "Cumulative sum of g²", "No", "Yes"],
+						["RMSProp", "Momentum on rescaled step", "EMA of g²", "No", "Yes"],
+						["Natural Gradient", "None", "Full Fisher matrix", "No", "No (uses F⁻¹)"],
+						["Adam", "EMA of g (m_t)", "EMA of g² (v_t)", "Yes (both moments)", "Yes (uses √v̂_t)"]
+					]
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments: benchmarking across convex, deep, and noisy tasks",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "Section 6 compares Adam against SGD-Nesterov, AdaGrad, RMSProp, AdaDelta, and SFO across logistic regression, MLPs, CIFAR-10 CNNs, and VAEs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 6 evaluates Adam across four experiments testing convex optimization, {{sparse|sparse}} features, deep non-convex networks, {{dropout|dropout}} noise, and {{bias|bias correction}}."
+				},
+				{
+					"type": "p",
+					"text": "All compared optimizers start from the same parameter initialization, and hyperparameters such as learning rate and momentum are searched over a dense grid, reporting each optimizer's best setting."
+				},
+				{
+					"type": "table",
+					"caption": "Summary of the four empirical studies in Section 6",
+					"head": ["Section", "Model & Objective", "Dataset", "Key finding for Adam"],
+					"rows": [
+						[
+							"§6.1",
+							"L₂-regularized multi-class logistic regression",
+							"MNIST & IMDB 10K BoW",
+							"Matches SGD-Nesterov on MNIST (faster than AdaGrad); matches AdaGrad on sparse IMDB (beating SGD-Nesterov)"
+						],
+						[
+							"§6.2",
+							"MLP: 784 → 1000 → 1000 → 10 (ReLU)",
+							"MNIST",
+							"Faster loss reduction than SGD-Nesterov, AdaGrad, RMSProp, AdaDelta, and SFO"
+						],
+						[
+							"§6.3",
+							"CNN: c64-c64-c128-1000 (5×5 conv, 3×3 stride-2 max-pool)",
+							"CIFAR-10",
+							"Beats AdaGrad over 45 epochs; matches or edges SGD-Nesterov without manual per-layer rates"
+						],
+						[
+							"§6.4",
+							"Variational Autoencoder (500 softplus, 50 latent)",
+							"MNIST",
+							"Bias correction prevents instability at β₂ near 1"
+						]
+					]
+				}
+			]
+		},
+		{
+			"id": "exp-logreg",
+			"title": "Experiment: logistic regression on MNIST and sparse IMDB",
+			"ref": "§6.1",
+			"depth": 2,
+			"simple": "On convex L₂-regularized logistic regression, Adam matches SGD-Nesterov on dense MNIST pixels (beating AdaGrad) and matches AdaGrad on sparse IMDB features (beating SGD-Nesterov).",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 6.1 trains $L_2$-regularized multi-class logistic regression with minibatch size $128$ and $\\alpha_t = \\alpha / \\sqrt{t}$ decay (matching Section 4) on two contrasting benchmarks."
+				},
+				{
+					"type": "p",
+					"text": "On dense 784-dimensional MNIST image vectors, Figure 1 (left, over 45 dataset iterations) shows that Adam yields convergence similar to {{nesterov|SGD with Nesterov momentum}}, and both converge faster than {{adagrad|AdaGrad}}."
+				},
+				{
+					"type": "p",
+					"text": "On IMDB movie reviews (Maas et al., 2011) encoded as sparse $10{,}000$-word bag-of-words vectors—both with and without 50% {{dropout|dropout}} noise (Wang and Manning, 2013)—Figure 1 (right, over 160 iterations) shows {{adagrad|AdaGrad}} and Adam outperform SGD-Nesterov by a large margin."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: Logistic regression training negative log likelihood on MNIST and IMDB",
+					"text": "Left (MNIST, 0 to 45 iterations): Adam and SGD-Nesterov drop fastest and overlap closely, beating AdaGrad. Right (IMDB BoW with 50% dropout, 0 to 160 iterations): Adam and AdaGrad achieve much lower training cost far faster than SGD-Nesterov and RMSProp, confirming Adam matches AdaGrad on sparse features."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Notice how Adam gets the best of both worlds in Figure 1: on dense MNIST it keeps pace with SGD-Nesterov where AdaGrad lags, and on sparse IMDB it keeps pace with AdaGrad where SGD-Nesterov lags."
+				}
+			]
+		},
+		{
+			"id": "exp-mlp",
+			"title": "Experiment: multi-layer neural networks on MNIST",
+			"ref": "§6.2",
+			"depth": 2,
+			"simple": "On a two-hidden-layer ReLU MLP on MNIST, Adam reduces training cost faster than SGD-Nesterov, AdaGrad, RMSProp, AdaDelta, and SFO.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 6.2 tests non-convex deep networks on MNIST using two fully connected hidden layers of $1{,}000$ ReLU units each and minibatch size $128$."
+				},
+				{
+					"type": "p",
+					"text": "First, on a deterministic cross-entropy objective with $L_2$ weight decay (Figure 2b), Adam progresses faster in both iterations and wall-clock time than the quasi-Newton Sum-of-Functions Optimizer (SFO), which is 5–10× slower per iteration and uses memory linear in the number of minibatches."
+				},
+				{
+					"type": "p",
+					"text": "Second, when {{dropout|dropout}} noise is added (Figure 2a), SFO assumes deterministic subfunctions and fails to converge, while Adam converges faster than AdaGrad, RMSProp, SGD-Nesterov, and AdaDelta."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: Training of multilayer neural networks on MNIST images",
+					"text": "Panel (a) shows networks trained with dropout stochastic regularization over 200 dataset iterations: Adam drops to the lowest training cost fastest, ahead of AdaGrad, RMSProp, SGD-Nesterov, and AdaDelta. Panel (b) compares against the deterministic SFO optimizer, where Adam again achieves faster progress."
+				}
+			]
+		},
+		{
+			"id": "exp-cnn",
+			"title": "Experiment: convolutional neural networks on CIFAR-10",
+			"ref": "§6.3",
+			"depth": 2,
+			"simple": "On a 3-stage CIFAR-10 ConvNet, Adam and AdaGrad start fastest over 3 epochs, while over 45 epochs Adam and SGD-Nesterov converge much faster than AdaGrad.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Weight sharing in CNNs produces vastly different gradient scales across layers, often forcing SGD practitioners to pick smaller learning rates for convolutional layers manually. Section 6.3 tests whether Adam handles this automatically on CIFAR-10."
+				},
+				{
+					"type": "p",
+					"text": "The CNN (architecture c64-c64-c128-1000) uses three alternating stages of $5 \\times 5$ convolutions and $3 \\times 3$ max pooling with stride $2$, followed by a $1{,}000$-unit ReLU fully connected layer, whitened inputs, dropout on the input and fully connected layers, and minibatch size $128$."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3: Convolutional neural networks training cost on CIFAR-10",
+					"text": "Left panel zooms into the first 3 epochs; right panel spans 45 epochs, comparing AdaGrad, SGD-Nesterov, and Adam with and without dropout. Both Adam and AdaGrad drop rapidly in the first 3 epochs, while over 45 epochs Adam and SGD-Nesterov converge considerably faster than AdaGrad."
+				},
+				{
+					"type": "p",
+					"text": "Why does AdaGrad fall behind after a few epochs? The authors observe its second-moment estimate vanishes toward zero and becomes dominated by $\\epsilon$, making it a poor curvature approximation in CNNs, whereas Adam's first moment cuts mini-batch variance and automatically scales different layers with marginal improvement over SGD-Nesterov."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Figure 3 reports training negative log-likelihood (optimization speed) rather than test accuracy. Later studies examined generalization gaps between Adam and tuned SGD-momentum, motivating decoupled weight decay (AdamW)."
+				}
+			]
+		},
+		{
+			"id": "exp-bias",
+			"title": "Experiment: testing the bias-correction term on a VAE",
+			"ref": "§6.4",
+			"depth": 2,
+			"simple": "Training a Variational Autoencoder with and without bias correction shows that removing 1 − β^t causes instability when β₂ is near 1, especially in early epochs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 6.4 isolates Adam's {{bias|bias-correction}} terms. Removing them reduces Adam to a version of {{rmsprop|RMSProp}} with momentum."
+				},
+				{
+					"type": "p",
+					"text": "The authors train a {{vae|Variational Autoencoder (VAE)}} (Kingma and Welling, 2013) with a single hidden layer of $500$ softplus units and a $50$-dimensional spherical Gaussian latent variable, sweeping $\\beta_1 \\in \\{0, 0.9\\}$, $\\beta_2 \\in \\{0.99, 0.999, 0.9999\\}$, and $\\log_{10}(\\alpha) \\in [-5, \\dots, -1]$."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 4: Effect of bias-correction terms on VAE loss after 10 and 100 epochs",
+					"text": "Grid of loss versus log10(α) comparing bias correction (red line) against no bias correction (green line) after (a) 10 epochs and (b) 100 epochs across β₁ ∈ {0, 0.9} and β₂ ∈ {0.99, 0.999, 0.9999}. Without bias correction, β₂ values near 1 cause severe early instability, whereas Adam with bias correction trains reliably and performs equal to or better than RMSProp across all settings."
+				},
+				{
+					"type": "p",
+					"text": "The best results came from small $(1 - \\beta_2)$ paired with bias correction, especially late in training when hidden units specialize and gradients become {{sparse|sparser}}."
+				}
+			]
+		},
+		{
+			"id": "extensions",
+			"title": "Extensions: generalizing the norm and smoothing parameters",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Section 7 introduces AdaMax (using the L_∞ norm) and bias-corrected exponential temporal averaging of parameters.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 7 presents two natural extensions built on the same exponential moving-average toolkit."
+				},
+				{
+					"type": "p",
+					"text": "The first replaces the $L_2$ gradient norm with the $L_\\infty$ norm to create {{adamax|AdaMax}}. The second applies Section 3's {{bias|bias correction}} to temporal averaging of parameters."
+				}
+			]
+		},
+		{
+			"id": "adamax",
+			"title": "AdaMax: replacing the L₂ norm with the infinity norm",
+			"ref": "§7.1",
+			"depth": 2,
+			"simple": "Taking the p → ∞ limit of L_p moment scaling in equations (6)–(12) collapses v_t into a decaying running maximum of |g_t|, yielding Algorithm 2 (AdaMax).",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In Adam, $\\sqrt{v_t}$ scales steps inversely to a scaled $L_2$ norm of past gradients. Generalizing to an $L_p$ norm via $v_t = \\beta_2^p v_{t-1} + (1 - \\beta_2^p) |g_t|^p$ (equations 6–7) is unstable for large finite $p$."
+				},
+				{
+					"type": "p",
+					"text": "However, in the limit $p \\to \\infty$, defining $u_t = \\lim_{p \\to \\infty} (v_t)^{1/p}$ (equations 8–12) yields a remarkably simple and stable recursive maximum (Algorithm 2):"
+				},
+				{
+					"type": "eq",
+					"id": "adamax"
+				},
+				{
+					"type": "p",
+					"text": "Expanding the recursion gives $u_t = \\max(\\beta_2^{t-1}|g_1|,\\ \\dots,\\ |g_t|)$ with $u_0 = 0$. Conveniently, $u_t$ needs no bias correction of its own, and the effective step has a tighter bound $|\\Delta_t| \\le \\alpha$."
+				},
+				{
+					"type": "p",
+					"text": "Recommended {{adamax|AdaMax}} defaults are $\\alpha = 0.002$, $\\beta_1 = 0.9$, and $\\beta_2 = 0.999$."
+				},
+				{
+					"type": "example",
+					"title": "AdaMax response to a sudden gradient spike [1, 1, 20, 1]",
+					"steps": [
+						"Use α = 0.002, β₁ = 0.9, β₂ = 0.999, m₀ = 0, u₀ = 0.",
+						"Steps t = 1, 2 (g = 1): u₁ = u₂ = 1.000, m̂₁ = m̂₂ = 1.000, giving step 0.002000.",
+						"Step t = 3 (spike g = 20): m₃ = 2.1710 (m̂₃ = 8.0111), while u₃ jumps immediately to max(0.999, 20) = 20.0000, damping the step to 0.002 · (8.0111 / 20) = 0.000801.",
+						"Step t = 4 (g = 1): u₄ = max(0.999 · 20, 1) = 19.9800 decays slowly, keeping the next step cautious at 0.000598."
+					]
+				}
+			]
+		},
+		{
+			"id": "temporal-averaging",
+			"title": "Temporal averaging: smoothing parameter iterates",
+			"ref": "§7.2",
+			"depth": 2,
+			"simple": "Adapting Polyak-Ruppert averaging with an exponential moving average and bias correction smooths noisy iterates for better generalization.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Because the final iterate $\\theta_t$ is noisy under stochastic approximation, {{polyak|Polyak-Ruppert averaging}} (Polyak and Juditsky, 1992; Ruppert, 1988) improves SGD by taking an unweighted running mean of past iterates."
+				},
+				{
+					"type": "p",
+					"text": "On {{nonstationary|non-stationary}} problems, weighting recent parameters more heavily works better. Section 7.2 adds one line inside Algorithms 1 and 2 (with $\\bar{\\theta}_0 = 0$) plus bias correction:"
+				},
+				{
+					"type": "eq",
+					"id": "tempavg"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor paper typo in §7.2: the Polyak-Ruppert formula is printed as (1/t) ∑_{k=1}^n θ_k with upper limit n instead of t."
+				},
+				{
+					"type": "example",
+					"title": "Smoothing noisy iterates [1.04, 0.97, 1.02, 0.98] around 1.00",
+					"steps": [
+						"Use decay rate 0.9 with θ̄₀ = 0.",
+						"t = 1 (θ₁ = 1.04): θ̄₁ = 0.1040, corrected θ̂₁ = 1.0400.",
+						"t = 2 (θ₂ = 0.97): θ̄₂ = 0.1906, corrected θ̂₂ = 1.0032.",
+						"t = 3 (θ₃ = 1.02): θ̄₃ = 0.2735, corrected θ̂₃ = 1.0094.",
+						"t = 4 (θ₄ = 0.98): θ̄₄ = 0.3442, corrected θ̂₄ = 1.0008—much closer to 1.00 than the noisy iterate."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Evaluating a bias-corrected EMA of model weights at test time later became standard across generative models, diffusion models, and vision networks."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion: summary and lasting impact",
+			"ref": "§8",
+			"depth": 1,
+			"simple": "Kingma and Ba conclude that Adam is simple, memory-light, fast, and empirically robust across convex and non-convex tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 8 concludes that Adam is a simple, computationally efficient optimizer for {{stochastic|stochastic objectives}} combining {{adagrad|AdaGrad}}'s strength on sparse gradients with {{rmsprop|RMSProp}}'s handling of non-stationary objectives."
+				},
+				{
+					"type": "p",
+					"text": "The experiments confirm the convex convergence analysis and show Adam is robust across non-convex deep learning tasks. Its defaults ($\\alpha = 0.001, \\beta_1 = 0.9, \\beta_2 = 0.999, \\epsilon = 10^{-8}$) became standard across deep learning frameworks."
+				},
+				{
+					"type": "p",
+					"text": "Modern successors such as AdamW and LAMB preserve Adam's exact moment-estimation and bias-correction core."
+				}
+			]
+		},
+		{
+			"id": "appendix-proof",
+			"title": "Appendix: how the convergence proof builds Theorem 4.1",
+			"ref": "§10.1",
+			"depth": 1,
+			"simple": "Appendix 10.1 uses Definition 10.1 and Lemmas 10.2–10.4 to bound telescoping parameter distances and gradient sums into Theorem 10.5 (Theorem 4.1).",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Appendix 10.1 starts with Definition 10.1 (convexity: $\\lambda f(x) + (1-\\lambda)f(y) \\ge f(\\lambda x + (1-\\lambda)y)$) and Lemma 10.2 ($f(y) \\ge f(x) + \\nabla f(x)^\\top (y - x)$), bounding single-step {{regret|regret}} by $f_t(\\theta_t) - f_t(\\theta^*) \\le g_t^\\top (\\theta_t - \\theta^*)$."
+				},
+				{
+					"type": "p",
+					"text": "To control cumulative gradient terms per coordinate, Lemma 10.3 proves by induction on $T$ that:"
+				},
+				{
+					"type": "eq",
+					"id": "lemma103"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Paper typos in Appendix 10.1: the printed PDF displays √(g_{t,i}² / t) inside Lemma 10.3 instead of g_{t,i}² / √t (the units and algebraic cancellation in the induction step require g_{t,i}² / √t). Also, at the very end of the Theorem 10.5 proof (page 15), the last denominator prints 2αβ₁(1 − λ)² instead of 2α(1 − β₁)(1 − λ)²."
+				},
+				{
+					"type": "example",
+					"title": "Verifying Lemma 10.3 on gradient history [3, −1, 4, 2]",
+					"steps": [
+						"Take g = [3, −1, 4, 2], so G_∞ = max |g_t| = 4.",
+						"LHS: 3²/√1 + (−1)²/√2 + 4²/√3 + 2²/√4 = 9.0000 + 0.7071 + 9.2376 + 2.0000 = 20.9447.",
+						"Norm ||g_{1:4}||₂ = √(9 + 1 + 16 + 4) = √30 ≈ 5.4772.",
+						"RHS: 2 · 4 · 5.4772 = 43.8178, confirming 20.9447 ≤ 43.8178."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Lemma 10.4 bounds $\\sum_{t=1}^T \\hat{m}_{t,i}^2 / \\sqrt{t\\,\\hat{v}_{t,i}} \\le \\frac{2}{1 - \\gamma} \\frac{1}{\\sqrt{1 - \\beta_2}} \\|g_{1:T,i}\\|_2$ (using $\\gamma = \\beta_1^2 / \\sqrt{\\beta_2} < 1$, though the final line of Lemma 10.4 in the PDF scales by $2 G_\\infty / ((1-\\gamma)^2 \\sqrt{1-\\beta_2})$). Theorem 10.5 (restating Theorem 4.1) rearranges the update rule, telescopes $(\\theta_{t,i} - \\theta_i^*)^2 \\sqrt{t\\,\\hat{v}_{t,i}}$ using $D$ and $D_\\infty$, and applies Lemma 10.4."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: the complete Adam loop, step by step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Walk through one complete Adam optimization loop from initialization to saved trajectory, matching all three coding exercises.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For any parameter array $\\theta$ of shape $S$ (scalar, vector, or tensor), a full $T$-step Adam run follows seven steps:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Initialize $\\theta = \\theta_0$ (shape $S$), $m = 0$ (shape $S$), $v = 0$ (shape $S$), and store $\\theta_0$ in the trajectory (Exercise 3).",
+						"Set defaults unless overridden: $\\alpha = 0.001$, $\\beta_1 = 0.9$, $\\beta_2 = 0.999$, $\\epsilon = 10^{-8}$.",
+						"Loop $t = 1, 2, \\dots, T$ (1-based indexing avoids $1 - \\beta^0 = 0$ division by zero).",
+						"Evaluate gradient $g_t = \\nabla_\\theta f_t(\\theta_{t-1})$ of shape $S$.",
+						"Update both moments {{elementwise|element-wise}} (Exercise 1): $m_t = \\beta_1 m_{t-1} + (1 - \\beta_1) g_t$ and $v_t = \\beta_2 v_{t-1} + (1 - \\beta_2) g_t^2$ (shape $S$).",
+						"Correct initialization bias (Exercise 2): $\\hat{m}_t = m_t / (1 - \\beta_1^t)$ and $\\hat{v}_t = v_t / (1 - \\beta_2^t)$.",
+						"Update parameters and record a copy (Exercises 2 and 3): $\\theta_t = \\theta_{t-1} - \\alpha \\, \\hat{m}_t / (\\sqrt{\\hat{v}_t} + \\epsilon)$, appending a copy of $\\theta_t$ to the trajectory."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The three exercises build this loop inside out: Exercise 1 implements step 5 (moment updates), Exercise 2 wraps steps 5–7 into one bias-corrected step, and Exercise 3 runs steps 1–7 across T iterations."
+				}
+			]
+		}
+	]
+}

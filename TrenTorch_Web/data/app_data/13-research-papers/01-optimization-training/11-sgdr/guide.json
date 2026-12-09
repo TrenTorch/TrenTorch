@@ -1,0 +1,1154 @@
+{
+	"readMinutes": 35,
+	"level": "Intermediate",
+	"summary": "SGDR replaces one-way step-decay learning rates with periodic cosine annealing cycles and warm restarts, reaching CIFAR-10 and CIFAR-100 accuracy 2 to 4 times faster and enabling free snapshot ensembles.",
+	"problem": "Training deep networks with SGD requires hand-tuned step-decay schedules over hundreds of epochs, wasting early compute and hurting anytime accuracy if stopped early.",
+	"idea": "Lower the learning rate along half a cosine curve inside each cycle, then jump it back to the maximum while keeping the trained weights and doubling cycle length after each restart.",
+	"result": "Comparable or better CIFAR-10 and CIFAR-100 error in 2 to 4 times fewer epochs, record 3.14% (CIFAR-10) and 16.21% (CIFAR-100) via snapshot ensembles, plus strong gains on EEG and 32×32 ImageNet.",
+	"prerequisites": [
+		{
+			"id": "sgd",
+			"title": "Stochastic gradient descent (SGD)",
+			"revision": "Parameters step opposite the loss gradient estimated on a small random minibatch of examples rather than the full dataset.",
+			"context": "SGDR keeps SGD unchanged and modifies only how its learning rate evolves across batches.",
+			"sectionId": "introduction"
+		},
+		{
+			"id": "lr",
+			"title": "Learning rate and decay schedules",
+			"revision": "The learning rate scales each update: large values explore quickly, while small values let weights settle into a minimum.",
+			"context": "The paper replaces piecewise-constant step drops with smooth cosine cycles and periodic resets.",
+			"sectionId": "introduction"
+		},
+		{
+			"id": "momentum",
+			"title": "Momentum in gradient descent",
+			"revision": "A velocity vector tracks a decayed average of past gradients so updates speed up along steady slopes.",
+			"context": "All CIFAR Wide ResNets in the paper use SGD with momentum 0.9, and warm restarts preserve learned weights.",
+			"sectionId": "introduction"
+		},
+		{
+			"id": "cosine",
+			"title": "Cosine function on [0, π]",
+			"revision": "From 0 to π, cos(θ) falls smoothly from 1 to −1, passing 0 at π/2 with gentle slopes at both ends.",
+			"context": "Each SGDR cycle maps normalized progress onto [0, π] to lower the learning rate smoothly.",
+			"sectionId": "sgdr-method"
+		},
+		{
+			"id": "restarts",
+			"title": "Restarts in optimization",
+			"revision": "Periodically resetting search parameters—such as population size or momentum—speeds up convergence on hard objectives.",
+			"context": "SGDR adapts doubling restart budgets from gradient-free search and restarts from accelerated gradient schemes.",
+			"sectionId": "restarts-gradient-free"
+		}
+	],
+	"glossary": {
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "Updates weights opposite to the gradient computed on a small random batch of data.",
+			"why": "The base optimizer used in every experiment."
+		},
+		"hessian": {
+			"term": "Hessian matrix",
+			"abbr": null,
+			"definition": "The n × n matrix of all second-order partial derivatives of the loss.",
+			"why": "Inverting it gives Newton's method, which is intractable for millions of parameters."
+		},
+		"lbfgs": {
+			"term": "L-BFGS",
+			"abbr": "Limited-memory Broyden-Fletcher-Goldfarb-Shanno",
+			"definition": "A quasi-Newton method approximating the inverse Hessian from recent gradient history.",
+			"why": "Struggles in deep learning due to batch noise, ill-conditioning, and saddle points."
+		},
+		"saddlepoint": {
+			"term": "Saddle point",
+			"abbr": null,
+			"definition": "A zero-gradient point curving upward in some directions and downward in others.",
+			"why": "Common in deep parameter spaces and problematic for second-order methods."
+		},
+		"illcond": {
+			"term": "Ill-conditioning",
+			"abbr": null,
+			"definition": "A landscape steep in some directions and flat in others, with a high curvature ratio.",
+			"why": "Causes first-order methods to oscillate across narrow valleys."
+		},
+		"momentum": {
+			"term": "Momentum",
+			"abbr": null,
+			"definition": "Carrying forward a fraction of the prior update vector to accelerate along steady slopes.",
+			"why": "Used with SGD to train state-of-the-art residual networks."
+		},
+		"nesterov": {
+			"term": "Nesterov momentum",
+			"abbr": null,
+			"definition": "Momentum that evaluates the gradient at the lookahead position predicted by current velocity.",
+			"why": "Used in the WRN baseline paper; SGDR uses standard momentum."
+		},
+		"weightdecay": {
+			"term": "L2 weight decay",
+			"abbr": null,
+			"definition": "A penalty proportional to squared weight magnitudes, shrinking weights slightly each step.",
+			"why": "Set to 0.0005 in the CIFAR experiments."
+		},
+		"lr": {
+			"term": "Learning rate",
+			"abbr": null,
+			"definition": "The scalar multiplier controlling how far each gradient step moves the parameters.",
+			"why": "Scheduling it well is key to training deep residual networks."
+		},
+		"stepdecay": {
+			"term": "Step decay",
+			"abbr": null,
+			"definition": "A piecewise-constant schedule holding the rate flat and multiplying by a factor at fixed epochs.",
+			"why": "The baseline schedule (×0.2 at epochs 60, 120, 160) that SGDR replaces."
+		},
+		"cosine": {
+			"term": "Cosine annealing",
+			"abbr": null,
+			"definition": "Lowering the learning rate smoothly from maximum to minimum along half a cosine wave.",
+			"why": "Moves gently at both ends and smoothly in between."
+		},
+		"restart": {
+			"term": "Warm restart",
+			"abbr": null,
+			"definition": "Jumping the learning rate back to its maximum while keeping the weights already learned.",
+			"why": "Preserves prior training progress unlike a cold restart."
+		},
+		"epoch": {
+			"term": "Epoch",
+			"abbr": null,
+			"definition": "One complete pass over all training examples in the dataset.",
+			"why": "Cycle lengths T_0 and progress T_cur are measured in epochs."
+		},
+		"minibatch": {
+			"term": "Minibatch",
+			"abbr": null,
+			"definition": "A small subset of b training examples used for one gradient update.",
+			"why": "SGDR updates T_cur at every minibatch."
+		},
+		"anytime": {
+			"term": "Anytime performance",
+			"abbr": null,
+			"definition": "How strong an optimizer's best model is if stopped at any intermediate epoch.",
+			"why": "SGDR's primary stated goal."
+		},
+		"multimodal": {
+			"term": "Multimodal function",
+			"abbr": null,
+			"definition": "An objective with multiple distinct local minima separated by barriers.",
+			"why": "The authors explicitly do not claim multi-modality gains here."
+		},
+		"condnum": {
+			"term": "Condition number",
+			"abbr": null,
+			"definition": "Ratio of steepest to flattest curvature of a smooth convex objective.",
+			"why": "Sets the oscillation period of Nesterov's accelerated gradient."
+		},
+		"incumbent": {
+			"term": "Incumbent solution",
+			"abbr": null,
+			"definition": "The parameter vector currently recommended as the best model found so far.",
+			"why": "After any restart, SGDR recommends the last completed cycle's endpoint."
+		},
+		"wrn": {
+			"term": "Wide Residual Network",
+			"abbr": "WRN",
+			"definition": "A residual network WRN-d-k with depth d layers and k times more filters per layer than standard ResNets.",
+			"why": "WRN-28-10 and WRN-28-20 are the main vision testbeds."
+		},
+		"zcawhitening": {
+			"term": "ZCA whitening",
+			"abbr": "Zero-phase Component Analysis whitening",
+			"definition": "Linear preprocessing that decorrelates image pixels and normalizes variance while preserving appearance.",
+			"why": "Used in the WRN baseline paper, omitted in SGDR."
+		},
+		"augmentation": {
+			"term": "Data augmentation",
+			"abbr": null,
+			"definition": "Randomly transforming training images—such as flips and padded crops—to curb overfitting.",
+			"why": "Standard across all CIFAR and 32×32 ImageNet runs."
+		},
+		"overfitting": {
+			"term": "Overfitting",
+			"abbr": null,
+			"definition": "Driving training loss down while test error stops improving or climbs.",
+			"why": "Strong after epoch 120 in step decay, very mild in SGDR."
+		},
+		"ensemble": {
+			"term": "Ensemble",
+			"abbr": null,
+			"definition": "Averaging predictions from multiple models to reduce test error.",
+			"why": "Checkpoints from SGDR cycles form strong ensembles."
+		},
+		"snapshot": {
+			"term": "Snapshot ensemble",
+			"abbr": null,
+			"definition": "An ensemble of checkpoints saved at the ends of cosine cycles in one run, at zero extra training cost.",
+			"why": "Gives a 3× speedup and reaches 3.14% / 16.21% error across 16 runs."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "Converts raw class logits into positive probabilities summing to 1.",
+			"why": "Snapshot ensembles average softmax probabilities."
+		},
+		"eeg": {
+			"term": "EEG",
+			"abbr": "Electroencephalography",
+			"definition": "Scalp electrical recordings of brain activity over time.",
+			"why": "Provides a non-vision test domain across 14 subjects."
+		},
+		"top1top5": {
+			"term": "Top-1 and Top-5 error",
+			"abbr": null,
+			"definition": "Top-1 counts wrong highest-scoring predictions; Top-5 counts true labels missing from the top five guesses.",
+			"why": "Standard metrics for 1,000-class ImageNet."
+		},
+		"validation": {
+			"term": "Validation set",
+			"abbr": null,
+			"definition": "Held-out training data used to pick hyperparameters or stopping points.",
+			"why": "SGDR's incumbent rule works without a validation split."
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "x: parameter vector",
+			"tex": "\\boldsymbol{x}",
+			"meaning": "Vector of all n trainable parameters in the neural network.",
+			"shape": "vector, length n",
+			"analogy": "Your current coordinates on the loss terrain."
+		},
+		"eta": {
+			"name": "η_t: learning rate",
+			"tex": "\\eta_t",
+			"meaning": "Step size used by SGD at batch iteration t.",
+			"shape": "scalar",
+			"analogy": "How big a stride you take on step t."
+		},
+		"grad": {
+			"name": "∇f_t(x_t): minibatch gradient",
+			"tex": "\\nabla f_t(\\boldsymbol{x}_t)",
+			"meaning": "Gradient of the objective evaluated on the t-th minibatch of b datapoints.",
+			"shape": "vector, length n",
+			"analogy": "The uphill slope felt on the current small sample."
+		},
+		"Hinv": {
+			"name": "H_t⁻¹: inverse Hessian",
+			"tex": "\\boldsymbol{H}_t^{-1}",
+			"meaning": "Inverse of the n × n second-derivative matrix at step t.",
+			"shape": "matrix, n × n",
+			"analogy": "A map of local curvature that rescales steps across steep and flat valleys."
+		},
+		"v": {
+			"name": "v: velocity vector",
+			"tex": "\\boldsymbol{v}",
+			"meaning": "Momentum buffer storing an exponentially weighted sum of past steps, initialized to zero.",
+			"shape": "vector, length n",
+			"analogy": "The speed and direction of a heavy ball rolling downhill."
+		},
+		"mu": {
+			"name": "μ_t: momentum rate",
+			"tex": "\\mu_t",
+			"meaning": "Trade-off weight between prior velocity and current gradient (0.9 in the paper's experiments).",
+			"shape": "scalar",
+			"analogy": "How much inertia carries over from the previous step."
+		},
+		"etamin": {
+			"name": "η_min^i: minimum learning rate",
+			"tex": "\\eta_{\\min}^i",
+			"meaning": "Lower bound reached at the end of run i (set to 0 in the main experiments).",
+			"shape": "scalar",
+			"analogy": "The gentle landing speed at the finish line of a cycle."
+		},
+		"etamax": {
+			"name": "η_max^i: maximum learning rate",
+			"tex": "\\eta_{\\max}^i",
+			"meaning": "Starting learning rate right after the i-th warm restart (0.05 in the main CIFAR runs).",
+			"shape": "scalar",
+			"analogy": "The fresh sprint speed at the start of a cycle."
+		},
+		"Tcur": {
+			"name": "T_cur: elapsed cycle progress",
+			"tex": "T_{\\text{cur}}",
+			"meaning": "Epochs (or steps) elapsed since the last warm restart, updated continuously at every batch.",
+			"shape": "scalar",
+			"analogy": "How far along the current lap you have run."
+		},
+		"Ti": {
+			"name": "T_i: cycle length",
+			"tex": "T_i",
+			"meaning": "Total number of epochs (or steps) scheduled for run i.",
+			"shape": "scalar",
+			"analogy": "The total length of lap i."
+		},
+		"T0": {
+			"name": "T_0: initial cycle length",
+			"tex": "T_0",
+			"meaning": "Length of the first run (cycle 0), before any restarts occur.",
+			"shape": "scalar (integer)",
+			"analogy": "The length of the opening lap."
+		},
+		"Tmult": {
+			"name": "T_mult: cycle multiplier",
+			"tex": "T_{\\text{mult}}",
+			"meaning": "Factor multiplying the cycle length after each restart (1 for constant cycles, 2 for doubling).",
+			"shape": "scalar",
+			"analogy": "How many times longer each successive lap becomes."
+		},
+		"i": {
+			"name": "i: cycle index",
+			"tex": "i",
+			"meaning": "Zero-based index of the current run (0, 1, 2, and so on).",
+			"shape": "scalar (integer)",
+			"analogy": "The lap counter."
+		},
+		"n": {
+			"name": "n: number of cycles",
+			"tex": "n",
+			"meaning": "Total count of cycles from cycle 0 through cycle n − 1.",
+			"shape": "scalar (integer)",
+			"analogy": "How many laps make up the full training budget."
+		}
+	},
+	"equations": {
+		"sgd": {
+			"number": 1,
+			"caption": "Stochastic Gradient Descent update",
+			"tex": "\\htmlClass{s-x}{\\boldsymbol{x}}_{t+1} = \\htmlClass{s-x}{\\boldsymbol{x}}_t - \\htmlClass{s-eta}{\\eta_t} \\htmlClass{s-grad}{\\nabla f_t(\\boldsymbol{x}_t)}",
+			"plain": "Subtract the learning rate times the minibatch gradient from the current parameters.",
+			"symbols": ["x", "eta", "grad"],
+			"inPaper": "Equation (1) in the paper. Each step uses only a minibatch of b examples, making updates fast but noisy."
+		},
+		"newton": {
+			"number": 2,
+			"caption": "Second-order Newton update",
+			"tex": "\\htmlClass{s-x}{\\boldsymbol{x}}_{t+1} = \\htmlClass{s-x}{\\boldsymbol{x}}_t - \\htmlClass{s-eta}{\\eta_t} \\htmlClass{s-Hinv}{\\boldsymbol{H}_t^{-1}} \\htmlClass{s-grad}{\\nabla f_t(\\boldsymbol{x}_t)}",
+			"plain": "Rescale the gradient by the inverse Hessian curvature matrix before stepping.",
+			"symbols": ["x", "eta", "Hinv", "grad"],
+			"inPaper": "Equation (2) in the paper. Ideal for ill-conditioned valleys, but computing and storing an n × n inverse Hessian is impossible when n is in the millions."
+		},
+		"momentum": {
+			"number": 3,
+			"caption": "SGD with momentum",
+			"tex": "\\begin{aligned}\\htmlClass{s-v}{\\boldsymbol{v}}_{t+1} &= \\htmlClass{s-mu}{\\mu_t}\\htmlClass{s-v}{\\boldsymbol{v}}_t - \\htmlClass{s-eta}{\\eta_t}\\htmlClass{s-grad}{\\nabla f_t(\\boldsymbol{x}_t)} \\\\ \\htmlClass{s-x}{\\boldsymbol{x}}_{t+1} &= \\htmlClass{s-x}{\\boldsymbol{x}}_t + \\htmlClass{s-v}{\\boldsymbol{v}}_{t+1}\\end{aligned}",
+			"plain": "Blend the old velocity with the new gradient step, then add the resulting velocity to the parameters.",
+			"symbols": ["v", "mu", "eta", "grad", "x"],
+			"inPaper": "Equations (3) and (4) in the paper. Despite adaptive methods like Adam, ResNets trained with momentum SGD held state-of-the-art vision results, making learning-rate scheduling crucial."
+		},
+		"cosine": {
+			"number": 4,
+			"caption": "Cosine annealing within cycle i",
+			"tex": "\\htmlClass{s-eta}{\\eta_t} = \\htmlClass{s-etamin}{\\eta_{\\min}^i} + \\frac{1}{2}\\left(\\htmlClass{s-etamax}{\\eta_{\\max}^i} - \\htmlClass{s-etamin}{\\eta_{\\min}^i}\\right)\\left(1 + \\cos\\!\\left(\\frac{\\htmlClass{s-Tcur}{T_{\\text{cur}}}}{\\htmlClass{s-Ti}{T_i}}\\pi\\right)\\right)",
+			"plain": "Sweep the learning rate smoothly from its maximum to its minimum along half a cosine curve over the cycle.",
+			"symbols": ["eta", "etamin", "etamax", "Tcur", "Ti"],
+			"inPaper": "Equation (5) in the paper and the core formula of SGDR. T_cur advances on every batch, smoothly lowering η_t from η_max^i at T_cur = 0 to η_min^i at T_cur = T_i."
+		},
+		"cyclelen": {
+			"number": 5,
+			"caption": "Geometric cycle length growth",
+			"tex": "\\htmlClass{s-Ti}{T_i} = \\htmlClass{s-T0}{T_0}\\,\\htmlClass{s-Tmult}{T_{\\text{mult}}}^{\\htmlClass{s-i}{i}}",
+			"plain": "Multiply the initial cycle length by the growth factor once for every restart.",
+			"symbols": ["Ti", "T0", "Tmult", "i"],
+			"inPaper": "The paper describes increasing T_i by a factor of T_mult at every restart in §3; writing it explicitly as a power of i gives the rule used to locate any step within its cycle."
+		},
+		"cyclestotal": {
+			"number": 6,
+			"caption": "Total steps across the first n cycles",
+			"tex": "\\sum_{\\htmlClass{s-i}{i}=0}^{\\htmlClass{s-n}{n}-1} \\htmlClass{s-T0}{T_0}\\,\\htmlClass{s-Tmult}{T_{\\text{mult}}}^{\\htmlClass{s-i}{i}} = \\begin{cases} \\htmlClass{s-T0}{T_0}\\dfrac{\\htmlClass{s-Tmult}{T_{\\text{mult}}}^{\\htmlClass{s-n}{n}} - 1}{\\htmlClass{s-Tmult}{T_{\\text{mult}}} - 1} & \\htmlClass{s-Tmult}{T_{\\text{mult}}} \\ne 1 \\\\[8pt] \\htmlClass{s-n}{n}\\,\\htmlClass{s-T0}{T_0} & \\htmlClass{s-Tmult}{T_{\\text{mult}}} = 1 \\end{cases}",
+			"plain": "Sum the geometric progression of cycle lengths to find the exact epoch or step where the n-th cycle finishes.",
+			"symbols": ["i", "n", "T0", "Tmult"],
+			"inPaper": "Not written as a numbered equation in the paper, this standard geometric sum explains why §4.3 snapshots with T_0 = 10 and T_mult = 2 land at epochs 10, 30, 70, and 150."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Warm restarts are common in gradient-free and convex optimization. This paper brings a simple learning-rate restart scheme to SGD for deep neural networks, training faster and enabling strong ensembles.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Restart techniques have long helped two different optimization worlds. Gradient-free optimizers use restarts to handle {{multimodal|multimodal functions}}, while accelerated gradient methods use partial {{restart|warm restarts}} to speed up convergence on {{illcond|ill-conditioned}} objectives."
+				},
+				{
+					"type": "p",
+					"text": "Loshchilov and Hutter propose Stochastic Gradient Descent with Warm Restarts (SGDR), a simple learning-rate schedule designed to boost the {{anytime|anytime performance}} of {{sgd|SGD}} when training deep neural networks."
+				},
+				{
+					"type": "p",
+					"text": "The abstract summarizes four concrete claims tested throughout the paper:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Faster training to competitive accuracy: two to four times fewer {{epoch|epochs}} than standard {{stepdecay|step-decay}} schedules on CIFAR-10 and CIFAR-100.",
+						"New state-of-the-art vision error rates: 3.14% on CIFAR-10 and 16.21% on CIFAR-100 when combining end-of-cycle models into ensembles.",
+						"Cross-domain generality: clear improvements on a dataset of {{eeg|EEG}} brain recordings across 14 subjects.",
+						"Scalability to many classes: strong results on a 1,000-class downsampled ImageNet benchmark (32×32 pixels)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "SGDR never throws away the weights you have trained. Instead, it cools the learning rate down along a cosine curve and then warms the learning rate back up while continuing from the same weights."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: why learning-rate scheduling is the bottleneck",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Training big neural networks takes days because second-order methods do not scale and momentum SGD still rules vision. How you schedule the learning rate decides both final accuracy and how fast you get there.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Deep neural networks excel at image and speech recognition on large datasets, yet training takes days on high-end GPUs. Cutting required epochs directly saves compute."
+				},
+				{
+					"type": "p",
+					"text": "Training a network with $n$ parameters minimizes $f: \\mathbb{R}^n \\to \\mathbb{R}$. At step $t$, {{sgd|SGD}} estimates $\\nabla f_t(\\boldsymbol{x}_t)$ on a {{minibatch}} of $b$ examples:"
+				},
+				{
+					"type": "eq",
+					"id": "sgd"
+				},
+				{
+					"type": "p",
+					"text": "Multiplying by the inverse {{hessian|Hessian}} $\\boldsymbol{H}_t^{-1}$ would rescale steep and flat directions:"
+				},
+				{
+					"type": "eq",
+					"id": "newton"
+				},
+				{
+					"type": "p",
+					"text": "Storing and inverting an $n \\times n$ matrix is intractable when $n$ reaches millions. Quasi-Newton methods like {{lbfgs|L-BFGS}} also struggle due to minibatch noise, {{illcond|ill-conditioning}}, and {{saddlepoint|saddle points}}."
+				},
+				{
+					"type": "p",
+					"text": "Adaptive methods like AdaDelta and Adam approximate only the Hessian diagonal. Yet state-of-the-art Residual Networks on CIFAR-10, CIFAR-100, SVHN, ImageNet, PASCAL VOC, and MS COCO used plain SGD with {{momentum}}:"
+				},
+				{
+					"type": "eq",
+					"id": "momentum"
+				},
+				{
+					"type": "example",
+					"title": "SGD versus momentum on f(x) = 2x²",
+					"steps": [
+						"Start at x_0 = 1.0 with η = 0.1, μ = 0.9, and exact gradient ∇f(x) = 4x.",
+						"Plain SGD: x_1 = 0.60, x_2 = 0.36, x_3 = 0.216.",
+						"Momentum (v_0 = 0): step 1 gives v_1 = −0.40, x_1 = 0.60.",
+						"Step 2: v_2 = 0.9(−0.40) − 0.1(2.4) = −0.60, so x_2 = 0.00 (reaches the minimum).",
+						"Step 3: v_3 = 0.9(−0.60) − 0.1(0.0) = −0.54, pushing x_3 = −0.54 past zero—showing both acceleration and overshoot."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Paper notation slip: a §1 footnote says ResNets use Nesterov momentum right above equations (3) and (4), yet those equations write classical momentum (gradient at x_t, not x_t + μ_t v_t). Section 4.1 confirms the experiments use equations (3) and (4), not Nesterov."
+				},
+				{
+					"type": "p",
+					"text": "With momentum SGD fixed, the key choices are {{weightdecay|L2 weight decay}} and the {{lr|learning rate}} schedule. Most pipelines use {{stepdecay|step decay}}, multiplying by 0.2 at fixed epochs such as 60, 120, and 160."
+				},
+				{
+					"type": "p",
+					"text": "The authors instead simulate periodic {{restart|warm restarts}} of SGD by decaying and resetting the learning rate. This matches or beats step decay in 2× to 4× fewer epochs, and ensembling pre-restart checkpoints hits 3.14% (CIFAR-10) and 16.21% (CIFAR-100)."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: Alternative learning-rate schedules over training",
+					"text": "Log-scale η_t over 200 epochs: step-decay baselines (blue η_0 = 0.1, red η_0 = 0.05) drop at epochs 60, 120, and 160; fixed-period SGDR schedules decay from 0.05 to 0 every 50 (green), 100 (black), or 200 (grey) epochs; doubling schedules (T_0 = 1 dark green, T_0 = 10 magenta, T_mult = 2) widen each cycle, with the log axis steepening the tail visually."
+				}
+			]
+		},
+		{
+			"id": "related-work",
+			"title": "Related work: two traditions of restarting",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "SGDR borrows from two optimization traditions: gradient-free restarts that grow the search budget each cycle, and gradient-based restarts that cure momentum oscillations.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Before introducing SGDR's exact formula, §2 surveys restart strategies across both gradient-free and gradient-based optimization. Each tradition contributes one half of SGDR's design."
+				},
+				{
+					"type": "table",
+					"caption": "How earlier restart methods compare with SGDR",
+					"head": ["Method family", "What triggers a restart", "What changes on restart", "Goal"],
+					"rows": [
+						[
+							"Gradient-free (IPOP-CMA-ES)",
+							"Convergence or stagnation",
+							"Re-sample; double population λ",
+							"Multimodal search and anytime score"
+						],
+						[
+							"Conjugate gradient",
+							"Every n steps or lost orthogonality",
+							"Flush direction history",
+							"Maintain fast quadratic convergence"
+						],
+						[
+							"O'Donoghue and Candès",
+							"Loss rises or momentum turns obtuse",
+							"Zero out momentum buffer",
+							"Optimal rate on ill-conditioned convex f"
+						],
+						[
+							"Yang and Lin (2015)",
+							"Fixed epoch schedule",
+							"Reset weights to epoch average; shrink LR",
+							"Linear rate on polyhedral convex f"
+						],
+						[
+							"SGDR (this paper)",
+							"Every T_i epochs (periodic)",
+							"Keep weights; raise η_t back to η_max^i",
+							"Fast anytime performance in DNNs"
+						]
+					]
+				}
+			]
+		},
+		{
+			"id": "restarts-gradient-free",
+			"title": "Restarts in gradient-free optimization",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "Derivative-free optimizers cannot cover high-dimensional spaces with static niches, so they restart repeatedly and double the sample size each time to balance fast early progress with thorough search.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "When optimizing {{multimodal|multimodal functions}} without gradients, niching methods try to track multiple basins simultaneously with separate local searches. However, niching breaks down beyond tiny dimensions such as $n < 10$ because volume grows exponentially with dimension."
+				},
+				{
+					"type": "p",
+					"text": "Modern gradient-free optimizers instead sample $\\lambda$ candidate points per iteration and adapt a sampling distribution toward better candidates. Larger $\\lambda$ explores more globally at higher evaluation cost, while smaller $\\lambda$ exploits quickly."
+				},
+				{
+					"type": "p",
+					"text": "To achieve strong {{anytime|anytime performance}}, algorithms like IPOP-CMA-ES start with a small population $\\lambda$ and increase it (often doubling it) after every restart. This works well on multimodal landscapes with a global funnel structure and helps overcome premature numerical stagnation on {{illcond|ill-conditioned}} problems."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "This doubling restart rule is the direct inspiration for SGDR's T_mult = 2 setting: run short, fast cycles early so you get a good model quickly, then allocate twice as many epochs to each later cycle."
+				}
+			]
+		},
+		{
+			"id": "restarts-gradient-based",
+			"title": "Restarts in gradient-based optimization",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "In high-dimensional gradient optimization, restarts prevent momentum from overshooting and oscillating across ill-conditioned valleys, though adaptive triggers assume noise-free gradients.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In large-scale problems where $n$ ranges from $10^3$ to $10^9$, having gradients gives roughly a factor-of-$n$ speedup over derivative-free search. Here, warm restarts primarily improve convergence speed rather than finding every global basin."
+				},
+				{
+					"type": "p",
+					"text": "Early conjugate gradient methods flushed their search history every $n$ or $n+1$ steps (Fletcher and Reeves, 1964) or restarted whenever consecutive gradients lost orthogonality (Powell, 1977)."
+				},
+				{
+					"type": "p",
+					"text": "More recently, O'Donoghue and Candès (2012) analyzed Nesterov's accelerated gradient on smooth convex objectives and found periodic oscillations when momentum is overused. The oscillation period scales with $\\sqrt{\\kappa}$, where $\\kappa$ is the local {{condnum|condition number}}, and fixed restarts at that period recover the optimal linear convergence rate."
+				},
+				{
+					"type": "p",
+					"text": "Because $\\kappa$ is unknown and varies across the landscape, O'Donoghue and Candès proposed two adaptive restart tests:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Function scheme: restart whenever the objective value increases instead of decreasing.",
+						"Gradient scheme: restart whenever the angle between the momentum step and the negative gradient becomes obtuse, meaning momentum is pushing uphill."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Checking the obtuse-angle condition after overshoot",
+					"steps": [
+						"Continue our earlier 1D momentum trace on f(x) = 2x², which overshot to x_3 = −0.54 with velocity v_3 = −0.54.",
+						"At x_3 = −0.54, the gradient is ∇f(x_3) = 4(−0.54) = −2.16, so the downhill direction is −∇f(x_3) = +2.16.",
+						"Compare velocity and downhill direction via their dot product: v_3 · (−∇f(x_3)) = (−0.54)(+2.16) = −1.1664 < 0.",
+						"A negative dot product means the angle exceeds 90° (obtuse): momentum is dragging the iterate away from x = 0, so a deterministic gradient scheme triggers a restart."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes two closely related deep-learning and stochastic works. Smith (2015, 2016) proposed Cyclical Learning Rates (CLR) which cycle learning rates up and down symmetrically, sharing SGDR's spirit without focusing on sharp warm restarts. Yang and Lin (2015) proved linear convergence for restarted stochastic subgradient descent on polyhedral-epigraph convex problems, though they shrink the learning rate geometrically and reset weights to the prior epoch's average rather than raising the learning rate."
+				}
+			]
+		},
+		{
+			"id": "sgdr-method",
+			"title": "SGDR: cosine annealing and warm restarts",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Each cycle lowers the learning rate along half a cosine curve on every batch; at cycle end it jumps the rate back up while keeping the weights and multiplying the cycle length.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Adaptive restart checks fail on raw SGD minibatches because batch gradients and losses fluctuate wildly. Averaging over an epoch can denoise them, or you can restart on a clean fixed schedule."
+				},
+				{
+					"type": "p",
+					"text": "SGDR emulates a warm restart every $T_i$ {{epoch|epochs}} in run $i$. Instead of resetting weights, it keeps $\\boldsymbol{x}_t$ and raises $\\eta_t$ back to $\\eta_{\\max}^i$; the jump size governs how strongly new gradients overwrite prior momentum."
+				},
+				{
+					"type": "p",
+					"text": "Within run $i$, $\\eta_t$ decays on every {{minibatch}} step $t$ via {{cosine|cosine annealing}}:"
+				},
+				{
+					"type": "eq",
+					"id": "cosine"
+				},
+				{
+					"type": "p",
+					"text": "Here $\\eta_{\\min}^i$ and $\\eta_{\\max}^i$ bound the learning rate, $T_i$ is the cycle length, and $T_{\\text{cur}}$ counts epochs since the last restart. Because $T_{\\text{cur}}$ updates at every minibatch, it takes fractional values like $0.1$ or $0.2$."
+				},
+				{
+					"type": "p",
+					"text": "At $T_{\\text{cur}} = 0$, $\\cos(0) = 1$ gives $\\eta_t = \\eta_{\\max}^i$. At $T_{\\text{cur}} = T_i / 2$, $\\cos(\\pi / 2) = 0$ gives the midpoint $\\frac{1}{2}(\\eta_{\\max}^i + \\eta_{\\min}^i)$, and at $T_{\\text{cur}} = T_i$, $\\cos(\\pi) = -1$ gives $\\eta_{\\min}^i$."
+				},
+				{
+					"type": "example",
+					"title": "Cosine learning rate inside a cycle (Exercise 1)",
+					"steps": [
+						"Take η_min = 0, η_max = 0.05, and T_i = 10.",
+						"T_cur = 0: cos(0) = 1, so η_t = 0.050000.",
+						"T_cur = 2.5: cos(0.25π) ≈ 0.7071, so η_t = 0.025(1.7071) ≈ 0.042678.",
+						"T_cur = 5 (halfway): cos(0.5π) = 0, giving the exact midpoint η_t = 0.025000.",
+						"T_cur = 7.5: cos(0.75π) ≈ −0.7071, giving η_t ≈ 0.007322; at T_cur = 10, η_t = 0.000000.",
+						"With non-zero η_min = 0.001, η_max = 0.05, T_i = 20, the midpoint at T_cur = 10 is 0.001 + 0.5(0.049) = 0.025500."
+					]
+				},
+				{
+					"type": "p",
+					"text": "For strong {{anytime|anytime performance}}, the paper starts with a small $T_0$ and multiplies the cycle length by $T_{\\text{mult}}$ at every restart:"
+				},
+				{
+					"type": "eq",
+					"id": "cyclelen"
+				},
+				{
+					"type": "p",
+					"text": "Although $\\eta_{\\max}^i$ and $\\eta_{\\min}^i$ could decay across restarts, the paper holds them constant to avoid extra hyperparameters. Setting $T_{\\text{mult}} = 1$ gives fixed cycles ($T_0 = 50, 100, 200$), while $T_{\\text{mult}} = 2$ doubles every cycle."
+				},
+				{
+					"type": "p",
+					"text": "For integer steps $t = 0, 1, 2, \\dots$, locate the active cycle by subtracting $T_i$ from $t$ while $t \\ge T_i$ and multiplying $T_i$ by $T_{\\text{mult}}$ each time. The remainder is $T_{\\text{cur}} \\in [0, T_i - 1]$ alongside the current $T_i$."
+				},
+				{
+					"type": "example",
+					"title": "Mapping global step t to cycle position (Exercise 2)",
+					"steps": [
+						"Let T_0 = 10, T_mult = 2, η_max = 0.05, η_min = 0, with restarts at step 0 of each cycle.",
+						"t = 9: 9 < 10, so cycle 0, T_cur = 9, T_0 = 10, η_9 = 0.025(1 + cos(0.9π)) ≈ 0.001224.",
+						"t = 10: subtract 10 → t_rem = 0, update T_1 = 20; first warm restart, η_10 = 0.050000.",
+						"t = 12: subtract 10 → T_cur = 2 inside cycle 1 (T_1 = 20), giving η_12 = 0.025(1 + cos(0.1π)) ≈ 0.048776.",
+						"t = 150: subtract 10, 20, 40, and 80 (total 150) → T_cur = 0 at the start of cycle 4 (T_4 = 160)."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Integer-step convention (Exercise 2): T_cur runs from 0 to T_i − 1 within cycle i, jumping back to η_max at T_cur = 0 of cycle i + 1. In the paper's continuous epoch tracking, T_cur reaches T_i (where η_t = η_min) on the final batch before resetting."
+				},
+				{
+					"type": "p",
+					"text": "To budget epochs so training finishes at the bottom of a cycle, sum the first $n$ cycle lengths:"
+				},
+				{
+					"type": "eq",
+					"id": "cyclestotal"
+				},
+				{
+					"type": "example",
+					"title": "Budgeting total steps across n cycles (Exercise 3)",
+					"steps": [
+						"With T_0 = 10, T_mult = 2: n = 1 gives 10; n = 2 gives 10 + 20 = 30; n = 3 gives 10 + 20 + 40 = 70.",
+						"Closed form for n = 3: 10 × (2³ − 1) / (2 − 1) = 70.",
+						"At n = 4: 10 + 20 + 40 + 80 = 150 epochs, explaining why §4.3 evaluates ensembles at epoch 150 (with snapshots at 30, 70, 150).",
+						"For T_0 = 1, T_mult = 2: n = 7 cycles take 2⁷ − 1 = 127 epochs, and n = 8 take 255."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Jumping $\\eta_t$ back up temporarily worsens test error, so SGDR only recommends the latest $\\boldsymbol{x}_t$ during cycle 0. Afterward, the {{incumbent|incumbent solution}} is the checkpoint saved at the end of the last completed cycle ($\\eta_t = \\eta_{\\min}^i$)."
+				},
+				{
+					"type": "p",
+					"text": "Because cycle endpoints are fixed by schedule, choosing the incumbent needs no separate {{validation|validation set}}."
+				}
+			]
+		},
+		{
+			"id": "experimental-results",
+			"title": "Experimental results: overview",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The paper tests SGDR on CIFAR-10 and CIFAR-100 single models, free snapshot ensembles, EEG brain recordings, and 1,000-class downsampled ImageNet.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments evaluate SGDR across four settings: single Wide Residual Networks on CIFAR-10 and CIFAR-100, multi-snapshot ensembles from SGDR trajectories, convolutional networks on clinical EEG data, and 32×32 downsampled ImageNet."
+				},
+				{
+					"type": "p",
+					"text": "Across these diverse tasks, the authors examine three questions: final test error at a fixed 200-epoch budget, anytime error at early budgets, and whether end-of-cycle checkpoints provide useful ensemble diversity."
+				}
+			]
+		},
+		{
+			"id": "experimental-settings",
+			"title": "Experimental settings on CIFAR-10 and CIFAR-100",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "All main vision tests train 28-layer Wide Residual Networks (widths 10 and 20) on 50,000 CIFAR images using momentum 0.9, weight decay 0.0005, batch size 128, and a 200-epoch budget.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The primary benchmarks are CIFAR-10 (10 classes) and CIFAR-100 (100 classes), each containing 50,000 training and 10,000 test color images of size 32×32 pixels. The backbone architectures are {{wrn|Wide Residual Networks}} denoted WRN-$d$-$k$, where $d$ is depth and $k$ multiplies the number of filters per layer relative to original ResNets."
+				},
+				{
+					"type": "p",
+					"text": "Specifically, the authors test WRN-28-10 (28 layers, $k = 10$, 36.5 million parameters) and a twice-wider WRN-28-20 ($k = 20$, 145.8 million parameters). For {{augmentation|data augmentation}}, they apply horizontal flips and random crops from images reflection-padded by 4 pixels on every side."
+				},
+				{
+					"type": "table",
+					"caption": "Differences between Zagoruyko and Komodakis (2016) and this paper's setup",
+					"head": [
+						"Hyperparameter or step",
+						"Zagoruyko and Komodakis (2016)",
+						"SGDR paper reproduction"
+					],
+					"rows": [
+						[
+							"Image preprocessing",
+							"Global contrast normalization + ZCA whitening",
+							"Per-pixel mean subtraction only (no ZCA)"
+						],
+						["Momentum variant", "Nesterov momentum", "Standard momentum (eqs. 3 and 4)"],
+						["Momentum μ and dampening", "0.9 and 0", "0.9 and 0"],
+						["L2 weight decay", "0.0005", "0.0005"],
+						["Minibatch size", "128", "128"],
+						["Total epoch budget", "200 epochs", "200 epochs"],
+						[
+							"Default LR drops",
+							"Multiply by 0.2 at epochs 60, 120, 160",
+							"Same (tested with η_0 = 0.1 and η_0 = 0.05)"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Even after simplifying preprocessing by dropping {{zcawhitening|ZCA whitening}} and switching from {{nesterov|Nesterov momentum}} to standard momentum, their baseline reproduction matches the original WRN-28-10 numbers closely."
+				}
+			]
+		},
+		{
+			"id": "single-model-results",
+			"title": "Single-model results on CIFAR-10 and CIFAR-100",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Doubling SGDR cycles reach competitive CIFAR errors two to four times faster than step decay, while a single 200-epoch cosine cycle gives the lowest single-model CIFAR-10 error; wider WRN-28-20 networks push error down even further.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "On WRN-28-10, the reproduced {{stepdecay|step-decay}} baseline with initial rate $\\eta_0 = 0.05$ outperforms $\\eta_0 = 0.1$ (4.13% vs 4.24% on CIFAR-10, and 20.21% vs 20.33% on CIFAR-100). All SGDR experiments therefore set $\\eta_{\\max}^i = 0.05$ and $\\eta_{\\min}^i = 0$."
+				},
+				{
+					"type": "table",
+					"caption": "Table 1: Test error (%) on CIFAR-10 and CIFAR-100 with moderate data augmentation",
+					"head": [
+						"Method / schedule",
+						"Depth-k",
+						"Params",
+						"Runs",
+						"CIFAR-10 (%)",
+						"CIFAR-100 (%)"
+					],
+					"rows": [
+						["Original ResNet (He et al., 2015)", "110", "1.7M", "mean of 5", "6.43", "25.16"],
+						["Original ResNet (He et al., 2015)", "1202", "10.2M", "mean of 5", "7.93", "27.82"],
+						["Stochastic depth (Huang et al., 2016)", "110", "1.7M", "1 run", "5.23", "24.58"],
+						["Stochastic depth (Huang et al., 2016)", "1202", "10.2M", "1 run", "4.91", "–"],
+						["Pre-act ResNet (He et al., 2016)", "110", "1.7M", "med. of 5", "6.37", "–"],
+						["Pre-act ResNet (He et al., 2016)", "164", "1.7M", "med. of 5", "5.46", "24.33"],
+						["Pre-act ResNet (He et al., 2016)", "1001", "10.2M", "med. of 5", "4.62", "22.71"],
+						["WRN (Zagoruyko and Komodakis, 2016)", "16-8", "11.0M", "1 run", "4.81", "22.07"],
+						["WRN (Zagoruyko and Komodakis, 2016)", "28-10", "36.5M", "1 run", "4.17", "20.50"],
+						["WRN with dropout (Zagoruyko and Komodakis)", "28-10", "36.5M", "1 run", "–", "20.04"],
+						["WRN-28-10 default (η_0 = 0.1)", "28-10", "36.5M", "med. of 5", "4.24", "20.33"],
+						["WRN-28-10 default (η_0 = 0.05)", "28-10", "36.5M", "med. of 5", "4.13", "20.21"],
+						[
+							"WRN-28-10 SGDR (T_0 = 50, T_mult = 1)",
+							"28-10",
+							"36.5M",
+							"med. of 5",
+							"4.17",
+							"19.99"
+						],
+						[
+							"WRN-28-10 SGDR (T_0 = 100, T_mult = 1)",
+							"28-10",
+							"36.5M",
+							"med. of 5",
+							"4.07",
+							"19.87"
+						],
+						[
+							"WRN-28-10 SGDR (T_0 = 200, T_mult = 1)",
+							"28-10",
+							"36.5M",
+							"med. of 5",
+							"3.86",
+							"19.98"
+						],
+						[
+							"WRN-28-10 SGDR (T_0 = 1, T_mult = 2)",
+							"28-10",
+							"36.5M",
+							"med. of 5",
+							"4.09",
+							"19.74"
+						],
+						[
+							"WRN-28-10 SGDR (T_0 = 10, T_mult = 2)",
+							"28-10",
+							"36.5M",
+							"med. of 5",
+							"4.03",
+							"19.58"
+						],
+						["WRN-28-20 default (η_0 = 0.1)", "28-20", "145.8M", "med. of 2", "4.08", "19.53"],
+						["WRN-28-20 default (η_0 = 0.05)", "28-20", "145.8M", "med. of 2", "3.96", "19.67"],
+						[
+							"WRN-28-20 SGDR (T_0 = 50, T_mult = 1)",
+							"28-20",
+							"145.8M",
+							"med. of 2",
+							"4.01",
+							"19.28"
+						],
+						[
+							"WRN-28-20 SGDR (T_0 = 100, T_mult = 1)",
+							"28-20",
+							"145.8M",
+							"med. of 2",
+							"3.77",
+							"19.24"
+						],
+						[
+							"WRN-28-20 SGDR (T_0 = 200, T_mult = 1)",
+							"28-20",
+							"145.8M",
+							"med. of 2",
+							"3.66",
+							"19.69"
+						],
+						[
+							"WRN-28-20 SGDR (T_0 = 1, T_mult = 2)",
+							"28-20",
+							"145.8M",
+							"med. of 2",
+							"3.91",
+							"18.90"
+						],
+						[
+							"WRN-28-20 SGDR (T_0 = 10, T_mult = 2)",
+							"28-20",
+							"145.8M",
+							"med. of 2",
+							"3.74",
+							"18.70"
+						]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The fixed-period runs ($T_{\\text{mult}} = 1$) reveal a sharp trade-off. A single 200-epoch cosine decay ($T_0 = 200$) achieves the lowest CIFAR-10 single-model errors (3.86% on WRN-28-10 and 3.66% on WRN-28-20), showing that the step-decay schedule is suboptimal at epoch 200, yet $T_0 = 200$ has the worst {{anytime|anytime performance}} until the final epochs."
+				},
+				{
+					"type": "p",
+					"text": "By contrast, doubling schedules ($T_0 = 1, T_{\\text{mult}} = 2$ and $T_0 = 10, T_{\\text{mult}} = 2$) reach roughly 4% on CIFAR-10 and 20% on CIFAR-100 about 2× to 4× faster than the default step-decay schedule. On CIFAR-100, $T_0 = 10, T_{\\text{mult}} = 2$ also scores best overall at 19.58% (WRN-28-10) and 18.70% (WRN-28-20)."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: CIFAR-10 and CIFAR-100 test error trajectories",
+					"text": "A 3-by-2 grid of learning curves plotting incumbent test error against epochs (CIFAR-10 on the left, CIFAR-100 on the right). Top and middle rows show WRN-28-10 (full range and zoomed into low error); the bottom row shows WRN-28-20. Because only recommended end-of-cycle solutions are plotted after restarts, the SGDR curves stay flat between cycle endpoints and drop sharply at each restart boundary, crossing below the blue and red step-decay curves 2× to 4× earlier in training."
+				},
+				{
+					"type": "p",
+					"text": "Doubling the network width to WRN-28-20 improves test error by roughly 0.25% on CIFAR-10 and 0.5% to 1.0% on CIFAR-100. Although WRN-28-20 costs 3× to 4× more compute per epoch, running SGDR for just 50 epochs ($T_0 = 50, T_{\\text{mult}} = 1$) already pushes CIFAR-100 error below 19%, beating every 200-epoch WRN-28-10 run in roughly the same wall-clock time."
+				},
+				{
+					"type": "p",
+					"text": "Finally, tracking training and test loss (shown in Appendix Figure 3) reveals that SGDR reduces training loss faster than step decay up to around epoch 120. Beyond epoch 120, the default schedule suffers noticeable {{overfitting}} as test error climbs, whereas SGDR exhibits only very mild overfitting."
+				}
+			]
+		},
+		{
+			"id": "ensemble-results",
+			"title": "Ensemble results: free diversity from cycle snapshots",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Saving checkpoints right before warm restarts yields diverse models at zero extra training cost; averaging three snapshots from one run matches three separate training runs, and 16 runs set new CIFAR records.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Following the {{snapshot|Snapshot Ensembles}} proposal of Huang et al. (2017) inspired by their initial SGDR report, the authors test whether checkpoints saved right before warm restarts on WRN-28-10 ($T_0 = 10, T_{\\text{mult}} = 2$) form strong {{ensemble|ensembles}}."
+				},
+				{
+					"type": "p",
+					"text": "With $T_0 = 10$ and $T_{\\text{mult}} = 2$, cycles complete at epochs 10, 30, 70, and 150 (matching our Exercise 3 geometric sum). Saving $M = 3$ snapshots means taking the models at epochs 150, 70, and 30—where $\\eta_t = 0$—and averaging their {{softmax}} probability predictions with equal weights."
+				},
+				{
+					"type": "table",
+					"caption": "Table 2: Test errors (%) of WRN-28-10 snapshot ensembles on CIFAR-10 and CIFAR-100",
+					"head": ["Configuration", "Total models (N × M)", "CIFAR-10 (%)", "CIFAR-100 (%)"],
+					"rows": [
+						["N = 1 run, M = 1 snapshot at epoch 150 (median of 16 runs)", "1", "4.03", "19.57"],
+						["N = 1 run, M = 3 snapshots (epochs 30, 70, 150)", "3", "3.51", "17.75"],
+						["N = 3 runs, M = 3 snapshots per run", "9", "3.25", "16.64"],
+						["N = 16 runs, M = 3 snapshots per run", "48", "3.14", "16.21"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Notice the baseline row difference between Table 1 and Table 2: Table 1 evaluates WRN-28-10 (T_0 = 10, T_mult = 2) at epoch 200 across 5 runs (4.03% / 19.58%), whereas Table 2 evaluates at epoch 150—the exact end of cycle 3—across 16 runs (4.03% / 19.57%)."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 4: Test errors of SGDR snapshot ensembles on CIFAR-10 and CIFAR-100",
+					"text": "Plots test error against the number of independent runs N (from 1 to 16 or higher) for M = 1 (epoch 150 only), M = 2 (epochs 150 and 70), and M = 3 (epochs 150, 70, and 30). Across every run count N, M = 3 sits well below M = 2, which sits well below M = 1. Notably, N = 1 with M = 3 matches N = 3 with M = 1, and N = 3 with M = 3 outperforms even N = 18 or N = 21 independent single-snapshot runs."
+				},
+				{
+					"type": "p",
+					"text": "A single run with $M = 3$ snapshots improves error from 4.03% to 3.51% on CIFAR-10 and from 19.57% to 17.75% on CIFAR-100. That matches averaging $N = 3$ independent single-snapshot runs, giving a 3× training speedup completely for free."
+				},
+				{
+					"type": "p",
+					"text": "Furthermore, combining $N = 3$ runs with $M = 3$ snapshots each (9 models) reaches 3.25% and 16.64%, beating even $N = 18$ or $N = 21$ independent runs with $M = 1$. Scaling to $N = 16$ runs with $M = 3$ snapshots reaches 3.14% on CIFAR-10 and 16.21% on CIFAR-100."
+				},
+				{
+					"type": "p",
+					"text": "Importantly, checkpoint diversity comes from the warm restarts, not merely averaging nearby weights. Taking three consecutive snapshots at epochs 148, 149, and 150 failed to improve over $M = 1$ at epoch 150."
+				}
+			]
+		},
+		{
+			"id": "eeg-experiments",
+			"title": "Experiments on a dataset of EEG recordings",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "Tested on a 4-class brain-signal dataset from 14 subjects, SGDR matches fixed-budget baselines without knowing total epochs in advance and cuts error further with snapshots.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To test whether SGDR transfers outside natural images, the authors evaluate it on {{eeg|EEG}} recordings of brain activity from 14 subjects (roughly 1,000 trials per subject) performing left-hand, right-hand, and foot movements, using the convolutional network pipeline of Schirrmeister et al. (2017)."
+				},
+				{
+					"type": "p",
+					"text": "The baseline schedule requires picking a fixed total epoch budget beforehand (30, 60, ..., up to 480 epochs) and dropping the learning rate by a factor of 10 three times proportionally—for instance, at epochs 10, 15, and 20 for a 30-epoch run. Both baseline and SGDR were tested with initial learning rates $0.025$ and $0.05$."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 5: Baseline vs SGDR and snapshot ensembles on EEG recordings",
+					"text": "Four panels showing classification error improvements relative to the best reference error (around 9%). Top-left (lr = 0.025) and top-right (lr = 0.05) compare fixed-budget baselines across 30 to 480 epochs against a single SGDR trajectory, showing SGDR achieves strong anytime performance without pre-specifying the epoch budget. Bottom-left (median) and bottom-right (mean) show SGDR with and without M = nr/2 snapshots taken from the last half of restarts, showing steady gains as training progresses."
+				},
+				{
+					"type": "p",
+					"text": "SGDR matches the final accuracy of long fixed-budget baselines while delivering much better {{anytime|anytime performance}} without needing an upfront epoch budget. Using $M = nr / 2$ snapshots from the last half of the $nr$ restarts improves the ~9% median reference error by 1% to 2% from one run, and by 2% to 3% when pooling snapshots across both initial learning rates ($N = 2$)."
+				}
+			]
+		},
+		{
+			"id": "downsampled-imagenet",
+			"title": "Preliminary experiments on downsampled ImageNet",
+			"ref": "§4.5",
+			"depth": 2,
+			"simple": "On a harder 1,000-class ImageNet resized to 32×32 pixels, SGDR beats step decay over 40 epochs and reaches 39.24% top-1 and 17.17% top-5 error, matching AlexNet on full-resolution ImageNet.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To validate SGDR on a much larger label space, the authors construct a 32×32 box-downsampled ImageNet dataset (Chrabaszcz et al.) containing all images from all 1,000 ImageNet classes. With roughly 50 times fewer pixels per image than standard ImageNet and tiny target objects compared to CIFAR, this task is harder than both."
+				},
+				{
+					"type": "p",
+					"text": "They benchmark WRN-28-10 for 40 epochs using CIFAR data augmentation across four initial learning rates ($0.050, 0.025, 0.01, 0.005$), comparing step decay against SGDR with $T_0 = 1, T_{\\text{mult}} = 2$ and $T_0 = 10, T_{\\text{mult}} = 2$."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 6: Top-1 and Top-5 test errors on 32×32 ImageNet",
+					"text": "Two plots comparing Top-1 error (left) and Top-5 error (right) over 40 epochs across four initial learning rates (0.050, 0.025, 0.01, 0.005). Both SGDR schedules achieve substantially better anytime curves than the default schedule, with T_0 = 10, T_mult = 2 at initial rate 0.01 reaching the lowest errors."
+				},
+				{
+					"type": "p",
+					"text": "SGDR with $T_0 = 10, T_{\\text{mult}} = 2$ and $\\eta_{\\max}^i = 0.01$ reaches 39.24% top-1 error and 17.17% top-5 error ({{top1top5|Top-1 and Top-5}}) in just 40 epochs. That matches original AlexNet results (40.7% top-1 and 18.2% top-5) obtained on full-resolution ImageNet images with roughly 50× more pixels."
+				},
+				{
+					"type": "p",
+					"text": "Even when training batches are restricted to permutations within 10 subgroups of 100 classes (Appendix Figure 8), SGDR stays ahead of step decay. Because each cycle sweeps from $\\eta_{\\max}^i$ all the way down to $0$, SGDR scans a range of step sizes and reduces sensitivity to picking an imperfect initial learning rate."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "Discussion: scope, caveats, and open options",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Even a single cosine cycle needs just two hyperparameters and beats step decay, and the authors stress their goal is anytime performance rather than escaping multimodal local minima.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors highlight three practical lessons from their experiments. First, even with zero restarts ($T_0 = 200, T_{\\text{mult}} = 1$), cosine annealing outperforms or matches step decay while requiring only two hyperparameters: the initial learning rate and the total number of epochs."
+				},
+				{
+					"type": "p",
+					"text": "Second, hyperparameter choices in Residual Network papers target lowest validation or test error, not fastest reduction of training loss. Although SGDR's incumbent rule needs no {{validation|validation set}}, one could still use validation error to tune $\\eta_0$ before retraining on all data."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Explicit author disclaimer: while warm restarts are often motivated by escaping multimodal basins, the authors explicitly state that SGDR targets anytime performance and they do not claim to observe any effect related to multi-modality."
+				},
+				{
+					"type": "p",
+					"text": "Finally, if restarts ever cause excessive divergence on a harder task, practitioners could decay $\\eta_{\\max}^i$ and $\\eta_{\\min}^i$ across cycles, or roll back to the previous best checkpoint and restart with adjusted hyperparameters if a cycle worsens validation error."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion and future directions",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "SGDR accelerates deep network training by 2× to 4× and yields free snapshot ensembles; future work includes adaptive optimizers like Adam and leaner architectures.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "SGDR simulates warm restarts through periodic cosine learning-rate scheduling, reaching competitive CIFAR-10 and CIFAR-100 results roughly 2× to 4× faster than step decay and setting new state-of-the-art marks via wider networks and snapshot ensembles."
+				},
+				{
+					"type": "p",
+					"text": "The authors outline three natural next steps for future research:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Evaluate SGDR on additional large benchmarks including SVHN, full-resolution ImageNet, and MS COCO.",
+						"Combine warm restarts with adaptive gradient methods such as AdaDelta and Adam.",
+						"Test SGDR and snapshot ensembles with more parameter-efficient networks (such as DenseNets) and deep compression to cut ensemble memory and inference cost."
+					]
+				}
+			]
+		},
+		{
+			"id": "supplementary-material",
+			"title": "Appendix: training dynamics and subgroup-permuted ImageNet",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "The supplementary figures show that SGDR optimizes faster early on without severe late overfitting, and stays robust on a harder subgroup-permuted ImageNet setup.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's Supplementary Material supplies two diagnostic figures backing up claims in §4.2 and §4.5, along with an epoch-size ablation."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3 (Appendix): Training loss, test loss, and test error on CIFAR-10 and CIFAR-100",
+					"text": "A 3-by-2 grid for WRN-28-10 showing training cross-entropy plus L2 regularization loss (top row), test loss (middle row), and test error (bottom row) across 200 epochs. Up to roughly epoch 120, SGDR drives training loss down faster than the default schedule; after epoch 120, the default schedule's test loss and error creep upward due to overfitting, whereas SGDR's test error stays flat or edges slightly lower."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 8 (Appendix): Top-5 error on subgroup-permuted 32×32 ImageNet",
+					"text": "Plots Top-5 test error over 40 epochs for WRN-28-10 when dataset ordering is permuted only within 10 subgroups of 100 classes each, a harder setup that hampers generalization. Three initial learning rates (0.050, 0.015, 0.005) are tested for default step decay and SGDR (T_0 = 1, T_mult = 2); SGDR outperforms the default schedule across settings, illustrating how sweeping from η_max^i to 0 mitigates imperfect initial learning-rate selection."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor inconsistency in the paper: the main text in §4.5 tests four learning rates (0.050, 0.025, 0.01, 0.005), whereas the supplementary subgroup-permutation figure tests three values (0.050, 0.015, 0.005)."
+				}
+			]
+		},
+		{
+			"id": "epoch-size-50k-vs-100k",
+			"title": "Appendix A: 50k vs 100k examples per epoch",
+			"ref": "Appendix A",
+			"depth": 2,
+			"simple": "Because the inherited Lasagne data loader doubled each epoch to 100k examples by appending flipped images, the authors also verify SGDR on standard 50k-example epochs with a 28-layer ResNet.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The authors transparently note a subtle quirk inherited from the Lasagne Recipe ResNet codebase: horizontal flips were appended directly to the training set, making one training {{epoch}} contain 100,000 examples instead of CIFAR's nominal 50,000."
+				},
+				{
+					"type": "p",
+					"text": "Because $T_0$ and $T_{\\text{cur}}$ are defined in epochs, doubling the examples per epoch doubles the gradient updates per cycle. To confirm SGDR's advantage is not an artifact of 100k-example epochs, they run a control on WRN-28-1 (a 28-layer ResNet with width $k = 1$) using standard 50k-example epochs."
+				},
+				{
+					"type": "p",
+					"text": "They test four initial learning rates ($0.01, 0.025, 0.05, 0.1$) for the default schedule and three ($0.025, 0.05, 0.1$) for SGDR, plotting medians of 5 runs."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 7 (Appendix): WRN-28-1 median test error with 50k-example epochs",
+					"text": "Compares the best learning-rate runs of step decay against SGDR on WRN-28-1 with 50,000 examples per epoch. Consistent with the main WRN-28-10 and WRN-28-20 results, SGDR reaches low test error earlier and delivers superior anytime performance."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Implementation takeaway: when coding SGDR in frameworks like PyTorch, decide explicitly whether T_0 and t are measured in batches (steps) or epochs, and update T_cur on every minibatch so the cosine curve stays smooth within each epoch."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: running SGDR step by step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Putting everything together: budget your total steps across n cycles, map each global step to its cycle position, compute the cosine learning rate, update weights with momentum, and save end-of-cycle incumbents.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the complete SGDR workflow from initialization to final prediction, tying together the paper's algorithm and all three coding exercises:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Set bounds $\\eta_{\\min} = 0$, $\\eta_{\\max} = 0.05$, initial cycle length $T_0$ (for example 10), multiplier $T_{\\text{mult}}$ (for example 2), momentum $\\mu = 0.9$, and weight decay $0.0005$.",
+						"Budget your training length for $n$ full cycles using the geometric sum $\\sum_{i=0}^{n-1} T_0 T_{\\text{mult}}^i$ (Exercise 3), so training ends cleanly at the bottom of a cycle (such as 150 epochs for $n = 4$ cycles when $T_0 = 10, T_{\\text{mult}} = 2$).",
+						"At global step $t$, find the active cycle index $i$, elapsed position $T_{\\text{cur}}$, and cycle length $T_i$ by subtracting completed cycles and multiplying $T_i$ by $T_{\\text{mult}}$ (Exercise 2).",
+						"Compute the current learning rate $\\eta_t$ along half a cosine wave from $\\eta_{\\max}$ down to $\\eta_{\\min}$ using equation (4) (Exercise 1).",
+						"Compute the minibatch gradient $\\nabla f_t(\\boldsymbol{x}_t)$ (including L2 weight decay) and update velocity $\\boldsymbol{v}_{t+1}$ and weights $\\boldsymbol{x}_{t+1}$ via momentum SGD in equation (3).",
+						"Whenever a cycle finishes ($\\eta_t$ reaches $\\eta_{\\min}$), save the current weights $\\boldsymbol{x}_t$ as the new {{incumbent|incumbent solution}} (and as a {{snapshot|snapshot}} if building an ensemble).",
+						"Emulate the {{restart|warm restart}}: keep $\\boldsymbol{x}_t$ and $\\boldsymbol{v}_t$ intact, advance to cycle $i+1$ with length $T_{i+1} = T_i T_{\\text{mult}}$, reset $T_{\\text{cur}}$ to $0$, and jump $\\eta_t$ back to $\\eta_{\\max}$.",
+						"At test time, either evaluate the latest incumbent checkpoint or average the {{softmax}} probabilities across the last $M$ saved end-of-cycle snapshots."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "If you follow those eight steps, you have the entire paper in code: Exercise 1 computes step 4, Exercise 2 computes step 3, and Exercise 3 computes step 2."
+				}
+			]
+		}
+	]
+}

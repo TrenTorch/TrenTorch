@@ -1,0 +1,917 @@
+{
+	"readMinutes": 27,
+	"level": "Advanced",
+	"summary": "Q-learning overestimates action values, and Double DQN reduces that bias in deep reinforcement learning by letting the online network choose the action while the target network scores it.",
+	"problem": "DQN's max operator tends to pick over-estimated values, so its value estimates and its policies can be too optimistic.",
+	"idea": "Decouple action selection from action evaluation: the online network picks the best next action, and the target network gives that action its value.",
+	"result": "On 49 Atari games with the same settings as DQN, the median normalised score rises from 93.5 percent to 114.7 percent, and with human starts it rises from 47.5 percent to 88.4 percent (116.7 percent tuned).",
+	"prerequisites": [
+		{
+			"id": "qlearning",
+			"title": "Q-learning",
+			"revision": "Q-learning moves each value estimate toward a target built from one observed step. That target takes a maximum over the next actions, and this paper's problem comes from that maximum.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "dqn",
+			"title": "Deep Q-Network (DQN)",
+			"revision": "DQN trains a convolutional network with Q-learning, a replay memory and a target network. This paper changes one line of its target.",
+			"context": null,
+			"sectionId": "background"
+		},
+		{
+			"id": "doubleq",
+			"title": "Double Q-learning (tabular)",
+			"revision": "Double Q-learning keeps two value estimates, one to pick the action and one to score it. It was first proposed for tables, and this paper carries the idea to neural networks.",
+			"context": null,
+			"sectionId": "doubledqn"
+		},
+		{
+			"id": "estimation",
+			"title": "Estimation error",
+			"revision": "An estimated value is the true value plus some error, and the error can come from noise, limited data or limited capacity. Taking a maximum over noisy estimates tends to push the largest one upward.",
+			"context": null,
+			"sectionId": "overopt"
+		}
+	],
+	"glossary": {
+		"overest": {
+			"term": "Overestimation",
+			"abbr": "Overoptimism",
+			"definition": "A value estimate that sits above the true value. The paper studies a systematic upward bias from the maximum over noisy estimates.",
+			"why": "The problem this paper is about."
+		},
+		"maxop": {
+			"term": "Max operator",
+			"abbr": null,
+			"definition": "The step that takes the largest of several estimated action values.",
+			"why": "The source of the upward bias in Q-learning."
+		},
+		"doubleq": {
+			"term": "Double Q-learning",
+			"abbr": null,
+			"definition": "A method that splits the choice of action from the valuation of that action, using two estimates.",
+			"why": "The idea the paper carries to deep networks."
+		},
+		"targetnet": {
+			"term": "Target network",
+			"abbr": null,
+			"definition": "A copy of the online network whose weights are updated only every tau steps.",
+			"why": "DQN's second network, reused as the evaluator in Double DQN."
+		},
+		"dqn": {
+			"term": "Deep Q-Network",
+			"abbr": null,
+			"definition": "A convolutional network trained to predict action values from screen pixels.",
+			"why": "The baseline the paper improves."
+		},
+		"replay": {
+			"term": "Experience replay",
+			"abbr": null,
+			"definition": "A memory of past transitions that the learner samples at random.",
+			"why": "Used in DQN and kept unchanged here."
+		},
+		"tabular": {
+			"term": "Tabular setting",
+			"abbr": null,
+			"definition": "A setting where every state and action has its own stored number, with no shared function.",
+			"why": "Where Double Q-learning was first proposed."
+		},
+		"funcapprox": {
+			"term": "Function approximation",
+			"abbr": null,
+			"definition": "Using a parameterised function, such as a neural network, to estimate values for many states at once.",
+			"why": "The setting in which the bias grows in the paper's experiments."
+		},
+		"optimism": {
+			"term": "Optimism in the face of uncertainty",
+			"abbr": null,
+			"definition": "Giving a bonus to uncertain actions so that they get explored.",
+			"why": "The paper says the overestimation discussed here is different from this."
+		},
+		"noop": {
+			"term": "No-op start",
+			"abbr": null,
+			"definition": "Running a do-nothing action for up to 30 steps at the start of an evaluation episode.",
+			"why": "Gives each evaluation episode a different starting point."
+		},
+		"humanstart": {
+			"term": "Human starts",
+			"abbr": null,
+			"definition": "Starting evaluation episodes from states taken from a human expert's play.",
+			"why": "A harder test of whether a policy generalises."
+		},
+		"normscore": {
+			"term": "Normalised score",
+			"abbr": null,
+			"definition": "A game score rescaled so that random play is 0 percent and the human score is 100 percent.",
+			"why": "The paper's summary statistic across games."
+		},
+		"gorila": {
+			"term": "Gorila",
+			"abbr": "GORILA",
+			"definition": "A distributed version of DQN from an earlier paper, which the paper cites for comparison.",
+			"why": "Reported separately because its setup differs."
+		},
+		"tdlearn": {
+			"term": "Temporal-difference learning",
+			"abbr": null,
+			"definition": "Learning a value estimate from the next estimate rather than waiting for the final outcome.",
+			"why": "The family of methods Q-learning belongs to."
+		},
+		"greedy": {
+			"term": "Greedy policy",
+			"abbr": null,
+			"definition": "A policy that always picks the action with the highest estimated value.",
+			"why": "The policy the algorithm evaluates."
+		},
+		"epsgreedy": {
+			"term": "Epsilon-greedy policy",
+			"abbr": null,
+			"definition": "A policy that picks a random action with probability epsilon and otherwise the greedy action.",
+			"why": "Used for training and for the evaluation runs."
+		},
+		"bias": {
+			"term": "Bias",
+			"abbr": null,
+			"definition": "The difference between the average of an estimate and the true value.",
+			"why": "The quantity the paper measures."
+		},
+		"variance": {
+			"term": "Variance",
+			"abbr": null,
+			"definition": "How much an estimate changes from one sample to another.",
+			"why": "The paper notes that the noise source does not matter for the bias."
+		},
+		"theorem": {
+			"term": "Lower bound",
+			"abbr": null,
+			"definition": "A value that the maximum of the estimates must be at least, whatever the noise.",
+			"why": "Theorem 1 gives one."
+		}
+	},
+	"symbols": {
+		"Q": {
+			"name": "Q: action-value estimate",
+			"tex": "Q",
+			"meaning": "The network's estimate of the value of an action in a state.",
+			"shape": "function of (s, a; θ)",
+			"analogy": "A guess at how good a move is."
+		},
+		"Qstar": {
+			"name": "Q*: optimal value",
+			"tex": "Q_*",
+			"meaning": "The value of an action under the optimal policy.",
+			"shape": "function",
+			"analogy": "The value you would get from perfect play."
+		},
+		"theta": {
+			"name": "θ: online weights",
+			"tex": "\\theta",
+			"meaning": "The weights of the online network.",
+			"shape": "vector",
+			"analogy": "The main settings of the network."
+		},
+		"thetaminus": {
+			"name": "θ⁻: target weights",
+			"tex": "\\theta^-",
+			"meaning": "The weights of the target network, copied from the online network every tau steps.",
+			"shape": "vector",
+			"analogy": "A slowly updated copy of the settings."
+		},
+		"thetaprime": {
+			"name": "θ': second weights",
+			"tex": "\\theta'",
+			"meaning": "The second set of weights in Double Q-learning.",
+			"shape": "vector",
+			"analogy": "A second opinion."
+		},
+		"YQ": {
+			"name": "Y^Q: Q-learning target",
+			"tex": "Y^{Q}",
+			"meaning": "The Q-learning target that uses the same weights to choose and evaluate.",
+			"shape": "scalar",
+			"analogy": "The one-step estimate of a move."
+		},
+		"YDQN": {
+			"name": "Y^DQN: DQN target",
+			"tex": "Y^{DQN}",
+			"meaning": "DQN's target, which uses the target network to choose and evaluate.",
+			"shape": "scalar",
+			"analogy": "The DQN version of the estimate."
+		},
+		"YDDQ": {
+			"name": "Y^DoubleQ: Double Q target",
+			"tex": "Y^{DoubleQ}",
+			"meaning": "The Double Q-learning target that uses the second weights for evaluation.",
+			"shape": "scalar",
+			"analogy": "The two-table version of the estimate."
+		},
+		"YDDQN": {
+			"name": "Y^DoubleDQN target",
+			"tex": "Y^{DoubleDQN}",
+			"meaning": "The Double DQN target: online network chooses, target network evaluates.",
+			"shape": "scalar",
+			"analogy": "The version this paper proposes."
+		},
+		"R": {
+			"name": "R: reward",
+			"tex": "R",
+			"meaning": "The reward received after an action.",
+			"shape": "scalar",
+			"analogy": "The points you earned on that step."
+		},
+		"gamma": {
+			"name": "γ: discount factor",
+			"tex": "\\gamma",
+			"meaning": "The number between 0 and 1 that weights future rewards.",
+			"shape": "scalar",
+			"analogy": "How much you care about the future."
+		},
+		"alpha": {
+			"name": "α: step size",
+			"tex": "\\alpha",
+			"meaning": "The learning rate: how far each update moves the weights.",
+			"shape": "scalar",
+			"analogy": "How big a step you take."
+		},
+		"m": {
+			"name": "m: number of actions",
+			"tex": "m",
+			"meaning": "The count of actions available in a state.",
+			"shape": "integer",
+			"analogy": "How many choices are on the table."
+		},
+		"C": {
+			"name": "C: squared error level",
+			"tex": "C",
+			"meaning": "The average squared error of the value estimates in Theorem 1.",
+			"shape": "scalar",
+			"analogy": "How noisy the estimates are."
+		},
+		"T": {
+			"name": "T: evaluation length",
+			"tex": "T",
+			"meaning": "The number of steps in one evaluation phase, 125,000 in the paper.",
+			"shape": "integer",
+			"analogy": "How long each check lasts."
+		},
+		"tau": {
+			"name": "τ: copy period",
+			"tex": "\\tau",
+			"meaning": "How many steps pass between copies of the online weights into the target network.",
+			"shape": "integer",
+			"analogy": "How often the snapshot is refreshed."
+		},
+		"epsilon": {
+			"name": "ε: exploration rate",
+			"tex": "\\epsilon",
+			"meaning": "The chance of a random action.",
+			"shape": "scalar",
+			"analogy": "How often you try something random."
+		}
+	},
+	"equations": {
+		"qupdate": {
+			"number": 1,
+			"caption": "Q-learning update of the weights",
+			"tex": "\\htmlClass{s-theta}{\\theta}_{t+1} = \\htmlClass{s-theta}{\\theta}_t + \\htmlClass{s-alpha}{\\alpha}\\big(\\htmlClass{s-YQ}{Y^{\\text{Q}}_t} - \\htmlClass{s-Q}{Q}(S_t,A_t;\\htmlClass{s-theta}{\\theta}_t)\\big)\\nabla_{\\htmlClass{s-theta}{\\theta}_t} \\htmlClass{s-Q}{Q}(S_t,A_t;\\htmlClass{s-theta}{\\theta}_t)",
+			"plain": "After each step, nudge the weights so that the estimate moves toward the target.",
+			"symbols": ["theta", "alpha", "YQ", "Q"],
+			"inPaper": "The standard Q-learning update written as a gradient step. The paper uses it as the baseline's starting point."
+		},
+		"qtarget": {
+			"number": 2,
+			"caption": "Q-learning target",
+			"tex": "\\htmlClass{s-YQ}{Y^{\\text{Q}}_t} \\equiv \\htmlClass{s-R}{R}_{t+1} + \\htmlClass{s-gamma}{\\gamma} \\max_a \\htmlClass{s-Q}{Q}(S_{t+1}, a; \\htmlClass{s-theta}{\\theta}_t)",
+			"plain": "The target is the reward plus the discounted largest estimated value of the next state.",
+			"symbols": ["YQ", "R", "gamma", "Q", "theta"],
+			"inPaper": "The target whose max operator the paper says overestimates."
+		},
+		"qargmax": {
+			"number": 4,
+			"caption": "Q-learning target written with separate selection and evaluation",
+			"tex": "\\htmlClass{s-YQ}{Y^{\\text{Q}}_t} = \\htmlClass{s-R}{R}_{t+1} + \\htmlClass{s-gamma}{\\gamma} \\htmlClass{s-Q}{Q}\\big(S_{t+1}, \\argmax_a \\htmlClass{s-Q}{Q}(S_{t+1}, a; \\htmlClass{s-theta}{\\theta}_t); \\htmlClass{s-theta}{\\theta}_t\\big)",
+			"plain": "The same target, but the action choice and the value lookup are written as two separate steps.",
+			"symbols": ["YQ", "R", "gamma", "Q", "theta"],
+			"inPaper": "Rewrites equation 2 so that the selection and the evaluation are visibly the same network. The paper uses this view to motivate Double Q-learning."
+		},
+		"ddq": {
+			"number": 5,
+			"caption": "Double Q-learning target",
+			"tex": "\\htmlClass{s-YDDQ}{Y^{\\text{DoubleQ}}_t} \\equiv \\htmlClass{s-R}{R}_{t+1} + \\htmlClass{s-gamma}{\\gamma} \\htmlClass{s-Q}{Q}\\big(S_{t+1}, \\argmax_a \\htmlClass{s-Q}{Q}(S_{t+1}, a; \\htmlClass{s-theta}{\\theta}_t); \\htmlClass{s-thetaprime}{\\theta'}_t\\big)",
+			"plain": "The action is chosen with the first weights and valued with the second weights.",
+			"symbols": ["YDDQ", "R", "gamma", "Q", "theta", "thetaprime"],
+			"inPaper": "The tabular Double Q-learning target, written for weights. The second weights are the only difference from equation 4."
+		},
+		"dqntarget": {
+			"number": 3,
+			"caption": "DQN target",
+			"tex": "\\htmlClass{s-YDQN}{Y^{\\text{DQN}}_t} \\equiv \\htmlClass{s-R}{R}_{t+1} + \\htmlClass{s-gamma}{\\gamma} \\max_a \\htmlClass{s-Q}{Q}(S_{t+1}, a; \\htmlClass{s-thetaminus}{\\theta^-}_t)",
+			"plain": "DQN takes the max over the target network's values.",
+			"symbols": ["YDQN", "R", "gamma", "Q", "thetaminus"],
+			"inPaper": "DQN's target, which already uses a second network for the values. The paper notes that this network is a natural candidate for the evaluator."
+		},
+		"ddqn": {
+			"number": 8,
+			"caption": "Double DQN target",
+			"tex": "\\htmlClass{s-YDDQN}{Y^{\\text{DoubleDQN}}_t} \\equiv \\htmlClass{s-R}{R}_{t+1} + \\htmlClass{s-gamma}{\\gamma} \\htmlClass{s-Q}{Q}\\big(S_{t+1}, \\argmax_a \\htmlClass{s-Q}{Q}(S_{t+1}, a; \\htmlClass{s-theta}{\\theta}_t); \\htmlClass{s-thetaminus}{\\theta^-}_t\\big)",
+			"plain": "The online network picks the best next action, and the target network gives it a value.",
+			"symbols": ["YDDQN", "R", "gamma", "Q", "theta", "thetaminus"],
+			"inPaper": "The paper's proposal. It changes only the target, and it reuses the target network that DQN already keeps."
+		},
+		"norm": {
+			"number": 10,
+			"caption": "Normalised score",
+			"tex": "\\text{score}_{\\text{normalized}} = \\frac{\\text{score}_{\\text{agent}} - \\text{score}_{\\text{random}}}{\\text{score}_{\\text{human}} - \\text{score}_{\\text{random}}}",
+			"plain": "Subtract the random score, then divide by the gap between human and random.",
+			"symbols": [],
+			"inPaper": "Defines the per-game number that the summary tables average. Zero means random, and one hundred percent means human level."
+		},
+		"valest": {
+			"number": 9,
+			"caption": "Average value estimate during evaluation",
+			"tex": "\\frac{1}{\\htmlClass{s-T}{T}} \\sum_{t=1}^{\\htmlClass{s-T}{T}} \\max_a \\htmlClass{s-Q}{Q}(S_t, a; \\htmlClass{s-theta}{\\theta})",
+			"plain": "The average of the largest value estimate over the evaluation steps.",
+			"symbols": ["T", "Q", "theta"],
+			"inPaper": "Used to plot the value estimates of DQN and Double DQN over training, against the true discounted return of the learned policy."
+		},
+		"bound1": {
+			"number": 6,
+			"caption": "Lower bound on the maximum estimate (Theorem 1)",
+			"tex": "\\max_a \\htmlClass{s-Q}{Q}_t(s,a) \\ge V_*(s) + \\sqrt{\\frac{\\htmlClass{s-C}{C}}{\\htmlClass{s-m}{m}-1}}",
+			"plain": "If the estimates are on average right but spread out, the largest one is still above the true value.",
+			"symbols": ["Q", "C", "m"],
+			"inPaper": "The paper's main theoretical result. It holds for any source of error, and the paper does not assume the errors are independent."
+		},
+		"bound2": {
+			"number": 7,
+			"caption": "Expected overestimation with uniform errors",
+			"tex": "\\mathbb{E}\\Big[\\max_a \\htmlClass{s-Q}{Q}_t(s,a) - V_*(s)\\Big] = \\frac{\\htmlClass{s-m}{m}-1}{\\htmlClass{s-m}{m}+1}",
+			"plain": "With independent errors uniform on a fixed interval, the largest estimate is biased upward by a fraction that grows with the number of actions.",
+			"symbols": ["Q", "m"],
+			"inPaper": "The paper's exact expression for an example in which all actions have the same true value and errors are uniform on [−1, 1]."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Q-learning overestimates values, DQN does too on Atari, and a small change to DQN's target reduces that and improves scores.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The paper shows that Q-learning can overestimate action values, even in deterministic games.",
+						"It shows that DQN overestimates substantially in some Atari games.",
+						"It generalises Double Q-learning to deep networks, giving Double DQN.",
+						"Double DQN reduces the overestimation and scores better on several games."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The key claim is that the bias is a property of taking a maximum over estimates that are not exact. It is not only a problem of noise or of weak function approximators."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction",
+			"ref": "Introduction",
+			"depth": 1,
+			"simple": "Q-learning can learn unrealistically high values, and the paper asks whether this happens in practice and whether it harms the policy.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper opens with the standard setting: an agent learns estimates of the best value of each action. {{tdlearn|Q-learning}} is popular, but it sometimes learns values that are too high, because its maximum step prefers overestimated values."
+				},
+				{
+					"type": "p",
+					"text": "Earlier work blamed this on inflexible function approximation or on noise. The paper unifies these views: overestimation can happen whenever the action values are inaccurate, whatever causes the error. Because estimates are always imprecise during learning, overestimation may be more common than people thought."
+				},
+				{
+					"type": "p",
+					"text": "Overestimation is not always harmful. If every value is too high by the same amount, the ranking of actions is unchanged. The harm comes when the bias differs between states or actions, which can send the agent to a worse policy."
+				},
+				{
+					"type": "p",
+					"text": "To test this, the paper studies DQN on Atari 2600 games. DQN is a best case: its network is flexible, and the environments are deterministic. The paper finds that even in this setting DQN sometimes overestimates by a lot."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Read the introduction as a question with three parts: does the bias happen, does it hurt, and can it be reduced. Each part has its own section in the paper."
+				}
+			]
+		},
+		{
+			"id": "background",
+			"title": "Background",
+			"ref": "Background",
+			"depth": 1,
+			"simple": "Background defines the discounted value, the Q-learning update, and the target network and replay that DQN uses.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper defines the true value of an action under a policy as the expected discounted return. The optimal value is the maximum of those values over policies. A greedy policy picks the highest-valued action in each state."
+				},
+				{
+					"type": "p",
+					"text": "When states are too many to store one by one, the paper uses a parameterised function $Q(s, a; \\theta_t)$. Q-learning moves the weights toward a target, as in equation 1, with step size $\\alpha$."
+				},
+				{
+					"type": "p",
+					"text": "The target in equation 2 contains a maximum over the same weights that are being trained. The paper uses this to explain the overestimation."
+				}
+			]
+		},
+		{
+			"id": "dqn-background",
+			"title": "Deep Q-Networks",
+			"ref": "Background",
+			"depth": 2,
+			"simple": "DQN adds a target network and experience replay to Q-learning, and its target is equation 5.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A DQN is a multi-layer neural network that outputs one value per action for a state. Two ingredients from the earlier DQN paper matter here: the {{targetnet|target network}} and {{replay|experience replay}}."
+				},
+				{
+					"type": "p",
+					"text": "The target network has weights $\\theta^-$, copied from the online network every $\\tau$ steps and held fixed in between. DQN's target uses that network to take the maximum, as in equation 3."
+				},
+				{
+					"type": "eq",
+					"id": "qupdate"
+				},
+				{
+					"type": "eq",
+					"id": "qtarget"
+				},
+				{
+					"type": "eq",
+					"id": "dqntarget"
+				},
+				{
+					"type": "p",
+					"text": "The paper states that both ingredients improve DQN substantially, citing the earlier study. The target network is the piece that the paper reuses as the second estimator."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper cites the Nature DQN paper for the target network and replay. The 2013 version of DQN did not use a separate target network, so check which DQN version you are reading."
+				}
+			]
+		},
+		{
+			"id": "double-q-background",
+			"title": "Double Q-learning",
+			"ref": "Background",
+			"depth": 2,
+			"simple": "Double Q-learning splits the max into a choice made by one estimator and a value read from another, so noise in one does not drive both.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The max operator in Q-learning and DQN uses the same values both to pick the action and to score it. That makes it more likely to select an overestimated value, and the score is then overestimated too."
+				},
+				{
+					"type": "p",
+					"text": "Double Q-learning fixes this by splitting the two roles across two estimates. The original method keeps two sets of weights, updating one at a time, and uses one set to choose the action and the other to value it."
+				},
+				{
+					"type": "p",
+					"text": "The paper rewrites equation 2 so that the choice and the value are both visible, as equation 4. The Double Q-learning target is then equation 5: the choice still uses the online weights, but the value uses the second weights."
+				},
+				{
+					"type": "eq",
+					"id": "qargmax"
+				},
+				{
+					"type": "eq",
+					"id": "ddq"
+				},
+				{
+					"type": "example",
+					"title": "A two-action check by hand (ours)",
+					"steps": [
+						"Online values QA are 2.0 and 2.5. Second values QB are 2.8 and 1.9.",
+						"Standard Q-learning takes the largest online value: 2.5.",
+						"Double Q-learning chooses the action with the largest online value, which is action 2, and reads its second value: 1.9.",
+						"The double estimate (1.9) is below the standard one (2.5), so the bias is removed in this example."
+					]
+				}
+			]
+		},
+		{
+			"id": "overopt",
+			"title": "Overoptimism due to estimation errors",
+			"ref": "Overoptimism due to estimation errors",
+			"depth": 1,
+			"simple": "Any inaccuracy in the value estimates can push the maximum above the truth, and the paper gives a lower bound and a concrete expression to show it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Earlier work (Thrun, 1993) showed that if the errors are uniform on an interval, each target is overestimated by up to $\\gamma\\epsilon(m-1)/(m+1)$. For $\\gamma = 0.99$, $\\epsilon = 1$ and $m = 10$ actions, this gives about 0.81 (ours)."
+				},
+				{
+					"type": "p",
+					"text": "The paper goes further: any estimation error, from noise, function approximation or non-stationarity, can induce an upward bias. This matters because estimates are always inexact early in learning, since the true values are unknown."
+				},
+				{
+					"type": "p",
+					"text": "The paper also gives a lower bound, which is more informative than the upper bound. Theorem 1 is equation 6 below."
+				},
+				{
+					"type": "eq",
+					"id": "bound1"
+				},
+				{
+					"type": "eq",
+					"id": "bound2"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The lower bound in Theorem 1 gets smaller as the number of actions grows. The paper says this is an artifact of the bound, which needs very specific values to hold. The typical overoptimism grows with the number of actions."
+				}
+			]
+		},
+		{
+			"id": "lower-bound",
+			"title": "Lower bound (Theorem 1)",
+			"ref": "Overoptimism due to estimation errors",
+			"depth": 2,
+			"simple": "The lower bound holds when estimates are unbiased on average but not exact, and it is tight.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Take a state where all true optimal values are equal. Take estimates that are on average correct, so their errors sum to zero, but are not all correct, so their mean square error is C. Then the largest estimate is at least the true value plus the square root of C over m minus 1."
+				},
+				{
+					"type": "p",
+					"text": "A worked case (ours): with C = 0.5 and m = 2 actions, the bound gives the largest estimate at least 0.707 above the true value. The paper proves the bound and shows it is tight with an explicit error pattern."
+				},
+				{
+					"type": "p",
+					"text": "The paper also shows that the lower bound on the error of the Double Q-learning estimate is zero, so the Double estimate can be exactly right in the same setup. The proof is in the appendix."
+				}
+			]
+		},
+		{
+			"id": "function-example",
+			"title": "Function approximation example",
+			"ref": "Overoptimism due to estimation errors",
+			"depth": 2,
+			"simple": "A simple experiment with ten actions shows the bias from a polynomial fit, and that double estimation removes most of it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses a continuous state space with ten actions. All actions share the same true value, which is either sin(s) or 2 times exp(minus s squared). The estimate is a polynomial of degree six or nine fitted to sampled states."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that the maximum of the ten estimates lies above the truth almost everywhere, and that the Double Q-learning estimate stays close to zero on average. It also shows that a more flexible polynomial can make the bias larger on unseen states."
+				},
+				{
+					"type": "p",
+					"text": "The figure is described here from its caption and the text. The paper says its examples use no noise: the samples match the true function exactly."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Even with perfect samples at the points you visit, the fitted curve is wrong between them. Taking the best of ten wrong curves makes the best look too good."
+				}
+			]
+		},
+		{
+			"id": "why-actions",
+			"title": "Why more actions make the bias worse (ours)",
+			"ref": "Overoptimism due to estimation errors",
+			"depth": 1,
+			"simple": "The bias grows with the number of actions because the maximum of many noisy numbers sits further above their average.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's bar figure, described in its text, says the bias increases with the number of actions for standard Q-learning, while Double Q-learning stays unbiased. The explanation below is our own reading, not a claim the paper makes in these words."
+				},
+				{
+					"type": "p",
+					"text": "Think of the maximum as picking the luckiest of several estimates. If every estimate has the same spread of noise, the chance that one of them is unusually high grows as you add more estimates. So the maximum rises with the number of actions."
+				},
+				{
+					"type": "example",
+					"title": "Counting the effect (ours)",
+					"steps": [
+						"Suppose each action's estimate is the true value plus a random error from minus 1 to plus 1.",
+						"With 2 actions the expected maximum error is (2 − 1) / (2 + 1) = 0.333, using the uniform-error expression.",
+						"With 10 actions it is (10 − 1) / (10 + 1) = 0.818.",
+						"So the same noise gives a bias that is about 2.5 times larger with ten actions."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Overoptimism is a selection effect. The more choices you pick from, the more likely the one you pick is a lucky one."
+				}
+			]
+		},
+		{
+			"id": "doubledqn",
+			"title": "Double DQN",
+			"ref": "Double DQN",
+			"depth": 1,
+			"simple": "Double DQN changes only DQN's target: the online network picks the action and the target network scores it, so no new network is needed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The idea is to decompose the max into selection and evaluation. DQN already has a second network, the target network, which the paper calls a natural candidate for the evaluator."
+				},
+				{
+					"type": "p",
+					"text": "So the paper evaluates the greedy policy according to the online network but estimates its value with the target network. The update is the same as DQN's, with the target replaced by equation 8."
+				},
+				{
+					"type": "eq",
+					"id": "ddqn"
+				},
+				{
+					"type": "p",
+					"text": "Compared with Double Q-learning in equation 5, the second weights are replaced by the target network's weights. The update to the target network stays the same as in DQN: a periodic copy of the online network."
+				},
+				{
+					"type": "p",
+					"text": "The paper calls this the minimal change to DQN toward Double Q-learning. The goal is to keep the rest of DQN intact for a fair comparison, at minimal extra cost."
+				},
+				{
+					"type": "example",
+					"title": "The DQN target and the Double DQN target on the same numbers (ours)",
+					"steps": [
+						"Reward 1, gamma 0.99, the online network's values are 2.0 and 2.5, and the target network's values are 2.8 and 1.9.",
+						"DQN target: the target network's largest value is 2.8, so the target is 1 + 0.99 × 2.8 = 3.772.",
+						"Double DQN target: the online network picks action 2 (value 2.5), and the target network gives action 2 the value 1.9, so the target is 1 + 0.99 × 1.9 = 2.881."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The worked numbers in the last step are for teaching. They use two actions and fixed numbers; the paper's results are the table values in the next sections."
+				}
+			]
+		},
+		{
+			"id": "pitfalls",
+			"title": "Implementation pitfalls",
+			"ref": "Double DQN",
+			"depth": 1,
+			"simple": "Four details decide whether a Double DQN implementation works, and each one is easy to get wrong.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Use the online network for the argmax and the target network for the value. Using the target network for both gives back the DQN target.",
+						"Take the argmax over valid actions only. Mixing in invalid actions changes which action is selected.",
+						"Keep the terminal case: when the next state ends the episode, do not add the next-state value.",
+						"Copy the online weights into the target network only every tau steps. Copying every step removes the separation that makes the method work."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "A quick test: on a single state with equal true values and noisy estimates, your Double DQN target should sit closer to the true value than the DQN target does, on average."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's tuned human-start result changed the copy period from 10,000 to 30,000 steps. That is a hyperparameter choice, so keep the original period when you compare with the untuned rows."
+				}
+			]
+		},
+		{
+			"id": "empirical",
+			"title": "Empirical results",
+			"ref": "Empirical results",
+			"depth": 1,
+			"simple": "On 49 Atari games with DQN's settings, Double DQN gives more accurate values and better median and mean scores, and it holds up better with human starts.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The testbed is the Arcade Learning Environment, with the same network and hyperparameters as DQN. The network has three convolution layers and a fully connected hidden layer, about 1.5 million parameters, and takes the last four frames as input."
+				},
+				{
+					"type": "p",
+					"text": "Each game is trained on a single GPU for 200 million frames, about one week. Rewards are clipped between -1 and 1 in these experiments."
+				},
+				{
+					"type": "p",
+					"text": "The paper checks two things: whether the values are accurate and whether the policies are better. It also tests whether the solutions generalise to other start states."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The architecture the paper describes here has 32, 64 and 64 filters and 512 hidden units. That is the Nature DQN network, not the 2013 network with 16 and 32 filters. Keep this in mind when comparing with the earlier guide."
+				}
+			]
+		},
+		{
+			"id": "overest-results",
+			"title": "Overestimation in DQN",
+			"ref": "Empirical results",
+			"depth": 2,
+			"simple": "DQN's value estimates end far above the true value of its policy, while Double DQN's stay close, and the overestimation coincides with score drops.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper measures the average value estimate during evaluation phases of 125,000 steps, and compares it with the true discounted return of the learned policy. DQN's estimates end much higher than the truth, while Double DQN's are much closer."
+				},
+				{
+					"type": "eq",
+					"id": "valest"
+				},
+				{
+					"type": "p",
+					"text": "The paper shows two games where DQN's overestimation is extreme, using a log scale. On those games the rises in value estimates line up with drops in score, which the paper reads as harm."
+				},
+				{
+					"type": "p",
+					"text": "The paper says overestimation was observed for DQN in all 49 tested games, though by varying amounts. It also notes that the instability is not explained by the general problems of off-policy learning, because Double DQN is much more stable."
+				},
+				{
+					"type": "figure",
+					"caption": "Value estimates and scores on six Atari games (caption)",
+					"text": "Top and middle rows show value estimates for DQN and Double DQN over six games, with the true values as straight lines. The bottom row shows scores during training. Values are the median over six random seeds."
+				}
+			]
+		},
+		{
+			"id": "policy-quality",
+			"title": "Quality of the learned policies",
+			"ref": "Empirical results",
+			"depth": 2,
+			"simple": "Using DQN's hyperparameters and 100 evaluation episodes per game, Double DQN improves the median and mean normalised score.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates each policy for 5 minutes of emulator time (18,000 frames) with epsilon 0.05, averaging 100 episodes. Each episode starts with up to 30 no-op actions to vary the start."
+				},
+				{
+					"type": "p",
+					"text": "Double DQN uses exactly DQN's hyperparameters, which were tuned for DQN, so the comparison isolates the target change. The paper calls this evaluation somewhat adversarial for Double DQN."
+				},
+				{
+					"type": "table",
+					"caption": "Normalised score, 5 minutes, no-op starts (paper Table 1)",
+					"head": ["Method", "Median", "Mean"],
+					"rows": [
+						["DQN", "93.5%", "241.1%"],
+						["Double DQN", "114.7%", "330.3%"]
+					]
+				},
+				{
+					"type": "eq",
+					"id": "norm"
+				},
+				{
+					"type": "p",
+					"text": "Some games improve a lot. The paper lists Road Runner from 233 percent to 617 percent, Asterix from 70 percent to 180 percent, Zaxxon from 54 percent to 111 percent, and Double Dunk from 17 percent to 397 percent."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that Gorila, a distributed version of DQN, has median 96 percent and mean 495 percent, but it is left out of the table because its setup is too different for a fair comparison."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says the Table 1 DQN results are taken from the earlier DQN paper, not re-run. Compare the two rows with that in mind."
+				}
+			]
+		},
+		{
+			"id": "human-starts",
+			"title": "Robustness to human starts",
+			"ref": "Empirical results",
+			"depth": 2,
+			"simple": "With 100 human starting points per game and a 30-minute limit, Double DQN keeps a clear lead, and a tuned version does better still.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A deterministic game with one fixed start can be solved by memorising a sequence of actions. To test generalisation, the paper starts each episode from one of 100 states sampled from a human expert's trajectory."
+				},
+				{
+					"type": "p",
+					"text": "Each evaluation runs for up to 108,000 frames, which is 30 minutes at 60 Hz including the trajectory before the start, and only rewards after the start count."
+				},
+				{
+					"type": "table",
+					"caption": "Normalised score, human starts (paper Table 2)",
+					"head": ["Method", "Median", "Mean"],
+					"rows": [
+						["DQN", "47.5%", "122.0%"],
+						["Double DQN", "88.4%", "273.1%"],
+						["Double DQN (tuned)", "116.7%", "475.2%"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The tuned version changes three settings: the copy period goes from 10,000 to 30,000 steps, exploration during training falls from 0.1 to 0.01 and evaluation uses 0.001, and the top layer has a single shared bias. The paper says the tuning was needed because the hyperparameters were tuned for DQN."
+				},
+				{
+					"type": "example",
+					"title": "Medians and gaps (ours)",
+					"steps": [
+						"DQN median with human starts: 47.5.",
+						"Double DQN median: 88.4, a gain of 40.9 points.",
+						"Tuned Double DQN median: 116.7, a gain of 69.2 points over DQN."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The tuned row is a different configuration from the untuned rows. The paper reports it as an extra result, not as a like-for-like comparison."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "Discussion",
+			"ref": "Discussion",
+			"depth": 1,
+			"simple": "The paper lists five contributions: an explanation of overoptimism, evidence that it is common, Double Q-learning at scale, Double DQN, and new state-of-the-art Atari results.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Q-learning can be overoptimistic in large problems, even when they are deterministic, because of estimation error.",
+						"Overestimation is more common and severe in practice than previously acknowledged.",
+						"Double Q-learning can be used at scale to reduce overoptimism and stabilise learning.",
+						"Double DQN uses DQN's network and parameters, with no extra network.",
+						"Double DQN finds better policies and sets new results on the Atari suite."
+					]
+				}
+			]
+		},
+		{
+			"id": "appendix",
+			"title": "Appendix: proofs and experiment details",
+			"ref": "Appendix",
+			"depth": 1,
+			"simple": "The appendix proves Theorem 1 and the uniform-error expression, and lists the network and evaluation details.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Theorem 1 is proved by contradiction. Assume the largest estimate is below the bound. Split the errors into positive and negative parts, bound the sum of squares, and reach a contradiction with the fixed mean square error."
+				},
+				{
+					"type": "p",
+					"text": "The lower bound is tight: an explicit error pattern meets it with equality. For the Double Q-learning estimate, another pattern gives zero error, which shows the lower bound on its error is zero."
+				},
+				{
+					"type": "p",
+					"text": "The uniform-error theorem uses the cumulative distribution of the maximum of independent uniform errors. Its density gives the expected maximum, and the calculation yields (m − 1)/(m + 1)."
+				},
+				{
+					"type": "p",
+					"text": "The experimental appendix says the 49 games match the DQN paper's list, each agent step is four frames, and rewards are clipped between -1 and 1. The convolutional network has 32 filters of size 8 with stride 4, 64 of size 4 with stride 2, and 64 of size 3 with stride 1, followed by a 512-unit hidden layer."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The appendix's network description is the one to implement if you want to reproduce the paper's Atari numbers. The 2013 DQN network from the other guide is smaller and was not used here."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one Double DQN update",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "One Double DQN update picks the next action with the online network, scores it with the target network, and steps the online weights toward that target.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Observe a transition: state, action, reward and next state.",
+						"Compute the online network's values for the next state.",
+						"Choose the action with the largest online value.",
+						"Compute the target network's value of that same action.",
+						"Form the target from equation 8: the reward plus gamma times that value.",
+						"Take one gradient step on the squared error between the target and the online prediction.",
+						"Every tau steps, copy the online weights into the target network."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The only change from DQN is which network does which job. The online network picks, and the target network scores."
+				}
+			]
+		}
+	]
+}

@@ -1,0 +1,949 @@
+{
+	"readMinutes": 23,
+	"level": "Beginner",
+	"summary": "Proposes MRKL, a modular system where a router sends each question to a specialist such as a calculator or database, or to a large language model when none fits.",
+	"problem": "Large language models make mistakes on exact arithmetic, live facts and reasoning, and making them bigger does not remove these limits.",
+	"idea": "Build a system with a router and many expert modules, some neural and some symbolic, so that each request goes to the part that can answer it reliably, with the language model as a safe fallback.",
+	"result": "In the arithmetic test, a 7 billion parameter model trained to extract arguments reaches 100 percent on addition up to 9 digits and 98 percent on six-digit multiplication, while GPT-3 falls to 9.3 percent on five-digit problems.",
+	"prerequisites": [
+		{
+			"id": "lm_prereq",
+			"title": "Large language model",
+			"revision": "A large language model predicts text and answers questions from what it has learned. It is strong at language but weak at exact numerical work.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "router_prereq",
+			"title": "Router",
+			"revision": "A router reads a request and decides where it goes. In MRKL the router is itself a neural network trained on examples.",
+			"context": null,
+			"sectionId": "architecture"
+		},
+		{
+			"id": "symbolic_prereq",
+			"title": "Symbolic tools",
+			"revision": "A symbolic tool follows fixed rules, like a calculator. It gives exact answers when the input is in the form it expects.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "prompt_prereq",
+			"title": "Prompt tuning",
+			"revision": "Prompt tuning trains a few input vectors while the model stays frozen. It is cheap compared with full finetuning.",
+			"context": null,
+			"sectionId": "arithmetic"
+		}
+	],
+	"glossary": {
+		"lm": {
+			"term": "Language model",
+			"abbr": "LM",
+			"definition": "A model trained on large text collections that can answer questions and continue text.",
+			"why": "The general-purpose part of every MRKL system."
+		},
+		"mrkl": {
+			"term": "MRKL system",
+			"abbr": null,
+			"definition": "The paper's name for a modular system of a router, expert modules and a language model.",
+			"why": "The system the paper proposes."
+		},
+		"router": {
+			"term": "Router",
+			"abbr": null,
+			"definition": "A component that reads the request and decides which expert module should handle it.",
+			"why": "The paper's central piece."
+		},
+		"expert": {
+			"term": "Expert module",
+			"abbr": null,
+			"definition": "A specialised neural or symbolic module that handles one kind of request, such as arithmetic or a database lookup.",
+			"why": "Each expert is trained or built on its own."
+		},
+		"neurosymbolic": {
+			"term": "Neuro-symbolic",
+			"abbr": "Neuro-symbolic",
+			"definition": "Combining neural networks with symbolic tools such as rules, calculators and databases.",
+			"why": "The paper's title theme: crossing the neuro-symbolic chasm."
+		},
+		"calculator": {
+			"term": "Calculator",
+			"abbr": null,
+			"definition": "A symbolic tool that computes exact results of arithmetic expressions.",
+			"why": "The test case the paper uses."
+		},
+		"fallback": {
+			"term": "Fallback",
+			"abbr": null,
+			"definition": "A backup option used when the main path does not match.",
+			"why": "Safe fallback to the general language model."
+		},
+		"extraction": {
+			"term": "Argument extraction",
+			"abbr": null,
+			"definition": "Pulling the exact inputs for a tool, such as the numbers and operation, out of a sentence.",
+			"why": "The router must do this for each module."
+		},
+		"prompttune": {
+			"term": "Prompt tuning",
+			"abbr": "Prompt tuning",
+			"definition": "Training a small set of prompt vectors while keeping the model's weights frozen.",
+			"why": "The paper trains the router this way with 10 prompt tokens."
+		},
+		"j1": {
+			"term": "J1-large",
+			"abbr": "J1-large",
+			"definition": "A 7 billion parameter language model from AI21 Labs.",
+			"why": "The base model for the router."
+		},
+		"gpt3": {
+			"term": "GPT-3",
+			"abbr": "GPT-3",
+			"definition": "A large language model from OpenAI, used as the comparison in the arithmetic test.",
+			"why": "The main baseline."
+		},
+		"generalize": {
+			"term": "Generalization",
+			"abbr": null,
+			"definition": "How well a learned system works on inputs that differ from those it was trained on.",
+			"why": "The paper tests unseen digit lengths and unseen operation mixes."
+		},
+		"accuracy": {
+			"term": "Accuracy",
+			"abbr": null,
+			"definition": "The share of test problems that the system answers exactly right.",
+			"why": "The main measure in the arithmetic tests."
+		},
+		"ood": {
+			"term": "Out-of-distribution",
+			"abbr": "OOD",
+			"definition": "Test inputs that come from a different pattern than the training inputs.",
+			"why": "Used to check generalization."
+		},
+		"api": {
+			"term": "API",
+			"abbr": "API",
+			"definition": "A way for one program to request a service from another program.",
+			"why": "Experts can be API calls to databases or other services."
+		},
+		"currency": {
+			"term": "Currency converter",
+			"abbr": null,
+			"definition": "An expert that turns an amount from one currency into another using rates.",
+			"why": "An example of a symbolic expert named in the paper."
+		},
+		"safety": {
+			"term": "Safety",
+			"abbr": null,
+			"definition": "Designing a system so that wrong or harmful outputs are less likely.",
+			"why": "The paper claims benefits for safety and reliability."
+		},
+		"finetune": {
+			"term": "Fine-tuning",
+			"abbr": "Fine-tuning",
+			"definition": "Continuing to train a pretrained model on a narrow task so that it changes its weights.",
+			"why": "The paper contrasts this with prompt tuning."
+		},
+		"catastrophic": {
+			"term": "Catastrophic forgetting",
+			"abbr": null,
+			"definition": "When training on a new task makes a model lose what it learned before.",
+			"why": "The paper's reason why a multi-task model cannot simply be tuned again."
+		},
+		"zeroshot": {
+			"term": "Zero-shot",
+			"abbr": "Zero-shot",
+			"definition": "Asking a model to do a task with no examples in the prompt.",
+			"why": "The paper says zero-shot performance trails fine-tuned models."
+		},
+		"fewshot": {
+			"term": "Few-shot",
+			"abbr": "Few-shot",
+			"definition": "Putting a handful of worked examples in the prompt so the model copies the pattern.",
+			"why": "The paper's comparison method in the appendix."
+		},
+		"template": {
+			"term": "Template",
+			"abbr": null,
+			"definition": "A fixed sentence pattern with empty slots that are filled with numbers or words.",
+			"why": "The paper builds its training questions from templates."
+		},
+		"operand": {
+			"term": "Operand",
+			"abbr": null,
+			"definition": "A number that an operation acts on, such as 3 and 1 in 3 minus 1.",
+			"why": "The inputs of every arithmetic problem in the paper."
+		},
+		"multihop": {
+			"term": "Multi-hop",
+			"abbr": "Multi-hop",
+			"definition": "A request that needs several steps, where each step depends on the one before.",
+			"why": "The paper says routing compound inputs helps with these."
+		},
+		"std": {
+			"term": "Standard deviation",
+			"abbr": "SD",
+			"definition": "A number that shows how spread out a set of results is across runs.",
+			"why": "The paper reports results as mean plus or minus this value."
+		},
+		"dataaug": {
+			"term": "Data augmentation",
+			"abbr": null,
+			"definition": "Creating many training examples from a small set of rules or templates.",
+			"why": "The paper's main method for teaching the router."
+		},
+		"precedence": {
+			"term": "Operator precedence",
+			"abbr": null,
+			"definition": "The rule that decides which operation in a formula is done first, such as multiplication before addition.",
+			"why": "Matters for the two-operation formulas in the paper."
+		},
+		"tokenization": {
+			"term": "Tokenization",
+			"abbr": null,
+			"definition": "Splitting text into the pieces a model reads, such as word parts or single digits.",
+			"why": "The paper says digits and words are tokenized differently."
+		},
+		"perplexity": {
+			"term": "Perplexity",
+			"abbr": null,
+			"definition": "A score for how well a language model predicts a text. Lower is better.",
+			"why": "The paper uses it to show that multi-task models degrade on unseen tasks."
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "x: user input",
+			"tex": "x",
+			"meaning": "The natural language request.",
+			"shape": "text",
+			"analogy": "The question you ask."
+		},
+		"k": {
+			"name": "k: chosen expert",
+			"tex": "k",
+			"meaning": "The index of the expert the router picks.",
+			"shape": "integer",
+			"analogy": "Which specialist you send it to."
+		},
+		"R": {
+			"name": "R: router",
+			"tex": "R",
+			"meaning": "The function that picks an expert for an input.",
+			"shape": "function",
+			"analogy": "The receptionist."
+		},
+		"E": {
+			"name": "E: expert",
+			"tex": "E",
+			"meaning": "One expert module.",
+			"shape": "function",
+			"analogy": "A specialist."
+		},
+		"LM": {
+			"name": "LM: general language model",
+			"tex": "LM",
+			"meaning": "The large fallback model.",
+			"shape": "function",
+			"analogy": "The generalist."
+		},
+		"y": {
+			"name": "y: output",
+			"tex": "y",
+			"meaning": "The answer returned to the user.",
+			"shape": "text or number",
+			"analogy": "The reply."
+		},
+		"n": {
+			"name": "n: test problems",
+			"tex": "n",
+			"meaning": "The number of test problems.",
+			"shape": "integer",
+			"analogy": "How many questions were tried."
+		},
+		"c": {
+			"name": "c: correct answers",
+			"tex": "c",
+			"meaning": "The number of problems answered exactly right.",
+			"shape": "integer",
+			"analogy": "How many were right."
+		}
+	},
+	"equations": {
+		"route": {
+			"number": 1,
+			"caption": "Routing an input to an expert",
+			"tex": "\\htmlClass{s-k}{k} = \\htmlClass{s-R}{R}(\\htmlClass{s-x}{x}), \\qquad \\htmlClass{s-y}{y} = \\htmlClass{s-E}{E_{\\htmlClass{s-k}{k}}}(\\htmlClass{s-x}{x})",
+			"plain": "The router picks an expert, and that expert produces the answer.",
+			"symbols": ["k", "R", "x", "E", "y"],
+			"inPaper": "Our notation for the architecture the paper describes in words: a router sends each input to the module that can best answer it."
+		},
+		"fallback": {
+			"number": 2,
+			"caption": "The fallback to the language model",
+			"tex": "\\htmlClass{s-y}{y} = \\begin{cases} \\htmlClass{s-E}{E_{k}}(\\htmlClass{s-x}{x}) & \\text{if an expert matches} \\\\ \\htmlClass{s-LM}{LM}(\\htmlClass{s-x}{x}) & \\text{otherwise} \\end{cases}",
+			"plain": "If no expert matches the input, the large language model answers.",
+			"symbols": ["y", "E", "x", "LM"],
+			"inPaper": "Our notation for the safe fallback. The paper lists it as one of the benefits of the design."
+		},
+		"accuracy": {
+			"number": 3,
+			"caption": "Accuracy on a test set",
+			"tex": "\\text{accuracy} = \\frac{\\htmlClass{s-c}{c}}{\\htmlClass{s-n}{n}}",
+			"plain": "Accuracy is the number of exact correct answers divided by the number of test problems.",
+			"symbols": ["c", "n"],
+			"inPaper": "The measure the paper uses for every arithmetic table, reported as a percentage of test problems."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Large language models are useful but limited, and the paper proposes a systems approach with a router and experts.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The abstract says that huge language models are a gateway to knowledge tasks, but they are inherently limited. The paper argues that these limits can be avoided by a systems approach, with several neural models and symbolic components."
+				},
+				{
+					"type": "p",
+					"text": "The paper names the design MRKL, and reports an implementation called Jurassic-X. Its key idea is that a {{router|router}} sends each input to the module that can answer it best."
+				},
+				{
+					"type": "p",
+					"text": "The paper has two parts. The first is the architecture and why it helps. The second is a detailed test of one hard step, which is pulling the numbers and the operation out of a sentence so that a {{calculator|calculator}} can run."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Language models are wrong in some predictable ways, and the paper names the limits it wants to address with a system design.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The introduction lists models such as BERT, {{gpt3|GPT-3}}, Jurassic-1 and PaLM as general-purpose foundations. The authors argue that these models are really language and knowledge models, because they learn facts about the world from their training data."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that even large models are often wrong, and sometimes ridiculously so. Its own examples come from GPT-3, and the authors note that their own Jurassic-1 shows similar errors. The problem is not one model, but the approach."
+				},
+				{
+					"type": "p",
+					"text": "The paper's answer is to combine a general {{lm|language model}} with specialised modules. A module can be neural or symbolic, for example a {{calculator|calculator}}, a {{currency|currency converter}}, or an {{api|API}} call to a database."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limits of language models",
+			"ref": "§1",
+			"depth": 2,
+			"simple": "The paper names three root causes of wrong answers and one deployment problem called model explosion.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper names three causes. The first is a lack of access to current information, such as exchange rates, COVID numbers or the current date. A model trained on old data cannot keep up with these changes."
+				},
+				{
+					"type": "p",
+					"text": "The second is a lack of access to proprietary information, such as a company's client list or the state of an online game. A public model never saw this data, so it cannot answer from it."
+				},
+				{
+					"type": "p",
+					"text": "The third is a lack of reasoning. The paper notes that {{gpt3|GPT-3}} and Jurassic-1 do well on two-digit addition, but give nonsense on four-digit addition. More training, better data and larger models will help, but the authors do not expect them to match a 1970s {{calculator|calculator}}."
+				},
+				{
+					"type": "p",
+					"text": "The fourth problem is model explosion. Today's {{zeroshot|zero-shot}} performance trails fine-tuned models. A single fine-tuned model loses versatility, and training one huge model on many tasks still fails on tasks that are not close to the training set. Adding a new task to a multi-task model can cause {{catastrophic|catastrophic forgetting}}, which means retraining on the whole task set."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says models can struggle with simple facts, such as the claim that no US city has more than 20 million citizens. The paper gives this as an example of error, and does not measure how often it happens."
+				}
+			]
+		},
+		{
+			"id": "architecture",
+			"title": "The MRKL architecture",
+			"ref": "§1 (MRKL benefits)",
+			"depth": 1,
+			"simple": "A MRKL system is a set of experts and a router that sends each request to the best module, with the language model as fallback.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A {{mrkl|MRKL system}} consists of an extendable set of modules, called experts, and a {{router|router}}. The router takes each natural language input and sends it to the module that can best answer it. The module's output can be the system's output, or be routed on to another module."
+				},
+				{
+					"type": "eq",
+					"id": "route"
+				},
+				{
+					"type": "eq",
+					"id": "fallback"
+				},
+				{
+					"type": "p",
+					"text": "The paper lists six benefits over a single fine-tuned multi-task model. The first is a safe {{fallback|fallback}}: if no expert matches, the router sends the input to the general {{lm|language model}}. The second is robust extensibility: each expert is trained on its own, so a new one does not hurt the old ones. Only the router needs retraining, and the paper calls this a relatively light task."
+				},
+				{
+					"type": "p",
+					"text": "The third is interpretability. When the router calls a specific module, the module often gives a reason for the answer, such as one plus one equals two because the {{calculator|calculator}} said so. The fourth is up-to-date information, through external APIs. The fifth is proprietary knowledge, through private databases. The sixth is compositionality: a {{multihop|multi-hop}} input can be split across experts, and their answers combined."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep the router's decision and the expert's output in the log. The paper's interpretability benefit depends on being able to show which module answered."
+				}
+			]
+		},
+		{
+			"id": "experts",
+			"title": "Neural and symbolic experts",
+			"ref": "§1 (Experts)",
+			"depth": 2,
+			"simple": "Experts can be neural models or symbolic tools, and the router is itself a neural network.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper lists two kinds of expert. A neural expert is the general {{lm|language model}}, or a smaller specialised model. A symbolic expert is a fixed tool, such as a math {{calculator|calculator}}, a {{currency|currency converter}}, or an {{api|API}} call to a database."
+				},
+				{
+					"type": "p",
+					"text": "The {{router|router}} is a specialised neural network. This makes the neural-to-neural hand-off easy. The harder hand-off is to a symbolic tool, because the tool needs exact parameters, such as the two numbers and the operation, and these must be pulled out of free text."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the router is the only piece that needs retraining when a new expert is added. This is why the authors call extensibility robust."
+				}
+			]
+		},
+		{
+			"id": "jurassic",
+			"title": "Jurassic-X",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Jurassic-X is AI21 Labs' implementation of MRKL, and the paper uses its calculator as the test case.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper describes Jurassic-X as an implementation of MRKL, piloted with partners and later offered as a demo. The paper's details of the full system are limited, and it leaves the routing problem for a separate discussion."
+				},
+				{
+					"type": "p",
+					"text": "The authors say there is no free lunch in this design, but the cost is affordable in many cases. The cost is in training the {{router|router}} to extract the arguments reliably, and this must be done rigorously."
+				}
+			]
+		},
+		{
+			"id": "arithmetic",
+			"title": "Arithmetic as a test case",
+			"ref": "§3.1",
+			"depth": 1,
+			"simple": "Training a 7 billion parameter model to pull out arithmetic arguments works with near-perfect accuracy, and generalizes to longer numbers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's goal is not to extract complex maths, but to extract simple expressions with high reliability. The {{lm|language model}}'s role is limited to pulling out the right arguments. The {{calculator|calculator}} does the arithmetic itself, so all errors come from wrong operands or wrong operations passed on."
+				},
+				{
+					"type": "p",
+					"text": "The paper shows how many ways a person can describe a sum in words. Standard notation such as three minus one is easy. Words such as twelve, 12 and a dozen mean the same thing. Harder cases need world knowledge, such as losing a ball, which is a subtraction hidden in a story. The paper reports that Google search does well with the first two forms, and starts to stumble on the third."
+				},
+				{
+					"type": "p",
+					"text": "The paper makes a point about expectations. Children find verbal problems harder than explicit ones, and so will a machine. The authors expect some failure, and say that when a symbolic method is called, the {{router|router}} should be reliable."
+				},
+				{
+					"type": "eq",
+					"id": "accuracy"
+				}
+			]
+		},
+		{
+			"id": "data",
+			"title": "Data augmentation",
+			"ref": "§3.2.1",
+			"depth": 2,
+			"simple": "Problems are built from templates over five dimensions, including digits or words, number of digits, operation type, number of operations and brackets.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses a small set of templates to make training and test examples. Each example is described by five dimensions. These are the operands, the number of digits in them, the operation, the number of operations, and whether brackets are placed."
+				},
+				{
+					"type": "p",
+					"text": "The operands can be digits, such as 48, or words, such as forty eight. The paper explores one to nine digits, four operations (addition, subtraction, multiplication and division), and one or two operations. For two operations it explores all bracket placements."
+				},
+				{
+					"type": "p",
+					"text": "There are five question formats for single-operation problems. Format 0 for addition reads How much is x plus y. Format 4 is the only one that is not a question, and reads The sum of x and y is. The formats for the other operations follow the same pattern."
+				},
+				{
+					"type": "p",
+					"text": "For two operations there are 29 distinct combinations with a natural wording. The paper gives the formula and the phrasing for each. An example is A plus B times C, which is written as the sum of A and the product of B and C, and as a few other phrasings."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The formats table in the paper has spelling mistakes, including diffrence and bu for by. The meaning is clear, but a reader copying the phrasings should fix them."
+				}
+			]
+		},
+		{
+			"id": "setup",
+			"title": "Experimental setup",
+			"ref": "§3.2.2",
+			"depth": 2,
+			"simple": "The experiments use prompt tuning on a 7 billion parameter model, with ten prompt tokens, a fixed learning rate and several runs per experiment.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses the 7 billion parameter {{j1|J1-large}} model with {{prompttune|prompt tuning}} and 10 prompt tokens. The learning rate is 0.3 with linear decay. The batch size is 32, with a short warm-up that depends on the number of steps. Only the prompt is trained, while the model weights stay the same."
+				},
+				{
+					"type": "p",
+					"text": "Experiments one and two run for 3,000 steps, and report the test {{accuracy|accuracy}} of the final model. For the rest, the paper uses linear weight decay of 0.001, which it calls crucial, and chooses the best checkpoint on a validation set."
+				},
+				{
+					"type": "p",
+					"text": "Each experiment was run three to five times, and the results show the mean plus or minus the {{std|standard deviation}} across runs. The paper also checks that no test problem appears in training, including problems that use the same formula with different wording."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Mean and standard deviation tell you two things. The mean is the typical result, and a large deviation means the runs disagreed. Many of the tables below have large deviations, which means the results depend on the run."
+				}
+			]
+		},
+		{
+			"id": "digits",
+			"title": "Generalizing to more digits",
+			"ref": "§3.2.3 (Experiment 1)",
+			"depth": 2,
+			"simple": "Trained on single-digit numbers, the model handles up to nine digits for addition and nearly all cases for multiplication, while GPT-3 degrades quickly.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Following earlier work, the paper tests {{generalize|generalization}} to numbers it has not seen in training, including numbers with many more digits. At training time the model sees only single-digit numbers. At test time it sees one to nine digits. The comparison is {{gpt3|GPT-3}}, which has no external {{calculator|calculator}}."
+				},
+				{
+					"type": "table",
+					"caption": "Accuracy by number of digits",
+					"head": ["Digits", "1", "2", "3", "4", "5", "6", "7", "8", "9"],
+					"rows": [
+						[
+							"Addition (Jurassic-X)",
+							"1.0",
+							"1.0",
+							"1.0",
+							"1.0",
+							"1.0",
+							"1.0",
+							"1.0",
+							"1.0",
+							"1.0"
+						],
+						[
+							"Multiplication (Jurassic-X)",
+							"1.0",
+							"1.0",
+							"1.0",
+							"1.0",
+							"1.0",
+							"0.98",
+							"1.0",
+							"1.0",
+							"1.0"
+						],
+						["GPT-3", "N/A", "1.0", "0.804", "0.255", "0.093", "N/A", "N/A", "N/A", "N/A"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gap on five-digit problems (our arithmetic)",
+					"steps": [
+						"GPT-3 reaches 0.093 on five-digit problems, which is 9.3 percent.",
+						"The gap to a perfect score is 1.0 minus 0.093, which is 0.907, or about 91 points.",
+						"Jurassic-X reaches 1.0 on five-digit addition and multiplication in the table, and 0.98 on six-digit multiplication."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The GPT-3 row is taken from earlier work, and the paper conditions GPT-3 on examples with the same number of digits. The two rows are therefore not from identical experiments, and the comparison is about the trend."
+				}
+			]
+		},
+		{
+			"id": "words",
+			"title": "Digits and words",
+			"ref": "§3.2.3 (Experiment 2)",
+			"depth": 2,
+			"simple": "Training on number words generalizes well to digits, but training on digits does not generalize to words.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The second experiment asks whether the model can move between numbers written as digits and numbers written as words. For example, a model trained on How much is 58 plus 12 is tested on How much is twenty seven plus thirteen, and the reverse. {{tokenization|Tokenization}} is different for the two forms, so this is not trivial."
+				},
+				{
+					"type": "table",
+					"caption": "Accuracy by training and test wording",
+					"head": ["Train", "Test digits", "Test words"],
+					"rows": [
+						["Digits", "1.0", "0.156"],
+						["Words", "0.987", "0.988"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "The asymmetry (our arithmetic)",
+					"steps": [
+						"A model trained on digits scores 0.156 on number words, which is 15.6 percent.",
+						"A model trained on words scores 0.987 on digits, so the gap between the two directions is 0.987 minus 0.156, which is 0.831.",
+						"The paper concludes that the internal representations of digits and words differ."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you build a language interface, test both number forms. A system that only sees digits in training can fail on the words users actually type."
+				}
+			]
+		},
+		{
+			"id": "formats",
+			"title": "Question formats",
+			"ref": "§3.2.3 (Experiment 3)",
+			"depth": 2,
+			"simple": "Training on one question format transfers to most others, but the format that is not a question is the hardest.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The third experiment tests whether a model trained on one format, format 0, works on the other formats. The authors say that language variability is a main challenge for natural language interfaces to calculators. The model is trained on a single format and tested on all of them, with results broken down by format."
+				},
+				{
+					"type": "table",
+					"caption": "Accuracy when trained on format 0 (mean and standard deviation)",
+					"head": ["Format", "add", "sub", "mul", "div"],
+					"rows": [
+						["Format 0", "1.0 ± 0", "1.0 ± 0", "1.0 ± 0", "0.997 ± 0.006"],
+						["Format 1", "1.0 ± 0", "1.0 ± 0", "1.0 ± 0", "1.0 ± 0"],
+						["Format 2", "1.0 ± 0", "1.0 ± 0", "1.0 ± 0", "1.0 ± 0"],
+						["Format 3", "1.0 ± 0", "0.993 ± 0.012", "0.997 ± 0.006", "1.0 ± 0"],
+						["Format 4", "0.993 ± 0.012", "0.863 ± 0.237", "0.977 ± 0.04", "0.727 ± 0.465"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Reading the hardest case (our arithmetic)",
+					"steps": [
+						"Format 4 division scores 0.727, so the gap from a perfect score is 1.0 minus 0.727, which is 0.273.",
+						"Its {{std|standard deviation}} is 0.465, which is larger than its mean gap. The runs disagreed a lot on this cell."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper says {{generalize|generalization}} across formats is perfect in most cases. That holds for formats 0 to 3. Format 4 varies a lot across runs, so the claim should be read as true for most, not all, cells."
+				}
+			]
+		},
+		{
+			"id": "operations",
+			"title": "Generalization between operations",
+			"ref": "§3.2.3 (Experiment 4)",
+			"depth": 2,
+			"simple": "A model trained on one operation often works on others, but division is an exception.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The fourth experiment asks whether a model trained on one kind of arithmetic can do the others. The first part trains on one single operation at a time, with digits and all formats, and tests on all four operations."
+				},
+				{
+					"type": "table",
+					"caption": "Accuracy when training on one operation (rows) and testing on another (columns)",
+					"head": ["Training", "add", "sub", "mul", "div"],
+					"rows": [
+						["add", "0.997 ± 0.006", "0.96 ± 0.026", "0.97 ± 0.006", "0.477 ± 0.127"],
+						["sub", "0.987 ± 0.023", "0.997 ± 0.006", "0.763 ± 0.182", "0.183 ± 0.196"],
+						["mul", "0.483 ± 0.466", "0.817 ± 0.186", "0.993 ± 0.006", "0.26 ± 0.2"],
+						["div", "0.787 ± 0.244", "0.31 ± 0.334", "0.23 ± 0.214", "0.993 ± 0.012"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Cross-operation averages (our arithmetic)",
+					"steps": [
+						"For a model trained on addition, the three other operations score 0.96, 0.97 and 0.477.",
+						"Their mean is (0.96 plus 0.97 plus 0.477) divided by 3, which is about 0.802.",
+						"Training on division gives 0.787 on addition, but 0.31 on subtraction and 0.23 on multiplication."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper calls addition's results on subtraction and multiplication almost perfect. Those cells are 0.96 and 0.97, which are high but not perfect, and the division cell is 0.477."
+				}
+			]
+		},
+		{
+			"id": "two-ops",
+			"title": "Two-operation problems",
+			"ref": "§3.2.3 (Experiment 4, two operations)",
+			"depth": 2,
+			"simple": "The paper randomly splits 29 two-operation formulas, and in 22 of them the test accuracy is above 90 percent.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper randomly splits the 29 two-operation problems into 14 for training and 15 for testing. This was repeated for ten random splits, and the training split was made to include only one problem that uses brackets. The results are averages across the ten splits."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that in 22 of the 29 combinations, {{accuracy|accuracy}} exceeds 90 percent, which indicates reasonable {{generalize|generalization}}. Several formulas score much lower, such as A plus B times C at 0.406 and A times the difference between B and C at 0.797."
+				},
+				{
+					"type": "example",
+					"title": "Counting the results (our arithmetic)",
+					"steps": [
+						"22 of 29 formulas is about 75.9 percent of the formulas.",
+						"The other seven formulas have averages of 0.90 or less, from 0.288 up to 0.867.",
+						"Six formulas score exactly 1, with zero {{std|standard deviation}} across splits."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "{{precedence|Operator precedence}} and brackets matter. The two weakest formulas, ((A+B)*C) at 0.288 and (A+B*C) at 0.406, both depend on the order of operations."
+				}
+			]
+		},
+		{
+			"id": "one-to-two",
+			"title": "From one operation to two",
+			"ref": "§3.2.3 (Experiment 5)",
+			"depth": 2,
+			"simple": "A model trained only on single operations handles most two-operation problems, but some pairs fail.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The fifth experiment asks whether a model trained on single-operation problems can handle two-operation problems. It trains on 700 single-operation samples, drawn from all operations, formats and digit lengths. It tests on two-operation problems without brackets, a total of 16 combinations."
+				},
+				{
+					"type": "table",
+					"caption": "Accuracy from single-operation training to two-operation test (rows are first operation)",
+					"head": ["First", "add", "sub", "mul", "div"],
+					"rows": [
+						["add", "1.0 ± 0", "1.0 ± 0", "0.01 ± 0.017", "0.784 ± 0.112"],
+						["sub", "0.998 ± 0.004", "0.998 ± 0.004", "0.202 ± 0.247", "0.224 ± 0.213"],
+						["mul", "0.996 ± 0.005", "0.974 ± 0.047", "0.998 ± 0.004", "1.0 ± 0"],
+						["div", "0.93 ± 0.063", "0.834 ± 0.288", "0.99 ± 0.012", "0.946 ± 0.11"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper says the number of possible formulas grows quickly with the number of operations, so training on every combination would be very hard. This makes {{generalize|generalization}} from single operations important."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper names three failures, add then multiply, subtract then multiply, and subtract then divide. It calls add then divide pretty good, but its mean is 0.784 with a {{std|standard deviation}} of 0.112. Divide then subtract, at 0.834, is also below 0.90 and is not mentioned in the text. The text's summary is weaker than the table."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The main text says operands are one to nine digits, but the appendix says the two-operation analysis is up to seven digits. The two statements do not agree, and the paper does not explain the difference."
+				}
+			]
+		},
+		{
+			"id": "routing-example",
+			"title": "Routing in practice (our example)",
+			"ref": "Ours",
+			"depth": 1,
+			"simple": "A toy keyword router shows the decision flow, and a small extraction step shows how a sentence becomes a calculator call.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's {{router|router}} is a neural network trained to extract arguments. The following toy uses keyword rules to show the decision flow only. It is our own illustration, not from the paper."
+				},
+				{
+					"type": "example",
+					"title": "Three requests through a toy router",
+					"steps": [
+						"What is 12 times 7? The {{calculator|calculator}} cue times is matched, so the calculator expert is chosen, and it returns 84.",
+						"Convert 10 usd to eur. The currency cue is matched, so the currency expert is chosen.",
+						"Who wrote Hamlet? No expert cue matches, so the request falls back to the general {{lm|language model}}."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Extracting arguments from How much is three minus one (our example)",
+					"steps": [
+						"The extractor finds the operation minus and the operands three and one.",
+						"It passes the calculator the call subtract, 3 and 1, and the calculator returns 2.",
+						"If the extractor passed the wrong operation, the calculator would still be exact, but the answer would be wrong. This is the failure mode the paper measures."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The router is where a wrong decision can send a request to the wrong expert. That is why the paper focuses on testing {{extraction|argument extraction}}."
+				}
+			]
+		},
+		{
+			"id": "discussion",
+			"title": "Discussion",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The discussion argues that a modular design keeps the strengths of language models while covering their limits in knowledge and symbolic reasoning.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The discussion summarises the design. MRKL keeps the advantages of modern language models, and adds an easily extended set of knowledge and reasoning modules. It addresses the lack of current or private information, and the inability to reason symbolically when needed."
+				},
+				{
+					"type": "p",
+					"text": "The paper's main technical lesson is about the {{neurosymbolic|neuro-symbolic}} divide. The authors show that the hand-off to a symbolic tool can be made reliable by training the {{router|router}}, and they tested this on basic arithmetic."
+				},
+				{
+					"type": "p",
+					"text": "The paper does not take a firm side in the debate between neural and symbolic AI. It says some tasks should be handled by discrete methods, and that there should be a clear method for handing work from the neural side to the symbolic side."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper is a position paper with a system description. Its results are on one model and on arithmetic, so the paper does not show that MRKL works for other tools or other kinds of question."
+				}
+			]
+		},
+		{
+			"id": "appendix-fewshot",
+			"title": "Appendix: few-shot versus prompt tuning",
+			"ref": "Appendix A",
+			"depth": 1,
+			"simple": "Few-shot prompting matches prompt tuning on digits, but fails on number words and on new question formats.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix compares the method with a {{fewshot|few-shot}} setting. Ten examples are drawn from the training sets and used as the prompt. The test set is the same for both methods. The authors say few-shot is more natural and needs less effort, but that its performance is limited."
+				},
+				{
+					"type": "table",
+					"caption": "Number of digits written as words, addition",
+					"head": ["Digits", "1", "2", "3", "4", "5", "6", "7", "8", "9"],
+					"rows": [
+						["Prompt tuning", "1.0", "1.0", "1.0", "0.95", "0.99", "1.0", "0.98", "0.99", "0.98"],
+						["Few-shot", "1.0", "1.0", "0.93", "0.62", "0.6", "0.38", "0.17", "0.03", "0.0"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "Both methods handle digits well, and both generalize to different numbers of digits. Few-shot fails when the numbers are written as words, and its {{accuracy|accuracy}} falls to zero at nine digits."
+				},
+				{
+					"type": "example",
+					"title": "Words at nine digits (our arithmetic)",
+					"steps": [
+						"{{prompttune|Prompt tuning}} scores 0.98 at nine digits in words.",
+						"Few-shot scores 0.0 at nine digits in words.",
+						"The gap is 0.98, which is almost the whole range."
+					]
+				},
+				{
+					"type": "table",
+					"caption": "Question formats, addition, trained on format 0",
+					"head": ["Setting", "Format 0", "Format 1", "Format 2", "Format 3", "Format 4"],
+					"rows": [
+						["Prompt tuning", "1.0", "1.0", "1.0", "1.0", "0.993"],
+						["Few-shot", "1.0", "1.0", "0.98", "0.78", "0.22"]
+					]
+				}
+			]
+		},
+		{
+			"id": "appendix-data",
+			"title": "Appendix: question formats and data sizes",
+			"ref": "Appendix B and C",
+			"depth": 1,
+			"simple": "The appendix lists the phrasings and the number of training, dev and test samples in each experiment.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The appendix lists the five formats for single-operation problems, and the formats for the 29 two-operation formulas. It also lists the data sizes in each experiment, which the reader needs to judge how reliable a table is."
+				},
+				{
+					"type": "table",
+					"caption": "Data sizes by experiment",
+					"head": ["Experiment", "Train", "Dev and test"],
+					"rows": [
+						[
+							"1: digits",
+							"40 single-digit combinations",
+							"41 single-digit plus 50 longer combinations"
+						],
+						[
+							"2: digits and words",
+							"200 per digit length, split equally",
+							"split equally with training"
+						],
+						["3: formats", "400 samples in format 0", "200 from each format, each set"],
+						["4: operations", "635 per operation", "315 per operation, each set"],
+						[
+							"5: operation count",
+							"700 single-operation samples",
+							"210 per combination, 16 combinations, each set"
+						]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Samples in the two-operation experiment (our arithmetic)",
+					"steps": [
+						"The paper drew 120 samples for each of the 29 formats.",
+						"These were divided equally between train, dev and test, so each part gets 120 divided by 3, which is 40 samples per format."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Experiment 4 uses 315 dev and 315 test samples per operation, while experiment 5 uses 210 for each of 16 combinations. The sizes are reported as they are; the paper does not explain the choice."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The MRKL flow in steps, from input to the chosen expert.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the flow in steps."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"The {{router|router}} reads the input and decides which expert, if any, should handle it.",
+						"If an expert is chosen, the router extracts the exact arguments for that expert.",
+						"The expert runs, for example the {{calculator|calculator}} computes the exact result.",
+						"If no expert matches, the general {{lm|language model}} answers as a safe {{fallback|fallback}}."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The language model handles language. The experts handle the parts where exactness matters."
+				}
+			]
+		}
+	]
+}

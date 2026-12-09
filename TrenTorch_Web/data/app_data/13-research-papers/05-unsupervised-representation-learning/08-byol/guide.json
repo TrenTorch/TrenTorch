@@ -1,0 +1,870 @@
+{
+	"readMinutes": 22,
+	"level": "Advanced",
+	"summary": "BYOL learns image features with no negative pairs: an online network predicts the output of a slowly moving copy of itself for another view of the same image.",
+	"problem": "Contrastive methods need negative pairs, which need large batches or memory banks, and they depend heavily on augmentation choices. A prediction-only objective seems to collapse to a constant.",
+	"idea": "Train an online network, with an extra predictor, to match a target network built as a moving average of the online network, using a normalised regression loss.",
+	"result": "BYOL reaches 74.3 percent top-1 linear accuracy on ImageNet with a standard ResNet-50, and 79.6 percent with a larger ResNet-200 (2x), without negative pairs.",
+	"prerequisites": [
+		{
+			"id": "cosine",
+			"title": "Cosine similarity",
+			"revision": "Cosine similarity compares the direction of two vectors and ignores their lengths. A value of one means the same direction.",
+			"context": null,
+			"sectionId": "loss-section"
+		},
+		{
+			"id": "ema",
+			"title": "Exponential moving averages",
+			"revision": "An exponential moving average mixes a new value with the old average using a fixed weight. Older values fade out geometrically.",
+			"context": null,
+			"sectionId": "target-update"
+		},
+		{
+			"id": "contrastive",
+			"title": "Contrastive learning",
+			"revision": "Contrastive methods pull positive pairs together and push negative pairs apart. BYOL drops the negatives.",
+			"context": null,
+			"sectionId": "intro"
+		},
+		{
+			"id": "resnet",
+			"title": "Residual networks",
+			"revision": "A ResNet is a deep convolutional network with shortcut paths. BYOL uses a ResNet-50 as its encoder.",
+			"context": null,
+			"sectionId": "impl"
+		}
+	],
+	"glossary": {
+		"byol": {
+			"term": "BYOL",
+			"abbr": null,
+			"definition": "Bootstrap Your Own Latent. The method this paper proposes, which learns without negative pairs.",
+			"why": "The method name."
+		},
+		"online": {
+			"term": "Online network",
+			"abbr": null,
+			"definition": "The network that is trained by gradients. It has an encoder, a projector and a predictor.",
+			"why": "The student who is actively learning."
+		},
+		"target": {
+			"term": "Target network",
+			"abbr": null,
+			"definition": "A copy of the online network updated only as a moving average, with no gradients.",
+			"why": "A slow-moving teacher."
+		},
+		"predictor": {
+			"term": "Predictor",
+			"abbr": null,
+			"definition": "A small MLP on the online branch only. It turns the online projection into a prediction of the target projection.",
+			"why": "A translator that only the student uses."
+		},
+		"collapse": {
+			"term": "Collapse",
+			"abbr": null,
+			"definition": "A failure where the network maps every input to the same vector, so the loss is zero and nothing is learnt.",
+			"why": "Every student gives the same answer and the teacher cannot tell them apart."
+		},
+		"ema": {
+			"term": "Exponential moving average",
+			"abbr": null,
+			"definition": "A running average where each new value gets a small weight and old values decay.",
+			"why": "A rolling average of your recent test scores."
+		},
+		"stopgrad": {
+			"term": "Stop gradient",
+			"abbr": null,
+			"definition": "A rule that blocks gradients from flowing through a value during back-propagation.",
+			"why": "A one-way valve."
+		},
+		"cosine": {
+			"term": "Cosine similarity",
+			"abbr": null,
+			"definition": "A number that measures how far two vectors point in the same direction. It ignores length.",
+			"why": "Two arrows pointing the same way."
+		},
+		"lars": {
+			"term": "LARS optimizer",
+			"abbr": null,
+			"definition": "An optimizer that scales each layer's learning rate by its weight to gradient ratio. It keeps large batches stable.",
+			"why": "A speed limit for each layer."
+		},
+		"linear": {
+			"term": "Linear evaluation",
+			"abbr": null,
+			"definition": "Freeze the encoder, train only a linear classifier on its features, and report test accuracy.",
+			"why": "Judging paint, not the painter."
+		},
+		"semisup": {
+			"term": "Semi-supervised learning",
+			"abbr": null,
+			"definition": "Learning from a few labelled examples plus many unlabelled ones.",
+			"why": "Studying with a few worked examples and a large unlabelled book."
+		},
+		"augment": {
+			"term": "Image augmentation",
+			"abbr": null,
+			"definition": "A random change to an image, such as a crop, colour change or blur.",
+			"why": "Looking at a photo from a new angle."
+		},
+		"resnet": {
+			"term": "ResNet",
+			"abbr": null,
+			"definition": "A deep convolutional network with shortcut connections.",
+			"why": "A stack of layers with shortcut paths."
+		},
+		"contrastive": {
+			"term": "Contrastive learning",
+			"abbr": null,
+			"definition": "A method that pulls positive pairs together and pushes negative pairs apart.",
+			"why": "Picking the matching card out of a pile."
+		},
+		"membank": {
+			"term": "Memory bank",
+			"abbr": null,
+			"definition": "A stored set of past features used as negatives.",
+			"why": "A notebook of old answers."
+		},
+		"tau": {
+			"term": "Target decay rate",
+			"abbr": null,
+			"definition": "The number tau that sets how much of the target is kept at each update. Here it is close to one.",
+			"why": "How much of the teacher's old knowledge is kept."
+		}
+	},
+	"symbols": {
+		"th": {
+			"name": "theta: online weights",
+			"tex": "\\theta",
+			"meaning": "The trained weights of the online network.",
+			"shape": "vector",
+			"analogy": "The student's settings."
+		},
+		"xi": {
+			"name": "xi: target weights",
+			"tex": "\\xi",
+			"meaning": "The target network's weights, a moving average of theta.",
+			"shape": "vector",
+			"analogy": "The teacher's settings."
+		},
+		"z": {
+			"name": "z: online projection",
+			"tex": "\\mathbf{z}",
+			"meaning": "The projection of the online encoder's output.",
+			"shape": "vector",
+			"analogy": "The student's notes."
+		},
+		"zp": {
+			"name": "z prime: target projection",
+			"tex": "\\mathbf{z}'",
+			"meaning": "The target projection of another view of the same image.",
+			"shape": "vector",
+			"analogy": "The teacher's notes."
+		},
+		"q": {
+			"name": "q: predictor",
+			"tex": "q_\\theta",
+			"meaning": "The predictor that maps the online projection to a prediction.",
+			"shape": "function",
+			"analogy": "The translator."
+		},
+		"L": {
+			"name": "L: normalised loss",
+			"tex": "\\mathcal{L}",
+			"meaning": "The normalised regression loss for one direction.",
+			"shape": "scalar",
+			"analogy": "How far the guess is from the answer."
+		},
+		"Lt": {
+			"name": "L tilde: swapped loss",
+			"tex": "\\tilde{\\mathcal{L}}",
+			"meaning": "The same loss with the two views swapped.",
+			"shape": "scalar",
+			"analogy": "The same test from the other side."
+		},
+		"Ltot": {
+			"name": "L total: BYOL loss",
+			"tex": "\\mathcal{L}^{\\mathrm{BYOL}}",
+			"meaning": "The symmetric loss minimised over the online weights.",
+			"shape": "scalar",
+			"analogy": "The total score."
+		},
+		"tau": {
+			"name": "tau: decay",
+			"tex": "\\tau",
+			"meaning": "The target decay rate at the current step.",
+			"shape": "scalar",
+			"analogy": "How much teacher memory is kept."
+		},
+		"taub": {
+			"name": "tau base: starting decay",
+			"tex": "\\tau_{\\mathrm{base}}",
+			"meaning": "The starting target decay, set to 0.996 in the main runs.",
+			"shape": "scalar",
+			"analogy": "The starting memory setting."
+		},
+		"kstep": {
+			"name": "k: training step",
+			"tex": "k",
+			"meaning": "The current training step.",
+			"shape": "integer",
+			"analogy": "The step number."
+		},
+		"Kmax": {
+			"name": "K: total steps",
+			"tex": "K",
+			"meaning": "The total number of training steps.",
+			"shape": "integer",
+			"analogy": "The length of the course."
+		},
+		"qs": {
+			"name": "q star: optimal predictor",
+			"tex": "q^\\star",
+			"meaning": "The best possible predictor, the conditional expectation of the target.",
+			"shape": "function",
+			"analogy": "The ideal translator."
+		}
+	},
+	"equations": {
+		"loss": {
+			"number": 1,
+			"caption": "Normalised regression loss for one direction",
+			"tex": "\\htmlClass{s-L}{\\mathcal{L}}_{\\htmlClass{s-th}{\\theta}, \\htmlClass{s-xi}{\\xi}} = \\big\\lVert \\bar{\\htmlClass{s-q}{q}}(\\htmlClass{s-z}{\\mathbf{z}}) - \\bar{\\htmlClass{s-zp}{\\mathbf{z}'}}\\big\\rVert_2^2 = 2 - 2\\cdot\\frac{\\langle \\htmlClass{s-q}{q}(\\htmlClass{s-z}{\\mathbf{z}}), \\htmlClass{s-zp}{\\mathbf{z}'}\\rangle}{\\lVert \\htmlClass{s-q}{q}(\\htmlClass{s-z}{\\mathbf{z}})\\rVert_2 \\cdot \\lVert \\htmlClass{s-zp}{\\mathbf{z}'}\\rVert_2}",
+			"plain": "The squared distance between the two normalised vectors, which equals two minus twice their cosine.",
+			"symbols": ["L", "th", "xi", "q", "z", "zp"],
+			"inPaper": "The paper's loss in its cosine form. The bar means the vector is l2 normalised."
+		},
+		"sym": {
+			"number": 2,
+			"caption": "Symmetric BYOL loss",
+			"tex": "\\htmlClass{s-Ltot}{\\mathcal{L}^{\\mathrm{BYOL}}} = \\htmlClass{s-L}{\\mathcal{L}} + \\htmlClass{s-Lt}{\\tilde{\\mathcal{L}}}",
+			"plain": "The loss for one view as prediction, plus the same loss with the two views swapped.",
+			"symbols": ["Ltot", "L", "Lt"],
+			"inPaper": "The paper minimises this total with respect to the online weights only."
+		},
+		"ema": {
+			"number": 3,
+			"caption": "Target update",
+			"tex": "\\htmlClass{s-xi}{\\xi} \\leftarrow \\htmlClass{s-tau}{\\tau}\\,\\htmlClass{s-xi}{\\xi} + (1 - \\htmlClass{s-tau}{\\tau})\\,\\htmlClass{s-th}{\\theta}",
+			"plain": "The target keeps a fraction tau of its old value and moves the rest towards the online weights.",
+			"symbols": ["xi", "tau", "th"],
+			"inPaper": "The paper's Eq. 3 (the target update). With tau near 1 the target moves slowly."
+		},
+		"optpred": {
+			"number": 5,
+			"caption": "Optimal predictor",
+			"tex": "\\htmlClass{s-qs}{q^\\star}(\\htmlClass{s-z}{\\mathbf{z}}) = \\mathbb{E}[\\htmlClass{s-zp}{\\mathbf{z}'} \\mid \\htmlClass{s-z}{\\mathbf{z}}]",
+			"plain": "The best predictor is the average target given the online projection.",
+			"symbols": ["qs", "z", "zp"],
+			"inPaper": "Used in the paper's intuition section, under the assumption that the predictor is optimal."
+		},
+		"tauk": {
+			"number": 4,
+			"caption": "Target decay schedule",
+			"tex": "\\htmlClass{s-tau}{\\tau_k} = 1 - (1 - \\htmlClass{s-taub}{\\tau_{\\mathrm{base}}})\\cdot\\frac{\\cos(\\pi \\htmlClass{s-kstep}{k}/\\htmlClass{s-Kmax}{K}) + 1}{2}",
+			"plain": "The decay starts at the base value and rises to one by the end of training.",
+			"symbols": ["tau", "taub", "kstep", "Kmax"],
+			"inPaper": "The paper's cosine schedule for tau. It starts at 0.996 and reaches 1 at the last step."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "BYOL learns representations with two networks that teach each other, and no negative pairs are needed.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper introduces {{byol|BYOL}}, a method for self-supervised image representation learning. It uses an {{online|online network}} and a {{target|target network}} that interact. The online network predicts the target network's representation of the same image under a different augmented view, while the target network is a slow {{ema|moving average}} of the online network."
+				},
+				{
+					"type": "p",
+					"text": "The paper claims a new state of the art without negative pairs. It reports 74.3 percent top-1 linear accuracy on ImageNet with {{resnet|ResNet}}-50 and 79.6 percent with a larger ResNet, and says BYOL performs on par or better than the state of the art on transfer and {{semisup|semi-supervised}} benchmarks."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The plain idea: a student tries to predict what a slow-moving teacher thinks about another view of the same picture. Because the teacher lags behind, the student cannot simply copy a constant answer."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction: bootstrapping the representation",
+			"ref": "1",
+			"depth": 1,
+			"simple": "Contrastive methods need negatives, and BYOL shows a simpler route by bootstrapping the representation itself.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Learning good image representations is a key challenge in computer vision. Many training approaches use visual pretext tasks, and state-of-the-art {{contrastive|contrastive}} methods pull positive pairs together and push negative pairs apart."
+				},
+				{
+					"type": "p",
+					"text": "Contrastive methods need careful treatment of negatives. They rely on large batches, {{membank|memory bank}}s or custom mining strategies. Their performance also depends strongly on the choice of image {{augment|augmentation}}s."
+				},
+				{
+					"type": "p",
+					"text": "The paper proposes {{byol|BYOL}}, which bootstraps the outputs of a network to serve as targets for an enhanced representation. The {{online|online network}} learns to predict the {{target|target network}}'s representation of another view. The paper notes that this objective admits {{collapse|collapse}}d solutions, but says that BYOL does not converge to them in its experiments."
+				},
+				{
+					"type": "p",
+					"text": "The paper hypothesises that two ingredients prevent collapse: a {{predictor|predictor}} on the online branch, and a slow {{ema|moving average}} of the online parameters as the target. Its ablations are meant to support this intuition."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (caption paraphrased): ImageNet linear evaluation against other methods",
+					"text": "The figure shows BYOL with ResNet-50 and its best architecture, ResNet-200 (2x), compared with other unsupervised methods and supervised baselines."
+				},
+				{
+					"type": "p",
+					"text": "The paper lists three contributions. BYOL reaches state-of-the-art linear accuracy without negatives. It outperforms the state of the art on {{semisup|semi-supervised}} and transfer benchmarks. And it is more robust than contrastive methods to changes in batch size and augmentations, with a much smaller drop than SimCLR when only random crops are used."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's claim about robustness is about its own comparison with SimCLR under these settings. It is not a general claim that BYOL is robust to every change."
+				}
+			]
+		},
+		{
+			"id": "motivation",
+			"title": "Motivation: cross-view prediction and collapse",
+			"ref": "3",
+			"depth": 1,
+			"simple": "Predicting one view from another is a natural idea, but it can collapse, so BYOL uses a target network to avoid it.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Many self-supervised approaches build on cross-view prediction, where one view predicts another. Many cast the prediction directly in representation space, so the representation of one view should predict the representation of another view of the same image."
+				},
+				{
+					"type": "p",
+					"text": "Predicting directly in representation space can {{collapse|collapse}}. A representation that is constant across views is always fully predictive of itself. Contrastive methods avoid this by turning prediction into discrimination against negatives."
+				},
+				{
+					"type": "p",
+					"text": "A simple fix is to use a fixed, randomly initialised network to produce the targets. The paper reports that this avoids collapse but does not give good representations. Its ablation gives 18.8 percent top-1 when predicting a random fixed network, while the random network alone gives 1.4 percent."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The random-target result is the key motivation. A target that is merely a random network still teaches something, so a learned target can teach more."
+				}
+			]
+		},
+		{
+			"id": "algorithm",
+			"title": "The BYOL algorithm: online and target networks",
+			"ref": "3",
+			"depth": 1,
+			"simple": "BYOL has an encoder, a projector and a predictor on the online side, and a target copy of the encoder and projector.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The representation y is the output the paper keeps for downstream tasks. The {{online|online network}} has three stages: an encoder f, a projector g and a {{predictor|predictor}} q. The {{target|target network}} has the same architecture but different weights, and it has no predictor."
+				},
+				{
+					"type": "p",
+					"text": "The online network is trained with gradients. The target network gets no gradients and is updated as an average of the online weights. After training only the online encoder is kept, following an earlier method."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2 (caption paraphrased): BYOL architecture",
+					"text": "The loss is a similarity between the online prediction q(z) and the target projection z', with a stop gradient on the target branch. The target weights are an exponential moving average of the online weights."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Keep the three names apart. Encoder f makes the representation you keep. Projector g and predictor q exist only to help the loss, and only the online side has a predictor."
+				}
+			]
+		},
+		{
+			"id": "loss-section",
+			"title": "The normalised regression loss",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "The loss is two minus twice the cosine between the prediction and the target, so only the direction of the two vectors matters.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Given an online prediction and a target projection, the paper normalises both vectors to unit length. The squared distance between two unit vectors equals two minus twice their dot product, so the loss becomes a {{cosine|cosine}} loss."
+				},
+				{
+					"type": "eq",
+					"id": "loss"
+				},
+				{
+					"type": "p",
+					"text": "The loss depends only on direction. A prediction pointing the same way as the target gives zero loss, and opposite directions give the largest loss."
+				},
+				{
+					"type": "example",
+					"title": "Two loss values (ours)",
+					"steps": [
+						"Take a prediction p pointing along the first axis and a target z pointing along the second axis. Their cosine is 0, so the loss is 2 minus 0, which is 2.",
+						"Take a prediction pointing along the diagonal (1, 1) and a target along the first axis. The cosine is 1 over the square root of 2, about 0.707.",
+						"So the loss is 2 minus 2 times 0.707, which is about 0.586. The loss is smaller when the directions are closer."
+					]
+				}
+			]
+		},
+		{
+			"id": "symmetric",
+			"title": "Symmetrising the loss",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "Each view is fed to the online network once and to the target network once, and the two losses are added.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper symmetrises the loss by feeding one view to the {{online|online network}} and the other view to the {{target|target network}}, and then swapping the roles. The two directional losses are added to give the total objective."
+				},
+				{
+					"type": "eq",
+					"id": "sym"
+				},
+				{
+					"type": "p",
+					"text": "At each step, the paper performs an optimisation step that minimises this total with respect to the online weights only. The target weights are not changed by this gradient step."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The target update does not follow the gradient of the total loss. The paper hypothesises that no single joint loss over both networks has these dynamics as its gradient, so the stability argument needs its own intuition."
+				}
+			]
+		},
+		{
+			"id": "target-update",
+			"title": "The target update and the decay schedule",
+			"ref": "3.1",
+			"depth": 2,
+			"simple": "The target is a moving average of the online weights, and its decay rate rises towards one during training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The target weights move a fraction of the way towards the online weights after each step. The {{tau|decay}} rate tau is close to one, so the target changes slowly."
+				},
+				{
+					"type": "eq",
+					"id": "ema"
+				},
+				{
+					"type": "p",
+					"text": "The paper's main setting starts tau at a base value of 0.996 and raises it to one with a {{cosine|cosine}} schedule over training. The schedule is written with the current step k and the total number of steps K."
+				},
+				{
+					"type": "eq",
+					"id": "tauk"
+				},
+				{
+					"type": "example",
+					"title": "How much the target moves (ours)",
+					"steps": [
+						"Suppose the online weight is 1 and the target starts at 0, with tau = 0.996.",
+						"After one step the target is 0.996 times 0 plus 0.004 times 1, which is 0.004. It moved 0.4 percent of the way.",
+						"If the online weight stays at 1 for 1000 steps, the target is 1 minus 0.996 to the power 1000, which is about 0.982.",
+						"At the middle of training the schedule gives tau = 0.998, and at the end it is 1, so the target freezes."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's ablations use tau base 0.99 and 300 epochs, while the main results use 0.996 and 1000 epochs. Do not mix the two settings when comparing numbers."
+				}
+			]
+		},
+		{
+			"id": "predictor",
+			"title": "Why the predictor and the moving target help",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "The paper argues that a predictor and a slowly moving target keep the predictor close to optimal, which pushes away collapsed solutions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper considers a thought experiment where the {{predictor|predictor}} is optimal. The best predictor is the expected target given the online projection, and the online updates then follow the gradient of the expected conditional variance of the target."
+				},
+				{
+					"type": "eq",
+					"id": "optpred"
+				},
+				{
+					"type": "p",
+					"text": "Under this view, a {{collapse|collapse}}d constant representation is unstable. The paper argues that keeping more information in the online projection cannot increase the conditional variance of the target."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that a hard copy of the online weights would also propagate new information. But sudden changes can break the near-optimal predictor assumption, so the paper hypothesises that the {{ema|moving average}} keeps the predictor close to optimal during training."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "This argument is the paper's intuition, with stated assumptions. The paper does not prove that {{byol|BYOL}} avoids collapse in general, and it says the dynamics still admit undesirable equilibria."
+				}
+			]
+		},
+		{
+			"id": "stopgrad",
+			"title": "Stop gradient on the target branch",
+			"ref": "3.2",
+			"depth": 2,
+			"simple": "The target branch is read without gradients, so the loss cannot pull the target towards the online network directly.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "In the diagram, the target branch is marked with a {{stopgrad|stop gradient}}. Gradients flow through the online branch only, so the target projection is treated as a fixed label for each step."
+				},
+				{
+					"type": "p",
+					"text": "Without the stop gradient, the same loss could be lowered by changing the target to match the prediction, which is a different and easier problem. The stop gradient is therefore part of the design, not a detail."
+				},
+				{
+					"type": "example",
+					"title": "What the stop gradient changes (ours)",
+					"steps": [
+						"Suppose the loss is 2 minus 2 times the cosine between a prediction p and a target z.",
+						"With a stop gradient on z, a step changes only p, so p moves towards z.",
+						"Without it, a step could also move z towards p, and both could drift to the same constant vector."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The stop gradient alone is not enough. The paper's target ablation shows that a stop gradient with tau set to 0 gives 0.3 percent accuracy, so the {{ema|moving average}} matters as well."
+				}
+			]
+		},
+		{
+			"id": "reading",
+			"title": "Reading the claims with care (ours)",
+			"ref": "Discussion",
+			"depth": 1,
+			"simple": "Several claims in the paper depend on settings, so the numbers should be compared with the same epochs, batch sizes and encoder sizes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is our own reading guide, not the paper's wording. It lists what to check before quoting {{byol|BYOL}} numbers."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Epochs: the main linear results use 1000 epochs, while the ablations use 300 epochs, and earlier ablations often use 100 epochs.",
+						"Encoder size: the largest linear result uses a {{resnet|ResNet}}-200 (2x) with 250 million parameters, not the standard ResNet-50.",
+						"Target {{tau|decay}}: the main runs start at 0.996, while the ablations use 0.99 as the base. A setting in one table does not transfer to another automatically.",
+						"Labels: the few-label results use 1 and 10 percent label subsets, and the paper's appendix describes how those subsets were chosen."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Several rows in the paper's tables cite the original papers for their numbers, so those rows are reported results rather than new runs by the authors."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Use the paper's exact row labels when you quote a result. Rows labelled as earlier work come from other papers, and their settings may differ."
+				}
+			]
+		},
+		{
+			"id": "impl",
+			"title": "Implementation details",
+			"ref": "3.3",
+			"depth": 1,
+			"simple": "BYOL uses a ResNet-50 with an MLP projector, LARS, and a cosine schedule over 1000 epochs at batch size 4096.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The encoder is a post-activation {{resnet|ResNet}}-50. Deeper and wider ResNets are also used, from 50 to 200 layers and from 1x to 4x wide. The representation is the output of the final average pooling layer, 2048 dimensions for the 1x model."
+				},
+				{
+					"type": "p",
+					"text": "The projector is an MLP with a linear layer of output size 4096, followed by batch normalisation, a ReLU, and a final linear layer. The {{predictor|predictor}} has the same kind of MLP and exists only on the online side."
+				},
+				{
+					"type": "p",
+					"text": "Training uses the {{lars|LARS}} optimizer with a {{cosine|cosine}} {{tau|decay}} over 1000 epochs and a warm-up of 10 epochs. The base learning rate is 0.2 scaled linearly with batch size, and the global weight decay is 1.5 times 10 to the minus 6. Biases and batch norm parameters are excluded from the LARS adaptation and the weight decay."
+				},
+				{
+					"type": "example",
+					"title": "Learning rate arithmetic (ours)",
+					"steps": [
+						"The paper's rule is 0.2 times the batch size divided by 256.",
+						"For the main batch size of 4096, that is 0.2 times 4096 divided by 256, which is 3.2.",
+						"The paper trains on 512 Cloud TPU v3 cores with a batch of 4096."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The paper uses batch normalisation in the encoder and in the projector. Its ablation notes that {{byol|BYOL}} is still affected by very small batches, because of these layers."
+				}
+			]
+		},
+		{
+			"id": "linear",
+			"title": "Linear evaluation on ImageNet",
+			"ref": "4",
+			"depth": 1,
+			"simple": "A linear classifier on frozen BYOL features reaches 74.3 percent top-1 with ResNet-50 and 79.6 percent with ResNet-200 (2x).",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains a linear classifier on the frozen representation, following an earlier protocol. It reports top-1 and top-5 accuracy on ImageNet."
+				},
+				{
+					"type": "table",
+					"caption": "ImageNet linear evaluation, ResNet-50 encoder (from the paper's table)",
+					"head": ["Method", "Top-1", "Top-5"],
+					"rows": [
+						["Local Agg.", "60.2", "-"],
+						["PIRL", "63.6", "-"],
+						["CPC v2", "63.8", "85.3"],
+						["CMC", "66.2", "87.0"],
+						["SimCLR", "69.3", "89.0"],
+						["MoCo v2", "71.1", "-"],
+						["InfoMin Aug.", "73.0", "91.1"],
+						["BYOL (ours)", "74.3", "91.6"]
+					]
+				},
+				{
+					"type": "table",
+					"caption": "ImageNet linear evaluation, other encoders (from the paper's table, selected rows)",
+					"head": ["Method", "Architecture", "Params", "Top-1", "Top-5"],
+					"rows": [
+						["SimCLR", "ResNet-50 (2x)", "94M", "74.2", "92.0"],
+						["BYOL (ours)", "ResNet-50 (2x)", "94M", "77.4", "93.6"],
+						["SimCLR", "ResNet-50 (4x)", "375M", "76.5", "93.2"],
+						["BYOL (ours)", "ResNet-50 (4x)", "375M", "78.6", "94.2"],
+						["BYOL (ours)", "ResNet-200 (2x)", "250M", "79.6", "94.8"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gains (ours)",
+					"steps": [
+						"The ResNet-50 gain over the previous best listed, InfoMin Aug. at 73.0, is 1.3 points.",
+						"BYOL with ResNet-200 (2x) at 79.6 is 5.3 points above BYOL with ResNet-50 at 74.3."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Comparisons across rows mix very different parameter counts. The paper lists them side by side, but a bigger encoder is part of the gain."
+				}
+			]
+		},
+		{
+			"id": "semisup",
+			"title": "Semi-supervised learning with few labels",
+			"ref": "4",
+			"depth": 1,
+			"simple": "Fine-tuning on 1 percent of ImageNet labels, BYOL reaches 78.4 percent top-5, above SimCLR at the same label fraction.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper fine-tunes the representation on small subsets of ImageNet labels, using 1 percent and 10 percent of the training labels. The table compares with supervised training and with several self-supervised methods."
+				},
+				{
+					"type": "table",
+					"caption": "ImageNet accuracy with few labels, ResNet-50 (from the paper's table)",
+					"head": ["Method", "Top-1 1%", "Top-1 10%", "Top-5 1%", "Top-5 10%"],
+					"rows": [
+						["Supervised", "25.4", "56.4", "48.4", "80.4"],
+						["PIRL", "-", "-", "57.2", "83.8"],
+						["SimCLR", "48.3", "65.6", "75.5", "87.8"],
+						["BYOL (ours)", "53.2", "68.8", "78.4", "89.0"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Gain over SimCLR at 1 percent (ours)",
+					"steps": [
+						"BYOL top-1 at 1 percent is 53.2 and SimCLR's is 48.3, a gain of 4.9 points.",
+						"The paper also reports that with ResNet-200 (2x) BYOL reaches 71.2 top-1 and 89.5 top-5 at 1 percent."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table mixes top-1 and top-5 columns from different papers' setups. Read each column as the paper gives it, not as one fair test."
+				}
+			]
+		},
+		{
+			"id": "transfer",
+			"title": "Transfer learning and other tasks",
+			"ref": "4",
+			"depth": 1,
+			"simple": "BYOL is tested on 12 classification datasets and on segmentation, detection and depth tasks, with the paper's tables giving the numbers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates transfer on the same classification datasets used by SimCLR and an earlier transfer study. It uses both a linear setting and fine-tuning, and reports results against supervised ImageNet baselines."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports semantic segmentation, object detection and NYU v2 depth estimation. The numbers are in the paper's tables, which this guide does not repeat."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When a transfer table is read, check whether the row is a linear or a fine-tuning result. The two settings are reported separately in the paper."
+				}
+			]
+		},
+		{
+			"id": "batch-robust",
+			"title": "Robustness to batch size and augmentations",
+			"ref": "5",
+			"depth": 1,
+			"simple": "BYOL stays stable across batch sizes from 256 to 4096, while SimCLR drops as the batch shrinks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains {{byol|BYOL}} and SimCLR with batch sizes from 128 to 4096, averaging gradients over consecutive steps to simulate smaller batches. The paper expects {{contrastive|contrastive}} methods to suffer at small batches because they lose negatives."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that SimCLR deteriorates quickly as batch size falls. BYOL stays stable from 256 to 4096 and drops only for smaller sizes, which the paper attributes to batch normalisation in the encoder."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports that BYOL trained with batch 512 reaches 73.7 percent top-1 over 1000 epochs, using the same {{linear|linear evaluation}} setup."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The batch-size experiments use a simulated smaller batch by gradient averaging. That is an approximation, and the paper says so in its setup."
+				}
+			]
+		},
+		{
+			"id": "ablation-target",
+			"title": "Ablation: target network and decay",
+			"ref": "5",
+			"depth": 1,
+			"simple": "A moving-average target with decay 0.99 gives the best ablation accuracy, and a fixed random target does poorly.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The ablations use 300 epochs, batch 4096, and three seeds. They report the average, and the half range between the best and worst runs when it is above 0.25."
+				},
+				{
+					"type": "table",
+					"caption": "Ablation on the target network (from the paper's table)",
+					"head": ["Target", "tau base", "Top-1"],
+					"rows": [
+						["Constant random network", "1", "18.8"],
+						["Moving average of online", "0.999", "69.8"],
+						["Moving average of online", "0.99", "72.5"],
+						["Moving average of online", "0.9", "68.4"],
+						["Stop gradient of online", "0", "0.3"]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Reading the target table (ours)",
+					"steps": [
+						"The best moving average is 0.99 at 72.5, and 0.999 gives 69.8, so the best value is in between.",
+						"The gap between 72.5 and 0.3 is 72.2 points, which shows how much the moving average matters."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The {{stopgrad|stop gradient}} row is marked with a dagger in the paper, meaning the target is kept constant at zero {{tau|decay}} throughout training. Its near-zero result is the {{collapse|collapse}} case."
+				}
+			]
+		},
+		{
+			"id": "ablation-predictor",
+			"title": "Ablation: predictor and target together",
+			"ref": "5",
+			"depth": 1,
+			"simple": "Removing the predictor or the target lowers accuracy, and removing both collapses training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests the four combinations of {{predictor|predictor}} and target, along with the SimCLR-style loss on the same setup."
+				},
+				{
+					"type": "table",
+					"caption": "Ablation on predictor and target (from the paper's table, beta as the paper labels it)",
+					"head": ["Predictor", "Target", "beta", "Top-1"],
+					"rows": [
+						["yes", "yes", "0", "72.5"],
+						["yes", "yes", "1", "70.9"],
+						["no", "yes", "1", "70.7"],
+						["no", "no", "1", "69.4"],
+						["yes", "no", "1", "69.1"],
+						["yes", "no", "0", "0.3"],
+						["no", "yes", "0", "0.2"],
+						["no", "no", "0", "0.1"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that {{byol|BYOL}} with both the predictor and the target gives the best result. Removing either one lowers the result by a few points with beta 1. With beta 0, every configuration that lacks the predictor or the target {{collapse|collapse}}s to near zero accuracy."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table compresses several rows from the paper's ablation. Check the paper's table for the exact labelling of each row before quoting them."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "6",
+			"depth": 1,
+			"simple": "BYOL shows that negative pairs are not needed for strong self-supervised image representations.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that {{byol|BYOL}} achieves state-of-the-art {{linear|linear evaluation}} without negatives, and that its representation transfers well. It attributes its robustness to not relying on negative pairs."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that the mechanism that prevents {{collapse|collapse}} is not fully understood, and its intuition section is a hypothesis."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one BYOL training step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The steps of one BYOL training step, from two augmented views to an updated target.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The steps below follow the paper's description for one minibatch."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Take two random augmented views of each image.",
+						"Encode the first view with the {{online|online network}} and predict the target projection of the second view.",
+						"Compute the normalised regression loss, then do the same with the views swapped, and add the two.",
+						"Take a gradient step on the online weights only.",
+						"Move the target weights a small fraction towards the online weights, using the current tau."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The student learns from a teacher that lags behind it. That lag is what keeps the learning from collapsing."
+				}
+			]
+		}
+	]
+}

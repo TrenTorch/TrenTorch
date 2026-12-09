@@ -1,0 +1,885 @@
+{
+	"readMinutes": 25,
+	"level": "Intermediate",
+	"summary": "CLIP learns images and text in one shared space by predicting which caption goes with which picture, which lets a classifier be built from class names without any labelled training for the target task.",
+	"problem": "Image classifiers learn a fixed list of labels, so adding a new concept needs new labelled data. Crowd-labelled sets are small, and new labels are costly.",
+	"idea": "Train an image encoder and a text encoder on 400 million web image-text pairs with a contrastive loss, so each correct pair scores higher than the wrong pairs in its batch. At test time, write one text per class name and pick the closest.",
+	"result": "The best zero-shot CLIP model reaches 76.2 percent on ImageNet, matching the original supervised ResNet-50, and zero-shot CLIP matches a 4-shot linear classifier on the same features.",
+	"prerequisites": [
+		{
+			"id": "contrastive",
+			"title": "Contrastive learning",
+			"revision": "Contrastive learning pulls matching pairs closer and pushes mismatched pairs apart. The loss usually counts how often the correct partner scores highest.",
+			"context": null,
+			"sectionId": "approach"
+		},
+		{
+			"id": "embedding",
+			"title": "Embeddings",
+			"revision": "An embedding is a vector that represents an item in a space where distance means something. Similar items land close together.",
+			"context": null,
+			"sectionId": "approach"
+		},
+		{
+			"id": "softmax",
+			"title": "Softmax and cross-entropy",
+			"revision": "A softmax turns scores into probabilities that add to 1. Cross-entropy is the negative log probability given to the right answer.",
+			"context": null,
+			"sectionId": "approach"
+		},
+		{
+			"id": "vit",
+			"title": "Vision Transformer",
+			"revision": "A Vision Transformer cuts an image into patches and runs a Transformer over them. It is one of the two image encoders used by CLIP.",
+			"context": null,
+			"sectionId": "model"
+		}
+	],
+	"glossary": {
+		"contrastive": {
+			"term": "Contrastive learning",
+			"abbr": null,
+			"definition": "Training that pulls matching pairs together and pushes non-matching pairs apart in an embedding space.",
+			"why": "CLIP's loss is a contrastive objective."
+		},
+		"encoder": {
+			"term": "Encoder",
+			"abbr": null,
+			"definition": "The part of a model that turns an input into a feature vector.",
+			"why": "CLIP has an image encoder and a text encoder."
+		},
+		"embedding": {
+			"term": "Embedding",
+			"abbr": null,
+			"definition": "A vector that represents an input in a shared space, where similar inputs are near each other.",
+			"why": "Image and text both become embeddings here."
+		},
+		"cosine": {
+			"term": "Cosine similarity",
+			"abbr": null,
+			"definition": "The dot product of two vectors after both are scaled to length 1. It measures the angle between them.",
+			"why": "The score used between image and text embeddings."
+		},
+		"temperature": {
+			"term": "Temperature",
+			"abbr": null,
+			"definition": "A scalar that sharpens or flattens a softmax by scaling the logits.",
+			"why": "CLIP learns it, starting from 0.07."
+		},
+		"logit": {
+			"term": "Logit",
+			"abbr": null,
+			"definition": "A raw score before the softmax turns it into a probability.",
+			"why": "CLIP's logits are the scaled similarities."
+		},
+		"softmax": {
+			"term": "Softmax",
+			"abbr": null,
+			"definition": "Turns a list of scores into positive weights that add up to 1.",
+			"why": "Used in both directions of the loss."
+		},
+		"crossentropy": {
+			"term": "Cross-entropy loss",
+			"abbr": null,
+			"definition": "The negative log of the probability given to the correct answer.",
+			"why": "The loss applied to each row and column of the similarity matrix."
+		},
+		"zeroshot": {
+			"term": "Zero-shot transfer",
+			"abbr": null,
+			"definition": "Using a model on a task it was not trained for, without any labelled examples of that task.",
+			"why": "The paper's main evaluation."
+		},
+		"linearprobe": {
+			"term": "Linear probe",
+			"abbr": null,
+			"definition": "A linear classifier trained on frozen features from a model.",
+			"why": "Used as the baseline for comparing representations."
+		},
+		"fewshot": {
+			"term": "Few-shot learning",
+			"abbr": null,
+			"definition": "Learning a new task from only a few labelled examples per class.",
+			"why": "The paper compares zero-shot with a 4-shot linear classifier."
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": "ILSVRC",
+			"definition": "A dataset with 1000 object classes, used as the main classification benchmark.",
+			"why": "The paper's central test."
+		},
+		"vit": {
+			"term": "Vision Transformer",
+			"abbr": "ViT",
+			"definition": "An image model built from a Transformer over image patches.",
+			"why": "One of the two image encoder families used."
+		},
+		"resnet": {
+			"term": "ResNet",
+			"abbr": "Residual network",
+			"definition": "A residual convolutional network with skip connections.",
+			"why": "The other image encoder family used."
+		},
+		"distshift": {
+			"term": "Distribution shift",
+			"abbr": null,
+			"definition": "A change between the training data and the test data, such as a new style of image.",
+			"why": "The paper tests robustness to several such shifts."
+		},
+		"noisy": {
+			"term": "Noisy Student",
+			"abbr": null,
+			"definition": "A semi-supervised method that trains a large EfficientNet using pseudo-labels on unlabelled images.",
+			"why": "The strongest previous ImageNet model in the paper's comparison."
+		},
+		"wc": {
+			"term": "Web-scale pairs",
+			"abbr": "WIT",
+			"definition": "Image and text pairs collected from the internet rather than from annotators.",
+			"why": "The source of the 400 million pairs."
+		},
+		"ngram": {
+			"term": "Visual N-Grams",
+			"abbr": null,
+			"definition": "An earlier method that studied zero-shot transfer from text to images.",
+			"why": "The only earlier work the paper knows of that does this."
+		},
+		"gpu": {
+			"term": "GPU years",
+			"abbr": null,
+			"definition": "The time one GPU takes to run for a year, used to measure training compute.",
+			"why": "Used to compare the compute of earlier systems."
+		}
+	},
+	"symbols": {
+		"Ie": {
+			"name": "Image embedding",
+			"tex": "\\htmlClass{s-Ie}{I_{e}}",
+			"meaning": "The normalised embedding of a batch of images.",
+			"shape": "matrix",
+			"analogy": "A card that summarises the picture."
+		},
+		"Te": {
+			"name": "Text embedding",
+			"tex": "\\htmlClass{s-Te}{T_{e}}",
+			"meaning": "The normalised embedding of a batch of texts.",
+			"shape": "matrix",
+			"analogy": "A card that summarises the caption."
+		},
+		"tt": {
+			"name": "Log temperature",
+			"tex": "\\htmlClass{s-tt}{t}",
+			"meaning": "The learned parameter whose exponential is the logit scale.",
+			"shape": "scalar",
+			"analogy": "A dial that sets how sharp the match scores are."
+		},
+		"Nb": {
+			"name": "Batch size",
+			"tex": "\\htmlClass{s-Nb}{N}",
+			"meaning": "The number of image-text pairs in one batch.",
+			"shape": "scalar",
+			"analogy": "The number of pairs in one round of matching."
+		},
+		"Lloss": {
+			"name": "Loss",
+			"tex": "\\htmlClass{s-Lloss}{\\mathcal{L}}",
+			"meaning": "The average of the image-to-text and text-to-image losses.",
+			"shape": "scalar",
+			"analogy": "The score from both directions of a matching quiz."
+		}
+	},
+	"equations": {
+		"logits": {
+			"number": 1,
+			"caption": "Scaled similarity matrix",
+			"tex": "\\mathrm{logits} = \\exp(\\htmlClass{s-tt}{t}) \\, \\htmlClass{s-Ie}{I_{e}}\\htmlClass{s-Te}{T_{e}}^{\\top}",
+			"plain": "Each image is compared with each text, and every match score is scaled by the learned factor.",
+			"symbols": ["tt", "Ie", "Te"],
+			"inPaper": "The paper's pseudocode computes this matrix of N by N logit scores for each batch. The paper's text describes the same matrix in words."
+		},
+		"norm": {
+			"number": 2,
+			"caption": "Length-one embeddings",
+			"tex": "\\htmlClass{s-Ie}{I_{e}} = \\frac{\\htmlClass{s-Ie}{I_{f}}}{\\lVert \\htmlClass{s-Ie}{I_{f}} \\rVert}",
+			"plain": "Each embedding is divided by its own length, so every embedding has length one.",
+			"symbols": ["Ie"],
+			"inPaper": "The pseudocode normalises both the image and text features this way before the dot product. Dividing by length makes the dot product a cosine similarity."
+		},
+		"loss": {
+			"number": 3,
+			"caption": "Symmetric contrastive loss",
+			"tex": "\\htmlClass{s-Lloss}{\\mathcal{L}} = \\frac{1}{2}\\left(\\mathcal{L}_{i} + \\mathcal{L}_{t}\\right)",
+			"plain": "The loss is the average of an image-side and a text-side cross-entropy.",
+			"symbols": ["Lloss"],
+			"inPaper": "The paper's pseudocode averages the two cross-entropy terms. Each correct pair sits on the diagonal of the matrix, so the targets are the row or column index."
+		},
+		"zeroshot": {
+			"number": 5,
+			"caption": "Zero-shot class choice",
+			"tex": "\\hat{c} = \\arg\\max_{c} \\, \\mathrm{sim}(\\htmlClass{s-Ie}{I_{e}}, \\htmlClass{s-Te}{T_{c}})",
+			"plain": "The predicted class is the one whose text embedding is most similar to the image.",
+			"symbols": ["Ie", "Te"],
+			"inPaper": "The paper describes this in words: the class names become texts, and the most similar text is chosen. The formula is our restatement of that step."
+		},
+		"pairs": {
+			"number": 4,
+			"caption": "Pairings scored in one batch",
+			"tex": "\\htmlClass{s-Nb}{N} \\times \\htmlClass{s-Nb}{N} = 32768 \\times 32768 = 1073741824",
+			"plain": "A batch of N pairs gives N times N possible pairings, and the loss uses all of them.",
+			"symbols": ["Nb"],
+			"inPaper": "The paper uses a batch of 32768 pairs. The product is our arithmetic from that batch size."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "CLIP learns visual concepts from raw text, so it can classify new categories without training on them.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Image classifiers learn a fixed set of categories, so every new concept needs new labelled data. The paper learns perception from natural language supervision instead, using raw text paired with images."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that learning from text is a broader and more scalable signal than a fixed label list, and that the model can be applied to new classes through their names. It releases the code and pre-trained weights."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction and motivating work",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Fixed label sets limit classifiers, and text from the web offers a far larger supervision signal.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Vision models are trained to predict a fixed list of object categories. That limits their generality, because a new concept needs new labels. Text, by contrast, describes an open-ended range of visual concepts."
+				},
+				{
+					"type": "p",
+					"text": "The paper cites earlier work that used natural language as a training signal, and it says the appreciation of language as a signal is what those works share. The strengths are that text is easier to collect at scale than crowd labels, and that the link between words and images is flexible."
+				},
+				{
+					"type": "p",
+					"text": "Existing paired datasets such as MS-COCO, Visual Genome and YFCC100M are either small and hand-labelled, or limited in scope. The paper builds a dataset of 400 million image-text pairs from the internet, to match the scale of the available data."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A caption is a weak label. It is not exact, but there are so many of them that the noise averages out, and the model learns which words usually go with which pictures."
+				}
+			]
+		},
+		{
+			"id": "approach",
+			"title": "Approach: learning from natural language",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "CLIP trains an image encoder and a text encoder together, so that a batch of matching pairs is matched in both directions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The core idea is to learn perception from supervision contained in natural language. The paper argues this is not a new idea, but that earlier work used varied terminology. It stresses that what the works share is the use of language as the training signal."
+				}
+			]
+		},
+		{
+			"id": "dataset",
+			"title": "Creating a sufficiently large dataset",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "The paper collects about 400 million pairs from many public sources, which it calls WIT for web image-text.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Existing datasets are too small for the paper's aim, so the team built a new set of 400 million {{wc|web-scale pairs}} collected from the internet. The set is much larger than MS-COCO or Visual Genome, which are high quality but small."
+				},
+				{
+					"type": "p",
+					"text": "The paper does not show the full details of collection in this section, and it notes that the data overlaps with some evaluation sets. The overlap is analysed in its own section, which is described below."
+				}
+			]
+		},
+		{
+			"id": "pretrain-method",
+			"title": "Selecting an efficient pre-training method",
+			"ref": "§2.3",
+			"depth": 2,
+			"simple": "A first attempt to predict each caption word by word scaled poorly, so the paper switches to matching whole pairs in a batch.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes that the largest vision systems use very large compute. For example, one earlier system took 19 {{gpu|GPU years}} and another 33 TPUv3 core-years. The team needed a method that is efficient to train."
+				},
+				{
+					"type": "p",
+					"text": "The first approach was similar to VirTex: jointly train an image CNN and a text transformer from scratch to predict the caption. The team found it hard to scale efficiently. Both this method and its variant try to predict the exact words of each caption, which is hard because many texts fit one image."
+				},
+				{
+					"type": "p",
+					"text": "The final approach is contrastive. Given a batch of N image-text pairs, the model is trained to predict which of the N by N possible pairings actually occurred. The model learns a shared {{embedding|embedding}} space by training an image {{encoder|encoder}} and a text encoder together."
+				},
+				{
+					"type": "eq",
+					"id": "logits"
+				},
+				{
+					"type": "eq",
+					"id": "norm"
+				},
+				{
+					"type": "eq",
+					"id": "loss"
+				},
+				{
+					"type": "example",
+					"title": "Two-pair toy example (ours)",
+					"steps": [
+						"Let the image embedding be (1, 0) and the two text embeddings be (0.8, 0.6) and (0, 1), so the dot products are 0.8 and 0.",
+						"The learned scale starts at 1 divided by 0.07, which is about 14.29.",
+						"The logits are about 11.43 and 0, and the {{softmax|softmax}} gives about 0.99999 to the first text.",
+						"The toy uses one text per image, so it shows only the direction from image to text."
+					]
+				},
+				{
+					"type": "eq",
+					"id": "pairs"
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The batch size matters. Each pair is a negative for every other image and text in the batch, so larger batches give more hard negatives per step."
+				},
+				{
+					"type": "p",
+					"text": "The paper trains from scratch without initialising the image encoder, and the details are simplified compared with an earlier contrastive implementation. Over-fitting is not a major concern because the dataset is so large."
+				}
+			]
+		},
+		{
+			"id": "model",
+			"title": "Choosing and scaling a model",
+			"ref": "§2.4",
+			"depth": 2,
+			"simple": "The paper tests two image encoder families, ResNets with a width, depth and resolution scaling, and Vision Transformers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For the image encoder the paper uses {{resnet|ResNet}}-50 as the base, with several modifications from the original. It also uses Vision Transformers, which are the other family in the study."
+				},
+				{
+					"type": "p",
+					"text": "The text encoder is a Transformer with modifications from an earlier language model paper. The base size is a 63-million-parameter model with 12 layers, width 512 and 8 attention heads."
+				},
+				{
+					"type": "p",
+					"text": "For the ResNets the paper adapts the EfficientNet approach, which scales width, depth and resolution together. This is in contrast to scaling one dimension at a time, as earlier vision work often did."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's text describes the scaling rule and the base size, but not every architecture detail. Use the released code for exact layer configurations."
+				}
+			]
+		},
+		{
+			"id": "training",
+			"title": "Training",
+			"ref": "§2.5",
+			"depth": 2,
+			"simple": "The paper trains five ResNets and three Vision Transformers for 32 epochs, with a very large batch and a learned temperature.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The five ResNets are a ResNet-50, a ResNet-101, and three larger EfficientNet-style variants. These use roughly 4 times, 16 times and 64 times the compute of a ResNet-50. The three Vision Transformers are {{vit|ViT}}-B/32, ViT-B/16 and ViT-L/14."
+				},
+				{
+					"type": "p",
+					"text": "All models are trained for 32 epochs with Adam and decoupled weight decay. The batch size is 32768, and mixed precision is used to save memory."
+				},
+				{
+					"type": "p",
+					"text": "The {{temperature|temperature}} parameter tau is learned and initialised to the equivalent of 0.07. It controls the range of the logits in the softmax, and it is clipped so the scale stays bounded."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When you reproduce the setup, keep the learned temperature. Fixing it at a different value changes the sharpness of the loss, and the model's zero-shot scores shift with it."
+				}
+			]
+		},
+		{
+			"id": "experiments",
+			"title": "Experiments",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The experiments test zero-shot transfer, representation quality, and robustness to distribution shift.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper tests CLIP on many datasets. It studies {{zeroshot|zero-shot transfer}} first, then compares the learned features with linear probes, and then checks robustness on natural distribution shifts."
+				}
+			]
+		},
+		{
+			"id": "zeroshot",
+			"title": "Zero-shot transfer",
+			"ref": "§3.1",
+			"depth": 2,
+			"simple": "A zero-shot classifier is built from the class names as texts, and the most similar text wins.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper uses {{zeroshot|zero-shot}} in a broader sense than usual, meaning generalisation to unseen datasets rather than unseen classes. It builds the classifier by using the names of the dataset's classes as the set of candidate texts."
+				},
+				{
+					"type": "eq",
+					"id": "zeroshot"
+				},
+				{
+					"type": "p",
+					"text": "The class names become texts, the image is encoded, and the text with the highest similarity is the prediction. Because the classifier is built from text, a new dataset needs only its class names."
+				},
+				{
+					"type": "p",
+					"text": "On {{imagenet|ImageNet}} the best zero-shot CLIP model reaches 76.2 percent, up from the 11.5 percent of Visual N-Grams. The paper states that this matches the performance of the original ResNet-50, which was trained with supervision on the 1.28 million labelled ImageNet images."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares zero-shot CLIP with a {{fewshot|4-shot linear classifier}} on the same feature space. It says zero-shot CLIP matches the average performance of that classifier, which is a strong claim for a model that saw no examples of the task."
+				},
+				{
+					"type": "p",
+					"text": "Across a suite of 27 datasets, the paper reports that zero-shot CLIP beats a fully supervised linear classifier on ResNet-50 features on 16 of the 27 datasets, so it is competitive with that baseline on average."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Zero-shot results depend on the wording of the text prompts and on the class names. The paper's text describes the prompt design, and the numbers are sensitive to it, so compare like with like."
+				}
+			]
+		},
+		{
+			"id": "representation",
+			"title": "Representation learning",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Linear probes on frozen CLIP features compare the learned representations with supervised baselines.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper also checks the quality of the image representation with {{linearprobe|linear probes}}. A linear classifier is trained on the frozen features for each dataset, and the results are compared with supervised and self-supervised baselines."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that the best CLIP model outperforms the best publicly available ImageNet model in its evaluation, while being more computationally efficient. The comparison is shown across its datasets in a figure, which this guide describes from the text only."
+				}
+			]
+		},
+		{
+			"id": "robustness",
+			"title": "Robustness to natural distribution shift",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Zero-shot CLIP holds up better than ImageNet-trained models when the test images change in style or source.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A model trained on ImageNet can learn to exploit details of that dataset. The paper asks whether CLIP is more robust to {{distshift|distribution shifts}}, such as sketches, renditions and video frames."
+				},
+				{
+					"type": "p",
+					"text": "The paper measures robustness across several shifted versions of ImageNet and related sets, and compares zero-shot CLIP with models trained on ImageNet. It reports that CLIP's improvements are largest on some of the video-based sets, which it links to the flexibility of its text-based classifier."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A model that learned from captions has seen many styles of description. A model trained only on ImageNet has seen one label list, so it can miss a sketch of the same object."
+				}
+			]
+		},
+		{
+			"id": "human",
+			"title": "Comparison to human performance",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "The paper compares CLIP's zero-shot performance with human annotators on a subset of the same tasks.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares CLIP with human performance on the same classification task, to see how far the zero-shot model is from people. This section gives the paper's main points on that comparison."
+				}
+			]
+		},
+		{
+			"id": "overlap",
+			"title": "Data overlap analysis",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "The paper checks how many evaluation images appear in its pre-training data, and removes or measures the overlap.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Because the pre-training data is web-scale, it may overlap with evaluation sets. The paper analyses this overlap, and it reports the effect of the duplicates on the results."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Overlap analysis is a check, not a proof of no contamination. Read the paper's counts as the authors' estimates from their detector."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limitations",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "The paper lists limits of CLIP, including weaker results on fine-grained and abstract tasks and the need for careful prompts.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper is open about the limits of its approach. Its zero-shot results are not uniformly strong, and some tasks such as fine-grained classification and abstract reasoning remain hard. The text also discusses the sensitivity to wording and the cost of training."
+				}
+			]
+		},
+		{
+			"id": "broader",
+			"title": "Broader impacts",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "The paper discusses bias and surveillance risks of a model trained on web data, and lists future work.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Models trained on internet text and images can carry biases from their sources. The paper discusses bias, and it also raises the risk of surveillance uses, and it outlines future work on controlling these risks."
+				}
+			]
+		},
+		{
+			"id": "related",
+			"title": "Related work",
+			"ref": "§8",
+			"depth": 1,
+			"simple": "Earlier work includes visual N-grams, VirTex, and contrastive methods, and the paper's approach is closest to those that learn from captions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes {{ngram|Visual N-Grams}} as the first work to study zero-shot transfer to existing classification datasets in this way. It is also the only other work the paper knows that does this."
+				},
+				{
+					"type": "p",
+					"text": "Other related work includes methods that learn from captions and contrastive methods for images and text. The paper's approach is closest to those that use a large batch and a simple contrastive objective."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§9",
+			"depth": 1,
+			"simple": "Learning from natural language gives a flexible, scalable route to image classifiers that transfer without task-specific training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that learning from natural language is a practical way to build image models that transfer to new tasks, using simple contrastive training at scale."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The paper's main contribution is a recipe, not a single model: collect pairs, train two encoders together, and use class names as the classifier."
+				}
+			]
+		},
+		{
+			"id": "captions",
+			"title": "Why a caption-predicting model was too slow",
+			"ref": "§2.2 detail",
+			"depth": 2,
+			"simple": "The first attempt predicted exact caption words, which was slow to scale, so the paper switched to a contrastive objective.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's first approach was similar to an earlier work called VirTex. It jointly trained an image CNN and a text transformer to predict the caption of an image word by word. The paper found this hard to scale efficiently."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that a 63 million parameter text transformer already used twice the compute of its ResNet-50 image encoder, and that it learned to recognise ImageNet classes slowly. The problem was the exact word target, which is hard because many captions fit one picture."
+				},
+				{
+					"type": "p",
+					"text": "The paper then switched to a contrastive objective. It predicts which of many captions matches an image, which asks less of the model. The paper says this change gave a clear efficiency gain for zero-shot transfer."
+				},
+				{
+					"type": "example",
+					"title": "Why the exact word target is hard (ours)",
+					"steps": [
+						"A single photo of a dog could be described as a dog, a pet, a puppy on grass, or a sunny afternoon walk.",
+						"A caption model must pick one exact word sequence out of many valid ones, so most of its effort goes to wording.",
+						"A contrastive model only has to rank the right caption above the others, which is a simpler target."
+					]
+				}
+			]
+		},
+		{
+			"id": "compute",
+			"title": "Compute cost and the scale of the effort",
+			"ref": "§2.4 detail",
+			"depth": 2,
+			"simple": "The paper puts its training cost next to earlier large systems, to show that the effort is comparable in scale.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes that state of the art vision systems use large amounts of compute. It reports that one earlier system needed 19 GPU years to train, and another needed 33 TPUv3 core-years. Both of those systems were trained to predict only the 1000 ImageNet classes."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that learning an open set of visual concepts from text is a harder task, and that the compute has to be spent on a much wider set of targets. The paper's choice of a contrastive objective is part of how it keeps the cost manageable."
+				},
+				{
+					"type": "example",
+					"title": "Comparing the two compute figures (ours)",
+					"steps": [
+						"One reported system used 19 GPU years, and another used 33 TPUv3 core-years.",
+						"These units are different, so they cannot be added or compared directly without a conversion.",
+						"The paper uses them only to show that the scale of effort is large, not as a precise cost ratio."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Compute figures depend on the hardware and the framework. Treat the unit conversions in any comparison as approximate unless the authors give one."
+				}
+			]
+		},
+		{
+			"id": "polysemy",
+			"title": "Class names are not enough: polysemy",
+			"ref": "§3.1 detail",
+			"depth": 2,
+			"simple": "A bare class name can be ambiguous, such as crane or boxer, so the paper uses prompts that add context.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "When the class name is the only input to the text encoder, the encoder cannot tell which sense of a word is meant. The paper gives the example of crane, which can mean a construction machine or a bird, and both appear as classes in one dataset."
+				},
+				{
+					"type": "p",
+					"text": "The paper gives another example from the Oxford pet classes. The word boxer, from context, means a breed of dog, but a text encoder without context could also read it as the sport. Context in the prompt removes that doubt."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A bare word is like a name without a sentence. The same word can point to two things, and a short phrase such as a photo of a dog tells the model which one is meant."
+				}
+			]
+		},
+		{
+			"id": "prompts",
+			"title": "Prompt templates and ensembling",
+			"ref": "§3.1 detail",
+			"depth": 2,
+			"simple": "A prompt template such as a photo of a label improves zero-shot accuracy, and an ensemble of prompts adds more.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Most text in the pre-training data is a full sentence, not a single word. The paper uses the prompt template a photo of a label as a good default, since it matches that distribution. The paper reports that this template improves ImageNet accuracy by 1.3 percent over the bare label."
+				},
+				{
+					"type": "p",
+					"text": "The paper also customises prompts to each task. For Oxford pets it uses a phrase that says the label is a type of pet, and for Food101 it says a type of food. For OCR tasks it puts quotes around the text to recognise."
+				},
+				{
+					"type": "p",
+					"text": "The paper ensembles zero-shot classifiers built from different prompts, such as a photo of a big label and a photo of a small label. It builds the ensemble in embedding space, so the text embeddings can be cached. On ImageNet it ensembles 80 context prompts, which the paper reports adds 3.5 percent more."
+				},
+				{
+					"type": "example",
+					"title": "Stacking the two ImageNet gains (ours)",
+					"steps": [
+						"The template alone adds 1.3 points over the bare label, as the paper reports.",
+						"The 80 prompt ensemble adds a further 3.5 points, as the paper reports for ImageNet.",
+						"The two numbers are reported separately, so adding them is an approximation and not a measured total."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Test a few templates on a small validation set before you ensemble. A template that helps on one dataset can hurt on another."
+				}
+			]
+		},
+		{
+			"id": "fewshot",
+			"title": "Comparison with few-shot classifiers",
+			"ref": "§3.1 detail",
+			"depth": 2,
+			"simple": "Zero-shot CLIP roughly matches the best 16-shot logistic regression classifier in the paper's evaluation suite.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Comparing zero-shot with supervised baselines shows what the model learns. The paper also compares with few-shot methods, since a few labelled examples is a closer match to zero-shot than a full training set."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that zero-shot CLIP roughly matches the best 16-shot classifier in its evaluation suite. That classifier is a logistic regression on the features of a BiT-M ResNet-152x2 pretrained on ImageNet-21K. The paper says a larger BiT model trained on JFT-300M would probably do better, but those models were not public."
+				},
+				{
+					"type": "example",
+					"title": "Reading the few-shot comparison (ours)",
+					"steps": [
+						"Zero-shot uses no labelled examples of the target task.",
+						"A 16-shot classifier uses 16 labelled examples per class.",
+						"Matching the 16-shot classifier with zero labels is a strong result, which is why the paper stresses the comparison."
+					]
+				}
+			]
+		},
+		{
+			"id": "linearprobe",
+			"title": "Linear probes on frozen features",
+			"ref": "§3.2 detail",
+			"depth": 2,
+			"simple": "A linear probe trains only a linear classifier on top of frozen features, which tests what the representation already holds.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A {{linearprobe|linear probe}} keeps the pretrained model fixed and fits a linear classifier on its features. If the probe does well, the features already separate the classes, so the representation is good even without fine tuning."
+				},
+				{
+					"type": "p",
+					"text": "The paper fits linear classifiers on CLIP features for many datasets. Its figure reports that these probes outperform the features of the best ImageNet model, including a {{noisy|Noisy Student}} EfficientNet-L2, on a wide variety of datasets."
+				},
+				{
+					"type": "p",
+					"text": "The paper says that CLIP's features transfer more robustly to new tasks than models pretrained on ImageNet with similar ImageNet accuracy. The transfer scores of its probes are higher at matched ImageNet performance."
+				},
+				{
+					"type": "example",
+					"title": "Reading a probe comparison (ours)",
+					"steps": [
+						"Suppose two feature sets are both 76 percent on ImageNet.",
+						"A probe on the first set scores 60 percent on a new dataset, and on the second 70 percent.",
+						"The second set transfers better, even though its ImageNet number is the same. That is the kind of gap the paper's robustness analysis looks for."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The example numbers above are illustrative, not from the paper. Use them only to see the logic of the comparison."
+				}
+			]
+		},
+		{
+			"id": "shift",
+			"title": "Robustness to distribution shift",
+			"ref": "§3.3 detail",
+			"depth": 2,
+			"simple": "The paper shows that zero-shot CLIP is more robust to shifts in image style than standard ImageNet models with similar accuracy.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A model can score well on ImageNet and still fail on a new style of image, such as sketches or renditions. The paper studies this kind of {{distshift|distribution shift}}, and it compares zero-shot CLIP with models trained on ImageNet."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that zero-shot CLIP is much more robust to these shifts than standard ImageNet models. On the ImageNet distribution, an ideal robust model would perform equally well on the shifted sets, and the paper uses that as a reference line."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A student who memorises one style of photo may fail on a sketch of the same object. A model trained on varied web text sees many styles, so its concept of a dog may hold up better across styles."
+				},
+				{
+					"type": "p",
+					"text": "The paper cautions that these robustness findings come from its own evaluation suite, and that robustness is a broad topic. Read the paper's figures and tables for the exact datasets and scores."
+				}
+			]
+		},
+		{
+			"id": "summary",
+			"title": "Reading the headline numbers",
+			"ref": "§3 summary",
+			"depth": 1,
+			"simple": "The headline numbers are useful, but a student should read each one against its setting, data and baseline.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper's headline result is zero-shot accuracy on ImageNet, which it reports as 76.2 percent for its best model. The paper also reports that this zero-shot model matches the original supervised ResNet-50, which is a useful reference point for readers."
+				},
+				{
+					"type": "p",
+					"text": "A reader should also note that the paper's zero-shot number is one model in a family of sizes. Compare like with like: the same size, the same dataset and the same protocol."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports these numbers under its own protocol. Zero-shot means the class names become text prompts, and the test set is ImageNet. Each number depends on the prompt choice, the image resolution and the evaluation details, so a student should check the setup before comparing with another paper."
+				},
+				{
+					"type": "example",
+					"title": "Comparing the two ImageNet numbers (ours)",
+					"steps": [
+						"The best zero-shot CLIP model scores 76.2 percent on ImageNet, and the paper says this matches the original supervised ResNet-50.",
+						"The paper does not print an exact gap between the two, so we do not quote one.",
+						"The paper's point is that the two are about equal, not that one clearly wins."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "A small difference between two models can come from training noise. Repeat the run, or report a spread, before you draw a conclusion from a gap this small."
+				},
+				{
+					"type": "p",
+					"text": "The method uses a {{contrastive|contrastive}} objective, which means each correct pair is pulled together and the wrong pairs are pushed apart."
+				},
+				{
+					"type": "p",
+					"text": "Inside the model, each image and text pair gets a {{cosine|cosine similarity}} score, which is then scaled into a {{logit|logit}} before the softmax. These scores are the numbers the loss compares."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares its ImageNet result with an earlier zero-shot method, {{ngram|Visual N-Grams}}, which reached 11.5 percent on ImageNet as a proof of concept. Going from 11.5 to 76.2 is the scale of change the paper is pointing at."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports that zero-shot CLIP is competitive across its full evaluation suite. The paper's 27 dataset suite is the reference for that claim. Read the per-dataset tables before you assume the same result holds on every dataset in the suite."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one training batch and one zero-shot query",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The training step and the zero-shot step, in order, with the shapes of the matrices involved.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is one training step and one zero-shot query, in the order the data flows."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Take a batch of N image-text pairs, for example N equals 32768.",
+						"Encode each image with the image encoder, and each text with the text encoder.",
+						"Normalise each embedding to length one, so each one is a unit vector.",
+						"Compute the N by N matrix of scaled similarities, using exp of the learned log temperature.",
+						"Take {{crossentropy|cross-entropy}} along each row, from image to text, and along each column, from text to image, with the correct pair on the diagonal.",
+						"Average the two terms to get the loss, and update both encoders.",
+						"For zero-shot classification, encode the image, encode one text per class name, and choose the text with the highest similarity."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "The whole method is one matrix of matches and two softmaxes. Everything else is about the data and the scale."
+				}
+			]
+		}
+	]
+}

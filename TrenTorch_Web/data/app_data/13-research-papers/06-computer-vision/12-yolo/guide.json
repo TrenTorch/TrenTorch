@@ -1,0 +1,975 @@
+{
+	"readMinutes": 25,
+	"level": "Intermediate",
+	"summary": "YOLO looks at the whole image once and predicts boxes and class probabilities together, using one regression network. This makes detection fast enough for real time use.",
+	"problem": "Detectors such as DPM and R-CNN run many stages, and each stage is tuned separately. Their pipelines are slow, which makes them hard to use in real time.",
+	"idea": "Split the image into an S by S grid. Each cell predicts B boxes with confidence scores and one set of class probabilities. One convolutional network produces the whole prediction tensor in a single pass.",
+	"result": "The base YOLO model runs at 45 frames per second and reaches 63.4 mAP on PASCAL VOC 2007 with 2007 and 2012 training data. Fast YOLO reaches 155 frames per second and 52.7 mAP.",
+	"prerequisites": [
+		{
+			"id": "detect",
+			"title": "Object detection",
+			"revision": "Object detection finds boxes around objects and labels each box. A detector outputs a class and a box for each object it finds.",
+			"context": null,
+			"sectionId": "intro"
+		},
+		{
+			"id": "cnn",
+			"title": "Convolutional networks",
+			"revision": "A convolutional network learns filters that respond to local patterns. Stacked layers build features from edges to whole objects.",
+			"context": null,
+			"sectionId": "design"
+		},
+		{
+			"id": "loss",
+			"title": "Sum-squared error",
+			"revision": "Sum-squared error adds the squared difference between each prediction and its target. Training lowers this total.",
+			"context": null,
+			"sectionId": "training"
+		},
+		{
+			"id": "iou",
+			"title": "Intersection over union",
+			"revision": "IOU measures how much two boxes overlap. A value of one means the boxes match exactly.",
+			"context": null,
+			"sectionId": "unified"
+		}
+	],
+	"glossary": {
+		"yolo": {
+			"term": "You Only Look Once",
+			"abbr": "YOLO",
+			"definition": "A single network that predicts boxes and class probabilities from the whole image in one pass.",
+			"why": "The method this paper introduces."
+		},
+		"grid": {
+			"term": "Grid cell",
+			"abbr": null,
+			"definition": "One cell of the S by S grid that splits the image. It is responsible for objects whose centre falls inside it.",
+			"why": "The unit that makes the predictions."
+		},
+		"bbox": {
+			"term": "Bounding box",
+			"abbr": null,
+			"definition": "A rectangle that encloses an object, given by a centre, a width and a height.",
+			"why": "The output that the network predicts for each object."
+		},
+		"conf": {
+			"term": "Confidence score",
+			"abbr": "confidence",
+			"definition": "A number that combines how sure the model is that a box holds an object with how well the box fits.",
+			"why": "Defined as class probability times IOU in the paper."
+		},
+		"iou": {
+			"term": "Intersection over union",
+			"abbr": "IOU",
+			"definition": "The overlap of two boxes divided by their combined area. It ranges from zero to one.",
+			"why": "The paper uses it to score box fit."
+		},
+		"map": {
+			"term": "Mean average precision",
+			"abbr": "mAP",
+			"definition": "The average precision over classes. It is the main accuracy metric for detection.",
+			"why": "The metric used to compare YOLO with other detectors."
+		},
+		"fps": {
+			"term": "Frames per second",
+			"abbr": "FPS",
+			"definition": "How many images a system can process in one second.",
+			"why": "The speed measure for real time use."
+		},
+		"relu": {
+			"term": "Leaky ReLU",
+			"abbr": "leaky ReLU",
+			"definition": "An activation that passes positive values unchanged and scales negative values by a small factor.",
+			"why": "Used by all layers except the last."
+		},
+		"sse": {
+			"term": "Sum-squared error",
+			"abbr": null,
+			"definition": "The sum of squared differences between predictions and targets.",
+			"why": "The loss the paper optimises."
+		},
+		"pretrain": {
+			"term": "Pretraining",
+			"abbr": "pretraining",
+			"definition": "Training a network on a large dataset before training it on the target task.",
+			"why": "The paper pretrains on ImageNet."
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": "ILSVRC",
+			"definition": "A large image classification dataset with 1000 classes.",
+			"why": "The dataset used for pretraining."
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": "dropout",
+			"definition": "A training method that randomly turns off units so the network does not rely on any one of them.",
+			"why": "The paper uses it after the first connected layer."
+		},
+		"augment": {
+			"term": "Data augmentation",
+			"abbr": null,
+			"definition": "Creating extra training examples by changing the existing ones, for example by scaling or colour shifts.",
+			"why": "Used to avoid overfitting."
+		},
+		"nms": {
+			"term": "Non-maximal suppression",
+			"abbr": "NMS",
+			"definition": "A step that keeps the best box among overlapping detections of the same object.",
+			"why": "The paper uses it to clean up duplicate detections."
+		},
+		"rcnn": {
+			"term": "R-CNN",
+			"abbr": "R-CNN",
+			"definition": "A detector that runs a CNN on region proposals one at a time.",
+			"why": "The main comparison point in the paper."
+		},
+		"fastrcnn": {
+			"term": "Fast R-CNN",
+			"abbr": "Fast R-CNN",
+			"definition": "A detector that shares convolutional features across proposals and classifies each one.",
+			"why": "Combined with YOLO in one of the paper's experiments."
+		},
+		"dpm": {
+			"term": "Deformable parts model",
+			"abbr": "DPM",
+			"definition": "A classic detector that scores objects with a set of movable part templates.",
+			"why": "An older baseline in the paper."
+		},
+		"voc": {
+			"term": "PASCAL VOC",
+			"abbr": "VOC",
+			"definition": "A detection benchmark with 20 object classes and fixed training and test splits.",
+			"why": "The dataset used for the main results."
+		},
+		"gpu": {
+			"term": "Titan X GPU",
+			"abbr": null,
+			"definition": "A graphics processor used to time the detectors in the paper.",
+			"why": "Speed numbers depend on this hardware."
+		},
+		"googlenet": {
+			"term": "GoogLeNet",
+			"abbr": "GoogLeNet",
+			"definition": "A deep convolutional network that uses inception modules.",
+			"why": "The architecture that inspired the YOLO network."
+		},
+		"dp": {
+			"term": "Conditional class probability",
+			"abbr": null,
+			"definition": "The probability of a class given that a grid cell contains an object.",
+			"why": "Predicted once per cell, shared by the cell's boxes."
+		},
+		"multigrasp": {
+			"term": "MultiGrasp",
+			"abbr": null,
+			"definition": "A grasp detection system that also uses a grid for box prediction.",
+			"why": "A related grid based system that the paper cites."
+		},
+		"nonmax": {
+			"term": "Localization error",
+			"abbr": null,
+			"definition": "An error where the predicted box is in the right place for the class but fits the object poorly.",
+			"why": "The main error type the paper analyses."
+		}
+	},
+	"symbols": {
+		"Sg": {
+			"name": "Grid size",
+			"tex": "\\htmlClass{s-Sg}{S}",
+			"meaning": "The number of grid cells along each side of the image.",
+			"shape": "scalar",
+			"analogy": "The number of rows and columns of the grid."
+		},
+		"Bn": {
+			"name": "Boxes per cell",
+			"tex": "\\htmlClass{s-Bn}{B}",
+			"meaning": "The number of boxes each grid cell predicts.",
+			"shape": "scalar",
+			"analogy": "How many guesses each cell makes."
+		},
+		"Ncl": {
+			"name": "Number of classes",
+			"tex": "\\htmlClass{s-Ncl}{C}",
+			"meaning": "The number of object classes in the dataset.",
+			"shape": "scalar",
+			"analogy": "How many labels the cell chooses from."
+		},
+		"Cc": {
+			"name": "Confidence",
+			"tex": "\\htmlClass{s-Cc}{\\mathrm{Conf}}",
+			"meaning": "The confidence score for a box.",
+			"shape": "scalar",
+			"analogy": "How much the cell trusts its box."
+		},
+		"Pcls": {
+			"name": "Class probability",
+			"tex": "\\htmlClass{s-Pcls}{\\Pr(\\mathrm{Class}_{i} \\mid \\mathrm{Object})}",
+			"meaning": "The probability of class i given that the cell contains an object.",
+			"shape": "scalar",
+			"analogy": "The share of the cell's vote for class i."
+		},
+		"Pobj": {
+			"name": "Object probability",
+			"tex": "\\htmlClass{s-Pobj}{\\Pr(\\mathrm{Object})}",
+			"meaning": "The probability that the box contains any object.",
+			"shape": "scalar",
+			"analogy": "How sure the box holds something."
+		},
+		"IOUt": {
+			"name": "Predicted overlap",
+			"tex": "\\htmlClass{s-IOUt}{\\mathrm{IOU}}",
+			"meaning": "The IOU between the predicted box and the ground truth box.",
+			"shape": "scalar",
+			"analogy": "How well the box fits the object."
+		},
+		"lc": {
+			"name": "Coordinate weight",
+			"tex": "\\htmlClass{s-lc}{\\lambda_{\\mathrm{coord}}}",
+			"meaning": "The loss weight for box coordinate errors, set to 5.",
+			"shape": "scalar",
+			"analogy": "A bigger weight on the box error."
+		},
+		"ln": {
+			"name": "No-object weight",
+			"tex": "\\htmlClass{s-ln}{\\lambda_{\\mathrm{noobj}}}",
+			"meaning": "The loss weight for confidence errors in cells without objects, set to 0.5.",
+			"shape": "scalar",
+			"analogy": "A smaller weight on the empty cell error."
+		},
+		"xc": {
+			"name": "Box centre",
+			"tex": "\\htmlClass{s-xc}{x_{i}}",
+			"meaning": "The x coordinate of the centre of the box in cell i.",
+			"shape": "scalar",
+			"analogy": "The horizontal position of the box."
+		},
+		"Lloss": {
+			"name": "Loss",
+			"tex": "\\htmlClass{s-Lloss}{\\mathcal{L}}",
+			"meaning": "The total sum-squared loss for one image.",
+			"shape": "scalar",
+			"analogy": "The overall error score."
+		},
+		"objind": {
+			"name": "Object indicator",
+			"tex": "\\htmlClass{s-objind}{\\mathbb{1}^{\\mathrm{obj}}_{ij}}",
+			"meaning": "One when box j in cell i is responsible for an object, otherwise zero.",
+			"shape": "scalar",
+			"analogy": "A switch for the responsible box."
+		},
+		"phi": {
+			"name": "Activation",
+			"tex": "\\htmlClass{s-phi}{\\phi(x)}",
+			"meaning": "The leaky ReLU activation.",
+			"shape": "function",
+			"analogy": "The bend in each layer."
+		}
+	},
+	"equations": {
+		"conf": {
+			"number": 1,
+			"caption": "Class specific confidence",
+			"tex": "\\htmlClass{s-Pcls}{\\Pr(\\mathrm{Class}_{i} \\mid \\mathrm{Object})} \\cdot \\htmlClass{s-Pobj}{\\Pr(\\mathrm{Object})} \\cdot \\htmlClass{s-IOUt}{\\mathrm{IOU}}^{\\mathrm{truth}}_{\\mathrm{pred}} = \\htmlClass{s-Pcls}{\\Pr(\\mathrm{Class}_{i})} \\cdot \\htmlClass{s-IOUt}{\\mathrm{IOU}}^{\\mathrm{truth}}_{\\mathrm{pred}}",
+			"plain": "A box's score for class i is the class probability times how well the box fits. The score is high only when both are high.",
+			"symbols": ["Pcls", "Pobj", "IOUt"],
+			"inPaper": "The paper defines the class specific confidence in this way, and says it encodes both the presence of a class and the box fit."
+		},
+		"tensor": {
+			"number": 2,
+			"caption": "Size of the prediction tensor (ours)",
+			"tex": "\\htmlClass{s-Sg}{S} \\times \\htmlClass{s-Sg}{S} \\times (\\htmlClass{s-Bn}{B} \\cdot 5 + \\htmlClass{s-Ncl}{C}) = 7 \\times 7 \\times 30 = 1470",
+			"plain": "The output is a grid of 7 by 7 cells, with 30 numbers in each cell. That is 1470 numbers for one image.",
+			"symbols": ["Sg", "Bn", "Ncl"],
+			"inPaper": "The paper uses S equal to 7, B equal to 2 and C equal to 20 for PASCAL VOC, which gives a 7 by 7 by 30 output. The product is our count."
+		},
+		"leaky": {
+			"number": 3,
+			"caption": "Leaky ReLU",
+			"tex": "\\htmlClass{s-phi}{\\phi(x)} = \\begin{cases} x, & \\text{if } x > 0 \\\\ 0.1x, & \\text{otherwise} \\end{cases}",
+			"plain": "Keep positive values as they are, and scale negative values by 0.1. This keeps a small gradient on the negative side.",
+			"symbols": ["phi"],
+			"inPaper": "The paper uses a linear activation for the final layer and this leaky ReLU for all other layers."
+		},
+		"loss": {
+			"number": 4,
+			"caption": "Multi-part sum-squared loss",
+			"tex": "\\htmlClass{s-Lloss}{\\mathcal{L}} = \\htmlClass{s-lc}{\\lambda_{\\mathrm{coord}}}\\sum_{i}\\sum_{j}\\htmlClass{s-objind}{\\mathbb{1}^{\\mathrm{obj}}_{ij}}\\left[(\\htmlClass{s-xc}{x_{i}} - \\htmlClass{s-xc}{\\hat{x}_{i}})^{2} + (\\htmlClass{s-xc}{y_{i}} - \\htmlClass{s-xc}{\\hat{y}_{i}})^{2}\\right] + \\htmlClass{s-Cc}{\\mathrm{Conf}}_{ij} \\cdot \\htmlClass{s-ln}{\\lambda_{\\mathrm{noobj}}}\\sum_{i}\\sum_{j}\\left(1-\\htmlClass{s-objind}{\\mathbb{1}^{\\mathrm{obj}}_{ij}}\\right)\\left(\\htmlClass{s-Cc}{\\mathrm{Conf}}_{ij}\\right)^{2}",
+			"plain": "The loss adds a coordinate error for the responsible boxes, weighted up by lambda coord. It adds a confidence penalty for empty boxes, weighted down by lambda noobj.",
+			"symbols": ["Lloss", "lc", "objind", "xc", "ln", "Cc"],
+			"inPaper": "The paper gives a longer form with width and height square root terms and the full confidence terms. This version shows the first and the no-object parts only, and the paper's full equation is the reference."
+		},
+		"boxes": {
+			"number": 5,
+			"caption": "Boxes per image (ours)",
+			"tex": "\\htmlClass{s-Sg}{S} \\times \\htmlClass{s-Sg}{S} \\times \\htmlClass{s-Bn}{B} = 7 \\times 7 \\times 2 = 98",
+			"plain": "Each of the 49 cells gives two boxes, so the model proposes 98 boxes per image before suppression.",
+			"symbols": ["Sg", "Bn"],
+			"inPaper": "The paper states that the network predicts 98 bounding boxes per image on PASCAL VOC. The product is our check of that number."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "The paper presents YOLO, a single network that predicts boxes and class probabilities from a whole image in one evaluation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper presents {{yolo|YOLO}}, which frames detection as one regression problem. A single network takes the full image and predicts boxes and class probabilities in one pass, so it can be trained end to end on detection performance."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that the base model runs at 45 {{fps|frames per second}}, and a smaller Fast YOLO runs at 155 frames per second. YOLO makes more localisation errors than the best detectors, but it is less likely to mistake background for objects."
+				}
+			]
+		},
+		{
+			"id": "intro",
+			"title": "Introduction: speed and a single pass",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "YOLO is fast because detection is a single regression problem, with no separate proposal stage.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper argues that YOLO is fast because detection is framed as a regression problem. The network runs once on a new image and predicts the detections directly. There is no complex pipeline of separate stages."
+				},
+				{
+					"type": "p",
+					"text": "The paper compares YOLO with {{dpm|DPM}} and {{rcnn|R-CNN}}. It says that YOLO sees the whole image during training and test time, so it encodes context about classes and appearance in a way that sliding windows do not."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A sliding window detector looks at many small crops, one by one. YOLO looks at the whole picture once and writes down all the answers at the same time."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that YOLO is less likely than Fast {{rcnn|R-CNN}} to predict false detections on background, while it makes more localisation errors. Combining the two systems gives a further gain in the paper's experiments."
+				}
+			]
+		},
+		{
+			"id": "unified",
+			"title": "Unified detection with a grid",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "The image is split into an S by S grid, and each cell predicts boxes and a class based confidence.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The system divides the input image into an S by S {{grid|grid}}. If the centre of an object falls into a {{grid|grid cell}}, that cell is responsible for detecting the object. Each cell predicts B bounding boxes and a {{conf|confidence score}} for each box."
+				},
+				{
+					"type": "p",
+					"text": "Each {{bbox|bounding box}} has five predictions: x, y, w, h and a confidence. The x and y values give the box centre relative to the cell. The width and height are predicted relative to the whole image. The paper says the confidence reflects both object presence and box accuracy."
+				},
+				{
+					"type": "p",
+					"text": "Each cell also predicts C {{dp|conditional class probabilities}}. These are conditioned on the cell containing an object, and the paper predicts one set per cell regardless of the number of boxes."
+				},
+				{
+					"type": "eq",
+					"id": "conf"
+				},
+				{
+					"type": "p",
+					"text": "Equation 1 combines the class probability with the object probability and the {{iou|IOU}}. At test time the paper multiplies the cell's class probability by each box's confidence, which gives a class specific score for every box."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "The class specific score is zero when the box contains no object, because the object probability is zero. That is why one set of class probabilities per cell is enough."
+				}
+			]
+		},
+		{
+			"id": "design",
+			"title": "Network design and the output tensor",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "The network has 24 convolutional layers inspired by GoogLeNet, and its output is one 7 by 7 by 30 tensor.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The network architecture is inspired by the {{googlenet|GoogLeNet}} classification model. It has 24 convolutional layers followed by 2 fully connected layers. Alternating 1 by 1 convolutions reduce the feature space between the 3 by 3 layers."
+				},
+				{
+					"type": "p",
+					"text": "The paper also trains a faster version, Fast YOLO, with 9 convolutional layers and fewer filters. It is designed for speed, and it trades accuracy for it."
+				},
+				{
+					"type": "eq",
+					"id": "tensor"
+				},
+				{
+					"type": "p",
+					"text": "Equation 2 gives the output size. For {{voc|PASCAL VOC}} the paper uses S equal to 7, B equal to 2 and C equal to 20, so the final prediction is a 7 by 7 by 30 tensor. Each cell gives two boxes of five numbers plus twenty class probabilities."
+				},
+				{
+					"type": "example",
+					"title": "Count the outputs for one cell (ours)",
+					"steps": [
+						"Each of the two boxes has 5 numbers: x, y, w, h and confidence. Together that is 10 numbers.",
+						"Add the 20 class probabilities, which gives 30 numbers per cell.",
+						"There are 49 cells, so the full output is 49 times 30, which is 1470 numbers."
+					]
+				}
+			]
+		},
+		{
+			"id": "training",
+			"title": "Training: pretraining and the detection head",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "The network is pretrained on ImageNet, then given new layers and a higher input resolution for detection.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper {{pretrain|pretrains}} the convolutional layers on the {{imagenet|ImageNet}} 1000 class dataset. It uses the first 20 convolutional layers, followed by an average pooling layer and a fully connected layer. The paper reports 88 percent single crop top-5 accuracy for this classifier."
+				},
+				{
+					"type": "p",
+					"text": "For detection it adds four convolutional layers and two fully connected layers with random weights, following an earlier work that showed adding layers to a pretrained network can help. It increases the input resolution from 224 to 448 pixels, because detection needs fine visual detail."
+				},
+				{
+					"type": "p",
+					"text": "The final layer predicts class probabilities and box coordinates. Widths and heights are normalised by the image size, so they lie between zero and one. The x and y coordinates are offsets from the cell location, so they are also bounded."
+				},
+				{
+					"type": "eq",
+					"id": "leaky"
+				},
+				{
+					"type": "p",
+					"text": "Equation 3 is the {{relu|leaky ReLU}}. The paper uses a linear activation for the final layer, and the leaky ReLU for all other layers. The small negative slope keeps some gradient flowing for negative inputs."
+				},
+				{
+					"type": "example",
+					"title": "Leaky ReLU on two inputs (ours)",
+					"steps": [
+						"For an input of 2, the output is 2, since it is positive.",
+						"For an input of minus 2, the output is 0.1 times minus 2, which is minus 0.2.",
+						"So negative inputs are shrunk but not cut to zero, which is what the leaky form is for."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's training recipe was tuned for its own network. Changing the resolution or the architecture changes the right learning rate, so the schedule below is not a universal setting."
+				}
+			]
+		},
+		{
+			"id": "lossdesign",
+			"title": "Loss design and why it uses square roots",
+			"ref": "§2.2 loss",
+			"depth": 2,
+			"simple": "The paper uses a sum-squared loss with extra weights, and it predicts the square roots of box sizes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper optimises {{sse|sum-squared error}}. The paper says this is easy to optimise, but it does not perfectly match average precision. It treats localisation errors and classification errors equally, which may not be ideal."
+				},
+				{
+					"type": "p",
+					"text": "Many grid cells contain no object. Their confidence scores are pushed toward zero, and they can overpower the cells that do contain objects. The paper uses two weights to balance this. It increases the coordinate loss with lambda coord and decreases the no-object confidence loss with lambda noobj."
+				},
+				{
+					"type": "eq",
+					"id": "loss"
+				},
+				{
+					"type": "p",
+					"text": "Equation 4 shows the main terms. The coordinate part applies only where the responsible box has an object, through the object indicator. The no-object part applies only to boxes without an object."
+				},
+				{
+					"type": "example",
+					"title": "Loss weights from the paper (ours)",
+					"steps": [
+						"The paper sets lambda coord to 5, so a coordinate error counts five times as much as a unit error.",
+						"It sets lambda noobj to 0.5, so an empty box's confidence error counts half as much.",
+						"Together these weights keep the many empty boxes from dominating the total."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper also predicts the square root of the box width and height. Sum-squared error treats an error of the same size the same in a large box and a small box. Taking square roots makes small errors in small boxes count more, which matches how overlap works."
+				}
+			]
+		},
+		{
+			"id": "responsible",
+			"title": "Responsible predictor and specialisation",
+			"ref": "§2.2 assign",
+			"depth": 2,
+			"simple": "Only the box with the highest current IOU is responsible for each object, which lets the boxes specialise.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Each cell predicts several boxes, but during training only one of them should be responsible for an object. The paper assigns the responsibility to the predictor whose current prediction has the highest {{iou|IOU}} with the ground truth box."
+				},
+				{
+					"type": "p",
+					"text": "This choice makes the predictors specialise. Each one becomes better at certain sizes, aspect ratios or object classes, and the paper says this improves recall across the set of predictors."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Two students with different strengths can share a test. The one who is closer on a question gets credit, and over time each student specialises in the questions they already handle well."
+				}
+			]
+		},
+		{
+			"id": "optimisation",
+			"title": "Optimisation schedule",
+			"ref": "§2.2 schedule",
+			"depth": 2,
+			"simple": "The paper trains for about 135 epochs with a warm up of the learning rate, dropout and augmentation.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper trains on the combined VOC 2007 and 2012 training and validation data, for about 135 epochs. When testing on 2012, it also includes the VOC 2007 test data for training."
+				},
+				{
+					"type": "p",
+					"text": "The learning rate starts low and is raised slowly from 0.001 to 0.01 over the first epochs. The paper says that starting at a high rate often makes the model diverge. It then holds the rate and lowers it later in the schedule."
+				},
+				{
+					"type": "p",
+					"text": "To avoid overfitting the paper uses {{dropout|dropout}} with a rate of 0.5 after the first fully connected layer, and extensive {{augment|data augmentation}}. {{dropout|Dropout}} stops units from relying on each other too much."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "A slow warm up is the cheapest guard against divergence. Start with a small rate and raise it over a few epochs before you use the full value."
+				}
+			]
+		},
+		{
+			"id": "inference",
+			"title": "Inference and non-maximal suppression",
+			"ref": "§2.3",
+			"depth": 2,
+			"simple": "At test time one network pass gives all predictions, and a simple suppression step removes duplicates.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Predicting detections for a test image needs one network evaluation. On PASCAL VOC the network predicts 98 bounding boxes per image, with class probabilities for each box. The paper says this is much faster than classifier based methods, which evaluate many windows."
+				},
+				{
+					"type": "eq",
+					"id": "boxes"
+				},
+				{
+					"type": "p",
+					"text": "Equation 5 is our check of the 98 boxes. Each of the 49 cells gives two boxes. The grid design also spreads the predictions across the image."
+				},
+				{
+					"type": "p",
+					"text": "Some large objects or objects near cell borders are localised by several cells. The paper uses {{nms|non-maximal suppression}} to fix these multiple detections. The paper says it is not as critical here as it is for R-CNN or {{dpm|DPM}}, and it adds two to three points of {{map|mAP}}."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Suppression thresholds change the final score. Report the threshold with any mAP number, since the paper's figure depends on its own suppression choice."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"title": "Limitations of YOLO",
+			"ref": "§2.4",
+			"depth": 2,
+			"simple": "The grid limits how many nearby objects YOLO can predict, and it struggles with small groups and new shapes.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "YOLO imposes strong spatial constraints on box predictions. Each cell predicts only two boxes and can have only one class. This limits how many nearby objects the model can find, and the paper says it struggles with small objects that appear in groups, such as flocks of birds."
+				},
+				{
+					"type": "p",
+					"text": "Because the model learns boxes from data, it struggles to generalise to unusual aspect ratios or configurations. It also uses relatively coarse features for boxes, since the architecture downsamples the image several times."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that its loss treats errors in small and large boxes in a similar way, although a small error in a small box has a much bigger effect on overlap. The paper says its main source of error is incorrect localisation."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A grid with two boxes per cell can only answer so many questions per cell. Two dogs standing side by side can fall into the same cell and confuse it."
+				}
+			]
+		},
+		{
+			"id": "compare",
+			"title": "Comparison with other detection systems",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The paper compares YOLO with sliding window detectors, region proposal methods and grasp detection.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "YOLO shares some similarities with R-CNN. Each grid cell proposes boxes and scores them using convolutional features. The difference is that YOLO puts spatial constraints on those proposals, which helps it reason about the whole image."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes its similarity to {{multigrasp|MultiGrasp}}, a grasp detection system that uses a grid approach to predict boxes. The grid idea in YOLO is based on that system."
+				},
+				{
+					"type": "p",
+					"text": "The paper's comparison has two axes that a student should keep separate: how accurate a method is on a benchmark, and how fast it runs on a fixed machine. YOLO wins on the second axis in the paper, and the table shows where it sits on the first."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's comparison of methods is partly qualitative. Read the cited systems for their own training details before comparing numbers across papers."
+				}
+			]
+		},
+		{
+			"id": "realtime",
+			"title": "Real-time comparison on VOC 2007",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "On VOC 2007, YOLO's base model reaches 63.4 mAP at 45 frames per second, the best of the real-time systems in the paper's table.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares YOLO with other real-time detectors on {{voc|PASCAL VOC}} 2007. It reports mAP and frames per second for each system, using the same test set. The base YOLO model reaches 63.4 mAP at 45 frames per second, trained on 2007 and 2012 data."
+				},
+				{
+					"type": "p",
+					"text": "Fast YOLO reaches 52.7 mAP at 155 frames per second. The paper calls it the fastest detector on record for VOC at that time, and it stays well ahead of the older systems on speed."
+				},
+				{
+					"type": "example",
+					"title": "Frame time for each model (ours)",
+					"steps": [
+						"At 45 frames per second, each frame takes 1000 divided by 45, about 22.2 milliseconds.",
+						"At 155 frames per second, Fast YOLO takes 1000 divided by 155, about 6.5 milliseconds per frame.",
+						"So Fast YOLO is about 3.4 times faster per frame, while its mAP is about 10.7 points lower."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Speed numbers depend on the hardware. The paper times on an NVIDIA Titan X, so compare frame rates on the same machine."
+				}
+			]
+		},
+		{
+			"id": "errors",
+			"title": "Error analysis on VOC 2007",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "The paper's error analysis shows that YOLO makes more localisation errors than Fast R-CNN, but fewer background errors.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper compares the errors of YOLO and {{fastrcnn|Fast R-CNN}} on VOC 2007. It sorts each detection into types, such as correct, localisation error, background error and other classes."
+				},
+				{
+					"type": "p",
+					"text": "The paper reports that YOLO's main weakness is {{nonmax|localisation error}}, which means its boxes are in the right place for the class but fit the object poorly. {{fastrcnn|Fast R-CNN}} makes fewer of these errors, but it makes more background errors."
+				},
+				{
+					"type": "p",
+					"text": "The paper reads these results as complementary. Since the two systems make different mistakes, a combination could correct more of them. The paper tests that combination in its next experiment."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Two students with different weak spots can check each other's work. The mistakes that one makes are often not the ones that the other makes."
+				}
+			]
+		},
+		{
+			"id": "combined",
+			"title": "Combining Fast R-CNN and YOLO",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "Combining Fast R-CNN with YOLO gives a gain of 3.2 mAP over Fast R-CNN alone in the paper's table.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper combines the two systems by taking Fast R-CNN's detections and using YOLO's predictions to rescore or add detections. It reports the combined mAP on VOC 2007 as 75.0, with a gain of 3.2 over the Fast R-CNN result it uses as a reference."
+				},
+				{
+					"type": "p",
+					"text": "The paper says the combination is a useful check of the error analysis. The gain comes from the complementary errors, not from one system being uniformly better."
+				},
+				{
+					"type": "example",
+					"title": "Gain from the combination (ours)",
+					"steps": [
+						"The combined model reaches 75.0 mAP, and the gain is listed as 3.2.",
+						"So the Fast R-CNN reference point must be 75.0 minus 3.2, which is 71.8.",
+						"This matches the best Fast R-CNN number the paper lists on VOC 2012, so the reference is the same system in both tables."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The combination uses both systems at test time, so it is slower than either one alone. Count the total time before you call it a real-time method."
+				}
+			]
+		},
+		{
+			"id": "voc12",
+			"title": "VOC 2012 results",
+			"ref": "§4.4",
+			"depth": 2,
+			"simple": "On the VOC 2012 test set, the base YOLO reaches 57.9 mAP, close to strong region based methods.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports per class results on the VOC 2012 test set. The base YOLO model reaches 57.9 mAP. The paper says it performs well against classifier based methods that run at a similar accuracy, while being much faster."
+				},
+				{
+					"type": "p",
+					"text": "The paper's VOC 2012 table lists the class by class scores, so a student can see which classes are harder for a grid model. The paper's limitations section names small objects in groups as a weak spot, so a student should check that case first."
+				},
+				{
+					"type": "p",
+					"text": "A student who reads the per-class table can also see how the scores differ across the 20 classes. Use the table to decide which classes need more training data before you change the architecture."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports a person detection experiment in artwork and a set of real time detections in the wild. It presents these as checks of generalisation, not as the main benchmark."
+				}
+			]
+		},
+		{
+			"id": "speed",
+			"title": "Speed and timing",
+			"ref": "§4.5",
+			"depth": 2,
+			"simple": "YOLO runs at 45 frames per second on a Titan X, which is far faster than the classifier based methods it compares with.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "At test time the paper's YOLO processes images at 45 frames per second on an NVIDIA {{gpu|Titan X GPU}}. The paper says it is considerably faster than classifier based methods with similar accuracy."
+				},
+				{
+					"type": "p",
+					"text": "The paper's timing table lists R-CNN, Fast R-CNN and YOLO. R-CNN with AlexNet or the small VGG network takes far longer per image, and Fast R-CNN is much slower than YOLO even though it has a higher mAP."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Frames per second and milliseconds per frame are the same measure in two units. Convert between them when you compare systems that report different units."
+				}
+			]
+		},
+		{
+			"id": "generalise",
+			"title": "Generalisation to artwork",
+			"ref": "§4.6",
+			"depth": 2,
+			"simple": "The paper tests whether YOLO transfers to artwork, where the objects look different from photographs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper evaluates person detection in artwork to test generalisation beyond photographs. It reports that YOLO generalises better than the classifier based systems it compares with, which the paper links to its whole image view during training and test."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A painting of a person does not look like a photograph. A model that learned from the whole picture may rely less on exact textures than a patch classifier does."
+				}
+			]
+		},
+		{
+			"id": "oneshot",
+			"title": "Why one pass is fast (ours)",
+			"ref": "Practice",
+			"depth": 1,
+			"simple": "A single pass avoids repeating work per proposal, which explains most of the speed gap, as our reading of the design.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is our reading of the design, not a claim the paper makes in these words. A detector that scores many proposals runs its classifier many times per image. YOLO runs its convolutions once, and the grid head reads all cells from the same feature map."
+				},
+				{
+					"type": "p",
+					"text": "The cost of the head is small compared with the convolutions, because it is a few fully connected layers on top of a shared map. That is why the frame rate stays high even though each cell predicts several boxes."
+				},
+				{
+					"type": "p",
+					"text": "The trade-off is that the grid head sees each cell in a fixed way, so the speed comes with limits on small and crowded objects. The next sections show how the paper measures that trade-off."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Reading a map once and writing down every answer is quicker than walking to each landmark and checking it separately."
+				},
+				{
+					"type": "example",
+					"title": "Calls to the classifier (ours)",
+					"steps": [
+						"A proposal method that scores 2000 regions runs the classifier 2000 times per image.",
+						"YOLO runs its network once per image and reads 49 cells from the same output.",
+						"The ratio of network evaluations is 2000 to 1, so the single pass saves most of the work, though the cell output still has to be decoded."
+					]
+				}
+			]
+		},
+		{
+			"id": "lossreading",
+			"title": "Reading the loss term by term (ours)",
+			"ref": "Practice",
+			"depth": 1,
+			"simple": "The loss has four parts, and each one can be checked on a single cell with simple numbers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section breaks the loss into parts for a student who wants to implement it. It is our explanation of the paper's equation, and the paper's full version has more terms than the short form shown earlier."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Coordinate part for the responsible boxes, weighted by lambda coord.",
+						"Width and height part, which uses square roots to balance large and small boxes.",
+						"Confidence part for the responsible boxes, which pushes the confidence toward its target.",
+						"Confidence part for the empty boxes, weighted down by lambda noobj."
+					]
+				},
+				{
+					"type": "example",
+					"title": "One responsible box (ours)",
+					"steps": [
+						"Suppose the true centre x is 0.5 and the predicted x is 0.3.",
+						"The squared error is (0.5 minus 0.3) squared, which is 0.04.",
+						"With lambda coord equal to 5, this term contributes 5 times 0.04, which is 0.2 to the loss."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Check the sign and the mask carefully. A coordinate term applied to an empty box adds noise and can stop the model from learning useful boxes."
+				}
+			]
+		},
+		{
+			"id": "repro",
+			"title": "A checklist for reproducing YOLO (ours)",
+			"ref": "Practice",
+			"depth": 1,
+			"simple": "A student who wants to rebuild YOLO can follow this checklist, which is our suggestion and not a paper result.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This checklist is our suggestion. It lists the choices that the paper describes, so a student can check each one before comparing results with the paper."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Build the grid for the output size, using S equal to 7 and B equal to 2 for VOC.",
+						"Pretrain the convolutional layers on a classification dataset, then add the detection layers.",
+						"Use the leaky ReLU for hidden layers and a linear activation for the final layer.",
+						"Set the loss weights to 5 and 0.5, and take square roots of box sizes.",
+						"Apply {{nms|non-maximal suppression}} at test time and report the threshold."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Start with a small grid and two classes to check the shapes. Then scale up to the full output before you train for many epochs."
+				}
+			]
+		},
+		{
+			"id": "testflow",
+			"title": "The test time workflow step by step (ours)",
+			"ref": "Practice",
+			"depth": 1,
+			"simple": "A test image goes through one network pass, a decoding step and a suppression step, which this section walks through.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This walkthrough is our explanation of the paper's inference section. It puts the steps in order so that a student can match each one to the paper's description."
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Resize the image to the network input size and run the network once.",
+						"Read the 7 by 7 by 30 output, one cell at a time.",
+						"For each cell, compute the class specific score of each of its two boxes.",
+						"Keep boxes whose class score is above a threshold.",
+						"Apply non-maximal suppression within each class to remove duplicates."
+					]
+				},
+				{
+					"type": "example",
+					"title": "Score filter for one box (ours)",
+					"steps": [
+						"Suppose a box has class probability 0.7 and overlap 0.5 with the object.",
+						"Its class specific score is 0.7 times 0.5, which is 0.35.",
+						"If the threshold is 0.3, the box is kept. If it is 0.4, the box is dropped."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The score threshold is a design choice. A low threshold gives more detections and more false positives, so report it with your results."
+				}
+			]
+		},
+		{
+			"id": "later",
+			"title": "Later detectors built on the idea (later work)",
+			"ref": "Later work",
+			"depth": 1,
+			"simple": "Later detectors kept the single pass idea and changed the architecture, anchors and loss, which this paper does not test.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This section is about later work, not results in this paper. Later one stage detectors kept the single pass idea and changed many details, such as the anchors, the feature pyramid and the loss."
+				},
+				{
+					"type": "p",
+					"text": "The paper itself describes limits that later work tried to address, such as the coarse grid and the weak small object performance. A reader should treat those later fixes as separate results with their own training setups."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Compare numbers only within one benchmark and one training setup. A later mAP figure is not a direct replacement for the paper's VOC number."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "YOLO turns detection into one regression pass over a grid, which trades some localisation accuracy for speed.",
+			"blocks": [
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"The image is split into a 7 by 7 grid, and each cell predicts two boxes and 20 class probabilities.",
+						"The confidence of a box is its class probability times its overlap with the object.",
+						"The loss weights box errors by 5 and empty box confidence errors by 0.5.",
+						"The base model reaches 63.4 mAP on VOC 2007 at 45 frames per second."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Next steps for a student: count the output size for a grid of your choice, then check the number of boxes against the formula in the script."
+				}
+			]
+		}
+	]
+}

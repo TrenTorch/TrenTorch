@@ -1,0 +1,694 @@
+{
+	"readMinutes": 16,
+	"level": "Advanced",
+	"summary": "Deep networks can fit completely random labels with zero training error, so classic complexity measures cannot by themselves explain why they generalise well on real data.",
+	"problem": "Classical learning theory ties generalization to model complexity, but large neural networks generalise well even though they could memorise any labelling.",
+	"idea": "Run randomization tests: train the same networks on true, partly random, and fully random labels or pixels, and compare training and test error.",
+	"result": "Inception reaches 100 percent training accuracy on CIFAR10 with random labels, and its test accuracy falls to about chance, 9.78 percent, while on true labels it reaches 89.05 percent test accuracy.",
+	"prerequisites": [
+		{
+			"id": "gen_pre",
+			"title": "Generalization and overfitting",
+			"revision": "A model overfits when it fits the training data well but does badly on new data. The gap between the two is the generalization gap.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "vc_pre",
+			"title": "Model capacity",
+			"revision": "Capacity is how many different functions a model class can represent. Richer classes can fit more, but may generalise worse.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "reg_pre2",
+			"title": "Regularization",
+			"revision": "Regularization adds a preference for simpler solutions, often through a penalty. It can be explicit, like weight decay, or implicit, like early stopping.",
+			"context": null,
+			"sectionId": "linear-models"
+		},
+		{
+			"id": "erm_pre",
+			"title": "Empirical risk minimization",
+			"revision": "Empirical risk minimization picks the model with the lowest average loss on the training data. It is the basis of most supervised learning.",
+			"context": null,
+			"sectionId": "linear-models"
+		}
+	],
+	"glossary": {
+		"vc": {
+			"term": "VC dimension",
+			"abbr": "Vapnik–Chervonenkis dimension",
+			"definition": "A count of how many points a class of classifiers can split in every possible way. It is a classic complexity measure.",
+			"why": "One of the measures the paper says cannot explain the result."
+		},
+		"rad": {
+			"term": "Rademacher complexity",
+			"abbr": null,
+			"definition": "A measure of how well a class of functions can fit random signs on a sample. Larger means more capacity to fit noise.",
+			"why": "Another classic measure that the paper rules out as an explanation."
+		},
+		"stability": {
+			"term": "Uniform stability",
+			"abbr": null,
+			"definition": "A property where changing one training example changes the learned model only a little.",
+			"why": "The third classic measure the paper considers."
+		},
+		"randomtest": {
+			"term": "Randomization test",
+			"abbr": null,
+			"definition": "A test that replaces the real labels or inputs with random ones and checks what the model does.",
+			"why": "The core method of the paper."
+		},
+		"wd": {
+			"term": "Weight decay",
+			"abbr": "L2 weight decay",
+			"definition": "Adding a penalty on the size of the weights during training, pulling them toward zero.",
+			"why": "An explicit regulariser the paper tests."
+		},
+		"aug": {
+			"term": "Data augmentation",
+			"abbr": null,
+			"definition": "Creating extra training examples by small changes to the originals, such as crops or flips.",
+			"why": "An explicit regulariser the paper tests."
+		},
+		"dropout": {
+			"term": "Dropout",
+			"abbr": null,
+			"definition": "Randomly switching off units during training.",
+			"why": "An explicit regulariser the paper tests."
+		},
+		"cifar": {
+			"term": "CIFAR-10",
+			"abbr": null,
+			"definition": "A dataset of 50,000 training and 10,000 test images in 10 classes.",
+			"why": "The main dataset of the paper."
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": "ImageNet ILSVRC 2012",
+			"definition": "A large image dataset with 1,000 classes, used here with the ILSVRC 2012 split.",
+			"why": "The second dataset, with Inception v3."
+		},
+		"inception": {
+			"term": "Inception",
+			"abbr": null,
+			"definition": "A family of convolutional image networks, used here in several sizes.",
+			"why": "The main model in the experiments."
+		},
+		"alexnet": {
+			"term": "AlexNet",
+			"abbr": null,
+			"definition": "An early deep convolutional network that won the 2012 ImageNet challenge.",
+			"why": "Used as a second model on CIFAR-10."
+		},
+		"mlp": {
+			"term": "Multilayer perceptron",
+			"abbr": null,
+			"definition": "A plain neural network with fully connected layers.",
+			"why": "A model in the CIFAR-10 comparison."
+		},
+		"bn": {
+			"term": "Batch normalisation",
+			"abbr": null,
+			"definition": "A layer that normalises activations within each mini-batch, which stabilises training.",
+			"why": "Removed in one of the Inception variants."
+		},
+		"expressive": {
+			"term": "Expressivity",
+			"abbr": null,
+			"definition": "How wide a range of functions a model can represent.",
+			"why": "The paper's finite-sample result is about this."
+		},
+		"chance": {
+			"term": "Chance level",
+			"abbr": null,
+			"definition": "The accuracy a random guess gets. With ten balanced classes it is 10 percent.",
+			"why": "The baseline for the random label results."
+		},
+		"pixelsrand": {
+			"term": "Random pixels",
+			"abbr": null,
+			"definition": "Images replaced by Gaussian noise, so no image carries real signal.",
+			"why": "The paper's second randomization test."
+		},
+		"corrupt": {
+			"term": "Label corruption",
+			"abbr": null,
+			"definition": "Replacing a share of the true labels with random labels, from 0 (none) to 1 (all).",
+			"why": "The paper's partial randomization."
+		},
+		"trainacc": {
+			"term": "Training accuracy",
+			"abbr": null,
+			"definition": "The share of training examples the model classifies correctly.",
+			"why": "The paper reports 100 percent for every random label run."
+		},
+		"testacc": {
+			"term": "Test accuracy",
+			"abbr": null,
+			"definition": "The share of held-out examples the model classifies correctly.",
+			"why": "The number that falls to chance under random labels."
+		},
+		"gap2": {
+			"term": "Generalization gap, in the paper's table",
+			"abbr": null,
+			"definition": "Training accuracy minus test accuracy, which the paper's Table 1 lets us compute.",
+			"why": "A simple measure of memorization."
+		}
+	},
+	"symbols": {
+		"wv": {
+			"name": "w: weights",
+			"tex": "w",
+			"meaning": "The weight vector of a linear model.",
+			"shape": "vector of length d",
+			"analogy": "The dial settings of a simple model."
+		},
+		"xv": {
+			"name": "x: input",
+			"tex": "x_i",
+			"meaning": "The feature vector of example i.",
+			"shape": "vector of length d",
+			"analogy": "One row of the data."
+		},
+		"yv": {
+			"name": "y: label",
+			"tex": "y_i",
+			"meaning": "The label of example i.",
+			"shape": "scalar",
+			"analogy": "The answer for one row."
+		},
+		"nn": {
+			"name": "n: sample size",
+			"tex": "n",
+			"meaning": "The number of training points.",
+			"shape": "integer",
+			"analogy": "How many examples the model sees."
+		},
+		"dd": {
+			"name": "d: input dimension",
+			"tex": "d",
+			"meaning": "The number of input dimensions.",
+			"shape": "integer",
+			"analogy": "How many numbers describe one example."
+		},
+		"ll": {
+			"name": "loss: loss function",
+			"tex": "\\mathrm{loss}",
+			"meaning": "A nonnegative loss with zero for a correct prediction.",
+			"shape": "function",
+			"analogy": "A penalty for a wrong answer."
+		}
+	},
+	"equations": {
+		"erm": {
+			"number": 2,
+			"caption": "Empirical risk minimization for linear models",
+			"tex": "\\min_{\\htmlClass{s-wv}{w} \\in \\mathbb{R}^{\\htmlClass{s-dd}{d}}} \\frac{1}{\\htmlClass{s-nn}{n}} \\sum_{i=1}^{\\htmlClass{s-nn}{n}} \\htmlClass{s-ll}{\\mathrm{loss}}\\left(\\htmlClass{s-wv}{w}^{\\top} \\htmlClass{s-xv}{x_i}, \\htmlClass{s-yv}{y_i}\\right)",
+			"plain": "Find the weights that make the average loss on the training points as small as possible.",
+			"symbols": ["wv", "dd", "nn", "ll", "xv", "yv"],
+			"inPaper": "The paper's equation (2), used in Section 5 to study implicit regularisation in linear models. Its numbering in the paper is equation 2."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: the puzzle",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Large neural networks generalise well, yet they can also fit random labels. The paper asks what separates the two cases.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper starts from a puzzle. Deep networks often have far more parameters than training examples, yet some of them show small generalization error. At the same time, it is easy to build natural architectures that generalise poorly."
+				},
+				{
+					"type": "p",
+					"text": "The paper asks what distinguishes networks that generalise from those that do not. It argues that classic statistical learning measures do not answer this, and that explicit regularization is not enough to explain the behaviour either."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A mental model (ours): a student who memorises every answer in a test bank can still do well on the real exam, if the bank is real questions. The paper shows the network can also memorise a bank of nonsense, and still learns the real questions."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: three claims",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "The paper's three claims are that networks fit random labels, that explicit regularizers are neither necessary nor sufficient, and that even linear-sized networks can express any labeling.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper lists three classic tools from statistical learning theory: {{vc|VC dimension}}, {{rad|Rademacher complexity}} and {{stability|uniform stability}}. It argues that these measures cannot tell apart networks with very different generalization."
+				},
+				{
+					"type": "p",
+					"text": "The main finding is that deep networks easily fit random labels. When trained on random labels, networks reach zero training error. Their test error is no better than chance, since the training labels say nothing about the test labels."
+				},
+				{
+					"type": "p",
+					"text": "Randomizing labels changes only the data. The architecture, its size, its hyperparameters and its optimizer stay the same. The paper says this has three implications: the effective capacity is enough to memorise the data, optimization on random labels is still easy, and randomization is solely a data transformation."
+				},
+				{
+					"type": "p",
+					"text": "The paper also replaces the images with {{pixelsrand|random pixels}}, including Gaussian noise. Convolutional networks still fit the data perfectly. Interpolating between no noise and complete noise gives a steady deterioration of generalization error, so the networks capture the remaining signal and fit the rest by brute force."
+				},
+				{
+					"type": "p",
+					"text": "On the role of explicit regularization, the paper says {{wd|weight decay}}, {{dropout|dropout}} and {{aug|data augmentation}} help but are neither necessary nor sufficient. It also proves a finite-sample {{expressive|expressivity}} result: a two-layer ReLU network with 2n plus d weights can represent any labeling of n points in d dimensions."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's three claims are supported by experiments on specific models and datasets. Their wording in the abstract is broader than the experiments, so read each claim against the table that backs it."
+				}
+			]
+		},
+		{
+			"id": "randomization",
+			"title": "Fitting random labels and pixels",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Networks fit random labels with no change in learning rate and without any other tuning, and fit random pixels just as well.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments use {{cifar|CIFAR-10}} and {{imagenet|ImageNet}}. The paper tests {{inception|Inception}} on ImageNet, and a smaller Inception, {{alexnet|AlexNet}} and MLPs on CIFAR-10. The appendix gives the setup in full."
+				},
+				{
+					"type": "p",
+					"text": "The paper varies the labels and the input images in several ways. The labels can be correct, partly corrupted with probability p, or fully random. The pixels can be shuffled with one permutation applied to all images, permuted independently per image, or replaced by Gaussian noise with matching mean and variance."
+				},
+				{
+					"type": "p",
+					"text": "Stochastic gradient descent with unchanged hyperparameters fits the random labels perfectly. The authors note that the random labels are fixed across epochs, so the network starts fitting after several passes through the training set. Once fitting starts, it converges quickly."
+				},
+				{
+					"type": "p",
+					"text": "Figure 1 in the paper shows the learning curves, the slowdown in convergence as the {{corrupt|label corruption}} grows, and the growth in test error as the corruption rises. Its captions describe these three panels. The figure images are not described here beyond the captions."
+				},
+				{
+					"type": "example",
+					"title": "Why random labels make the task hard (our reading of the text)",
+					"steps": [
+						"With random labels, a training image has no useful relation to its label.",
+						"So early gradients are large and uncorrelated, and the loss starts to fall only after several passes.",
+						"The paper's observation (b) says that once fitting starts, the convergence is quick."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Training time with random labels is longer, but the paper says only by a small constant factor. The exact factor depends on the setup in the appendix."
+				}
+			]
+		},
+		{
+			"id": "regularization",
+			"title": "The role of regularization",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Weight decay, dropout and augmentation help test accuracy, but removing them does not stop the networks from fitting random labels.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Most randomization tests run with explicit regularization off. The paper then checks the role of regularizers on real data. The regularizers tested are weight decay, dropout and data augmentation. Dropout is used only for the Inception v3 model on ImageNet."
+				},
+				{
+					"type": "table",
+					"caption": "Table: CIFAR-10 accuracy with and without augmentation and weight decay (as reported)",
+					"head": ["Model", "Random crop", "Weight decay", "Train accuracy", "Test accuracy"],
+					"rows": [
+						["Inception", "yes", "yes", "100.0", "89.05"],
+						["Inception", "yes", "no", "100.0", "89.31"],
+						["Inception", "no", "yes", "100.0", "86.03"],
+						["Inception", "no", "no", "100.0", "85.75"],
+						["Inception (random labels)", "no", "no", "100.0", "9.78"],
+						["Inception w/o BatchNorm", "no", "yes", "100.0", "83.00"],
+						["Inception w/o BatchNorm", "no", "no", "100.0", "82.00"],
+						["Inception w/o BatchNorm (random labels)", "no", "no", "100.0", "10.12"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The table shows that both regularization techniques help the {{testacc|test accuracy}} on true labels. Yet with all of them off, Inception still reaches 85.75 percent test accuracy, and with random labels it reaches 100 percent {{trainacc|training accuracy}} and about 10 percent test accuracy."
+				},
+				{
+					"type": "example",
+					"title": "Size of the gap (our arithmetic on the table)",
+					"steps": [
+						"Inception on true labels, no augmentation, no weight decay: 85.75 percent test accuracy.",
+						"Inception on random labels, same settings: 9.78 percent test accuracy, with 100 percent training accuracy.",
+						"Difference in test accuracy: 75.97 points, with training accuracy the same in both cases."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper reads this as meaning explicit regularization is not the fundamental difference between the two regimes. It may help tuning, but its absence does not imply poor generalization."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table comes from one setup, and the paper does not report seeds or spreads. Differences of about a point between rows should not be read as significant."
+				}
+			]
+		},
+		{
+			"id": "imagenet",
+			"title": "ImageNet results",
+			"ref": "Appendix B",
+			"depth": 2,
+			"simple": "On ImageNet with true labels, removing all regularization drops test accuracy but keeps the training accuracy near 100 percent.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper reports Inception v3 on ImageNet with and without data augmentation, weight decay and dropout. It gives top-1 and top-5 accuracy on the training and test sets, for true labels and random labels."
+				},
+				{
+					"type": "table",
+					"caption": "Table: Inception v3 on ImageNet, true labels (as reported, top-1 and top-5)",
+					"head": [
+						"Augmentation",
+						"Dropout",
+						"Weight decay",
+						"Top-1 train",
+						"Top-1 test",
+						"Top-5 test"
+					],
+					"rows": [
+						["yes", "yes", "yes", "92.18", "77.84", "93.92"],
+						["yes", "no", "no", "92.33", "72.95", "90.43"],
+						["no", "no", "yes", "90.60", "67.18", "86.44"],
+						["no", "no", "no", "99.53", "59.80", "80.38"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "With no regularization at all, the training top-1 accuracy is 99.53 percent and the test top-1 accuracy is 59.80 percent. Our arithmetic gives a gap of 39.73 points between them. The paper lists AlexNet's reported top-5 accuracy of 83.6 percent for reference."
+				},
+				{
+					"type": "table",
+					"caption": "Table: Inception v3 on ImageNet, random labels (as reported)",
+					"head": ["Augmentation", "Dropout", "Weight decay", "Top-1 train", "Top-1 test"],
+					"rows": [
+						["no", "no", "yes", "87.81", "0.12"],
+						["no", "yes", "yes", "91.18", "0.09"],
+						["no", "no", "no", "95.20", "0.11"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "With random labels, the training accuracy is high while test accuracy is at chance. Chance for 1,000 classes is 0.1 percent, and the reported test accuracies are between 0.09 and 0.12 percent."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The table's rows in the source are not in a single order, and this guide lists them as they appear. Check the original table before quoting an individual row."
+				}
+			]
+		},
+		{
+			"id": "expressivity",
+			"title": "Finite-sample expressivity",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "A two-layer ReLU network with 2n plus d weights can represent any labeling of n points in d dimensions.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Earlier expressivity results asked what functions networks can represent over the whole input domain. The paper asks a different question: what can a network represent on a finite sample? This is more relevant to memorising a training set."
+				},
+				{
+					"type": "p",
+					"text": "The paper defines that a network can represent any function of a sample of size n in d dimensions if, for every sample and every labeling, some setting of its weights reproduces the labels exactly on that sample."
+				},
+				{
+					"type": "p",
+					"text": "Theorem 1 says there exists a two-layer network with ReLU activations and 2n plus d weights that can represent any function on a sample of size n in d dimensions. The proof is in the appendix. The paper also says that a depth-k network can have only about n over k parameters in each layer."
+				},
+				{
+					"type": "example",
+					"title": "The weight count (our numbers)",
+					"steps": [
+						"Take n = 50 points in d = 10 dimensions.",
+						"Weights needed: 2 times 50 plus 10 equals 110.",
+						"The earlier construction by Livni and colleagues used order d times n weights, which is far more."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "A mental model (ours): with about twice as many weights as points, the network has enough knobs to set each point's output by hand. That is memorization, not learning."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The theorem says what a network can represent, not what gradient descent will find. The paper's experiments are needed to link the two."
+				}
+			]
+		},
+		{
+			"id": "linear-models",
+			"title": "Implicit regularization: an appeal to linear models",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Even linear models generalise in ways that are hard to explain, so implicit regularization needs study in simple cases first.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper notes that it is not easy to understand generalization for linear models either. It uses them to look for parallel insights for networks."
+				},
+				{
+					"type": "p",
+					"text": "Take n distinct data points with d dimensional feature vectors. With a nonnegative loss that is zero for a correct prediction, the empirical risk minimization problem is equation 2 in the paper."
+				},
+				{
+					"type": "eq",
+					"id": "erm"
+				},
+				{
+					"type": "p",
+					"text": "If d is at least n, then the linear model can fit any labeling. The question is then whether it can still generalise. The paper studies this with kernel methods and the implicit effect of the optimization method."
+				},
+				{
+					"type": "table",
+					"caption": "Table: generalizing with kernels (as reported)",
+					"head": ["Data set", "Pre-processing", "Test error"],
+					"rows": [
+						["MNIST", "none", "1.2%"],
+						["MNIST", "Gabor filters", "0.6%"],
+						["CIFAR-10", "none", "46%"],
+						["CIFAR-10", "random conv-net", "17%"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "The table shows that changing the preprocessing alone can change the test error a lot. On CIFAR-10 it falls from 46 to 17 percent with a random convolutional-net feature map."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The paper's linear-model section is an analysis of a related setting, not a proof that the same mechanism explains deep networks. Treat it as a hint, as the paper does."
+				}
+			]
+		},
+		{
+			"id": "conclusion",
+			"title": "Conclusion",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "Classic complexity measures do not explain why networks generalise, and the paper calls for new theory and tests.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper concludes that the traditional view of generalization cannot separate networks with very different generalization. It calls for a better understanding of the role of implicit regularization and the structure of deep networks."
+				}
+			]
+		},
+		{
+			"id": "table1",
+			"title": "Table 1 in detail: augmentation, weight decay and random labels",
+			"ref": "Table 1",
+			"depth": 2,
+			"simple": "The paper's Table 1 shows that {{randomtest|random label}} runs reach 100 percent {{trainacc|training accuracy}} while {{testacc|test accuracy}} falls to chance.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Table 1 reports training and test accuracy on {{cifar|CIFAR10}} for {{inception|Inception}}, {{alexnet|AlexNet}} and {{mlp|MLPs}}, toggling data augmentation (random crop) and {{wd|weight decay}}. Each model with true labels reaches 100 percent or nearly so on training data."
+				},
+				{
+					"type": "p",
+					"text": "For Inception with true labels, test accuracy ranges from 85.75 to 89.31 percent, depending on the two toggles. Removing {{bn|batch normalization}} from Inception drops the test accuracy to between 82.00 and 83.00 percent."
+				},
+				{
+					"type": "p",
+					"text": "With random labels, the same models still reach 100 percent training accuracy, and test accuracy falls to about 10 percent. The paper reports 9.78 for Inception, 9.86 for AlexNet and 10.48 for the MLP 3x512."
+				},
+				{
+					"type": "p",
+					"text": "Our reading (ours): the {{gap2|gap between training and test accuracy}} is the simplest number a reader can compute from Table 1."
+				},
+				{
+					"type": "example",
+					"title": "Our gap arithmetic on the Inception rows (ours, from Table 1 values)",
+					"steps": [
+						"With augmentation and weight decay on, training accuracy is 100.0 and test accuracy is 89.05.",
+						"The gap is 100.0 minus 89.05, which equals 10.95 points.",
+						"With random labels, the test accuracy is 9.78, so the gap is 100.0 minus 9.78, which equals 90.22 points.",
+						"Ten CIFAR10 classes give a {{chance|chance level}} of 10 percent, which matches the random-label test accuracy."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Our note: the random-label test accuracy sits close to chance, as expected when the test labels carry no relation to the training labels."
+				}
+			]
+		},
+		{
+			"id": "corrupt",
+			"title": "Partially corrupted labels and random pixels",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "The paper tests {{corrupt|label corruption}} from 0 to 1 and replaces images with {{pixelsrand|random pixels}}, and networks fit both perfectly.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper varies the share of corrupted labels on CIFAR10 from 0 (none) to 1 (all random). For every level, the networks fit the corrupted training set perfectly. The paper reports that training time slows as the noise grows, and that test error approaches 90 percent as the noise reaches 1."
+				},
+				{
+					"type": "p",
+					"text": "The paper also replaces the true images with {{pixelsrand|random pixels}}, such as Gaussian noise, and reports that convolutional networks still reach zero training error. The paper says this shows that despite their structure, convolutional networks can fit random noise."
+				},
+				{
+					"type": "p",
+					"text": "As the noise level increases, the paper reports a steady deterioration of generalization error. It reads this as networks capturing the remaining signal while fitting the noisy part by brute force."
+				}
+			]
+		},
+		{
+			"id": "regs-off",
+			"title": "Explicit regularization: the paper's test of its role",
+			"ref": "§3",
+			"depth": 2,
+			"simple": "The paper tests {{wd|weight decay}}, {{dropout|dropout}} and {{aug|data augmentation}}, and finds they do not fully explain generalization.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says explicit regularization may improve generalization, but it is neither necessary nor by itself sufficient. Weight decay, dropout and data augmentation are all turned off in some of the runs."
+				},
+				{
+					"type": "p",
+					"text": "The paper notes that in classical convex risk minimization, explicit regularization is needed to control the hypothesis space. Its experiments show that the same networks generalize well with no regularizer, and still fit random labels with none."
+				},
+				{
+					"type": "p",
+					"text": "The paper also notes that {{wd|weight decay}} sometimes helps, as Krizhevsky and colleagues reported, but the overall message is that it is not the explanation."
+				}
+			]
+		},
+		{
+			"id": "theory-rule-out",
+			"title": "Why the classic measures cannot explain it",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "The paper argues that {{vc|VC dimension}}, {{rad|Rademacher complexity}} and {{stability|uniform stability}} cannot explain the results, since they do not change with random labels.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper says these randomization results rule out VC dimension, Rademacher complexity and uniform stability as explanations of the generalization of state-of-the-art networks. The reason is that a network that fits random labels has the same capacity, yet its test error is at chance."
+				},
+				{
+					"type": "p",
+					"text": "The paper discusses the {{expressive|finite-sample expressivity}} of networks. It notes that a network with more parameters than data points can represent any labeling of the data."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Our analogy: a student who can memorize a random phone-number list has high capacity. That capacity tells us nothing about whether the student understands the subject."
+				}
+			]
+		},
+		{
+			"id": "imagenet-random",
+			"title": "Random labels on ImageNet",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "On {{imagenet|ImageNet}} with random labels, Inception reaches 95.20 percent top-1 training accuracy, and the paper says it did not tune hyperparameters for this.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper also tested random labels on ImageNet, with a million images and 1000 categories. The paper says the network does not reach perfect top-1 accuracy, but 95.20 percent is still surprising for random labels on that scale."
+				},
+				{
+					"type": "p",
+					"text": "The paper states it made no hyperparameter tuning when switching from true to random labels. It notes that perfect accuracy might be reached with some modification of the hyperparameters."
+				},
+				{
+					"type": "p",
+					"text": "The paper also reports that the network reaches about 90 percent top-1 accuracy even with explicit regularizers turned on."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "The 95.20 percent figure is the paper's training accuracy on random labels, not a test accuracy. Keep the two apart when you read Table 2."
+				}
+			]
+		},
+		{
+			"id": "practice-ours",
+			"title": "What the result means for practice (ours)",
+			"ref": "§6",
+			"depth": 2,
+			"simple": "Our note on how the paper's result changes the way a reader should think about test error.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "This is our reading, not a claim the paper makes in these words. A low training error does not show that a model has learned a rule that generalizes. The paper shows a network can reach zero training error on data with no rule at all."
+				},
+				{
+					"type": "p",
+					"text": "So a reader should look at test accuracy, the gap between training and test accuracy, and the behaviour under label noise, rather than training accuracy alone. The paper's experiments on corrupted labels show test error rising smoothly with the noise level."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Our rule of thumb: before trusting a model, train it on shuffled labels as a control. If it reaches near-perfect training accuracy, the training score alone tells you little."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: what a randomization test checks",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "The steps of a randomization test, in order.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Here is the logic of the paper's main experiment, in order."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Take a standard model and training recipe, with its usual hyperparameters and optimizer.",
+						"Train once on the true labels and record training and test accuracy.",
+						"Replace the labels with random ones, keeping everything else fixed. Train again.",
+						"If training accuracy reaches 100 percent while test accuracy is at chance, the model has the capacity to memorise the data.",
+						"Compare the two runs. The architecture did not change, so the difference is in the data, not the model."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "A {{randomtest|randomization test}} is cheap to run on a small model. Try it on a small MLP on a toy dataset first, before using CIFAR-10."
+				}
+			]
+		}
+	]
+}

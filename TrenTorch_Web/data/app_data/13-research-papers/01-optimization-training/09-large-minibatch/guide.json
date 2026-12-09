@@ -1,0 +1,1271 @@
+{
+	"readMinutes": 33,
+	"level": "Beginner",
+	"summary": "Distributed synchronous SGD trains ResNet-50 on ImageNet in 1 hour on 256 GPUs with batch 8192 and no accuracy drop, by scaling the learning rate linearly with batch size and warming it up gradually.",
+	"problem": "Scaling distributed SGD to many GPUs requires large global minibatches so each GPU stays busy, yet large minibatches traditionally hurt validation accuracy or diverge.",
+	"idea": "Multiply the learning rate by the batch-size multiplier, ramp it gradually over the first 5 epochs, keep Batch Normalization local per worker, and overlap allreduce with backpropagation.",
+	"result": "ResNet-50 reaches 23.74% ± 0.09% top-1 validation error on ImageNet in 1 hour on 256 P100 GPUs with batch 8192 (matching 23.60% ± 0.12% at batch 256) at ~90% scaling efficiency over 50 Gbit Ethernet, and transfers cleanly to ResNet-101, ImageNet-5k, and Mask R-CNN on COCO.",
+	"prerequisites": [
+		{
+			"id": "sgd",
+			"title": "Gradient descent and SGD",
+			"revision": "Parameters step opposite to the loss gradient, estimated in SGD from a small random minibatch.",
+			"context": "Section 2 writes the minibatch SGD update and compares k small steps against one k-times larger step.",
+			"sectionId": "large-minibatch-sgd"
+		},
+		{
+			"id": "lr",
+			"title": "Learning rate and schedules",
+			"revision": "The learning rate η scales each weight update; schedules typically start higher and decay later.",
+			"context": "Sections 2.1 and 2.2 show why η scales linearly with batch size and needs a 5-epoch warmup.",
+			"sectionId": "learning-rates"
+		},
+		{
+			"id": "batch",
+			"title": "Minibatch size and data parallelism",
+			"revision": "Data parallelism splits a global minibatch across W workers that compute local gradients and average them.",
+			"context": "Sections 2.1 and 4 compute the required worker count and how per-worker gradients combine.",
+			"sectionId": "learning-rates"
+		},
+		{
+			"id": "bn",
+			"title": "Batch Normalization (BN)",
+			"revision": "BN normalizes channel activations using the minibatch mean and variance, then applies learned γ and β.",
+			"context": "Section 2.3 proves that computing BN over a fixed per-worker batch of 32 preserves the exact training objective.",
+			"sectionId": "batch-normalization"
+		},
+		{
+			"id": "momentum",
+			"title": "Momentum and L2 weight decay",
+			"revision": "Momentum carries a decaying velocity of past gradients; L2 weight decay adds (λ/2)||w||² to pull weights toward zero.",
+			"context": "Section 3 exposes two silent solver bugs: scaling cross-entropy breaks weight decay, and changing η without rescaling breaks momentum.",
+			"sectionId": "pitfalls"
+		},
+		{
+			"id": "allreduce",
+			"title": "Collective communication (Allreduce)",
+			"revision": "Allreduce sums vectors held by all workers and writes the identical result back to every worker.",
+			"context": "Section 4 explains how pipelining allreduce with backpropagation achieves ~90% scaling efficiency over Ethernet.",
+			"sectionId": "communication"
+		}
+	],
+	"glossary": {
+		"sgd": {
+			"term": "SGD",
+			"abbr": "Stochastic Gradient Descent",
+			"definition": "Updates weights using the gradient estimated on a random minibatch of examples.",
+			"why": "Scales to batch 8192 without accuracy loss."
+		},
+		"minibatch": {
+			"term": "Minibatch",
+			"abbr": null,
+			"definition": "A subset of training examples averaged to produce one gradient update.",
+			"why": "Scaling from 256 to 8192 keeps 256 GPUs utilized."
+		},
+		"dataparallel": {
+			"term": "Data parallelism",
+			"abbr": null,
+			"definition": "Each worker holds a model replica, processes a slice of the batch, and aggregates gradients.",
+			"why": "Scales from 8 to 256 GPUs with fixed per-GPU work."
+		},
+		"syncsgd": {
+			"term": "Synchronous SGD",
+			"abbr": null,
+			"definition": "Workers synchronize gradients on every step so all replicas keep identical weights.",
+			"why": "Avoids stale gradients."
+		},
+		"lr": {
+			"term": "Learning rate",
+			"abbr": null,
+			"definition": "Scalar multiplier η controlling step size along the negative gradient.",
+			"why": "Scales linearly with batch size."
+		},
+		"linscale": {
+			"term": "Linear scaling rule",
+			"abbr": null,
+			"definition": "Multiply the learning rate by k whenever the minibatch size is multiplied by k.",
+			"why": "Matches small-batch training curves up to 8192."
+		},
+		"warmup": {
+			"term": "Warmup",
+			"abbr": null,
+			"definition": "Using smaller learning rates early in training before reaching the full target rate.",
+			"why": "Prevents early divergence at large scaled rates."
+		},
+		"epoch": {
+			"term": "Epoch",
+			"abbr": null,
+			"definition": "One complete pass over the entire training dataset.",
+			"why": "ImageNet runs always train for 90 epochs."
+		},
+		"bn": {
+			"term": "Batch Normalization",
+			"abbr": "BN",
+			"definition": "Normalizes activations using minibatch mean and variance, with learned scale γ and shift β.",
+			"why": "Local per-GPU BN (n = 32) preserves the loss."
+		},
+		"weightdecay": {
+			"term": "Weight decay",
+			"abbr": null,
+			"definition": "L2 regularization penalty (λ/2)||w||² that shrinks weights by ηλw per step.",
+			"why": "Scaling data loss instead of η breaks this term."
+		},
+		"momentum": {
+			"term": "Momentum SGD",
+			"abbr": null,
+			"definition": "Carries an exponentially decaying velocity of past gradients across steps.",
+			"why": "Requires η_{t+1}/η_t rescaling when η is absorbed into velocity."
+		},
+		"nesterov": {
+			"term": "Nesterov momentum",
+			"abbr": null,
+			"definition": "Momentum variant that evaluates gradients at the lookahead weight position.",
+			"why": "Used with m = 0.9 on ResNet-50."
+		},
+		"allreduce": {
+			"term": "Allreduce",
+			"abbr": null,
+			"definition": "Collective operation that sums buffers across all workers and gives every worker the sum.",
+			"why": "Aggregates gradients across 256 GPUs."
+		},
+		"reducescatter": {
+			"term": "Reduce-scatter",
+			"abbr": null,
+			"definition": "Sums vectors across p ranks so each rank holds 1/p of the summed vector.",
+			"why": "First half of halving-and-doubling allreduce."
+		},
+		"allgather": {
+			"term": "Allgather",
+			"abbr": null,
+			"definition": "Gathers 1/p slices from every rank so every rank holds the full concatenated buffer.",
+			"why": "Second half of halving-and-doubling allreduce."
+		},
+		"nccl": {
+			"term": "NCCL",
+			"abbr": "NVIDIA Collective Communication Library",
+			"definition": "GPU-accelerated collective communication library for multi-GPU nodes.",
+			"why": "Handles intraserver reduce and broadcast for buffers ≥ 256 KB."
+		},
+		"gloo": {
+			"term": "Gloo",
+			"abbr": null,
+			"definition": "Open-source collective communication library supporting concurrent contexts over Ethernet.",
+			"why": "Runs interserver halving-and-doubling and binary blocks."
+		},
+		"nvlink": {
+			"term": "NVLink",
+			"abbr": null,
+			"definition": "High-bandwidth direct GPU-to-GPU interconnect within a server.",
+			"why": "Links 8 P100 GPUs inside each Big Basin server."
+		},
+		"imagenet": {
+			"term": "ImageNet",
+			"abbr": null,
+			"definition": "Benchmark of ~1.28M training and 50,000 validation images across 1,000 classes.",
+			"why": "Main benchmark for accuracy and 1-hour training."
+		},
+		"resnet": {
+			"term": "ResNet-50",
+			"abbr": "Residual Network (50 layers)",
+			"definition": "Deep convolutional network built from residual blocks with identity skip connections and BN.",
+			"why": "Trained in 1 hour on 256 GPUs."
+		},
+		"generalization": {
+			"term": "Generalization",
+			"abbr": null,
+			"definition": "Accuracy on unseen validation data or transfer to downstream vision tasks.",
+			"why": "Matches small-batch training up to batch 8192."
+		},
+		"maskrcnn": {
+			"term": "Mask R-CNN",
+			"abbr": null,
+			"definition": "Two-stage object detection and instance segmentation architecture built on a ResNet backbone.",
+			"why": "Tests downstream transfer and multi-GPU scaling on COCO."
+		},
+		"coco": {
+			"term": "COCO",
+			"abbr": "Common Objects in Context",
+			"definition": "Detection and segmentation benchmark scored by box and mask Average Precision (AP).",
+			"why": "Validates transfer from 8k pre-training."
+		},
+		"gradaccum": {
+			"term": "Gradient accumulation",
+			"abbr": null,
+			"definition": "Summing gradients over multiple micro-batches before taking one optimizer step.",
+			"why": "Simulates 12k–64k minibatches on fewer GPUs."
+		},
+		"scalingeff": {
+			"term": "Scaling efficiency",
+			"abbr": null,
+			"definition": "Actual multi-GPU speedup divided by ideal linear worker speedup.",
+			"why": "Reaches ~90% from 8 to 256 GPUs."
+		}
+	},
+	"symbols": {
+		"L": {
+			"name": "L: loss function",
+			"tex": "L",
+			"meaning": "Total objective over the training set (or over a single BN minibatch B).",
+			"shape": "scalar",
+			"analogy": "The overall score card the optimizer wants to minimize."
+		},
+		"w": {
+			"name": "w: network weights",
+			"tex": "w",
+			"meaning": "All learnable parameters of the neural network at a given iteration.",
+			"shape": "parameter vector / tensors",
+			"analogy": "The knobs on the machine being tuned."
+		},
+		"X": {
+			"name": "X: training dataset",
+			"tex": "X",
+			"meaning": "The full labeled training set (about 1.28 million images for ImageNet-1k).",
+			"shape": "set of size |X|",
+			"analogy": "The entire textbook of practice problems."
+		},
+		"x": {
+			"name": "x: training sample",
+			"tex": "x",
+			"meaning": "An individual training example and its associated label.",
+			"shape": "one input-label pair",
+			"analogy": "One single practice question."
+		},
+		"l": {
+			"name": "l: per-sample loss",
+			"tex": "l",
+			"meaning": "Loss evaluated on one example x (or dependent on its BN minibatch B).",
+			"shape": "scalar",
+			"analogy": "The penalty on a single question."
+		},
+		"eta": {
+			"name": "η: small-batch learning rate",
+			"tex": "\\eta",
+			"meaning": "Step size used for the baseline minibatch size n (or base batch 256).",
+			"shape": "scalar",
+			"analogy": "The baseline stride length."
+		},
+		"etahat": {
+			"name": "η̂: large-batch learning rate",
+			"tex": "\\hat{\\eta}",
+			"meaning": "Scaled step size used when taking one step with a k-times larger minibatch.",
+			"shape": "scalar",
+			"analogy": "The longer stride matched to a bigger batch."
+		},
+		"n": {
+			"name": "n: per-worker minibatch size",
+			"tex": "n",
+			"meaning": "Number of examples in one worker's local minibatch (fixed at 32 in the paper).",
+			"shape": "scalar (integer)",
+			"analogy": "One worker's handful of examples."
+		},
+		"B": {
+			"name": "B (mathcal): minibatch",
+			"tex": "\\mathcal{B}",
+			"meaning": "A sampled subset of n examples used to estimate a gradient.",
+			"shape": "set of size n",
+			"analogy": "A single quiz drawn from the textbook."
+		},
+		"Bj": {
+			"name": "B_j: j-th minibatch slice",
+			"tex": "\\mathcal{B}_j",
+			"meaning": "The j-th small minibatch of size n among k consecutive steps or k parallel workers.",
+			"shape": "set of size n",
+			"analogy": "Worker j's slice of the global batch."
+		},
+		"k": {
+			"name": "k: worker count or batch multiplier",
+			"tex": "k",
+			"meaning": "How many workers run in parallel, or how many times larger the minibatch is.",
+			"shape": "scalar (integer)",
+			"analogy": "How many runners share the track."
+		},
+		"etanew": {
+			"name": "η_new: scaled learning rate",
+			"tex": "\\eta_{\\text{new}}",
+			"meaning": "Learning rate assigned to the new global minibatch size B.",
+			"shape": "scalar",
+			"analogy": "The adjusted stride for the larger batch."
+		},
+		"etabase": {
+			"name": "η_base: base learning rate",
+			"tex": "\\eta_{\\text{base}}",
+			"meaning": "Known good learning rate for the reference batch B_base (0.1 at batch 256).",
+			"shape": "scalar",
+			"analogy": "The proven starting stride."
+		},
+		"Bglob": {
+			"name": "B: global minibatch size",
+			"tex": "B",
+			"meaning": "Total number of examples processed in one synchronized step across all workers.",
+			"shape": "scalar (integer)",
+			"analogy": "Total students taking the quiz together."
+		},
+		"Bbase": {
+			"name": "B_base: reference minibatch size",
+			"tex": "B_{\\text{base}}",
+			"meaning": "Reference batch size where η_base was tuned (256 in the paper).",
+			"shape": "scalar (integer)",
+			"analogy": "The original classroom size."
+		},
+		"W": {
+			"name": "W: number of workers",
+			"tex": "W",
+			"meaning": "Number of parallel workers (GPUs) required to cover a global batch B.",
+			"shape": "scalar (integer)",
+			"analogy": "How many desks you need for the class."
+		},
+		"bworker": {
+			"name": "b_worker: per-worker batch",
+			"tex": "b_{\\text{worker}}",
+			"meaning": "Maximum examples handled by one worker in a single step.",
+			"shape": "scalar (integer)",
+			"analogy": "How many papers one grader handles at once."
+		},
+		"etat": {
+			"name": "η_t: learning rate at step t",
+			"tex": "\\eta_t",
+			"meaning": "Instantaneous learning rate at iteration t during warmup or schedule.",
+			"shape": "scalar",
+			"analogy": "The current stride at step t."
+		},
+		"t": {
+			"name": "t: iteration index",
+			"tex": "t",
+			"meaning": "Current training step (1-indexed in Exercise 2; 0-indexed in paper updates).",
+			"shape": "scalar (integer)",
+			"analogy": "Which step of the walk you are on."
+		},
+		"Twarm": {
+			"name": "T_warm: warmup length",
+			"tex": "T_{\\text{warm}}",
+			"meaning": "Number of iterations over which the learning rate ramps up (5 epochs in the paper).",
+			"shape": "scalar (integer)",
+			"analogy": "The length of the on-ramp onto the highway."
+		},
+		"etatarget": {
+			"name": "η_target: target learning rate",
+			"tex": "\\eta_{\\text{target}}",
+			"meaning": "Full scaled learning rate reached at the end of warmup.",
+			"shape": "scalar",
+			"analogy": "The highway cruising speed."
+		},
+		"Xn": {
+			"name": "X^n: all size-n minibatches",
+			"tex": "X^n",
+			"meaning": "Set of all distinct subsets of size n drawn from dataset X.",
+			"shape": "collection of sets",
+			"analogy": "Every possible n-question quiz you could form."
+		},
+		"lam": {
+			"name": "λ: weight decay coefficient",
+			"tex": "\\lambda",
+			"meaning": "Strength of the L2 regularization penalty (0.0001 for ImageNet ResNet-50).",
+			"shape": "scalar",
+			"analogy": "How firmly weights are pulled toward zero."
+		},
+		"eps": {
+			"name": "ε: sample-dependent loss",
+			"tex": "\\varepsilon",
+			"meaning": "Data term of the loss such as cross-entropy, excluding L2 weight decay.",
+			"shape": "scalar",
+			"analogy": "The pure prediction error on an example."
+		},
+		"v": {
+			"name": "v: scaled momentum buffer",
+			"tex": "v",
+			"meaning": "Momentum update tensor with the learning rate η absorbed into it.",
+			"shape": "same as w",
+			"analogy": "Current velocity measured in weight-step units."
+		},
+		"m": {
+			"name": "m: momentum factor",
+			"tex": "m",
+			"meaning": "Decay factor applied to the previous velocity (0.9 in the paper).",
+			"shape": "scalar",
+			"analogy": "How much inertia carries into the next step."
+		},
+		"p": {
+			"name": "p: number of servers",
+			"tex": "p",
+			"meaning": "Number of multi-GPU server nodes participating in interserver allreduce.",
+			"shape": "scalar (integer)",
+			"analogy": "How many teams pass notes across the network."
+		},
+		"b": {
+			"name": "b: buffer size in bytes",
+			"tex": "b",
+			"meaning": "Byte size of a layer's gradient tensor being aggregated.",
+			"shape": "scalar (bytes)",
+			"analogy": "The size of the package shipped across the network."
+		},
+		"etaref": {
+			"name": "η_ref: reference learning rate",
+			"tex": "\\eta_{\\text{ref}}",
+			"meaning": "ImageNet ResNet-50 target learning rate for global batch kn before epoch decays.",
+			"shape": "scalar",
+			"analogy": "The standard cruising rate for batch kn."
+		}
+	},
+	"equations": {
+		"loss": {
+			"number": 1,
+			"caption": "Supervised training objective",
+			"tex": "\\htmlClass{s-L}{L}(\\htmlClass{s-w}{w}) = \\frac{1}{|\\htmlClass{s-X}{X}|}\\sum_{\\htmlClass{s-x}{x} \\in \\htmlClass{s-X}{X}} \\htmlClass{s-l}{l}(\\htmlClass{s-x}{x}, \\htmlClass{s-w}{w})",
+			"plain": "Total loss is the average of the per-sample loss across every example in the training set.",
+			"symbols": ["L", "w", "X", "x", "l"],
+			"inPaper": "Equation (1) defines standard supervised empirical risk minimization before introducing minibatch sampling or Batch Normalization. Each per-sample term l(x, w) usually combines a prediction loss like cross-entropy with L2 regularization."
+		},
+		"sgd": {
+			"number": 2,
+			"caption": "Minibatch SGD update",
+			"tex": "\\htmlClass{s-w}{w}_{t+1} = \\htmlClass{s-w}{w}_t - \\htmlClass{s-eta}{\\eta}\\frac{1}{\\htmlClass{s-n}{n}}\\sum_{\\htmlClass{s-x}{x} \\in \\htmlClass{s-B}{\\mathcal{B}}} \\nabla \\htmlClass{s-l}{l}(\\htmlClass{s-x}{x}, \\htmlClass{s-w}{w}_t)",
+			"plain": "Average the gradients over a minibatch of n examples and step the weights opposite to that average by η.",
+			"symbols": ["w", "eta", "n", "x", "B", "l"],
+			"inPaper": "Equation (2) is vanilla minibatch SGD. Every scaling argument in the paper starts by comparing k consecutive updates of this form against one update with k·n examples."
+		},
+		"sgdksteps": {
+			"number": 5,
+			"caption": "Comparing k small steps against 1 large step",
+			"tex": "\\begin{aligned} \\htmlClass{s-w}{w}_{t+\\htmlClass{s-k}{k}} &= \\htmlClass{s-w}{w}_t - \\htmlClass{s-eta}{\\eta}\\frac{1}{\\htmlClass{s-n}{n}}\\sum_{j < \\htmlClass{s-k}{k}}\\sum_{\\htmlClass{s-x}{x} \\in \\htmlClass{s-Bj}{\\mathcal{B}_j}} \\nabla \\htmlClass{s-l}{l}(\\htmlClass{s-x}{x}, \\htmlClass{s-w}{w}_{t+j}) \\\\ \\hat{\\htmlClass{s-w}{w}}_{t+1} &= \\htmlClass{s-w}{w}_t - \\htmlClass{s-etahat}{\\hat{\\eta}}\\frac{1}{\\htmlClass{s-k}{k}\\htmlClass{s-n}{n}}\\sum_{j < \\htmlClass{s-k}{k}}\\sum_{\\htmlClass{s-x}{x} \\in \\htmlClass{s-Bj}{\\mathcal{B}_j}} \\nabla \\htmlClass{s-l}{l}(\\htmlClass{s-x}{x}, \\htmlClass{s-w}{w}_t) \\end{aligned}",
+			"plain": "k small steps evaluate gradients at shifting weights w_{t+j} and multiply by η; one large step evaluates all k·n gradients at w_t and multiplies by η̂/k.",
+			"symbols": ["w", "k", "eta", "n", "x", "Bj", "l", "etahat"],
+			"inPaper": "Derives linear scaling informally: if weights move slowly over k steps so ∇l(x, w_{t+j}) ≈ ∇l(x, w_t), the updates match only when η̂ = k·η."
+		},
+		"linscale": {
+			"number": 3,
+			"caption": "Linear scaling rule",
+			"tex": "\\htmlClass{s-etanew}{\\eta_{\\text{new}}} = \\htmlClass{s-etabase}{\\eta_{\\text{base}}} \\cdot \\frac{\\htmlClass{s-Bglob}{B}}{\\htmlClass{s-Bbase}{B_{\\text{base}}}} = \\htmlClass{s-k}{k}\\,\\htmlClass{s-etabase}{\\eta_{\\text{base}}}",
+			"plain": "When the minibatch size grows by k = B / B_base, multiply the learning rate by k.",
+			"symbols": ["etanew", "etabase", "Bglob", "Bbase", "k"],
+			"inPaper": "Boxed in §2.1 as the central hyperparameter-free rule, keeping all other hyperparameters fixed. Exercise 1 implements this ratio."
+		},
+		"workers": {
+			"number": 4,
+			"caption": "Workers required for a global batch",
+			"tex": "\\htmlClass{s-W}{W} = \\left\\lceil \\frac{\\htmlClass{s-Bglob}{B}}{\\htmlClass{s-bworker}{b_{\\text{worker}}}} \\right\\rceil",
+			"plain": "Divide the target global batch by the per-worker batch size and round up.",
+			"symbols": ["W", "Bglob", "bworker"],
+			"inPaper": "Data-parallel training fixes per-worker batch size (32 in the paper) and scales worker count W = k; Exercise 3 implements this ceiling rule."
+		},
+		"gradwarm": {
+			"number": 6,
+			"caption": "Gradual warmup schedule",
+			"tex": "\\begin{aligned} \\htmlClass{s-etat}{\\eta_t} &= \\htmlClass{s-etabase}{\\eta_{\\text{base}}} + \\frac{\\htmlClass{s-t}{t}}{\\htmlClass{s-Twarm}{T_{\\text{warm}}}}\\big(\\htmlClass{s-etatarget}{\\eta_{\\text{target}}} - \\htmlClass{s-etabase}{\\eta_{\\text{base}}}\\big) \\\\ \\htmlClass{s-etat}{\\eta_t} &= \\htmlClass{s-etatarget}{\\eta_{\\text{target}}} \\cdot \\min\\!\\left(1,\\, \\frac{\\htmlClass{s-t}{t}}{\\htmlClass{s-Twarm}{T_{\\text{warm}}}}\\right) \\end{aligned}",
+			"plain": "Increase the learning rate linearly over T_warm warmup steps instead of jumping directly to η_target.",
+			"symbols": ["etat", "etabase", "t", "Twarm", "etatarget"],
+			"inPaper": "The paper ramps linearly from the small-batch rate η_base = 0.1 up to η_target = k·η_base over 5 epochs; Exercise 2 writes the standard scheduler form starting from 0 and clamping at 1 once t exceeds T_warm."
+		},
+		"bnloss": {
+			"number": 7,
+			"caption": "Loss function under Batch Normalization",
+			"tex": "\\htmlClass{s-L}{L}(\\htmlClass{s-B}{\\mathcal{B}}, \\htmlClass{s-w}{w}) = \\frac{1}{\\htmlClass{s-n}{n}}\\sum_{\\htmlClass{s-x}{x} \\in \\htmlClass{s-B}{\\mathcal{B}}} \\htmlClass{s-l}{l}_{\\htmlClass{s-B}{\\mathcal{B}}}(\\htmlClass{s-x}{x}, \\htmlClass{s-w}{w}), \\qquad \\htmlClass{s-L}{L}(\\htmlClass{s-w}{w}) = \\frac{1}{|\\htmlClass{s-Xn}{X^n}|}\\sum_{\\htmlClass{s-B}{\\mathcal{B}} \\in \\htmlClass{s-Xn}{X^n}} \\htmlClass{s-L}{L}(\\htmlClass{s-B}{\\mathcal{B}}, \\htmlClass{s-w}{w})",
+			"plain": "With Batch Normalization, a sample's loss depends on its minibatch B of size n, so the true objective averages over all size-n subsets X^n.",
+			"symbols": ["L", "B", "w", "n", "x", "l", "Xn"],
+			"inPaper": "Formalizes why changing per-worker n alters BN statistic variance and therefore changes the optimization objective itself."
+		},
+		"bnupdate": {
+			"number": 8,
+			"caption": "Batch-Normalized updates across k workers",
+			"tex": "\\begin{aligned} \\htmlClass{s-w}{w}_{t+\\htmlClass{s-k}{k}} &= \\htmlClass{s-w}{w}_t - \\htmlClass{s-eta}{\\eta}\\sum_{j < \\htmlClass{s-k}{k}} \\nabla \\htmlClass{s-L}{L}(\\htmlClass{s-Bj}{\\mathcal{B}_j}, \\htmlClass{s-w}{w}_{t+j}) \\\\ \\hat{\\htmlClass{s-w}{w}}_{t+1} &= \\htmlClass{s-w}{w}_t - \\htmlClass{s-etahat}{\\hat{\\eta}}\\frac{1}{\\htmlClass{s-k}{k}}\\sum_{j < \\htmlClass{s-k}{k}} \\nabla \\htmlClass{s-L}{L}(\\htmlClass{s-Bj}{\\mathcal{B}_j}, \\htmlClass{s-w}{w}_t) \\end{aligned}",
+			"plain": "Treating each size-n worker slice B_j as an independent unit in X^n recovers linear scaling η̂ = k·η.",
+			"symbols": ["w", "k", "eta", "L", "Bj", "etahat"],
+			"inPaper": "Proves that keeping BN statistics local per worker (never syncing BN stats across GPUs) both avoids communication and preserves the exact same loss function."
+		},
+		"wd": {
+			"number": 9,
+			"caption": "SGD update with explicit weight decay",
+			"tex": "\\htmlClass{s-w}{w}_{t+1} = \\htmlClass{s-w}{w}_t - \\htmlClass{s-eta}{\\eta}\\htmlClass{s-lam}{\\lambda}\\htmlClass{s-w}{w}_t - \\htmlClass{s-eta}{\\eta}\\frac{1}{\\htmlClass{s-n}{n}}\\sum_{\\htmlClass{s-x}{x} \\in \\htmlClass{s-B}{\\mathcal{B}}} \\nabla \\htmlClass{s-eps}{\\varepsilon}(\\htmlClass{s-x}{x}, \\htmlClass{s-w}{w}_t)",
+			"plain": "Because η multiplies both λw_t and ∇ε, scaling only the data loss leaves weight decay k times too small.",
+			"symbols": ["w", "eta", "lam", "w", "n", "x", "B", "eps"],
+			"inPaper": "Underpins Remark 1: scaling cross-entropy loss is not equivalent to scaling the learning rate when L2 weight decay is applied separately."
+		},
+		"momcorr": {
+			"number": 10,
+			"caption": "Momentum correction for learning-rate changes",
+			"tex": "\\begin{aligned} \\htmlClass{s-v}{v}_{t+1} &= \\htmlClass{s-m}{m}\\frac{\\htmlClass{s-etat}{\\eta_{t+1}}}{\\htmlClass{s-etat}{\\eta_t}}\\htmlClass{s-v}{v}_t + \\htmlClass{s-etat}{\\eta_{t+1}}\\frac{1}{\\htmlClass{s-n}{n}}\\sum_{\\htmlClass{s-x}{x} \\in \\htmlClass{s-B}{\\mathcal{B}}} \\nabla \\htmlClass{s-l}{l}(\\htmlClass{s-x}{x}, \\htmlClass{s-w}{w}_t) \\\\ \\htmlClass{s-w}{w}_{t+1} &= \\htmlClass{s-w}{w}_t - \\htmlClass{s-v}{v}_{t+1} \\end{aligned}",
+			"plain": "When η_t changes to η_{t+1}, a momentum buffer v_t that absorbed η_t must be rescaled by η_{t+1}/η_t.",
+			"symbols": ["v", "m", "etat", "n", "x", "B", "l", "w"],
+			"inPaper": "Derives Remark 2: without the η_{t+1}/η_t correction during warmup, historical momentum stays too small and destabilizes training."
+		},
+		"allreduce": {
+			"number": 11,
+			"caption": "Interserver allreduce bandwidth volume",
+			"tex": "\\text{Bytes sent and received per server} = 2\\,\\frac{\\htmlClass{s-p}{p} - 1}{\\htmlClass{s-p}{p}}\\,\\htmlClass{s-b}{b}",
+			"plain": "Both recursive halving-and-doubling and ring allreduce transfer nearly 2b bytes per server for a buffer of size b across p servers.",
+			"symbols": ["p", "b"],
+			"inPaper": "From §4.1: although total byte volume matches between the two algorithms, halving-and-doubling needs only 2 log2(p) latency steps instead of 2(p − 1), giving a 3× speedup on 32 servers."
+		},
+		"reflr": {
+			"number": 12,
+			"caption": "ImageNet reference learning rate",
+			"tex": "\\htmlClass{s-etaref}{\\eta_{\\text{ref}}} = 0.1 \\cdot \\frac{\\htmlClass{s-k}{k}\\,\\htmlClass{s-n}{n}}{256}",
+			"plain": "Compute the target reference learning rate for any worker count k and per-worker batch n relative to the 256-image baseline at 0.1.",
+			"symbols": ["etaref", "k", "n"],
+			"inPaper": "Used throughout §5: at k = 8, n = 32 (batch 256) it gives 0.1; at k = 256, n = 32 (batch 8192) it gives 3.2, decayed by 1/10 at epochs 30, 60, and 80."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Training big vision networks on millions of images is slow on a few GPUs, so the authors scale synchronous SGD to 256 GPUs and minibatch size 8192, cutting ImageNet ResNet-50 training to 1 hour with no accuracy drop.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Larger models and datasets boost accuracy, yet slow training impedes iteration. Distributed {{syncsgd|synchronous SGD}} splits each {{minibatch}} across parallel GPUs, but keeping per-GPU work high forces the global batch size to grow sharply."
+				},
+				{
+					"type": "p",
+					"text": "The paper makes four central claims:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Optimization, not {{generalization}}, is the hurdle: once early {{imagenet|ImageNet}} optimization issues are solved, large-batch models generalize as well as small-batch baselines.",
+						"No accuracy drop up to batch 8192: the hyperparameter-free {{linscale|linear scaling rule}} plus gradual {{warmup}} matches small-batch validation accuracy.",
+						"One-hour training: Caffe2 trains {{resnet|ResNet-50}} on ImageNet with batch 8192 on 256 GPUs in 1 hour.",
+						"Near-linear scaling: commodity Ethernet reaches ~90% {{scalingeff|scaling efficiency}} from 8 to 256 GPUs."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "No exotic optimizers or per-batch sweeps are needed: scale the learning rate linearly, warm it up smoothly, and implement distributed SGD faithfully."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: why large minibatches matter",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Cutting ImageNet training from 29 hours to 1 hour lets researchers run experiments thirty times faster, and the key is a general recipe that matches both training curves and downstream transfer accuracy.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Scale drives progress across vision, speech, and NLP. ImageNet pre-trained CNNs power downstream detection and segmentation, yet training ResNet-50 with batch 256 on 8 Tesla P100 GPUs takes 29 hours."
+				},
+				{
+					"type": "p",
+					"text": "Scaling {{dataparallel|data-parallel}} synchronous SGD from 8 to 256 GPUs at 32 images per GPU grows the batch from 256 to 8192 and cuts wall-clock time to 1 hour."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1: ImageNet top-1 validation error vs minibatch size",
+					"text": "Top-1 validation error (±2 std bars over 5 runs) stays flat near 23.5%–23.7% across batches 64 to 8k (29h on 8 GPUs at 256 down to 1h on 256 GPUs at 8k), then climbs sharply at 16k, 32k, and 64k."
+				},
+				{
+					"type": "example",
+					"title": "From 29 hours to 1 hour: the speedup arithmetic",
+					"steps": [
+						"Scaling from 8 GPUs (batch 256) to 256 GPUs (batch 8192) gives 256 / 8 = 32× more GPUs.",
+						"Ideal speedup: 29 / 32 = 0.906 hours (54.4 minutes). At ~90% efficiency: 29 / (32 × 0.90) ≈ 1.007 hours (~60.4 minutes).",
+						"Over ~1.28M images, an epoch drops from 1,280,000 / 256 = 5,000 steps to 1,280,000 / 8192 = 156.25 steps."
+					]
+				},
+				{
+					"type": "p",
+					"text": "Unlike earlier work blaming sharp minima and poor generalization, the authors show early optimization difficulty is the main barrier on ImageNet. With gradual warmup, both training curves and validation error match the 256 baseline."
+				},
+				{
+					"type": "p",
+					"text": "The paper also verifies generalization to {{maskrcnn|Mask R-CNN}}, catalogs distributed SGD pitfalls, and details pipelined {{allreduce|allreduce}} over 50 Gbit Ethernet on Big Basin servers."
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Because linear scaling plus warmup preserves the entire training curve shape (not just final accuracy), researchers can prototype on 1 GPU and scale to 8 or 256 GPUs without re-tuning hyperparameters."
+				}
+			]
+		},
+		{
+			"id": "large-minibatch-sgd",
+			"title": "Large Minibatch SGD: problem formulation",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Supervised training minimizes the average loss across the dataset by repeatedly stepping weights opposite to the gradient averaged over a sampled minibatch.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The paper frames supervised learning as minimizing an empirical loss $L(w)$ over a labeled training set $X$:"
+				},
+				{
+					"type": "eq",
+					"id": "loss"
+				},
+				{
+					"type": "p",
+					"text": "Here $w$ holds all network weights and $l(x, w)$ is the loss for example $x$ and its ground-truth label. Typically $l$ combines a data term such as cross-entropy with an L2 regularization penalty on $w$."
+				},
+				{
+					"type": "p",
+					"text": "Minibatch {{sgd|SGD}} samples a random subset $\\mathcal{B} \\subset X$ of size $n = |\\mathcal{B}|$ at iteration $t$ and updates the weights using {{lr|learning rate}} $\\eta$:"
+				},
+				{
+					"type": "eq",
+					"id": "sgd"
+				},
+				{
+					"type": "p",
+					"text": "Although the analysis starts from vanilla SGD, production ImageNet training uses {{momentum|momentum SGD}} (specifically {{nesterov|Nesterov momentum}}), which introduces crucial extra details covered in §3."
+				},
+				{
+					"type": "example",
+					"title": "One minibatch SGD step by hand (n = 4)",
+					"steps": [
+						"Suppose a scalar weight is w_t = 2.0, learning rate is η = 0.1, and a minibatch of n = 4 examples gives per-sample gradients ∇l = [0.6, 0.2, 0.8, 0.4].",
+						"Average the four gradients: (0.6 + 0.2 + 0.8 + 0.4) / 4 = 2.0 / 4 = 0.5.",
+						"Apply the update: w_{t+1} = 2.0 − 0.1 × 0.5 = 1.95."
+					]
+				}
+			]
+		},
+		{
+			"id": "learning-rates",
+			"title": "Learning Rates for Large Minibatches",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "When you multiply the minibatch size by k, multiply the learning rate by k as well—and spin up enough workers so each worker keeps a fixed per-GPU batch size.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To keep per-GPU compute high in {{dataparallel|data-parallel}} training across $k$ workers (GPUs), the global minibatch must grow from $n$ to $kn$. Across all experiments, the authors keep every other hyperparameter fixed and apply one rule:"
+				},
+				{
+					"type": "eq",
+					"id": "linscale"
+				},
+				{
+					"type": "p",
+					"text": "In words, the {{linscale|linear scaling rule}} states that whenever the minibatch size is multiplied by $k$, the learning rate should be multiplied by $k$. That matches Exercise 1 directly: $\\eta_{\\text{new}} = \\eta_{\\text{base}} \\cdot (B / B_{\\text{base}})$."
+				},
+				{
+					"type": "p",
+					"text": "To actually run a global batch $B$ without overflowing GPU memory, data-parallel launchers divide $B$ across $W$ workers, each holding at most $b_{\\text{worker}}$ examples (Exercise 3):"
+				},
+				{
+					"type": "eq",
+					"id": "workers"
+				},
+				{
+					"type": "p",
+					"text": "Why should multiplying $\\eta$ by $k$ work? Compare taking $k$ sequential steps on small minibatches $\\mathcal{B}_0, \\dots, \\mathcal{B}_{k-1}$ of size $n$ with learning rate $\\eta$, versus taking 1 giant step on their union $\\bigcup_j \\mathcal{B}_j$ of size $kn$ with learning rate $\\hat{\\eta}$:"
+				},
+				{
+					"type": "eq",
+					"id": "sgdksteps"
+				},
+				{
+					"type": "p",
+					"text": "The two expressions are not identical because the small steps evaluate gradients at moving weights $w_{t+j}$, whereas the large step evaluates every gradient at $w_t$. However, if weights change slowly over $k$ steps so that $\\nabla l(x, w_{t+j}) \\approx \\nabla l(x, w_t)$, then the two updates agree if and only if $\\hat{\\eta} = k\\eta$."
+				},
+				{
+					"type": "example",
+					"title": "Exercises 1 & 3 plus 2 small steps vs 1 large step",
+					"steps": [
+						"Exercise 1 (scaled_lr): With η_base = 0.1 at B_base = 256, raising the batch to B = 1024 (k = 4) gives η_new = 0.1 × (1024 / 256) = 0.4. At B = 8192 (k = 32), η_new = 3.2.",
+						"Exercise 3 (workers_for_batch): Covering B = 8192 with b_worker = 256 needs W = ⌈8192 / 256⌉ = 32 workers; with the paper's b_worker = 32 images per GPU, W = ⌈8192 / 32⌉ = 256 GPUs. For B = 1000 and b_worker = 32, W = ⌈31.25⌉ = 32 workers.",
+						"Why k small steps ≈ 1 big step: Take l(x, w) = ½(w − x)², w_0 = 2.0, η = 0.1, x_0 = 0.0, x_1 = 1.0. Two small steps give w_1 = 2.0 − 0.1(2.0) = 1.80, then w_2 = 1.80 − 0.1(1.80 − 1.0) = 1.72.",
+						"One doubled step (k = 2, η̂ = 0.2) averages gradients (2.0 + 1.0) / 2 = 1.5 at w_0, yielding ŵ_1 = 2.0 − 0.2(1.5) = 1.70—matching within 0.02, an O(η²) gap."
+					]
+				},
+				{
+					"type": "p",
+					"text": "The paper notes two failure modes where $\\nabla l(x, w_{t+j}) \\approx \\nabla l(x, w_t)$ breaks: rapid weight shifts right after initialization (solved by warmup in §2.2), and batches beyond ~8192 on ImageNet where accuracy degrades."
+				},
+				{
+					"type": "p",
+					"text": "Earlier work left gaps: Krizhevsky (2014) lost 1% accuracy scaling 128 to 1024 and argued for square-root scaling; Li (2017) reached 5120 only with per-batch tuning; Bottou et al. (2016) predicted matching curves per example seen up to a batch-independent max rate."
+				}
+			]
+		},
+		{
+			"id": "warmup",
+			"title": "Warmup: taming early-training instability",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Jumping straight to a huge scaled learning rate destabilizes early training, and holding a tiny constant rate spikes error when it ends; ramping the rate linearly over 5 epochs solves both.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "At initialization, network weights shift rapidly from step to step, violating the slow-change assumption behind linear scaling. Applying $\\hat{\\eta} = 3.2$ on iteration 1 causes severe early optimization difficulties."
+				},
+				{
+					"type": "p",
+					"text": "One earlier fix—constant {{warmup}}—holds the learning rate at a low value $\\eta$ for the first few epochs before jumping to the target rate. While constant warmup works well when fine-tuning pre-trained detection models, on 8k ImageNet from scratch the sudden jump from $0.1$ to $3.2$ after 5 epochs causes training error to spike and never fully recover."
+				},
+				{
+					"type": "p",
+					"text": "The paper therefore introduces gradual warmup: start at the small-batch rate $\\eta_{\\text{base}}$ and add a constant increment every iteration so the rate rises linearly to $\\eta_{\\text{target}} = k\\eta_{\\text{base}}$ after 5 epochs, then resume the normal decay schedule:"
+				},
+				{
+					"type": "eq",
+					"id": "gradwarm"
+				},
+				{
+					"type": "p",
+					"text": "The second line in equation (6) shows the closely related scheduler formulation used in Exercise 2, where the ramp starts from 0 and clamps at $\\eta_{\\text{target}}$ once $t \\ge T_{\\text{warm}}$. Both prevent an abrupt step-size shock while weights are settling."
+				},
+				{
+					"type": "example",
+					"title": "Comparing the paper's ramp and Exercise 2's ramp",
+					"steps": [
+						"Paper's ImageNet 8k setup: 5 epochs at ~156 iterations per epoch is T_warm = 780 steps, ramping from η_base = 0.1 to η_target = 3.2.",
+						"Per-iteration increment: (3.2 − 0.1) / 780 ≈ 0.003974, so step 0 uses 0.1, step 390 uses 1.65, and step 780 reaches 3.2.",
+						"Exercise 2 (gradual_warmup_lr, 1-indexed from 0): with η_target = 0.4 and T_warm = 4, step 1 gives 0.4 × (1/4) = 0.1.",
+						"Step 2 gives 0.4 × (2/4) = 0.2, step 3 gives 0.3, step 4 reaches 0.4, and step 5 clamps at min(1, 5/4) × 0.4 = 0.4."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Notice the small boundary difference when coding: the paper's ResNet-50 warmup starts at η_base = 0.1 and ramps to k·η_base = 3.2 over 5 epochs (robust to the exact duration), whereas Exercise 2 implements the general PyTorch-style ramp from 0 to target over T_warm steps."
+				}
+			]
+		},
+		{
+			"id": "batch-normalization",
+			"title": "Batch Normalization with Large Minibatches",
+			"ref": "§2.3",
+			"depth": 2,
+			"simple": "Batch Normalization makes each sample's loss depend on its local batch of size n, so keeping n = 32 fixed per GPU and never syncing BN stats across GPUs preserves the exact same training objective.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Equations (1) and (2) assumed each example's loss $l(x, w)$ depends only on $x$ and $w$. {{bn|Batch Normalization}} (BN) breaks that independence because every activation is normalized using the mean and variance of all examples in the same minibatch $\\mathcal{B}$."
+				},
+				{
+					"type": "p",
+					"text": "Writing $l_{\\mathcal{B}}(x, w)$ for the BN-dependent sample loss, the loss over one size-$n$ minibatch $\\mathcal{B}$ is $L(\\mathcal{B}, w)$. Viewing every distinct size-$n$ subset $\\mathcal{B} \\in X^n$ as an independent unit turns the global objective into an average over $X^n$:"
+				},
+				{
+					"type": "eq",
+					"id": "bnloss"
+				},
+				{
+					"type": "p",
+					"text": "Because the variance of BN mean and variance estimates shrinks as $n$ grows, changing $n$ literally changes the mathematical objective $L(w)$ being minimized—so $n$ is a hyperparameter of BN itself, not of distributed training."
+				},
+				{
+					"type": "p",
+					"text": "If we fix the per-worker batch size at $n = 32$ and scale only the number of workers $k$, then a global batch of $kn$ examples consists of $k$ independent elements $\\mathcal{B}_0, \\dots, \\mathcal{B}_{k-1}$ drawn from $X^{32}$, giving the exact parallel to equation (5):"
+				},
+				{
+					"type": "eq",
+					"id": "bnupdate"
+				},
+				{
+					"type": "example",
+					"title": "Why changing BN batch size n changes the loss",
+					"steps": [
+						"Suppose four examples produce pre-BN scalar activations [1, 3, 5, 7].",
+						"With n = 2 on slice {1, 3}, μ = 2 and σ² = 1, giving normalized values (−1.0, +1.0); on slice {1, 7}, μ = 4 and σ² = 9, still giving (−1.0, +1.0).",
+						"With n = 4 on {1, 3, 5, 7}, μ = 4 and σ² = 5, giving normalized values (−1.342, −0.447, +0.447, +1.342).",
+						"The normalized features—and therefore the downstream loss—change whenever n changes, whereas keeping n = 32 per GPU keeps the distribution over X^32 identical for any worker count k."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "What looks like a communication-saving shortcut—computing BN statistics locally on each GPU instead of syncing means and variances across all 256 GPUs—is actually mathematically required to optimize the exact same loss function as the 8-GPU baseline."
+				}
+			]
+		},
+		{
+			"id": "pitfalls",
+			"title": "Subtleties and Pitfalls of Distributed SGD",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "Four quiet implementation bugs—scaling loss instead of learning rate, forgetting momentum correction, normalizing per-worker loss by n instead of kn, and shuffling per worker—silently ruin large-batch accuracy.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Even with linear scaling and warmup on paper, seemingly minor solver details inside deep learning libraries silently alter effective hyperparameters. The paper highlights four critical pitfalls as formal remarks."
+				},
+				{
+					"type": "p",
+					"text": "First is {{weightdecay|weight decay}} (Remark 1). Writing $l(x, w) = \\frac{\\lambda}{2}\\|w\\|^2 + \\varepsilon(x, w)$ turns the SGD step into:"
+				},
+				{
+					"type": "eq",
+					"id": "wd"
+				},
+				{
+					"type": "p",
+					"text": "Frameworks compute $\\nabla \\varepsilon$ via backprop and add $\\lambda w_t$ separately, so multiplying the cross-entropy loss by $k$ with fixed $\\eta$ leaves weight decay $k$ times too small."
+				},
+				{
+					"type": "p",
+					"text": "Second is {{momentum|momentum correction}} (Remark 2). Unscaled momentum updates $u_{t+1} = m u_t + g_t$ with $w_{t+1} = w_t - \\eta u_{t+1}$, whereas absorbed velocity $v_t = \\eta u_t$ requires rescaling when $\\eta$ changes:"
+				},
+				{
+					"type": "eq",
+					"id": "momcorr"
+				},
+				{
+					"type": "p",
+					"text": "Without $\\eta_{t+1}/\\eta_t$ during warmup ($\\eta_{t+1} \\gg \\eta_t$), $v_t$ lags behind and destabilizes training. Third, gradient aggregation (Remark 3): because local losses divide by $n$ and {{allreduce|allreduce}} sums $k$ workers, normalize each worker's loss by $kn$ (not $n$)."
+				},
+				{
+					"type": "p",
+					"text": "Fourth, data shuffling (Remark 4): perform one global random shuffle per epoch and partition it across the $k$ workers."
+				},
+				{
+					"type": "table",
+					"caption": "Summary of the paper's four distributed SGD remarks",
+					"head": ["Remark", "Buggy shortcut", "Required implementation"],
+					"rows": [
+						[
+							"1. Weight decay",
+							"Scale cross-entropy loss by k with fixed η",
+							"Keep loss unscaled and scale η by k so λw_t scales too"
+						],
+						[
+							"2. Momentum",
+							"Update v_{t+1} = m v_t + η_{t+1} g_t directly",
+							"Multiply v_t by η_{t+1} / η_t (or store unscaled u_t)"
+						],
+						[
+							"3. Loss norm",
+							"Divide per-GPU loss by n and sum via allreduce",
+							"Normalize per-worker loss by total batch kn (or average grads)"
+						],
+						[
+							"4. Shuffling",
+							"Each GPU shuffles the whole dataset independently",
+							"Perform one global shuffle per epoch and partition into k shards"
+						]
+					]
+				},
+				{
+					"type": "example",
+					"title": "Catching Remark 1 and Remark 2 with numbers (k = 32)",
+					"steps": [
+						"Weight decay (Remark 1): Let w_t = 1.0, λ = 0.0001, η = 0.1, data gradient = 0.5, k = 32. Correct linear scaling (η̂ = 3.2) updates by Δw = −3.2 × (0.0001 + 0.5) = −1.60032.",
+						"Wrongly keeping η = 0.1 and multiplying data gradient by 32 gives Δw = −0.1 × (0.0001 + 16.0) = −1.60001: weight decay shrinks by 32× (from −0.00032 to −0.00001).",
+						"Momentum correction (Remark 2): Let m = 0.9, η_t = 0.1, v_t = 0.05 (so u_t = 0.5), jumping to η_{t+1} = 3.2 with gradient 0.5.",
+						"Reference unscaled momentum gives u_{t+1} = 0.9(0.5) + 0.5 = 0.95, step = 3.2 × 0.95 = 3.04. Corrected v_{t+1} = 0.9 × (3.2 / 0.1)(0.05) + 3.2(0.5) = 1.44 + 1.60 = 3.04, whereas dropping the ratio gives only 1.645."
+					]
+				}
+			]
+		},
+		{
+			"id": "communication",
+			"title": "Communication: overlapping aggregation with backprop",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Because a layer's weight gradients do not depend on earlier layers' gradients once computed, allreduce can run in parallel with backpropagation across servers.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Scaling beyond the 8 GPUs inside a single Big Basin server requires aggregating gradients across servers over a network. Waiting until the entire backward pass finishes before starting communication would stall all 256 GPUs."
+				},
+				{
+					"type": "p",
+					"text": "Fortunately, there is no data dependency between weight gradients of different layers. As soon as backpropagation finishes computing the gradient for layer $L$, the system launches {{allreduce}} on layer $L$ while GPUs continue computing gradients for layer $L - 1$."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Think of an assembly line: as soon as the back of the network finishes packing its gradient box, the shipping crew puts it on the network while the GPU immediately moves on to the next layer closer to the input."
+				}
+			]
+		},
+		{
+			"id": "gradient-aggregation",
+			"title": "Gradient Aggregation: three-phase allreduce",
+			"ref": "§4.1",
+			"depth": 2,
+			"simple": "Each gradient tensor is summed locally across 8 GPUs with NCCL, summed across servers via recursive halving-and-doubling (3× faster than ring on 32 servers), and broadcast back to every GPU.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Before allreduce begins, each GPU holds its local gradient; afterward, every GPU holds the sum of all $k$ gradients. At the scale of ResNet-50, pipelined allreduce hides communication so well that lossy compression (such as quantized gradients) is unnecessary."
+				},
+				{
+					"type": "p",
+					"text": "The authors structure every gradient aggregation into three hierarchical phases:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Intraserver reduce: sum the 8 GPU buffers inside each server into a single per-server buffer—using {{nccl|NCCL}} GPU kernels for buffers ≥ 256 KB, or GPU-to-host copies plus CPU reduction for smaller buffers so GPUs stay focused on backprop.",
+						"Interserver allreduce: sum those per-server buffers across all $p$ servers over Ethernet.",
+						"Intraserver broadcast: copy the summed result from the server buffer back out to all 8 GPUs (again via NCCL or host-to-GPU)."
+					]
+				},
+				{
+					"type": "p",
+					"text": "For interserver allreduce in phase 2, the paper compares the bucket (ring) algorithm against recursive halving-and-doubling. Both send and receive the exact same total data volume per server:"
+				},
+				{
+					"type": "eq",
+					"id": "allreduce"
+				},
+				{
+					"type": "p",
+					"text": "However, ring allreduce needs $2(p - 1)$ communication steps, whereas recursive halving-and-doubling needs only $2 \\log_2(p)$ steps—a huge latency advantage for buffers up to a million elements or large server counts. On 32 servers (256 GPUs), halving-and-doubling runs 3× faster than ring."
+				},
+				{
+					"type": "p",
+					"text": "Halving-and-doubling pairs a {{reducescatter|reduce-scatter}} phase (ranks pair at distance 1, 2, 4, ... trading and summing halves until each server holds $1/p$ of the reduced vector) with an {{allgather|allgather}} phase (retracing those pairs in reverse to concatenate the full result). For non-power-of-two server counts, the binary blocks algorithm partitions servers into power-of-two blocks with two extra boundary steps."
+				},
+				{
+					"type": "example",
+					"title": "Ring vs halving-and-doubling on 32 servers (100 MB buffer)",
+					"steps": [
+						"With p = 32 servers and b = 100 MB, both algorithms transfer 2 × (31 / 32) × 100 MB = 193.75 MB per server.",
+						"Ring allreduce executes 2 × (32 − 1) = 62 sequential communication steps.",
+						"Recursive halving-and-doubling executes only 2 × log2(32) = 10 steps (5 reduce-scatter + 5 allgather), cutting latency rounds by more than 6×."
+					]
+				}
+			]
+		},
+		{
+			"id": "software",
+			"title": "Software: Gloo and deadlock-free Caffe2 graphs",
+			"ref": "§4.2",
+			"depth": 2,
+			"simple": "Gloo handles pipelined multi-context collectives over Ethernet, while Caffe2 adds cyclical control dependencies so multi-threaded servers never deadlock on mismatched allreduce order.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The collective algorithms live in {{gloo|Gloo}}, an open-source communication library supporting multiple independent communication contexts. That lets multiple layer allreduces run concurrently without global locks, pipelining phases 1 and 3 with interserver phase 2."
+				},
+				{
+					"type": "p",
+					"text": "Caffe2 executes each training iteration as a compute graph across multiple CPU threads. Because local gradient computations during backpropagation can finish quickly and asynchronously, the pool of ready-to-run allreduce subgraphs can grow faster than the network drains it."
+				},
+				{
+					"type": "p",
+					"text": "That creates a subtle distributed deadlock hazard: if server A picks subgraph X from its runnable queue while server B picks subgraph Y, both servers block forever waiting for each other inside a collective call."
+				},
+				{
+					"type": "p",
+					"text": "The fix imposes a partial order via cyclical control edges: completing the $n$-th allreduce unblocks the $(n + c)$-th allreduce, where $c$ is the cap on concurrent allreduces (chosen strictly below the thread-pool size)."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Never let multiple threads launch collective allreduces in arbitrary order across machines: if two ranks enter different collectives, every rank hangs waiting for a partner that is stuck in another operation."
+				}
+			]
+		},
+		{
+			"id": "hardware",
+			"title": "Hardware: Big Basin servers and bandwidth budget",
+			"ref": "§4.3",
+			"depth": 2,
+			"simple": "ResNet-50's 100 MB of weights need only ~15 Gbit/s during the 120 ms backward pass, fitting comfortably inside commodity 50 Gbit Ethernet with NVLink inside each 8-GPU node.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Experiments run on Facebook Big Basin GPU servers. Each server houses 8 NVIDIA Tesla P100 GPUs linked via {{nvlink|NVLink}}, 3.2 TB of local NVMe SSD storage, and a Mellanox ConnectX-4 50 Gbit Ethernet NIC connected to Wedge100 switches."
+				},
+				{
+					"type": "p",
+					"text": "A simple back-of-the-envelope calculation explains why specialized InfiniBand fabrics are unnecessary here. ResNet-50 has roughly 25 million float32 parameters (100 MB), and allreduce moves roughly 2× that buffer (200 MB) across the network during the ~120 ms backward pass on a P100."
+				},
+				{
+					"type": "p",
+					"text": "Dividing 200 MB by 0.125 s gives 1600 MB/s, or 12.8 Gbit/s before protocol overhead, and roughly 15 Gbit/s with overhead—well below the 50 Gbit/s Ethernet link. Meanwhile, the network sits idle for collectives during the forward pass, leaving bandwidth free for data loading or snapshots."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor arithmetic slip in §4.3 of the paper: the text states backprop takes 120 ms (0.120 s) in one sentence, then divides 200 MB by 0.125 s in the very next sentence to get 12.8 Gbit/s. Using the exact 0.120 s yields 1666.7 MB/s or 13.33 Gbit/s—still comfortably inside ~15 Gbit/s and the 50 Gbit/s budget."
+				}
+			]
+		},
+		{
+			"id": "results",
+			"title": "Main Results and Analysis: roadmap",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Section 5 tests the method on 1.28 million ImageNet images, separating optimization from generalization, ablating learning-rate rules and BN initialization, and checking COCO detection and system throughput.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The experiments establish five main points: exact training recipe and variance methodology (§5.1), proving gradual warmup eliminates the optimization gap (§5.2), probing limits up to 64k and ablations (§5.3), transfer to {{coco|COCO}} with {{maskrcnn|Mask R-CNN}} (§5.4), and 1-hour wall-clock timings (§5.5)."
+				}
+			]
+		},
+		{
+			"id": "experimental-settings",
+			"title": "Experimental Settings: architecture, schedule, and trials",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "All ImageNet runs train ResNet-50 for 90 epochs with n = 32 per GPU, Nesterov momentum 0.9, zero-initialized final BN scales γ = 0, and 5 independent trials per setting.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The primary benchmark is 1000-way ImageNet classification (~1.28M training images, 50,000 validation images, top-1 error). The model is the Gross & Wilber (2016) {{resnet|ResNet-50}} variant, which places stride-2 downsampling on 3×3 convolutions rather than 1×1 convolutions."
+				},
+				{
+					"type": "p",
+					"text": "Training runs for 90 epochs using {{nesterov|Nesterov momentum}} $m = 0.9$ (standard momentum works equally well), weight decay $\\lambda = 0.0001$ (excluded from BN $\\gamma$ and $\\beta$), per-worker batch $n = 32$, and BN running-average momentum $0.9$."
+				},
+				{
+					"type": "p",
+					"text": "The target reference learning rate scales linearly with global batch $kn$ relative to 256, and drops by $1/10$ at epochs 30, 60, and 80:"
+				},
+				{
+					"type": "eq",
+					"id": "reflr"
+				},
+				{
+					"type": "p",
+					"text": "Initialization proved unexpectedly critical at large minibatches: convolutional layers use He initialization, the 1000-way fully-connected layer uses zero-mean Gaussian weights with std 0.01, and every BN $\\gamma$ starts at 1 except the last BN of each residual block, where $\\gamma = 0$ so signals initially flow through identity shortcuts."
+				},
+				{
+					"type": "p",
+					"text": "Data augmentation uses random scale and aspect ratio crops to 224×224, horizontal flips, and per-channel normalization. To control for run-to-run noise, each run's error is the median of its final 5 epochs, reported as mean ± std over 5 independent trials."
+				},
+				{
+					"type": "table",
+					"caption": "ImageNet ResNet-50 baseline comparison and 8k reference schedule",
+					"head": ["Configuration", "Global batch kn", "Reference LR η_ref", "Top-1 val error (%)"],
+					"rows": [
+						["He et al. (2016) original", "256", "0.1", "24.7"],
+						["fb.resnet.torch (Gross & Wilber)", "256", "0.1", "24.01"],
+						["Paper baseline (k = 8, n = 32)", "256", "0.1", "23.60 ± 0.12"],
+						[
+							"Paper 8k target (k = 256, n = 32)",
+							"8192",
+							"3.2 (drops to 0.32 / 0.032 / 0.0032)",
+							"23.74 ± 0.09"
+						]
+					]
+				}
+			]
+		},
+		{
+			"id": "optimization-or-generalization",
+			"title": "Optimization or Generalization Issues?",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "With gradual warmup, minibatch 8192 matches both the training curve and validation error of minibatch 256 (23.74% vs 23.60%), showing the hurdle is optimization rather than generalization.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To isolate optimization from {{generalization}}, the authors compare three warmup policies at $k = 256, n = 32$ ($kn = 8192$, $\\eta_{\\text{ref}} = 3.2$) against the $kn = 256$ ($\\eta = 0.1$) baseline, keeping every other hyperparameter unchanged."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2: Warmup strategies at minibatch 8192 vs 256 baseline",
+					"text": "Three side-by-side training-error plots comparing 8k (blue) against 256 (orange): (a) no warmup lags behind 256 across all 90 epochs; (b) constant warmup at η = 0.1 improves for 5 epochs, then spikes violently when jumping to 3.2 and never recovers; (c) gradual linear warmup from 0.1 to 3.2 starts slightly higher during the ramp, catches up around epoch 20, and tracks the 256 training curve closely through epoch 90."
+				},
+				{
+					"type": "table",
+					"caption": "Table 1: ImageNet validation error for ResNet-50 (mean ± std over 5 trials)",
+					"head": [
+						"Strategy",
+						"Workers k",
+						"Per-worker n",
+						"Global batch kn",
+						"Reference η",
+						"Top-1 error (%)"
+					],
+					"rows": [
+						["Baseline (1 server)", "8", "32", "256", "0.1", "23.60 ± 0.12"],
+						["8k, no warmup", "256", "32", "8192", "3.2", "24.84 ± 0.37"],
+						["8k, constant warmup", "256", "32", "8192", "3.2", "25.88 ± 0.56"],
+						["8k, gradual warmup", "256", "32", "8192", "3.2", "23.74 ± 0.09"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "No warmup finishes 1.24% worse in validation error, driven by a ~2.1% higher training error—classic under-optimization, not overfitting. Constant warmup is even worse (25.88% ± 0.56%), whereas gradual warmup lands at 23.74% ± 0.09%, within 0.14% of the 256 baseline."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 4: Training and validation curves (8k gradual warmup vs 256)",
+					"text": "Overlays both training and validation error across 90 epochs. Training curves match closely after ~20 epochs; early validation error for 8k fluctuates more because BN running averages update 32× less often per epoch, then matches the 256 validation curve closely after the second learning-rate drop at epoch 60."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Early validation oscillations at batch 8192 are not a model flaw: with 32× fewer updates per epoch, BN's inference running-mean/variance lags behind early weight changes until the learning rate drops."
+				}
+			]
+		},
+		{
+			"id": "analysis-experiments",
+			"title": "Analysis Experiments: scaling limits, rules, and ablations",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "Training curves predict final success early, square-root or fixed learning rates fail badly, γ = 0 BN init helps most at 8k, ResNet-101 trains in 92.5 minutes, and 5× more data on ImageNet-5k barely shifts the 8k–16k elbow.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Sweeping minibatch sizes from 64 to 65,536 (64k)—using multi-step {{gradaccum|gradient accumulation}} on one server to simulate batches ≥ 12k—shows stable validation error up to 8k, rising error from 16k to 64k, and outright divergence beyond 64k under linear scaling."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 3 and Figure 5: Training curves across 128–64k and across fixed-batch learning rates",
+					"text": "Figure 3 plots nine panels comparing 256 against 128, 512, 1k, 2k, 4k, 8k, 16k, 32k, and 64k: up to 8k the training curves converge onto the 256 curve after warmup, whereas 16k–64k show a persistent gap from early epochs onward. Figure 5 compares batch 256 at η = 0.1 vs η = 0.2: changing η at fixed batch alters the entire training curve shape, confirming linear scaling preserves a real optimization invariance."
+				},
+				{
+					"type": "p",
+					"text": "Table 2 tests alternative learning-rate rules, BN $\\gamma = 0$ initialization, and deeper ResNet-101:"
+				},
+				{
+					"type": "table",
+					"caption": "Table 2: ImageNet ablations (ResNet-50 unless noted, 5 trials each)",
+					"head": [
+						"Experiment",
+						"Global batch kn",
+						"Learning rate η",
+						"Extra setting",
+						"Top-1 error (%)"
+					],
+					"rows": [
+						["LR sweep (256)", "256", "0.05", "γ-init = 0.0", "23.92 ± 0.10"],
+						["LR sweep (256)", "256", "0.10", "γ-init = 0.0", "23.60 ± 0.12"],
+						["LR sweep (256)", "256", "0.20", "γ-init = 0.0", "23.68 ± 0.09"],
+						["LR sweep (8k)", "8192", "0.05 × 32 (1.6)", "gradual warmup", "24.27 ± 0.08"],
+						["LR sweep (8k)", "8192", "0.10 × 32 (3.2)", "gradual warmup", "23.74 ± 0.09"],
+						["LR sweep (8k)", "8192", "0.20 × 32 (6.4)", "gradual warmup", "24.05 ± 0.18"],
+						["No scaling (8k)", "8192", "0.10", "–", "41.67 ± 0.10"],
+						["Sqrt scaling (8k)", "8192", "0.10 × √32 (≈ 0.566)", "gradual warmup", "26.22 ± 0.03"],
+						["BN init (256)", "256", "0.10", "γ-init = 1.0", "23.84 ± 0.18"],
+						["BN init (8k)", "8192", "3.20", "γ-init = 1.0", "24.11 ± 0.07"],
+						["ResNet-101 (256)", "256", "0.10", "γ-init = 0.0", "22.08 ± 0.06"],
+						["ResNet-101 (8k)", "8192", "3.20", "92.5 min on 256 GPUs", "22.36 ± 0.09"]
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Minor caption discrepancy in Table 2a of the paper: the caption writes that η = 0.1 works best for kn = 256 with '23.68% error', whereas the table row itself reports 23.60 ± 0.12% for η = 0.10 (and 23.68 ± 0.09% is the η = 0.20 row)."
+				},
+				{
+					"type": "p",
+					"text": "The ablations make three sharp points. First, keeping $\\eta = 0.1$ at batch 8k fails catastrophically (41.67% error), and square-root scaling $\\eta = 0.1\\sqrt{32}$ still trails by ~2.5% (26.22%), even with gradual warmup. Second, zero-initializing the last BN $\\gamma$ of each residual block helps both batches, but gains more at 8k (−0.37% error) than at 256 (−0.24%)."
+				},
+				{
+					"type": "p",
+					"text": "Third, ResNet-101 at batch 8k trains in 92.5 minutes on 256 GPUs with only a 0.28% error gap (22.36% vs 22.08%). Finally, testing ImageNet-5k (6.8M images across 5k classes, evaluated on ImageNet-1k val) produces a nearly identical elbow between 8k and 16k (25.83% at 256 vs 26.09% at 8k), showing that 5× more training data does not raise the maximum usable minibatch size."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 6: ImageNet-5k top-1 validation error vs minibatch size",
+					"text": "With 6.8 million images trained for 90 epochs, the validation error vs batch-size curve mirrors ImageNet-1k: nearly flat from 256 (25.83%) to 8k (26.09%), then climbing steeply at 16k and 32k."
+				}
+			]
+		},
+		{
+			"id": "detection-segmentation",
+			"title": "Generalization to Detection and Segmentation",
+			"ref": "§5.4",
+			"depth": 2,
+			"simple": "Models pre-trained at batch 8192 transfer to COCO detection and instance segmentation with zero AP loss, and linear learning-rate scaling also holds directly when training Mask R-CNN across 1 to 8 GPUs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "To verify that large-minibatch features generalize beyond ImageNet classification, the authors evaluate transfer learning on {{coco|COCO}} (trained on trainval35k, evaluated on the 5k minival split) using {{maskrcnn|Mask R-CNN}} initialized from the ResNet-50 checkpoints."
+				},
+				{
+					"type": "p",
+					"text": "Mask R-CNN is also a stringent test of linear scaling on its own because different layers see different batch sizes: 2 images per GPU in the backbone, but 512 Regions-of-Interest per image for classification, smooth-L1 box regression, and 28×28 mask losses."
+				},
+				{
+					"type": "table",
+					"caption": "Table 3: Mask R-CNN on COCO minival (a) pre-training batch transfer (5 trials each), (b) direct multi-GPU linear scaling",
+					"head": [
+						"Experiment",
+						"GPUs / Batch kn",
+						"Learning rate η",
+						"ImageNet err / Iters",
+						"Box AP (%)",
+						"Mask AP (%)"
+					],
+					"rows": [
+						["Pre-train 256", "256", "0.1", "23.60 ± 0.12%", "35.9 ± 0.1", "33.9 ± 0.1"],
+						["Pre-train 512", "512", "0.2", "23.48 ± 0.09%", "35.8 ± 0.1", "33.8 ± 0.2"],
+						["Pre-train 1k", "1024", "0.4", "23.53 ± 0.08%", "35.9 ± 0.2", "33.9 ± 0.2"],
+						["Pre-train 2k", "2048", "0.8", "23.49 ± 0.11%", "35.9 ± 0.1", "33.9 ± 0.1"],
+						["Pre-train 4k", "4096", "1.6", "23.56 ± 0.12%", "35.8 ± 0.1", "33.8 ± 0.1"],
+						["Pre-train 8k", "8192", "3.2", "23.74 ± 0.09%", "35.8 ± 0.1", "33.9 ± 0.2"],
+						["Pre-train 16k", "16384", "6.4", "24.79 ± 0.27%", "35.1 ± 0.3", "33.2 ± 0.3"],
+						["Mask R-CNN 1 GPU", "1 GPU (kn = 2)", "0.0025", "1,280,000 iters", "35.7", "33.6"],
+						["Mask R-CNN 2 GPUs", "2 GPUs (kn = 4)", "0.0050", "640,000 iters", "35.7", "33.7"],
+						["Mask R-CNN 4 GPUs", "4 GPUs (kn = 8)", "0.0100", "320,000 iters", "35.7", "33.5"],
+						["Mask R-CNN 8 GPUs", "8 GPUs (kn = 16)", "0.0200", "160,000 iters", "35.6", "33.6"]
+					]
+				},
+				{
+					"type": "p",
+					"text": "In Table 3a, every ImageNet checkpoint from 256 through 8k achieves virtually identical COCO box AP (35.8–35.9) and mask AP (33.8–33.9). Only at 16k—where ImageNet error itself jumps to 24.79%—does COCO transfer drop (35.1 / 33.2)."
+				},
+				{
+					"type": "p",
+					"text": "In Table 3b, scaling Mask R-CNN training itself from 1 to 8 GPUs (batch 2 to 16 images, scaling $\\eta$ from 0.0025 to 0.020 and cutting iterations from 1.28M to 160k) keeps box AP (35.6–35.7) and mask AP (33.5–33.7) unchanged."
+				}
+			]
+		},
+		{
+			"id": "run-time",
+			"title": "Run Time: throughput and 90% scaling efficiency",
+			"ref": "§5.5",
+			"depth": 2,
+			"simple": "Scaling from 8 GPUs to 352 GPUs increases per-iteration time by just 12% while cutting each ImageNet epoch from over 16 minutes to 30 seconds, yielding ~90% scaling efficiency.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The system benchmarks scale from 8 GPUs in 1 server (batch 256) all the way up to 352 GPUs across 44 servers (batch 11,264). Despite crossing 44 machines over 50 Gbit Ethernet, per-iteration time rises by only 12% across a 44× jump in minibatch size."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 7: Time per iteration and time per ImageNet epoch",
+					"text": "The per-iteration curve stays nearly flat from batch 256 to 11,264 (rising only 12%), while time per epoch plunges linearly from over 16 minutes on 8 GPUs down to roughly 30 seconds for all 1.28 million images on 352 GPUs."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 8: Distributed synchronous SGD throughput",
+					"text": "Total images processed per second rises nearly along the ideal linear line extrapolated from the 8-GPU baseline, tracking right around 90% scaling efficiency up to 352 GPUs thanks to overlapping allreduce with backprop."
+				},
+				{
+					"type": "p",
+					"text": "Measured against an ideal linear extrapolation of the 8-GPU baseline, the Caffe2 plus Gloo implementation achieves roughly 90% {{scalingeff|scaling efficiency}} on commodity Ethernet hardware."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Recap: one distributed training setup, step by step",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Follow one complete large-minibatch setup and iteration from choosing the worker count and learning rate through local BN, scaled loss, pipelined allreduce, and momentum-corrected update.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Putting all the pieces together—including the exact formulas practiced in Exercises 1, 2, and 3—gives the end-to-end recipe for scaling synchronous SGD from batch $B_{\\text{base}} = 256$ to $B = 8192$:"
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Workers $W = \\lceil B / b_{\\text{worker}} \\rceil$: with $n = b_{\\text{worker}} = 32$, batch $B = 8192$ needs $W = k = 256$ GPUs across 32 servers.",
+						"Linear scaling: $\\eta_{\\text{target}} = \\eta_{\\text{base}} \\cdot (B / B_{\\text{base}}) = 0.1 \\times (8192 / 256) = 3.2$, keeping $\\lambda = 0.0001$ and $m = 0.9$ fixed.",
+						"Initialization: He conv weights, Gaussian (std 0.01) FC weights, and BN $\\gamma = 0$ on the last BN of each residual block.",
+						"Global shuffle: one epoch permutation split into $k = 256$ disjoint shards.",
+						"Gradual warmup: ramp $\\eta_t$ linearly over 5 epochs (0.1 to 3.2 in the paper, or $\\eta_{\\text{target}}\\min(1, t/T_{\\text{warm}})$ from 0), then decay by $1/10$ at epochs 30, 60, and 80.",
+						"Local BN and scaled loss: compute BN per GPU over $n = 32$ examples (never syncing across GPUs), and divide worker loss by total batch $kn = 8192$.",
+						"Pipelined allreduce: run NCCL intraserver and Gloo halving-and-doubling interserver collectives concurrently with backprop under cyclical control edges.",
+						"Corrected update: step with Nesterov momentum, explicit weight decay $\\eta_t \\lambda w_t$, and momentum correction $\\eta_{t+1}/\\eta_t$."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Steps 1, 2, and 5 correspond to Exercises 3, 1, and 2, while Steps 6–8 capture the systems details needed for 1-hour ImageNet training."
+				}
+			]
+		}
+	]
+}

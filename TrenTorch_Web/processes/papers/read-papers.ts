@@ -11,7 +11,20 @@
 // time, with an error that names the file to fix. See the README in the papers folder.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Paper, PaperImplementation, PaperKind, PaperTopic } from './types';
+import type {
+	CalloutKind,
+	GuideBlock,
+	GuideEquation,
+	GuideLevel,
+	GuideSection,
+	GuideSymbol,
+	GuideTerm,
+	Paper,
+	PaperGuide,
+	PaperImplementation,
+	PaperKind,
+	PaperTopic
+} from './types';
 
 export const PAPERS_DIR = join('data', 'app_data', '13-research-papers');
 
@@ -19,6 +32,7 @@ const KINDS: PaperKind[] = ['foundational', 'breakthrough'];
 const DIFFICULTIES: PaperImplementation['difficulty'][] = ['Beginner', 'Intermediate', 'Advanced'];
 // New-style ids (1207.0580) and old-style ids (cs/0112017). A version suffix (v2) is not part of the id.
 const ARXIV_ID = /^(\d{4}\.\d{4,5}|[a-z-]+(\.[A-Z]{2})?\/\d{7})$/;
+const LEVELS: GuideLevel[] = ['Beginner', 'Intermediate', 'Advanced'];
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 const stripPrefix = (name: string) => name.replace(/^\d+-/, '');
@@ -87,7 +101,304 @@ function readImplementations(paperDir: string): PaperImplementation[] {
 	});
 }
 
-function readPaper(paperDir: string, folderName: string): Paper {
+function record(value: unknown, field: string, path: string): Record<string, unknown> {
+	if (value === undefined) return {};
+	if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+		throw new Error(`${path}: "${field}" must be an object`);
+	}
+	return value as Record<string, unknown>;
+}
+
+function list(value: unknown, field: string, path: string): unknown[] {
+	if (value === undefined) return [];
+	if (!Array.isArray(value)) throw new Error(`${path}: "${field}" must be an array`);
+	return value;
+}
+
+function optionalText(value: unknown, field: string, path: string): string | null {
+	return value === undefined || value === null ? null : text(value, field, path);
+}
+
+function object(value: unknown, field: string, path: string): Record<string, unknown> {
+	if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+		throw new Error(`${path}: "${field}" must be an object`);
+	}
+	return value as Record<string, unknown>;
+}
+
+const TERM_MARKER = /\{\{(\w+)(?:\|[^}]*)?\}\}/g;
+const CALLOUT_KINDS: CalloutKind[] = ['tip', 'warning', 'intuition'];
+
+/** Ids of the glossary terms marked in some text, in order of first use. */
+export function termIdsIn(texts: string[]): string[] {
+	const ids = new Set<string>();
+	for (const t of texts) {
+		for (const match of t.matchAll(TERM_MARKER)) ids.add(match[1]);
+	}
+	return [...ids];
+}
+
+/** Every author-written text field of a block, in reading order. */
+export function blockTexts(block: GuideBlock): string[] {
+	switch (block.type) {
+		case 'p':
+			return [block.text];
+		case 'eq':
+			return [];
+		case 'list':
+			return block.items;
+		case 'table':
+			return [...(block.caption ? [block.caption] : []), ...block.head, ...block.rows.flat()];
+		case 'example':
+			return [block.title, ...block.steps];
+		case 'callout':
+			return [block.text];
+		case 'figure':
+			return [block.caption, block.text];
+	}
+}
+
+/** Every text field of a section, `simple` first. */
+export function sectionTexts(section: GuideSection): string[] {
+	return [...(section.simple ? [section.simple] : []), ...section.blocks.flatMap(blockTexts)];
+}
+
+function readBlock(
+	value: unknown,
+	where: string,
+	path: string,
+	equations: Record<string, unknown>
+): GuideBlock {
+	const o = object(value, where, path);
+	const strings = (v: unknown, field: string) =>
+		list(v, `${where}.${field}`, path).map((x) => text(x, `${where}.${field}[]`, path));
+	switch (o.type) {
+		case 'p':
+			return { type: 'p', text: text(o.text, `${where}.text`, path) };
+		case 'eq': {
+			const id = text(o.id, `${where}.id`, path);
+			if (!(id in equations)) {
+				throw new Error(`${path}: ${where} uses equation "${id}" missing from "equations"`);
+			}
+			return { type: 'eq', id };
+		}
+		case 'list': {
+			if (o.ordered !== undefined && typeof o.ordered !== 'boolean') {
+				throw new Error(`${path}: "${where}.ordered" must be true or false`);
+			}
+			const items = strings(o.items, 'items');
+			if (items.length === 0) throw new Error(`${path}: "${where}.items" must not be empty`);
+			return { type: 'list', ordered: o.ordered === true, items };
+		}
+		case 'table': {
+			const head = strings(o.head, 'head');
+			if (head.length === 0) throw new Error(`${path}: "${where}.head" must not be empty`);
+			const rows = list(o.rows, `${where}.rows`, path).map((row, r) => {
+				if (!Array.isArray(row)) throw new Error(`${path}: "${where}.rows[${r}]" must be an array`);
+				if (row.length !== head.length) {
+					throw new Error(
+						`${path}: "${where}.rows[${r}]" has ${row.length} cells but "head" has ${head.length}`
+					);
+				}
+				return row.map((c) => text(c, `${where}.rows[${r}][]`, path));
+			});
+			return {
+				type: 'table',
+				caption: optionalText(o.caption, `${where}.caption`, path),
+				head,
+				rows
+			};
+		}
+		case 'example': {
+			const steps = strings(o.steps, 'steps');
+			if (steps.length === 0) throw new Error(`${path}: "${where}.steps" must not be empty`);
+			return { type: 'example', title: text(o.title, `${where}.title`, path), steps };
+		}
+		case 'callout': {
+			if (!CALLOUT_KINDS.includes(o.kind as CalloutKind)) {
+				throw new Error(`${path}: "${where}.kind" must be one of ${CALLOUT_KINDS.join(', ')}`);
+			}
+			return {
+				type: 'callout',
+				kind: o.kind as CalloutKind,
+				text: text(o.text, `${where}.text`, path)
+			};
+		}
+		case 'figure':
+			return {
+				type: 'figure',
+				caption: text(o.caption, `${where}.caption`, path),
+				text: text(o.text, `${where}.text`, path)
+			};
+		default:
+			throw new Error(
+				`${path}: "${where}.type" must be one of p, eq, list, table, example, callout, figure`
+			);
+	}
+}
+
+export function readGuide(path: string): PaperGuide {
+	const raw = readJson(path);
+	let readMinutes: number | null = null;
+	if (raw.readMinutes !== undefined) {
+		if (typeof raw.readMinutes !== 'number' || !(raw.readMinutes > 0)) {
+			throw new Error(`${path}: "readMinutes" must be a positive number`);
+		}
+		readMinutes = raw.readMinutes;
+	}
+	let level: GuideLevel | null = null;
+	if (raw.level !== undefined) {
+		if (!LEVELS.includes(raw.level as GuideLevel)) {
+			throw new Error(`${path}: "level" must be one of ${LEVELS.join(', ')}`);
+		}
+		level = raw.level as GuideLevel;
+	}
+
+	const prerequisites = list(raw.prerequisites, 'prerequisites', path).map((item, i) => {
+		const o = object(item, `prerequisites[${i}]`, path);
+		return {
+			id: text(o.id, `prerequisites[${i}].id`, path),
+			title: text(o.title, `prerequisites[${i}].title`, path),
+			revision: text(o.revision, `prerequisites[${i}].revision`, path),
+			context: optionalText(o.context, `prerequisites[${i}].context`, path),
+			sectionId: optionalText(o.sectionId, `prerequisites[${i}].sectionId`, path)
+		};
+	});
+
+	const glossary: Record<string, GuideTerm> = {};
+	for (const [id, value] of Object.entries(record(raw.glossary, 'glossary', path))) {
+		const o = object(value, `glossary.${id}`, path);
+		glossary[id] = {
+			term: text(o.term, `glossary.${id}.term`, path),
+			abbr: optionalText(o.abbr, `glossary.${id}.abbr`, path),
+			definition: text(o.definition, `glossary.${id}.definition`, path),
+			why: optionalText(o.why, `glossary.${id}.why`, path)
+		};
+	}
+
+	const symbols: Record<string, GuideSymbol> = {};
+	for (const [id, value] of Object.entries(record(raw.symbols, 'symbols', path))) {
+		if (!/^[a-z0-9]+$/i.test(id)) {
+			throw new Error(`${path}: symbol id "${id}" may only contain letters and digits`);
+		}
+		const o = object(value, `symbols.${id}`, path);
+		symbols[id] = {
+			name: text(o.name, `symbols.${id}.name`, path),
+			tex: text(o.tex, `symbols.${id}.tex`, path),
+			meaning: text(o.meaning, `symbols.${id}.meaning`, path),
+			shape: text(o.shape, `symbols.${id}.shape`, path),
+			analogy: text(o.analogy, `symbols.${id}.analogy`, path)
+		};
+	}
+
+	const equations: Record<string, GuideEquation> = {};
+	for (const [id, value] of Object.entries(record(raw.equations, 'equations', path))) {
+		const o = object(value, `equations.${id}`, path);
+		if (typeof o.number !== 'number' || !Number.isInteger(o.number)) {
+			throw new Error(`${path}: "equations.${id}.number" must be an integer`);
+		}
+		const used = list(o.symbols, `equations.${id}.symbols`, path).map((s) =>
+			text(s, `equations.${id}.symbols[]`, path)
+		);
+		for (const symbolId of used) {
+			if (!(symbolId in symbols)) {
+				throw new Error(
+					`${path}: equation "${id}" uses symbol "${symbolId}" missing from "symbols"`
+				);
+			}
+		}
+		equations[id] = {
+			number: o.number,
+			caption: text(o.caption, `equations.${id}.caption`, path),
+			tex: text(o.tex, `equations.${id}.tex`, path),
+			plain: text(o.plain, `equations.${id}.plain`, path),
+			symbols: used,
+			inPaper: text(o.inPaper, `equations.${id}.inPaper`, path)
+		};
+	}
+
+	const sectionIds = new Set<string>();
+	const sections: GuideSection[] = list(raw.sections, 'sections', path).map((item, i) => {
+		const o = object(item, `sections[${i}]`, path);
+		const id = text(o.id, `sections[${i}].id`, path);
+		if (!SLUG.test(id)) throw new Error(`${path}: section id "${id}" must be a lower-case slug`);
+		if (sectionIds.has(id)) throw new Error(`${path}: section id "${id}" is used twice`);
+		sectionIds.add(id);
+		const where = `sections[${i}]`;
+		let blocks: GuideBlock[];
+		if (o.blocks !== undefined) {
+			if (o.paragraphs !== undefined || o.equation !== undefined || o.callout !== undefined) {
+				throw new Error(
+					`${path}: section "${id}" has "blocks" and also "paragraphs"/"equation"/"callout"; use one shape`
+				);
+			}
+			const raws = list(o.blocks, `${where}.blocks`, path);
+			if (raws.length === 0) throw new Error(`${path}: section "${id}" has empty "blocks"`);
+			blocks = raws.map((b, j) => readBlock(b, `${where}.blocks[${j}]`, path, equations));
+		} else {
+			blocks = list(o.paragraphs, `${where}.paragraphs`, path).map((p): GuideBlock => ({
+				type: 'p',
+				text: text(p, `${where}.paragraphs[]`, path)
+			}));
+			const equation = optionalText(o.equation, `${where}.equation`, path);
+			if (equation !== null) {
+				if (!(equation in equations)) {
+					throw new Error(
+						`${path}: section "${id}" uses equation "${equation}" missing from "equations"`
+					);
+				}
+				blocks.push({ type: 'eq', id: equation });
+			}
+			const callout = optionalText(o.callout, `${where}.callout`, path);
+			if (callout !== null) blocks.push({ type: 'callout', kind: 'tip', text: callout });
+		}
+		let depth: 1 | 2 = 1;
+		if (o.depth !== undefined) {
+			if (o.depth !== 1 && o.depth !== 2) {
+				throw new Error(`${path}: "${where}.depth" must be 1 or 2`);
+			}
+			depth = o.depth;
+		}
+		const section: GuideSection = {
+			id,
+			title: text(o.title, `${where}.title`, path),
+			ref: optionalText(o.ref, `${where}.ref`, path),
+			depth,
+			simple: optionalText(o.simple, `${where}.simple`, path),
+			blocks
+		};
+		for (const termId of termIdsIn(sectionTexts(section))) {
+			if (!(termId in glossary)) {
+				throw new Error(`${path}: section "${id}" marks term "${termId}" missing from "glossary"`);
+			}
+		}
+		return section;
+	});
+
+	for (const pre of prerequisites) {
+		if (pre.sectionId !== null && !sectionIds.has(pre.sectionId)) {
+			throw new Error(
+				`${path}: prerequisite "${pre.id}" references section "${pre.sectionId}" missing from "sections"`
+			);
+		}
+	}
+
+	return {
+		readMinutes,
+		level,
+		summary: text(raw.summary, 'summary', path),
+		problem: text(raw.problem, 'problem', path),
+		idea: text(raw.idea, 'idea', path),
+		result: text(raw.result, 'result', path),
+		prerequisites,
+		glossary,
+		symbols,
+		equations,
+		sections
+	};
+}
+
+function readPaper(paperDir: string, folderName: string, topicSlug: string): Paper {
 	const metaPath = join(paperDir, 'meta.json');
 	const meta = readJson(metaPath);
 	const raw = meta.paper;
@@ -126,7 +437,9 @@ function readPaper(paperDir: string, folderName: string): Paper {
 		kind,
 		summary: text(paper.summary, 'summary', metaPath),
 		arxivId,
-		implementations
+		implementations,
+		topicSlug,
+		guide: existsSync(join(paperDir, 'guide.json')) ? readGuide(join(paperDir, 'guide.json')) : null
 	};
 }
 
@@ -139,10 +452,11 @@ export function readPaperTopics(baseDir: string = process.cwd()): PaperTopic[] {
 	for (const topicName of contentDirs(root)) {
 		const topicDir = join(root, topicName);
 		const meta = readJson(join(topicDir, 'meta.json'));
+		const topicSlug = stripPrefix(topicName);
 		const papers: Paper[] = [];
 		for (const paperName of contentDirs(topicDir)) {
 			const paperDir = join(topicDir, paperName);
-			const paper = readPaper(paperDir, paperName);
+			const paper = readPaper(paperDir, paperName, topicSlug);
 			const earlier = paperSlugs.get(paper.slug);
 			if (earlier)
 				throw new Error(`Paper slug "${paper.slug}" is used by both ${earlier} and ${paperDir}`);
@@ -157,11 +471,19 @@ export function readPaperTopics(baseDir: string = process.cwd()): PaperTopic[] {
 		}
 		if (papers.length === 0) continue; // an empty topic folder is a placeholder
 		topics.push({
-			slug: stripPrefix(topicName),
+			slug: topicSlug,
 			title: text(meta.title, 'title', join(topicDir, 'meta.json')),
 			description: text(meta.description, 'description', join(topicDir, 'meta.json')),
+			caption: optionalText(meta.caption, 'caption', join(topicDir, 'meta.json')),
 			papers
 		});
+	}
+	// Topic and paper slugs share the /papers/[slug] namespace.
+	for (const topic of topics) {
+		const clash = paperSlugs.get(topic.slug);
+		if (clash) {
+			throw new Error(`Topic slug "${topic.slug}" is also the slug of the paper at ${clash}`);
+		}
 	}
 	return topics;
 }
