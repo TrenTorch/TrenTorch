@@ -28,6 +28,7 @@
 	import { createPotdCountdown } from '$processes/potd/potd-countdown.svelte';
 	import { buildBreadcrumbJsonLd } from '$processes/seo/build-breadcrumb-json-ld';
 	import { buildCourseJsonLd } from '$processes/seo/build-course-json-ld';
+	import { gateBehindSignIn } from '$processes/auth/gate-behind-sign-in';
 	import { withSiteName } from '$processes/seo/with-site-name';
 	import { lib } from '../../lib/illustrations';
 	import { toDifficultyCode } from '../../lib/curriculum';
@@ -672,6 +673,7 @@
 					class="sr-p"
 					href="{resolve('/ide/[id]', { id: todaysPotd.question.slug })}?src=potd"
 					title="{todaysPotd.question.title} · {todaysPotd.question.difficulty}"
+					onclick={gateBehindSignIn}
 				>
 					<span class="sr-tag">
 						<i></i>
@@ -687,7 +689,7 @@
 					</span>
 				</a>
 			{:else}
-				<a class="sr-p" href={resolve('/potd')}>
+				<a class="sr-p" href={resolve('/potd')} onclick={gateBehindSignIn}>
 					<span class="sr-tag"><i></i>Daily speed-run</span>
 					<span class="sr-clock" aria-label="Time left today">{countdown.time || '--:--:--'}</span>
 					<span class="sr-go">
@@ -1030,7 +1032,7 @@
 						{@const isPastPotd = pastPotdSlugs.has(problem.slug)}
 						<li>
 							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- already resolved above -->
-							<a class="row" href={rowHref(problem.slug)}>
+							<a class="row" href={rowHref(problem.slug)} onclick={gateBehindSignIn}>
 								<span
 									class="st"
 									class:st-solved={st === 'solved'}

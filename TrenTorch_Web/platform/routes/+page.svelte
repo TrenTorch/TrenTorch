@@ -13,6 +13,7 @@
 	import HeroNetwork from './HeroNetwork.svelte';
 	import HeroTerrain from './HeroTerrain.svelte';
 	import LandingMarginalia from '$components/LandingMarginalia.svelte';
+	import { gateBehindSignIn } from '$processes/auth/gate-behind-sign-in';
 	import type { PageData } from './$types';
 
 	const { data }: { data: PageData } = $props();
@@ -1043,9 +1044,12 @@
 					class="sr-p"
 					href={resolve('/ide/[id]', { id: todaysPotd.question.slug }) + '?src=potd'}
 					title={`${todaysPotd.question.title} · ${todaysPotd.question.difficulty}`}
+					onclick={gateBehindSignIn}
 				>
 					<!-- eslint-enable svelte/no-navigation-without-resolve -->
-					<span class="sr-tag"><i></i>{todaysPotd.question.title}</span>
+					<span class="sr-tag">
+						<i></i><span class="sr-title">{todaysPotd.question.title}</span>
+					</span>
 					<span class="sr-clock" aria-label="Time left today">{countdown.time || '--:--:--'}</span>
 					<span class="sr-go">
 						Try now<svg viewBox="0 0 16 16" aria-hidden="true">
@@ -1061,8 +1065,13 @@
 					</span>
 				</a>
 			{:else}
-				<a class="sr-p" href={resolve('/potd')} title="Today's Problem of the Day">
-					<span class="sr-tag"><i></i>Problem of the Day</span>
+				<a
+					class="sr-p"
+					href={resolve('/potd')}
+					title="Today's Problem of the Day"
+					onclick={gateBehindSignIn}
+				>
+					<span class="sr-tag"><i></i><span class="sr-title">Problem of the Day</span></span>
 					<span class="sr-clock" aria-label="Time left today">{countdown.time || '--:--:--'}</span>
 					<span class="sr-go">
 						Try now<svg viewBox="0 0 16 16" aria-hidden="true">
@@ -1123,7 +1132,7 @@
 						<div><b>Pay nothing</b><span>free and open source, forever</span></div>
 					</div>
 					<div class="ctas" style="--i:9">
-						<a class="btn btn-ink" href={resolve('/problemset')}>
+						<a class="btn btn-ink" href={resolve('/problemset')} onclick={gateBehindSignIn}>
 							Explore TrenTorch <svg class="arrow" viewBox="0 0 16 16" aria-hidden="true">
 								<path
 									d="M2 8h11M9 4l4 4-4 4"
@@ -1450,7 +1459,7 @@
 					<div class="curr-track">
 						{#each curriculumCards as card (card.slug)}
 							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-							<a class="mod" href={card.href}>
+							<a class="mod" href={card.href} onclick={gateBehindSignIn}>
 								<div class="mod-top">
 									<b>{card.num}</b>
 									<span class={`tier ${card.tierClass}`}>{card.tier}</span>
@@ -1478,7 +1487,7 @@
 							</a>
 						{/each}
 
-						<a class="mod also" href={resolve('/problemset')}>
+						<a class="mod also" href={resolve('/problemset')} onclick={gateBehindSignIn}>
 							<div class="mod-top"><span>Also on TrenTorch</span></div>
 							<h3>Practice beyond the modules.</h3>
 							<ol>
@@ -1557,9 +1566,16 @@
 							</li>
 						{/each}
 					</ul>
-					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-					<a class="tlink" href={resolve('/problemset') + '?cs=1'} style="margin-top:28px">
-						Browse all case studies <svg class="arrow" viewBox="0 0 16 16" aria-hidden="true">
+					<!-- eslint-disable svelte/no-navigation-without-resolve -->
+					<a
+						class="tlink"
+						href={resolve('/problemset') + '?cs=1'}
+						style="margin-top:28px"
+						onclick={gateBehindSignIn}
+					>
+						<!-- eslint-enable svelte/no-navigation-without-resolve -->
+						Browse all case studies
+						<svg class="arrow" viewBox="0 0 16 16" aria-hidden="true">
 							<path
 								d="M2 8h11M9 4l4 4-4 4"
 								fill="none"
@@ -1585,6 +1601,7 @@
 						<a
 							class="cpl-lvl cpl-open"
 							href={resolve('/ide/[id]', { id: activeCase.slug }) + '?src=problemset'}
+							onclick={gateBehindSignIn}
 						>
 							<!-- eslint-enable svelte/no-navigation-without-resolve -->
 							Open in IDE →
@@ -1618,7 +1635,7 @@
 							Move a stride, watch the memory traffic change, then write the kernel that earns the
 							speed-up.
 						</p>
-						<a class="tlink" href={resolve('/modules/gpu')}>
+						<a class="tlink" href={resolve('/modules/gpu')} onclick={gateBehindSignIn}>
 							Explore GPU Programming <svg class="arrow" viewBox="0 0 16 16" aria-hidden="true">
 								<path
 									d="M2 8h11M9 4l4 4-4 4"
@@ -1847,7 +1864,12 @@
 					<div class="feats">
 						<span>Highlight</span><span>Annotate</span><span>Notes</span><span>Progress</span>
 					</div>
-					<a class="tlink" href={resolve('/papers')} style="margin-top:28px">
+					<a
+						class="tlink"
+						href={resolve('/papers')}
+						style="margin-top:28px"
+						onclick={gateBehindSignIn}
+					>
 						Browse the papers <svg class="arrow" viewBox="0 0 16 16" aria-hidden="true">
 							<path
 								d="M2 8h11M9 4l4 4-4 4"
@@ -1874,7 +1896,7 @@
 							Prefill, decode, the KV cache and the memory it quietly eats. You build every piece of
 							the serving path.
 						</p>
-						<a class="tlink" href={resolve('/modules/inference')}>
+						<a class="tlink" href={resolve('/modules/inference')} onclick={gateBehindSignIn}>
 							Explore Inference track <svg class="arrow" viewBox="0 0 16 16" aria-hidden="true">
 								<path
 									d="M2 8h11M9 4l4 4-4 4"
@@ -2053,6 +2075,7 @@
 						href={resolve('/modules/gpu/theory/[chapter]', { chapter: 'global-memory-coalescing' })}
 						data-r
 						style="--rd:0s"
+						onclick={gateBehindSignIn}
 					>
 						<div class="ins-ill">{@html insideGpuSvg}</div>
 						<span class="label">GPU Programming · D1</span>
@@ -2071,7 +2094,13 @@
 							</svg>
 						</span>
 					</a>
-					<a class="ins" href={resolve('/problemset')} data-r style="--rd:.12s">
+					<a
+						class="ins"
+						href={resolve('/problemset')}
+						data-r
+						style="--rd:.12s"
+						onclick={gateBehindSignIn}
+					>
 						<div class="ins-ill">{@html insideProblemSvg}</div>
 						<span class="label">Problemset · workspace</span>
 						<h3>Statement, editor, hints, tests</h3>
@@ -2097,6 +2126,7 @@
 						href={resolve('/papers/[slug]', { slug: 'attention-is-all-you-need' })}
 						data-r
 						style="--rd:.24s"
+						onclick={gateBehindSignIn}
 					>
 						<div class="ins-ill">{@html insidePaperSvg}</div>
 						<span class="label">Research papers · 2017</span>
@@ -2148,7 +2178,7 @@
 					<h2 id="h2close">Start with one function.</h2>
 					<p class="close-serif">softmax today. A transformer by the end of the month.</p>
 					<div class="ctas">
-						<a class="btn btn-light" href={resolve('/problemset')}>
+						<a class="btn btn-light" href={resolve('/problemset')} onclick={gateBehindSignIn}>
 							Explore TrenTorch <svg class="arrow" viewBox="0 0 16 16" aria-hidden="true">
 								<path
 									d="M2 8h11M9 4l4 4-4 4"
@@ -2205,18 +2235,28 @@
 				<div>
 					<span class="label">Practice</span>
 					<ul>
-						<li><a href={resolve('/problemset')}>Problemset</a></li>
+						<li><a href={resolve('/problemset')} onclick={gateBehindSignIn}>Problemset</a></li>
 						<li><a href={resolve('/modules')}>Modules</a></li>
-						<li><a href={resolve('/modules/software')}>DSA Sheet</a></li>
-						<li><a href={resolve('/potd')}>Problem of the Day</a></li>
+						<li>
+							<a href={resolve('/modules/software')} onclick={gateBehindSignIn}>DSA Sheet</a>
+						</li>
+						<li>
+							<a href={resolve('/potd')} onclick={gateBehindSignIn}>Problem of the Day</a>
+						</li>
 					</ul>
 				</div>
 				<div>
 					<span class="label">Learn</span>
 					<ul>
-						<li><a href={resolve('/modules/gpu')}>GPU Programming</a></li>
-						<li><a href={resolve('/modules/inference')}>Inference</a></li>
-						<li><a href={resolve('/papers')}>Research papers</a></li>
+						<li>
+							<a href={resolve('/modules/gpu')} onclick={gateBehindSignIn}>GPU Programming</a>
+						</li>
+						<li>
+							<a href={resolve('/modules/inference')} onclick={gateBehindSignIn}>Inference</a>
+						</li>
+						<li>
+							<a href={resolve('/papers')} onclick={gateBehindSignIn}>Research papers</a>
+						</li>
 						<li><a href={resolve('/blogs')}>Blog</a></li>
 					</ul>
 				</div>
@@ -2550,14 +2590,14 @@
 	.sr-p {
 		display: inline-flex;
 		align-items: center;
-		gap: 10px;
-		max-width: 100%;
-		height: 34px;
-		padding: 0 4px 0 12px;
+		gap: 8px;
+		max-width: min(100%, 400px);
+		height: 30px;
+		padding: 0 3px 0 10px;
 		border: 1px solid var(--rule-2);
 		border-radius: 999px;
 		background: var(--paper);
-		font-size: 13px;
+		font-size: 12px;
 		text-decoration: none;
 		color: var(--ink);
 		position: relative;
@@ -2577,15 +2617,19 @@
 	.sr-tag {
 		display: inline-flex;
 		align-items: center;
-		gap: 7px;
+		gap: 6px;
+		min-width: 0;
+		flex: 1 1 auto;
+		font: 600 10px/1 var(--mono);
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--ultra-ink);
+	}
+	.sr-title {
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font: 600 10.5px/1 var(--mono);
-		letter-spacing: 0.1em;
-		text-transform: uppercase;
-		color: var(--ultra-ink);
 	}
 	.sr-tag i {
 		flex: none;
@@ -2597,21 +2641,21 @@
 	}
 	.sr-clock {
 		flex: none;
-		font: 500 12.5px/1 var(--mono);
+		font: 500 11.5px/1 var(--mono);
 		font-variant-numeric: tabular-nums;
 		color: var(--ink-2);
 	}
 	.sr-go {
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
+		gap: 5px;
 		flex: none;
-		height: 26px;
-		padding: 0 10px;
+		height: 24px;
+		padding: 0 9px;
 		border-radius: 999px;
 		background: var(--ink);
 		color: var(--ivory);
-		font-size: 12.5px;
+		font-size: 11.5px;
 		font-weight: 500;
 	}
 	.sr-go svg {

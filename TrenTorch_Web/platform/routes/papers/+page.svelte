@@ -13,6 +13,7 @@
 	import { buildBreadcrumbJsonLd } from '$processes/seo/build-breadcrumb-json-ld';
 	import { buildCourseJsonLd } from '$processes/seo/build-course-json-ld';
 	import { withSiteName } from '$processes/seo/with-site-name';
+	import { gateBehindSignIn } from '$processes/auth/gate-behind-sign-in';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -259,7 +260,12 @@
 						{#each group.items as item (item.href)}
 							<li>
 								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by the builder -->
-								<a class="dd-row" href={item.href} aria-current={item.current ? 'page' : undefined}>
+								<a
+									class="dd-row"
+									href={item.href}
+									aria-current={item.current ? 'page' : undefined}
+									onclick={gateBehindSignIn}
+								>
 									<i>{item.code}</i><span>{item.label}</span>
 								</a>
 							</li>
@@ -292,7 +298,9 @@
 				<span class="label">Track · Papers</span>
 				{#if paperGreen}
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved above -->
-					<a class="btn btn-line btn-sm" href={paperGreen.href}>Continue {paperGreen.label} →</a>
+					<a class="btn btn-line btn-sm" href={paperGreen.href} onclick={gateBehindSignIn}>
+						Continue {paperGreen.label} →
+					</a>
 				{/if}
 			</div>
 			<h1>Research Papers</h1>
@@ -450,7 +458,11 @@
 							{#each sub.rows as paper (paper.slug)}
 								{@const st = status(paper)}
 								<li hidden={!shown.has(paper.slug)}>
-									<a class="cur-row" href={resolve('/papers/[slug]', { slug: paper.slug })}>
+									<a
+										class="cur-row"
+										href={resolve('/papers/[slug]', { slug: paper.slug })}
+										onclick={gateBehindSignIn}
+									>
 										<span
 											class="st"
 											class:st-solved={st === 'solved'}

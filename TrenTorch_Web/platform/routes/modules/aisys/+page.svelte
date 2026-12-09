@@ -17,6 +17,7 @@
 	import { buildBreadcrumbJsonLd } from '$processes/seo/build-breadcrumb-json-ld';
 	import { buildCourseJsonLd } from '$processes/seo/build-course-json-ld';
 	import { withSiteName } from '$processes/seo/with-site-name';
+	import { gateBehindSignIn } from '$processes/auth/gate-behind-sign-in';
 
 	const ARROW_SVG =
 		'<svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -205,7 +206,12 @@
 						{#each group.items as item (item.href)}
 							<li>
 								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- already resolved -->
-								<a class="dd-row" href={item.href} aria-current={item.current ? 'page' : undefined}>
+								<a
+									class="dd-row"
+									href={item.href}
+									aria-current={item.current ? 'page' : undefined}
+									onclick={gateBehindSignIn}
+								>
 									<i>{item.code}</i>
 									<span>{item.label}</span>
 								</a>
@@ -223,7 +229,7 @@
 					{#each subjects.filter((s) => s.tier === tier) as subj (subj.slug)}
 						<li>
 							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved above -->
-							<a href={subj.href}>
+							<a href={subj.href} onclick={gateBehindSignIn}>
 								<i>{subj.num}</i>
 								<span>{subj.title}</span>
 								<small>{subj.problemCount}</small>
@@ -328,7 +334,7 @@
 							{@const pct = subj.ids.length ? (done / subj.ids.length) * 100 : 0}
 							<li>
 								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved above -->
-								<a class="sj" href={subj.href}>
+								<a class="sj" href={subj.href} onclick={gateBehindSignIn}>
 									<i>{subj.num}</i>
 									<span class="sj-t">
 										<b>{subj.title}</b>

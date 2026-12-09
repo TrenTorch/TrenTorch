@@ -24,7 +24,7 @@
 		browse: {
 			title: 'Sign in to continue',
 			description:
-				'Module and the Problem of the Day need a free account, so your progress can actually be saved.'
+				'Curriculum modules, the problemset, research papers, and Problem of the Day need a free account, so your progress can actually be saved.'
 		},
 		header: {
 			title: 'Sign in to TrenTorch',

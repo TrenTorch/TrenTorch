@@ -1,7 +1,15 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aiSystemsParts } from '$data/domains';
+import { signInPrompt } from '$processes/auth/sign-in-prompt.svelte';
+import {
+	clearAfterSignInDestination,
+	takeAfterSignInDestination
+} from '$processes/auth/after-sign-in-destination';
 import HomePage from './+page.svelte';
+
+const mockSession = vi.hoisted(() => ({ isLoading: false, user: null as object | null }));
+vi.mock('$processes/auth/session.svelte', () => ({ session: mockSession }));
 
 vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$app/paths', () => ({
@@ -108,5 +116,30 @@ describe('Landing page', () => {
 		const neurons = net.querySelectorAll('.hn-n');
 		await fireEvent.pointerEnter(neurons[14 + 4]); // layer L1, neuron 5
 		expect(screen.getByText(/forward pass · neuron 5 → L1/)).toBeInTheDocument();
+	});
+
+	it('gates Explore TrenTorch, direct section links, and IDE case study links when signed out', async () => {
+		mockSession.isLoading = false;
+		mockSession.user = null;
+		signInPrompt.close();
+		clearAfterSignInDestination();
+		render(HomePage, props);
+
+		const exploreLinks = screen.getAllByRole('link', { name: /Explore TrenTorch/i });
+		await fireEvent.click(exploreLinks[0]);
+		expect(signInPrompt.isOpen).toBe(true);
+		expect(signInPrompt.reason).toBe('browse');
+		expect(takeAfterSignInDestination()).toBe('/problemset');
+
+		signInPrompt.close();
+		await fireEvent.click(screen.getByRole('link', { name: /Browse the papers/i }));
+		expect(signInPrompt.isOpen).toBe(true);
+		expect(takeAfterSignInDestination()).toBe('/papers');
+
+		signInPrompt.close();
+		await fireEvent.click(screen.getByRole('link', { name: /Open in IDE/i }));
+		expect(signInPrompt.isOpen).toBe(true);
+		expect(takeAfterSignInDestination()).toContain('/ide/');
+		signInPrompt.close();
 	});
 });

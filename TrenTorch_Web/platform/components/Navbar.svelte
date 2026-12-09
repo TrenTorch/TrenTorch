@@ -7,6 +7,7 @@
 	import ModeToggle from './ModeToggle.svelte';
 	import AccountButton from './AccountButton.svelte';
 	import { githubStars, formatStars } from '../lib/github-stars.svelte';
+	import { gateBehindSignIn } from '$processes/auth/gate-behind-sign-in';
 
 	export interface Crumb {
 		label: string;
@@ -21,9 +22,9 @@
 
 	// Each section owns every route under its prefix.
 	const links = [
-		{ href: resolve('/modules'), label: 'Curriculum', prefix: '/modules' },
-		{ href: resolve('/problemset'), label: 'Problemset', prefix: '/problemset' },
-		{ href: resolve('/papers'), label: 'Research', prefix: '/papers' }
+		{ href: resolve('/modules'), label: 'Curriculum', prefix: '/modules', gated: false },
+		{ href: resolve('/problemset'), label: 'Problemset', prefix: '/problemset', gated: true },
+		{ href: resolve('/papers'), label: 'Research', prefix: '/papers', gated: true }
 	];
 
 	// Scroll progress for the torch-red line under the bar.
@@ -130,7 +131,11 @@
 	<nav aria-label="Primary">
 		{#each links as link (link.href)}
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- already passed through resolve() above -->
-			<a href={link.href} aria-current={isCurrent(link.prefix) ? 'page' : undefined}>
+			<a
+				href={link.href}
+				aria-current={isCurrent(link.prefix) ? 'page' : undefined}
+				onclick={(event) => link.gated && gateBehindSignIn(event)}
+			>
 				{link.label}
 			</a>
 		{/each}
@@ -186,7 +191,11 @@
 	<nav id="mobile-nav-drawer" class="mobile-drawer" aria-label="Mobile navigation">
 		{#each links as link (link.href)}
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved above -->
-			<a href={link.href} aria-current={isCurrent(link.prefix) ? 'page' : undefined}>
+			<a
+				href={link.href}
+				aria-current={isCurrent(link.prefix) ? 'page' : undefined}
+				onclick={(event) => link.gated && gateBehindSignIn(event)}
+			>
 				{link.label}
 			</a>
 		{/each}

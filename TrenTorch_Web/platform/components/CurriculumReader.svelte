@@ -9,6 +9,7 @@
 	import { attempted } from '$processes/progress-tracking/attempted.svelte';
 	import CurriculumVisualization from './curriculum-visualizations/CurriculumVisualization.svelte';
 	import { curriculumVisualizationFor } from '../lib/curriculum-visualizations';
+	import { gateBehindSignIn } from '$processes/auth/gate-behind-sign-in';
 
 	export interface ReaderRow {
 		id: string;
@@ -446,7 +447,12 @@
 						{#each group.items as item (item.href + item.label)}
 							<li>
 								<!-- eslint-disable svelte/no-navigation-without-resolve -- caller passes resolved href -->
-								<a class="dd-row" href={item.href} aria-current={item.current ? 'page' : undefined}>
+								<a
+									class="dd-row"
+									href={item.href}
+									aria-current={item.current ? 'page' : undefined}
+									onclick={gateBehindSignIn}
+								>
 									<i>{item.code}</i>
 									<span>{item.label}</span>
 								</a>
@@ -485,11 +491,15 @@
 			<div class="mini-step">
 				{#if prevLink}
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
-					<a href={prevLink.href}><b>{prevLink.code}</b>{prevLink.label}</a>
+					<a href={prevLink.href} onclick={gateBehindSignIn}>
+						<b>{prevLink.code}</b>{prevLink.label}
+					</a>
 				{/if}
 				{#if nextLink}
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
-					<a href={nextLink.href}><b>{nextLink.code}</b>{nextLink.label}</a>
+					<a href={nextLink.href} onclick={gateBehindSignIn}>
+						<b>{nextLink.code}</b>{nextLink.label}
+					</a>
 				{/if}
 			</div>
 		{/if}
@@ -718,7 +728,7 @@
 							<span>{sub.title}</span>
 							{#if sub.theoryHref}
 								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
-								<a class="cur-th" href={sub.theoryHref}>
+								<a class="cur-th" href={sub.theoryHref} onclick={gateBehindSignIn}>
 									{sub.theoryMinutes ? `${sub.theoryMinutes} min · Theory` : 'Theory'}
 									<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
 									{@html ARROW_SVG}
@@ -738,7 +748,7 @@
 										{@const isShown = subVisState?.rowIds.has(row.id) ?? true}
 										<li hidden={!isShown}>
 											<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
-											<a class="cur-row" href={rowHref(row, sub.id)}>
+											<a class="cur-row" href={rowHref(row, sub.id)} onclick={gateBehindSignIn}>
 												<span
 													class="st"
 													class:st-solved={st === 'solved'}
@@ -778,7 +788,7 @@
 
 		{#if nextCard}
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
-			<a class="cur-next" href={nextCard.href}>
+			<a class="cur-next" href={nextCard.href} onclick={gateBehindSignIn}>
 				<span class="label">{nextCard.label}</span>
 				<b>{nextCard.title}</b>
 				<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->

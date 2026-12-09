@@ -116,7 +116,12 @@
 	<nav class="hub-jump" aria-label="Jump to an ML subject">
 		<span class="label">ML</span>
 		{#each aiSubjects as subj (subj.slug)}
-			<a href={resolve('/modules/aisys/[subject]', { subject: subj.slug })}>{subj.title}</a>
+			<a
+				href={resolve('/modules/aisys/[subject]', { subject: subj.slug })}
+				onclick={gateBehindSignIn}
+			>
+				{subj.title}
+			</a>
 		{/each}
 	</nav>
 </main>

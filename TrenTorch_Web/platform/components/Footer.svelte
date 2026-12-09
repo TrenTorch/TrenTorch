@@ -1,14 +1,15 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { gateBehindSignIn } from '$processes/auth/gate-behind-sign-in';
 
 	const GITHUB_URL = 'https://github.com/TrenTorch/TrenTorch';
 	const X_GROUP_URL = 'https://x.com/i/chat/group_join/g2101356566318608713/x8UvYPX4v3';
 
 	const internal = [
-		{ label: 'Problem of the day', href: resolve('/potd') },
-		{ label: 'Contact', href: resolve('/contact') },
-		{ label: 'Terms', href: resolve('/terms') },
-		{ label: 'Privacy', href: resolve('/privacy') }
+		{ label: 'Problem of the day', href: resolve('/potd'), gated: true },
+		{ label: 'Contact', href: resolve('/contact'), gated: false },
+		{ label: 'Terms', href: resolve('/terms'), gated: false },
+		{ label: 'Privacy', href: resolve('/privacy'), gated: false }
 	];
 	const external = [
 		{ label: 'GitHub', href: GITHUB_URL },
@@ -23,7 +24,9 @@
 	<nav class="foot-links" aria-label="Footer">
 		{#each internal as link (link.label)}
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- already passed through resolve() above -->
-			<a href={link.href}>{link.label}</a>
+			<a href={link.href} onclick={(event) => link.gated && gateBehindSignIn(event)}>
+				{link.label}
+			</a>
 		{/each}
 		<!-- eslint-disable svelte/no-navigation-without-resolve -- external URLs, not app routes -->
 		{#each external as link (link.label)}
