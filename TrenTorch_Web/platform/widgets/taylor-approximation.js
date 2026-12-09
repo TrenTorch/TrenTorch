@@ -5,7 +5,7 @@
 // diverge away from it. Expects a
 // `[data-widget="taylor-approximation"]` root containing `#tacanvas`,
 // `#aSlider`, `#aVal`, `#roA`, `#roError1`, `#roError2`.
-import { observeCanvasResize, bindRange, fmt } from './widget-base.js';
+import { observeCanvasResize, bindRange, fmt, getWidgetTheme } from './widget-base.js';
 
 /** @param {number} x */
 function f(x) {
@@ -81,13 +81,14 @@ export function mount(root) {
 	}
 
 	function draw() {
+		const T = getWidgetTheme(canvas);
 		const w = canvas.clientWidth;
 		const h = canvas.clientHeight;
 		ctx.clearRect(0, 0, w, h);
 
 		const a = parseFloat(aSlider.value);
 
-		ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+		ctx.strokeStyle = T.grid;
 		ctx.lineWidth = 1;
 		const [, zeroY] = toScreen(0, 0, w, h);
 		ctx.beginPath();
@@ -95,12 +96,12 @@ export function mount(root) {
 		ctx.lineTo(w, zeroY);
 		ctx.stroke();
 
-		drawCurve(f, '#e4e4e7', w, h);
-		drawCurve((x) => secondOrder(x, a), '#f0b429', w, h);
-		drawCurve((x) => firstOrder(x, a), '#ef4444', w, h);
+		drawCurve(f, T.ink, w, h);
+		drawCurve((x) => secondOrder(x, a), T.orange, w, h);
+		drawCurve((x) => firstOrder(x, a), T.accent, w, h);
 
 		const [ax, ay] = toScreen(a, f(a), w, h);
-		ctx.fillStyle = '#6bbf8a';
+		ctx.fillStyle = T.green;
 		ctx.beginPath();
 		ctx.arc(ax, ay, 5, 0, Math.PI * 2);
 		ctx.fill();

@@ -40,6 +40,14 @@ class IdeThemeState {
 			// not remembered, still applied for this visit
 		}
 	}
+
+	syncFromSiteMode(isDark: boolean) {
+		if (isDark && this.current.mode === 'light') {
+			this.set(DEFAULT_DARK_THEME);
+		} else if (!isDark && this.current.mode === 'dark') {
+			this.set(DEFAULT_LIGHT_THEME);
+		}
+	}
 }
 
 export const ideTheme = new IdeThemeState();

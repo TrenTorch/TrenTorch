@@ -1,0 +1,837 @@
+<script lang="ts">
+	import { onMount, tick } from 'svelte';
+	import { page } from '$app/state';
+	import { browser } from '$app/env';
+	import { withReturnTo } from '../lib/safe-return-to';
+	import { lib } from '../lib/illustrations';
+	import { DIFFICULTY_LABEL, toDifficultyCode, type DifficultyCode } from '../lib/curriculum';
+	import { solved } from '$processes/progress-tracking/solved.svelte';
+	import { attempted } from '$processes/progress-tracking/attempted.svelte';
+	import CurriculumVisualization from './curriculum-visualizations/CurriculumVisualization.svelte';
+	import { curriculumVisualizationFor } from '../lib/curriculum-visualizations';
+	import { gateBehindSignIn } from '$processes/auth/gate-behind-sign-in';
+
+	export interface ReaderRow {
+		id: string;
+		title: string;
+		href: string;
+		difficulty?: 'Easy' | 'Medium' | 'Hard' | 'Beginner' | 'Intermediate' | 'Advanced' | 'Mastery';
+		year?: string;
+	}
+
+	export interface ReaderSubsection {
+		id: string;
+		title: string;
+		theoryHref?: string;
+		theoryMinutes?: number;
+		rows: ReaderRow[];
+	}
+
+	export interface ReaderChapter {
+		id: string;
+		num: string;
+		title: string;
+		description?: string;
+		subsections: ReaderSubsection[];
+	}
+
+	export interface SwitcherGroup {
+		title?: string;
+		items: { code: string; label: string; href: string; current?: boolean }[];
+	}
+
+	export interface SwitcherConfig {
+		code: string;
+		label: string;
+		headTitle: string;
+		allHref: string;
+		groups: SwitcherGroup[];
+	}
+
+	export interface StepLink {
+		code: string;
+		label: string;
+		href: string;
+	}
+
+	interface Props {
+		trackLabel: string;
+		headLabel: string;
+		title: string;
+		figureName?: string;
+		figureArgs?: Record<string, unknown>;
+		figureLive?: boolean;
+		visualizationScope?: string;
+		switcher: SwitcherConfig;
+		prevLink?: StepLink | null;
+		nextLink?: StepLink | null;
+		nextCard?: { label: string; title: string; href: string } | null;
+		chapters: ReaderChapter[];
+		isPaper?: boolean;
+		closer?: { ill: string; quote: string; sub?: string } | null;
+	}
+
+	let {
+		trackLabel,
+		headLabel,
+		title,
+		figureName,
+		figureArgs,
+		figureLive = false,
+		visualizationScope,
+		switcher,
+		prevLink = null,
+		nextLink = null,
+		nextCard = null,
+		chapters,
+		isPaper = false,
+		closer = null
+	}: Props = $props();
+
+	// Question links remember this exact page + section so the IDE's back arrow returns here.
+	function rowHref(row: ReaderRow, subId: string): string {
+		if (!row.href.includes('/ide/') || row.href.includes('returnTo=')) return row.href;
+		const path = page.url.pathname;
+		return withReturnTo(row.href, `${path}#${subId}`);
+	}
+
+	const ARROW_SVG =
+		'<svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+	const figureSvg = $derived.by(() => {
+		if (!figureName) return '';
+		const fn = lib[figureName];
+		return fn ? fn(figureArgs) : '';
+	});
+
+	const closerSvg = $derived.by(() => {
+		if (!closer) return '';
+		const fn = lib[closer.ill];
+		return fn ? fn() : '';
+	});
+
+	// All rows flattened for totals and difficulty mix
+	const allRows = $derived(chapters.flatMap((c) => c.subsections.flatMap((s) => s.rows)));
+	const totalItems = $derived(allRows.length);
+	const solvedItems = $derived(allRows.filter((r) => solved.isSolved(r.id)).length);
+	const progressPct = $derived(
+		totalItems > 0 ? Math.max(solvedItems > 0 ? 2 : 0, (solvedItems / totalItems) * 100) : 0
+	);
+
+	const DIFF_ORDER: DifficultyCode[] = ['b', 'i', 'a', 'm'];
+	const diffMix = $derived.by(() => {
+		if (isPaper) return [];
+		const counts: Record<DifficultyCode, number> = { b: 0, i: 0, a: 0, m: 0 };
+		for (const r of allRows) {
+			const code = toDifficultyCode(r.difficulty);
+			if (code) counts[code]++;
+		}
+		return DIFF_ORDER.filter((code) => counts[code] > 0).map((code) => ({
+			code,
+			label: DIFFICULTY_LABEL[code],
+			count: counts[code]
+		}));
+	});
+
+	// Filters state (supports ?topic= prefill when redirected from Problemset/IDE)
+	let searchInput = $state(browser ? (page.url.searchParams.get('topic') ?? '') : '');
+	let diffFilter = $state<DifficultyCode | ''>('');
+	let statusFilter = $state<'' | 'todo' | 'attempted' | 'solved'>('');
+	let contentFilter = $state<'' | 'theory' | 'problems'>(
+		browser && ['theory', 'problems'].includes(page.url.searchParams.get('show') ?? '')
+			? (page.url.searchParams.get('show') as 'theory' | 'problems')
+			: ''
+	);
+
+	const hasTheory = $derived(
+		!isPaper &&
+			chapters.some((c) => c.subsections.some((s) => Boolean(s.theoryHref) || s.rows.length === 0))
+	);
+
+	const normalizedQuery = $derived(searchInput.trim().toLowerCase());
+	const hasActiveFilters = $derived(
+		Boolean(normalizedQuery || diffFilter || statusFilter || contentFilter)
+	);
+	const panelFilterCount = $derived((statusFilter ? 1 : 0) + (contentFilter ? 1 : 0));
+
+	function rowStatus(id: string): 'solved' | 'attempted' | 'todo' {
+		if (solved.isSolved(id)) return 'solved';
+		if (attempted.slugs.has(id)) return 'attempted';
+		return 'todo';
+	}
+
+	function rowVisible(row: ReaderRow, subTitle: string, chTitle: string): boolean {
+		const code = toDifficultyCode(row.difficulty);
+		if (diffFilter && code !== diffFilter) return false;
+		if (statusFilter && rowStatus(row.id) !== statusFilter) return false;
+		if (normalizedQuery) {
+			const hay = `${row.title} ${row.year ?? ''} ${subTitle} ${chTitle}`.toLowerCase();
+			if (!hay.includes(normalizedQuery)) return false;
+		}
+		return true;
+	}
+
+	const visibility = $derived.by(() => {
+		let totalShown = 0;
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
+		const chMap = new Map<
+			string,
+			{ visible: boolean; subMap: Map<string, { visible: boolean; rowIds: Set<string> }> }
+		>();
+
+		for (const ch of chapters) {
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity
+			const subMap = new Map<string, { visible: boolean; rowIds: Set<string> }>();
+			let chHasVisible = false;
+			for (const sub of ch.subsections) {
+				// eslint-disable-next-line svelte/prefer-svelte-reactivity
+				const rowIds = new Set<string>();
+				for (const r of sub.rows) {
+					if (contentFilter !== 'theory' && rowVisible(r, sub.title, ch.title)) rowIds.add(r.id);
+				}
+				const isTheoryOnly = sub.rows.length === 0;
+				const subHasTheory = Boolean(sub.theoryHref) || isTheoryOnly;
+				const queryMatchesSub =
+					!normalizedQuery || `${sub.title} ${ch.title}`.toLowerCase().includes(normalizedQuery);
+				const showAsTheory =
+					contentFilter === 'theory' &&
+					subHasTheory &&
+					!diffFilter &&
+					!statusFilter &&
+					queryMatchesSub;
+				const keepTheoryOnly =
+					contentFilter === '' && isTheoryOnly && !diffFilter && !statusFilter && queryMatchesSub;
+				const subVisible = rowIds.size > 0 || showAsTheory || keepTheoryOnly;
+				if (subVisible) chHasVisible = true;
+				totalShown += contentFilter === 'theory' ? (showAsTheory ? 1 : 0) : rowIds.size;
+				subMap.set(sub.id, { visible: subVisible, rowIds });
+			}
+			chMap.set(ch.id, { visible: chHasVisible, subMap });
+		}
+		return { totalShown, chMap, anyChapterVisible: [...chMap.values()].some((c) => c.visible) };
+	});
+
+	function countUnit(n: number): string {
+		if (isPaper) return `${n.toLocaleString('en-US')} ${n === 1 ? 'paper' : 'papers'}`;
+		return `${n.toLocaleString('en-US')} ${n === 1 ? 'problem' : 'problems'}`;
+	}
+
+	function clearAllFilters() {
+		searchInput = '';
+		diffFilter = '';
+		statusFilter = '';
+		contentFilter = '';
+	}
+
+	// Dropdown state
+	let switcherOpen = $state(false);
+	let filterPanelOpen = $state(false);
+	let switcherEl: HTMLElement | undefined = $state();
+	let filterEl: HTMLElement | undefined = $state();
+	let searchEl: HTMLInputElement | undefined = $state();
+	let figEl: HTMLElement | undefined = $state();
+
+	async function toggleSwitcher() {
+		switcherOpen = !switcherOpen;
+		filterPanelOpen = false;
+		if (switcherOpen) {
+			await tick();
+			const cur = switcherEl?.querySelector<HTMLElement>('[aria-current], .on');
+			cur?.scrollIntoView({ block: 'center' });
+		}
+	}
+
+	function toggleFilterPanel() {
+		filterPanelOpen = !filterPanelOpen;
+		switcherOpen = false;
+	}
+
+	// Scroll spy for chapters and subsections
+	let activeChapterId = $state('');
+	let activeSubId = $state('');
+
+	$effect(() => {
+		if (!activeChapterId && chapters.length > 0) {
+			activeChapterId = chapters[0].id;
+		}
+	});
+
+	const activeChapter = $derived(
+		chapters.find((c) => c.id === activeChapterId) ?? chapters[0] ?? null
+	);
+
+	onMount(() => {
+		const onDocClick = (e: MouseEvent) => {
+			const target = e.target as Node | null;
+			if (switcherOpen && switcherEl && target && !switcherEl.contains(target)) {
+				switcherOpen = false;
+			}
+			if (filterPanelOpen && filterEl && target && !filterEl.contains(target)) {
+				filterPanelOpen = false;
+			}
+		};
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === 'Escape') {
+				if (switcherOpen) switcherOpen = false;
+				if (filterPanelOpen) filterPanelOpen = false;
+			} else if (
+				e.key === '/' &&
+				document.activeElement &&
+				!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)
+			) {
+				e.preventDefault();
+				searchEl?.focus();
+			}
+		};
+		document.addEventListener('click', onDocClick);
+		document.addEventListener('keydown', onKeyDown);
+
+		// Scroll spy
+		let chObserver: IntersectionObserver | undefined;
+		let subObserver: IntersectionObserver | undefined;
+		if ('IntersectionObserver' in window) {
+			const chEls = chapters
+				.map((c) => document.getElementById(c.id))
+				.filter((el): el is HTMLElement => Boolean(el));
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity
+			const seenCh = new Set<HTMLElement>();
+			chObserver = new IntersectionObserver(
+				(entries) => {
+					for (const entry of entries) {
+						if (entry.isIntersecting) seenCh.add(entry.target as HTMLElement);
+						else seenCh.delete(entry.target as HTMLElement);
+					}
+					const top = chEls.find((el) => seenCh.has(el));
+					if (top) activeChapterId = top.id;
+				},
+				{ rootMargin: '-80px 0px -65% 0px' }
+			);
+			for (const el of chEls) chObserver.observe(el);
+
+			const subEls = chapters
+				.flatMap((c) => c.subsections.map((s) => document.getElementById(s.id)))
+				.filter((el): el is HTMLElement => Boolean(el));
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity
+			const seenSub = new Set<HTMLElement>();
+			subObserver = new IntersectionObserver(
+				(entries) => {
+					for (const entry of entries) {
+						if (entry.isIntersecting) seenSub.add(entry.target as HTMLElement);
+						else seenSub.delete(entry.target as HTMLElement);
+					}
+					const top = subEls.find((el) => seenSub.has(el));
+					if (top) activeSubId = top.id;
+				},
+				{ rootMargin: '-80px 0px -65% 0px' }
+			);
+			for (const el of subEls) subObserver.observe(el);
+		}
+
+		// Figure animations
+		const still =
+			typeof window.matchMedia === 'function' &&
+			window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const svgEl = figEl?.querySelector('svg') as SVGSVGElement | null | undefined;
+		let drawCleanup = () => {};
+		if (svgEl) {
+			if (figureLive) {
+				if (still && typeof svgEl.pauseAnimations === 'function') {
+					svgEl.setCurrentTime(2.2);
+					svgEl.pauseAnimations();
+				} else if (typeof svgEl.pauseAnimations === 'function') {
+					const pause = () => svgEl.pauseAnimations();
+					const unpause = () => svgEl.unpauseAnimations();
+					figEl?.addEventListener('pointerenter', pause);
+					figEl?.addEventListener('pointerleave', unpause);
+					figEl?.addEventListener('focusin', pause);
+					figEl?.addEventListener('focusout', unpause);
+					drawCleanup = () => {
+						figEl?.removeEventListener('pointerenter', pause);
+						figEl?.removeEventListener('pointerleave', unpause);
+						figEl?.removeEventListener('focusin', pause);
+						figEl?.removeEventListener('focusout', unpause);
+					};
+				}
+			} else if (!still) {
+				const strokes = [
+					...svgEl.querySelectorAll<SVGGeometryElement>(
+						'path, line, polyline, circle, ellipse, rect'
+					)
+				].filter((el) => {
+					const st = el.getAttribute('stroke');
+					return st && st !== 'none' && typeof el.getTotalLength === 'function';
+				});
+				const draw = () => {
+					strokes.forEach((el, i) => {
+						let len: number;
+						try {
+							len = el.getTotalLength();
+						} catch {
+							return;
+						}
+						if (!len || len > 4000) return;
+						el.style.transition = 'none';
+						el.style.strokeDasharray = String(len);
+						el.style.strokeDashoffset = String(len);
+						el.getBoundingClientRect();
+						el.style.transition = `stroke-dashoffset ${Math.min(1.6, 0.5 + len / 600)}s cubic-bezier(.2,.7,.2,1) ${Math.min(1.2, i * 0.006).toFixed(3)}s`;
+						el.style.strokeDashoffset = '0';
+					});
+					setTimeout(() => {
+						for (const el of strokes) {
+							el.style.strokeDasharray = '';
+							el.style.strokeDashoffset = '';
+							el.style.transition = '';
+						}
+					}, 3200);
+				};
+				draw();
+				let last = 0;
+				const onEnter = () => {
+					const now = Date.now();
+					if (now - last > 2500) {
+						last = now;
+						draw();
+					}
+				};
+				figEl?.addEventListener('pointerenter', onEnter);
+				drawCleanup = () => figEl?.removeEventListener('pointerenter', onEnter);
+			}
+		}
+
+		return () => {
+			document.removeEventListener('click', onDocClick);
+			document.removeEventListener('keydown', onKeyDown);
+			chObserver?.disconnect();
+			subObserver?.disconnect();
+			drawCleanup();
+		};
+	});
+</script>
+
+<main id="main" class="reader cur">
+	<aside class="side mini cur-side" aria-label="Subject and chapters">
+		<span class="label"><span class="sq" aria-hidden="true"></span>{trackLabel}</span>
+		<div class="navdd" class:open={switcherOpen} bind:this={switcherEl}>
+			<button
+				type="button"
+				class="dd-btn"
+				aria-expanded={switcherOpen}
+				aria-controls="subjList"
+				onclick={toggleSwitcher}
+			>
+				<span class="k">{switcher.code}</span>
+				<span class="t">{switcher.label}</span>
+				<svg viewBox="0 0 16 16" aria-hidden="true">
+					<path
+						d="M4 6l4 4 4-4"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.6"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+					/>
+				</svg>
+			</button>
+			<div class="dd-panel" id="subjList" hidden={!switcherOpen}>
+				<div class="dd-head">
+					<b>{switcher.headTitle}</b>
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
+					<a href={switcher.allHref}>All tracks</a>
+				</div>
+				{#each switcher.groups as group, gi (group.title ?? gi)}
+					{#if group.title}
+						<p class="dd-sub">{group.title}</p>
+					{/if}
+					<ol class="dd-list">
+						{#each group.items as item (item.href + item.label)}
+							<li>
+								<!-- eslint-disable svelte/no-navigation-without-resolve -- caller passes resolved href -->
+								<a
+									class="dd-row"
+									href={item.href}
+									aria-current={item.current ? 'page' : undefined}
+									onclick={gateBehindSignIn}
+								>
+									<i>{item.code}</i>
+									<span>{item.label}</span>
+								</a>
+								<!-- eslint-enable svelte/no-navigation-without-resolve -->
+							</li>
+						{/each}
+					</ol>
+				{/each}
+			</div>
+		</div>
+
+		<nav class="cur-chs" aria-label="Chapters">
+			<ol class="cur-nav">
+				{#each chapters as ch (ch.id)}
+					{@const chRows = ch.subsections.flatMap((s) => s.rows)}
+					{@const chSolved = chRows.filter((r) => solved.isSolved(r.id)).length}
+					{@const chVis = visibility.chMap.get(ch.id)?.visible ?? true}
+					<li hidden={!chVis}>
+						<a href="#{ch.id}" class:on={activeChapterId === ch.id}>
+							<i>{ch.num}</i>
+							<span>{ch.title}</span>
+							<small>
+								{#if chSolved > 0}
+									{chSolved}/{chRows.length}
+								{:else if chRows.length > 0}
+									{chRows.length}
+								{/if}
+							</small>
+						</a>
+					</li>
+				{/each}
+			</ol>
+		</nav>
+
+		{#if prevLink || nextLink}
+			<div class="mini-step">
+				{#if prevLink}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
+					<a href={prevLink.href} onclick={gateBehindSignIn}>
+						<b>{prevLink.code}</b>{prevLink.label}
+					</a>
+				{/if}
+				{#if nextLink}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
+					<a href={nextLink.href} onclick={gateBehindSignIn}>
+						<b>{nextLink.code}</b>{nextLink.label}
+					</a>
+				{/if}
+			</div>
+		{/if}
+	</aside>
+
+	<article>
+		<header class="cur-head">
+			<span class="label">{headLabel}</span>
+			<h1>{title}</h1>
+			<dl class="cur-stats">
+				<div>
+					<dt>Chapters</dt>
+					<dd>{chapters.length}</dd>
+				</div>
+				<div>
+					<dt>{isPaper ? 'Papers' : 'Problems'}</dt>
+					<dd>{totalItems.toLocaleString('en-US')}</dd>
+				</div>
+				{#if !isPaper}
+					<div>
+						<dt>Solved</dt>
+						<dd>{solvedItems.toLocaleString('en-US')}</dd>
+					</div>
+				{/if}
+			</dl>
+			{#if figureSvg}
+				<figure class="cur-fig" class:live={figureLive} class:pen={!figureLive} bind:this={figEl}>
+					<!-- eslint-disable-next-line svelte/no-at-html-tags -- static SVG from our own library -->
+					{@html figureSvg}
+				</figure>
+			{/if}
+			{#if !isPaper}
+				<div class="cur-prog">
+					<i><b style="width: {progressPct}%"></b></i>
+					<span>
+						{#each diffMix as item (item.code)}
+							<span class="lv lv-{item.code}">{item.count} {item.label}</span>
+						{/each}
+					</span>
+				</div>
+			{/if}
+		</header>
+
+		<div class="pl-bar cur-bar">
+			<label class="srch">
+				<svg viewBox="0 0 16 16" aria-hidden="true">
+					<circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+					<path
+						d="M10.5 10.5L14 14"
+						stroke="currentColor"
+						stroke-width="1.5"
+						stroke-linecap="round"
+					/>
+				</svg>
+				<span class="sr-only">Search this page</span>
+				<input
+					bind:this={searchEl}
+					bind:value={searchInput}
+					id="cq"
+					type="search"
+					placeholder="Search {isPaper ? 'papers' : 'problems'} on this page"
+					autocomplete="off"
+					spellcheck="false"
+				/>
+				<kbd>/</kbd>
+			</label>
+
+			{#if !isPaper && diffMix.length > 0}
+				<div class="seg" role="group" aria-label="Difficulty">
+					<button type="button" aria-pressed={diffFilter === ''} onclick={() => (diffFilter = '')}>
+						All
+					</button>
+					{#each diffMix as item (item.code)}
+						<button
+							type="button"
+							aria-pressed={diffFilter === item.code}
+							onclick={() => (diffFilter = item.code)}
+						>
+							<i class="lv-{item.code}"></i>{item.label}
+						</button>
+					{/each}
+				</div>
+			{/if}
+
+			{#if hasTheory}
+				<div class="seg" role="group" aria-label="Content type">
+					<button
+						type="button"
+						aria-pressed={contentFilter === ''}
+						onclick={() => (contentFilter = '')}
+					>
+						All
+					</button>
+					<button
+						type="button"
+						aria-pressed={contentFilter === 'theory'}
+						onclick={() => {
+							contentFilter = 'theory';
+							diffFilter = '';
+						}}
+					>
+						Theory
+					</button>
+					<button
+						type="button"
+						aria-pressed={contentFilter === 'problems'}
+						onclick={() => (contentFilter = 'problems')}
+					>
+						Problems
+					</button>
+				</div>
+			{/if}
+
+			<div class="navdd fdd" class:open={filterPanelOpen} bind:this={filterEl}>
+				<button
+					type="button"
+					class="dd-btn fbtn"
+					aria-expanded={filterPanelOpen}
+					aria-controls="cfPanel"
+					onclick={toggleFilterPanel}
+				>
+					<svg viewBox="0 0 16 16" aria-hidden="true">
+						<path
+							d="M2 4h12M4.5 8h7M7 12h2"
+							stroke="currentColor"
+							stroke-width="1.5"
+							stroke-linecap="round"
+						/>
+					</svg>
+					Filters
+					{#if panelFilterCount > 0}
+						<span class="fcount">{panelFilterCount}</span>
+					{/if}
+				</button>
+				<div class="dd-panel fpanel" id="cfPanel" hidden={!filterPanelOpen}>
+					<div class="fsec">
+						<span class="flab">Status</span>
+						<div class="fchips">
+							{#each [{ value: '', label: 'Any' }, { value: 'todo', label: 'Not started' }, { value: 'attempted', label: 'Attempted' }, { value: 'solved', label: 'Solved' }] as st (st.label)}
+								<button
+									type="button"
+									class="fchip"
+									aria-pressed={statusFilter === st.value}
+									onclick={() => (statusFilter = st.value as typeof statusFilter)}
+								>
+									{st.label}
+								</button>
+							{/each}
+						</div>
+					</div>
+					{#if !isPaper}
+						<div class="fsec">
+							<span class="flab">Content</span>
+							<div class="fchips">
+								{#each [{ value: '', label: 'All' }, ...(hasTheory ? [{ value: 'theory', label: 'Theory' }] : []), { value: 'problems', label: 'Problems only' }] as ct (ct.label)}
+									<button
+										type="button"
+										class="fchip"
+										aria-pressed={contentFilter === ct.value}
+										onclick={() => {
+											contentFilter = ct.value as typeof contentFilter;
+											if (contentFilter === 'theory') diffFilter = '';
+										}}
+									>
+										{ct.label}
+									</button>
+								{/each}
+							</div>
+						</div>
+					{/if}
+					<div class="ffoot">
+						<button
+							type="button"
+							class="btn-txt"
+							onclick={() => {
+								statusFilter = '';
+								contentFilter = '';
+							}}
+						>
+							Reset
+						</button>
+						<button
+							type="button"
+							class="btn btn-ink btn-sm"
+							onclick={() => (filterPanelOpen = false)}
+						>
+							Show {visibility.totalShown}
+							{visibility.totalShown === 1 ? 'item' : 'items'}
+						</button>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		{#if hasActiveFilters && !visibility.anyChapterVisible}
+			<p class="cur-empty">
+				Nothing on this page matches.
+				<button type="button" class="btn-txt" onclick={clearAllFilters}>Clear filters</button>
+			</p>
+		{/if}
+
+		{#each chapters as ch (ch.id)}
+			{@const chVisState = visibility.chMap.get(ch.id)}
+			{@const chRowTotal = ch.subsections.reduce((sum, s) => sum + s.rows.length, 0)}
+			<section
+				class="cur-sec"
+				id={ch.id}
+				aria-labelledby="{ch.id}-h"
+				hidden={!(chVisState?.visible ?? true)}
+			>
+				<header>
+					<span class="num">{ch.num}</span>
+					<h2 id="{ch.id}-h">{ch.title}</h2>
+					<span class="cnt">{chRowTotal > 0 ? countUnit(chRowTotal) : 'Theory'}</span>
+				</header>
+				{#if ch.description}
+					<p class="cur-d">{ch.description}</p>
+				{/if}
+
+				{#each ch.subsections as sub, subIdx (sub.id)}
+					{@const subVisState = chVisState?.subMap.get(sub.id)}
+					{@const visualization = curriculumVisualizationFor(visualizationScope, sub.title)}
+					<div class="cur-sub" id={sub.id} hidden={!(subVisState?.visible ?? true)}>
+						<h3>
+							<i>{ch.num}.{subIdx + 1}</i>
+							<span>{sub.title}</span>
+							{#if sub.theoryHref}
+								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
+								<a class="cur-th" href={sub.theoryHref} onclick={gateBehindSignIn}>
+									{sub.theoryMinutes ? `${sub.theoryMinutes} min · Theory` : 'Theory'}
+									<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
+									{@html ARROW_SVG}
+								</a>
+							{/if}
+						</h3>
+						{#if visualization && contentFilter !== 'problems'}
+							<CurriculumVisualization id={visualization.id} style={visualization.style} />
+						{/if}
+
+						{#if sub.rows.length > 0}
+							{#if contentFilter !== 'theory'}
+								<ul class="cur-rows">
+									{#each sub.rows as row (row.id)}
+										{@const st = rowStatus(row.id)}
+										{@const code = toDifficultyCode(row.difficulty)}
+										{@const isShown = subVisState?.rowIds.has(row.id) ?? true}
+										<li hidden={!isShown}>
+											<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
+											<a class="cur-row" href={rowHref(row, sub.id)} onclick={gateBehindSignIn}>
+												<span
+													class="st"
+													class:st-solved={st === 'solved'}
+													class:st-attempted={st === 'attempted'}
+													title={st === 'solved'
+														? 'Solved'
+														: st === 'attempted'
+															? 'Attempted'
+															: 'Not started'}
+												></span>
+												<span class="t">{row.title}</span>
+												{#if isPaper && row.year}
+													<span class="yr">{row.year}</span>
+												{:else if code}
+													<span class="lv lv-{code}">{DIFFICULTY_LABEL[code]}</span>
+												{:else}
+													<span></span>
+												{/if}
+												<span class="go" aria-hidden="true">
+													<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
+													{@html ARROW_SVG}
+												</span>
+											</a>
+										</li>
+									{/each}
+								</ul>
+							{/if}
+						{:else}
+							<p class="cur-none">
+								Theory only. Read it, then the problems in the next sections use it.
+							</p>
+						{/if}
+					</div>
+				{/each}
+			</section>
+		{/each}
+
+		{#if nextCard}
+			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
+			<a class="cur-next" href={nextCard.href} onclick={gateBehindSignIn}>
+				<span class="label">{nextCard.label}</span>
+				<b>{nextCard.title}</b>
+				<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
+				{@html ARROW_SVG}
+			</a>
+		{/if}
+	</article>
+
+	<aside class="rail cur-rail">
+		<nav class="toc" aria-label="In this chapter">
+			<h4 class="label">In this chapter</h4>
+			{#if activeChapter}
+				<ol>
+					{#each activeChapter.subsections as sub (sub.id)}
+						<li>
+							<a href="#{sub.id}" class:on={activeSubId === sub.id}>{sub.title}</a>
+						</li>
+					{/each}
+				</ol>
+			{/if}
+		</nav>
+	</aside>
+</main>
+
+{#if closer}
+	<section class="closer" aria-label="A note to keep going">
+		<figure>
+			<!-- eslint-disable-next-line svelte/no-at-html-tags -- static SVG from our own library -->
+			{@html closerSvg}
+			<figcaption>
+				{closer.quote}
+				{#if closer.sub}<span>{closer.sub}</span>{/if}
+			</figcaption>
+		</figure>
+	</section>
+{/if}
+
+<style>
+	/* A long subject name wraps in the switcher instead of being cut off with an ellipsis. */
+	:global(.cur-side .dd-btn .t) {
+		overflow: visible;
+		text-overflow: clip;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+</style>

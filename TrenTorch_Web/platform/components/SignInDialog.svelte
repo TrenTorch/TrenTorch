@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as Dialog from '$components/ui/dialog';
 	import AuthPanel from './AuthPanel.svelte';
+	import Logo from './Logo.svelte';
 	import { signInPrompt } from '$processes/auth/sign-in-prompt.svelte';
 	import { session } from '$processes/auth/session.svelte';
 	import { clearAfterSignInDestination } from '$processes/auth/after-sign-in-destination';
@@ -23,7 +24,7 @@
 		browse: {
 			title: 'Sign in to continue',
 			description:
-				'Module and the Problem of the Day need a free account, so your progress can actually be saved.'
+				'Curriculum modules, the problemset, research papers, and Problem of the Day need a free account, so your progress can actually be saved.'
 		},
 		header: {
 			title: 'Sign in to TrenTorch',
@@ -40,9 +41,29 @@
 </script>
 
 <Dialog.Root bind:open={signInPrompt.isOpen} {onOpenChange}>
-	<Dialog.Content>
-		<Dialog.Title>{text.title}</Dialog.Title>
-		<Dialog.Description class="mb-4">{text.description}</Dialog.Description>
+	<Dialog.Content class="max-w-[26rem] gap-0 rounded-2xl p-8 shadow-2xl sm:p-9">
+		<div class="signin-brand mb-6 flex items-center justify-center gap-2.5 text-foreground">
+			<Logo />
+		</div>
+		<Dialog.Title
+			class="text-center text-2xl leading-tight font-semibold tracking-tight text-balance"
+		>
+			{text.title}
+		</Dialog.Title>
+		<Dialog.Description class="mt-2 mb-7 text-center text-sm leading-relaxed text-pretty">
+			{text.description}
+		</Dialog.Description>
 		<AuthPanel />
+		<p class="mt-6 text-center text-xs text-muted-foreground">Free, no card needed.</p>
 	</Dialog.Content>
 </Dialog.Root>
+
+<style>
+	.signin-brand :global(.tmark) {
+		height: 26px;
+	}
+	.signin-brand :global(.dotmark) {
+		height: 19px;
+		width: auto;
+	}
+</style>

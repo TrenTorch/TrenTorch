@@ -6,6 +6,9 @@ import { cudaListEntries } from '$processes/cuda/cuda-course-index';
 import { listCudaChapters } from '$processes/cuda/read-course';
 import { buildHomePreviews } from '$processes/potd/home-preview';
 import { istDateString } from '$processes/potd/ist-date-string';
+import { loadPotdSummaries } from '$processes/potd/load-potd-summaries';
+import { aiSystemsParts } from '$data/domains';
+import { problemsetProblems } from '$data/problemset';
 import type { PageServerLoad } from './$types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -24,6 +27,20 @@ export const load: PageServerLoad = () => {
 	);
 	return {
 		dsaTotal: dsaQuestions.length,
+		problemsetTotal: problemsetProblems.length,
+		// Every distinct practice problem on the site: curriculum (incl. problemset), CUDA and DSA sheet.
+		allProblemsTotal: new Set([
+			...questionsById.keys(),
+			...problemsetProblems.map((p) => p.slug),
+			...cudaListEntries().map((e) => e.id),
+			...dsaQuestions.map((q) => q.id)
+		]).size,
+		// Only what the curriculum cards draw, so the question catalogue stays off the client.
+		curriculumParts: aiSystemsParts.map((part) => ({
+			id: part.id,
+			title: part.title,
+			tracks: (part.sections ?? part.tracks).map((t) => t.name)
+		})),
 		cuda: {
 			problems: cudaListEntries().length,
 			stages: new Set(cudaListEntries().map((e) => e.stage)).size,
@@ -35,6 +52,7 @@ export const load: PageServerLoad = () => {
 			potdEntries,
 			(id) => questionsById.get(id),
 			istDateString(new Date(now.getTime() - 2 * DAY_MS))
-		)
+		),
+		potdSummaries: loadPotdSummaries()
 	};
 };

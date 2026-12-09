@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PaperGuide } from '$processes/papers/types';
 
-	let { guide }: { guide: PaperGuide } = $props();
+	let { guide, skipSymbols = false }: { guide: PaperGuide; skipSymbols?: boolean } = $props();
 
 	type Target = { kind: 'term' | 'symbol'; id: string; anchor: HTMLElement };
 	let target = $state<Target | null>(null);
@@ -25,7 +25,7 @@
 		) {
 			for (const c of el.classList) {
 				const id = SYMBOL_CLASS.exec(c)?.[1];
-				if (id && guide.symbols[id] && el.closest('.katex')) {
+				if (!skipSymbols && id && guide.symbols[id] && el.closest('.katex')) {
 					return { kind: 'symbol', id, anchor: el as HTMLElement };
 				}
 			}
@@ -114,7 +114,7 @@
 {#if term || symbol}
 	<div
 		role="tooltip"
-		class="pointer-events-none fixed z-[70] w-72 max-w-[calc(100vw-1rem)] rounded-md border border-border bg-popover p-3 text-sm leading-snug text-popover-foreground shadow-md"
+		class="pointer-events-none fixed z-[70] w-72 max-w-[calc(100vw-1rem)] rounded-[10px] bg-[var(--ink)] p-3 text-sm leading-snug text-[var(--ivory)] shadow-xl"
 		bind:this={tipEl}
 		style="left: {pos?.left ?? 0}px; top: {pos?.top ?? 0}px; visibility: {pos
 			? 'visible'
@@ -122,14 +122,14 @@
 	>
 		{#if term}
 			<p class="font-mono font-semibold">{term.term}</p>
-			{#if term.abbr}<p class="text-xs text-muted-foreground">stands for {term.abbr}</p>{/if}
+			{#if term.abbr}<p class="text-xs opacity-70">stands for {term.abbr}</p>{/if}
 			<p class="mt-1">{term.definition}</p>
-			{#if term.why}<p class="mt-1 text-muted-foreground">Here: {term.why}</p>{/if}
+			{#if term.why}<p class="mt-1 opacity-70">Here: {term.why}</p>{/if}
 		{:else if symbol}
 			<p class="font-mono font-semibold">{symbol.name}</p>
 			<p class="mt-1">{symbol.meaning}</p>
-			<p class="mt-1 font-mono text-xs text-muted-foreground">{symbol.shape}</p>
-			<p class="mt-1 text-muted-foreground">{symbol.analogy}</p>
+			<p class="mt-1 font-mono text-xs opacity-70">{symbol.shape}</p>
+			<p class="mt-1 opacity-70">{symbol.analogy}</p>
 		{/if}
 	</div>
 {/if}

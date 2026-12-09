@@ -1,205 +1,203 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { browser } from '$app/env';
+	import Logo from './Logo.svelte';
 	import ModeToggle from './ModeToggle.svelte';
 	import AccountButton from './AccountButton.svelte';
-	import Button from './Button.svelte';
-	import LogoBadge from './LogoBadge.svelte';
-	import { Badge } from './ui/badge';
-	import NavDropdown, { type NavItem } from './NavDropdown.svelte';
-	import { Menu, X, Star } from '@lucide/svelte';
-	import Github from './GithubIcon.svelte';
+	import { githubStars, formatStars } from '../lib/github-stars.svelte';
 	import { gateBehindSignIn } from '$processes/auth/gate-behind-sign-in';
+
+	export interface Crumb {
+		label: string;
+		href?: string;
+	}
+
+	// `crumbs` is the breadcrumb slot; pages can also supply `page.data.crumbs`
+	// or rely on path-based breadcrumbs on inner routes.
+	let { crumbs }: { crumbs?: Snippet } = $props();
 
 	const GITHUB_URL = 'https://github.com/TrenTorch/TrenTorch';
 
-	// `gated` links ask a signed-out visitor to sign in when clicked; the
-	// pages themselves stay public, so the hrefs are still plain links.
-	const routes = [
-		{ href: resolve('/modules'), label: 'Module', gated: false }
+	// Each section owns every route under its prefix.
+	const links = [
+		{ href: resolve('/modules'), label: 'Curriculum', prefix: '/modules', gated: false },
+		{ href: resolve('/problemset'), label: 'Problemset', prefix: '/problemset', gated: true },
+		{ href: resolve('/papers'), label: 'Research', prefix: '/papers', gated: true }
 	];
 
-	// Desktop dropdowns open on hover or keyboard focus; the mobile menu lists
-	// the same entries. Items without an href are shown as "soon".
-	const menus: { label: string; items: NavItem[] }[] = [
-		{
-			label: 'Practice',
-			items: [
-				{
-					label: 'Problem of the day',
-					hint: 'A new question, featured every day',
-					href: 'potd',
-					gated: true
-				},
-				{
-					label: 'Problemset',
-					hint: 'Every practice problem, filterable',
-					href: 'problemset'
-				}
-			]
-		},
-		{
-			label: 'Learn',
-			items: [
-				{ label: 'Roadmap', hint: 'Where to start and what comes next' },
-				{ label: 'Papers', hint: 'Research papers, explained', href: 'papers' },
-				{ label: 'Blogs', hint: 'Writeups from the team' }
-			]
-		}
-	];
+	// Scroll progress for the torch-red line under the bar.
+	let progress = $state(0);
+	let scrolled = $state(false);
 
-	let isOpen = $state(false);
+	const isCurrent = (prefix: string) =>
+		page.url.pathname === prefix || page.url.pathname.startsWith(`${prefix}/`);
 
-	// Live star count on the GitHub button -- fetched client-side (the site
-	// is static-prerendered, so there's no build-time data source for this)
-	// and left blank on failure/rate-limit rather than showing a stale or
-	// fake number.
-	let stars = $state<number | null>(null);
+	let menuOpen = $state(false);
 	$effect(() => {
-		if (!browser) return;
-		fetch('https://api.github.com/repos/TrenTorch/TrenTorch')
-			.then((res) => (res.ok ? res.json() : null))
-			.then((data) => {
-				if (data && typeof data.stargazers_count === 'number') stars = data.stargazers_count;
-			})
-			.catch(() => {});
+		void page.url.pathname;
+		menuOpen = false;
 	});
 
-	function formatStars(count: number): string {
-		if (count < 1000) return String(count);
-		return `${(count / 1000).toFixed(1).replace(/\.0$/, '')}k`;
-	}
+	const defaultCrumbs = $derived.by((): Crumb[] | null => {
+		const dataCrumbs = (page.data as { crumbs?: Crumb[] } | undefined)?.crumbs;
+		if (dataCrumbs && dataCrumbs.length) return dataCrumbs;
+
+		const path = page.url.pathname;
+		if (path === '/' || path === '') return null;
+		const home: Crumb = { label: 'TrenTorch', href: resolve('/') };
+		if (path === '/modules') return [home, { label: 'Curriculum' }];
+		if (path === '/modules/aisys')
+			return [home, { label: 'Curriculum', href: resolve('/modules') }, { label: 'ML' }];
+		if (path === '/modules/inference')
+			return [home, { label: 'Curriculum', href: resolve('/modules') }, { label: 'Inference' }];
+		if (path === '/modules/gpu')
+			return [
+				home,
+				{ label: 'Curriculum', href: resolve('/modules') },
+				{ label: 'GPU Programming' }
+			];
+		if (path.startsWith('/modules/gpu/'))
+			return [
+				home,
+				{ label: 'Curriculum', href: resolve('/modules') },
+				{ label: 'GPU Programming', href: resolve('/modules/gpu') },
+				{ label: path.includes('/theory') ? 'Theory' : (path.split('/').pop() ?? 'GPU') }
+			];
+		if (path === '/modules/software')
+			return [home, { label: 'Curriculum', href: resolve('/modules') }, { label: 'DSA Sheet' }];
+		if (path.startsWith('/modules/software/'))
+			return [
+				home,
+				{ label: 'Curriculum', href: resolve('/modules') },
+				{ label: 'DSA Sheet', href: resolve('/modules/software') },
+				{ label: 'Theory' }
+			];
+		if (path === '/problemset') return [home, { label: 'Practice' }, { label: 'Problemset' }];
+		if (path === '/papers') return [home, { label: 'Research papers' }];
+		if (path.startsWith('/papers/'))
+			return [home, { label: 'Research papers', href: resolve('/papers') }];
+		if (path === '/potd') return [home, { label: 'Problem of the Day' }];
+		if (path === '/blogs') return [home, { label: 'Blog' }];
+		if (path.startsWith('/blogs/')) return [home, { label: 'Blog', href: resolve('/blogs') }];
+		if (path === '/account' || path.startsWith('/accounts/')) return [home, { label: 'Account' }];
+		if (path === '/contact') return [home, { label: 'Contact' }];
+		if (path === '/privacy') return [home, { label: 'Privacy' }];
+		if (path === '/terms') return [home, { label: 'Terms' }];
+		return null;
+	});
+
+	onMount(() => {
+		githubStars.load();
+		let frame = 0;
+		const update = () => {
+			frame = 0;
+			const max = document.documentElement.scrollHeight - window.innerHeight;
+			progress = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+			scrolled = window.scrollY > 8;
+		};
+		const onScroll = () => {
+			if (!frame) frame = requestAnimationFrame(update);
+		};
+		update();
+		window.addEventListener('scroll', onScroll, { passive: true });
+		window.addEventListener('resize', onScroll, { passive: true });
+		return () => {
+			window.removeEventListener('scroll', onScroll);
+			window.removeEventListener('resize', onScroll);
+			if (frame) cancelAnimationFrame(frame);
+		};
+	});
 </script>
 
-<header
-	class="sticky top-0 z-50 w-full border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60"
->
-	<div class="container flex h-14 items-center justify-between px-5 sm:px-7 lg:px-9 xl:px-10">
-		<div class="flex items-center gap-2.5">
-			<LogoBadge class="size-8" />
-			<span class="flex flex-col items-start gap-0.5">
-				<a
-					href={resolve('/')}
-					class="font-mono text-lg leading-none font-bold tracking-wide text-foreground"
-				>
-					TrenTorch
-				</a>
-			</span>
-		</div>
-
-		<!-- Desktop nav -->
-		<div class="hidden flex-1 items-center justify-end space-x-5 lg:flex xl:space-x-6">
-			<nav class="flex items-center space-x-6 font-mono text-xs tracking-wider uppercase">
-				{#each routes as route (route.href)}
-					<a
-						href={route.href}
-						onclick={(event) => route.gated && gateBehindSignIn(event)}
-						class="flex items-center gap-1.5 transition-colors [word-spacing:-0.3em] hover:text-primary {page
-							.url.pathname === route.href
-							? 'text-primary'
-							: 'text-foreground'}"
-					>
-						{route.label}
-					</a>
-				{/each}
-				{#each menus as menu (menu.label)}
-					<NavDropdown label={menu.label} items={menu.items} />
-				{/each}
-			</nav>
-			<Button
-				variant="outline"
-				size="sm"
-				href={GITHUB_URL}
-				target="_blank"
-				rel="noopener noreferrer"
-			>
-				<Github class="size-4" />
-				GitHub
-				{#if stars !== null}
-					<span class="flex items-center gap-1 border-l border-current/20 pl-2 text-current/60">
-						<Star class="size-3.5 fill-[#e3b341] text-[#e3b341]" />
-						{formatStars(stars)}
-					</span>
-				{/if}
-			</Button>
-			<ModeToggle />
-			<AccountButton />
-		</div>
-
-		<!-- Mobile nav toggle -->
-		<div class="flex items-center space-x-2 lg:hidden">
-			<Button
-				variant="ghost"
-				size="icon"
-				href={GITHUB_URL}
-				target="_blank"
-				rel="noopener noreferrer"
-			>
-				<Github class="size-5" />
-				<span class="sr-only">GitHub</span>
-			</Button>
-			<ModeToggle />
-			<AccountButton />
-			<button
-				type="button"
-				class="inline-flex size-9 items-center justify-center rounded-md hover:bg-accent hover:text-accent-foreground lg:hidden"
-				onclick={() => (isOpen = !isOpen)}
-			>
-				<span class="sr-only">Toggle menu</span>
-				{#if isOpen}
-					<X class="size-5" />
+<header class="bar" class:scrolled style:--scroll={progress}>
+	<a class="brand" href={resolve('/')} aria-label="TrenTorch home"><Logo /></a>
+	{#if crumbs}
+		<div class="crumbs">{@render crumbs()}</div>
+	{:else if defaultCrumbs}
+		<div class="crumbs" aria-label="Breadcrumb">
+			{#each defaultCrumbs as item, idx (item.label + idx)}
+				{#if idx > 0}<i aria-hidden="true"></i>{/if}
+				{#if item.href}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- already resolved -->
+					<a href={item.href}>{item.label}</a>
 				{:else}
-					<Menu class="size-5" />
+					<span>{item.label}</span>
 				{/if}
-			</button>
-		</div>
-	</div>
-
-	<!-- Mobile nav menu -->
-	{#if isOpen}
-		<div class="border-t bg-background lg:hidden">
-			<nav class="container flex flex-col space-y-4 px-5 py-5 sm:px-6">
-				{#each routes as route (route.href)}
-					<a
-						href={route.href}
-						onclick={(event) => {
-							isOpen = false;
-							if (route.gated) gateBehindSignIn(event);
-						}}
-						class="flex items-center gap-1.5 text-sm font-medium transition-colors hover:text-foreground/80 {page
-							.url.pathname === route.href
-							? 'text-foreground'
-							: 'text-foreground'}"
-					>
-						{route.label}
-					</a>
-				{/each}
-				{#each menus as menu (menu.label)}
-					<span class="pt-2 font-mono text-[11px] tracking-wider text-muted-foreground uppercase"
-						>{menu.label}</span
-					>
-					{#each menu.items as item (item.label)}
-						{#if item.href}
-							<a
-								href={resolve(item.href as '/')}
-								onclick={(event) => {
-									isOpen = false;
-									if (item.gated) gateBehindSignIn(event);
-								}}
-								class="flex items-center gap-1.5 text-sm font-medium text-foreground transition-colors hover:text-foreground/80"
-							>
-								{item.label}
-							</a>
-						{:else}
-							<span class="flex cursor-not-allowed items-center gap-1.5 text-sm text-foreground/30">
-								{item.label}
-								<Badge variant="outline" class="h-4 px-1 text-[9px] text-foreground/40">soon</Badge>
-							</span>
-						{/if}
-					{/each}
-				{/each}
-			</nav>
+			{/each}
 		</div>
 	{/if}
+	<nav aria-label="Primary">
+		{#each links as link (link.href)}
+			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- already passed through resolve() above -->
+			<a
+				href={link.href}
+				aria-current={isCurrent(link.prefix) ? 'page' : undefined}
+				onclick={(event) => link.gated && gateBehindSignIn(event)}
+			>
+				{link.label}
+			</a>
+		{/each}
+	</nav>
+	<ModeToggle />
+	<a
+		class="gh"
+		href={GITHUB_URL}
+		target="_blank"
+		rel="noopener noreferrer"
+		aria-label="TrenTorch on GitHub, {githubStars.count.toLocaleString('en')} stars"
+	>
+		<svg viewBox="0 0 16 16" aria-hidden="true">
+			<path
+				fill="currentColor"
+				d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
+			/>
+		</svg>
+		<span class="star">
+			<svg viewBox="0 0 16 16" aria-hidden="true">
+				<path
+					fill="#E3B341"
+					d="M8 .75l2.2 4.6 5.05.66-3.7 3.5.94 5L8 12.1l-4.5 2.4.95-5L.75 6l5.05-.66z"
+				/>
+			</svg><span>{formatStars(githubStars.count)}</span>
+		</span>
+	</a>
+	<AccountButton />
+	<button
+		type="button"
+		class="nav-menu-btn"
+		aria-expanded={menuOpen}
+		aria-controls="mobile-nav-drawer"
+		aria-label="Toggle navigation menu"
+		onclick={() => (menuOpen = !menuOpen)}
+	>
+		<svg viewBox="0 0 16 16" aria-hidden="true">
+			{#if menuOpen}
+				<path
+					d="M3 3l10 10M13 3L3 13"
+					stroke="currentColor"
+					stroke-width="1.5"
+					stroke-linecap="round"
+				/>
+			{:else}
+				<path d="M2 5h12M2 11h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+			{/if}
+		</svg>
+	</button>
 </header>
+
+{#if menuOpen}
+	<nav id="mobile-nav-drawer" class="mobile-drawer" aria-label="Mobile navigation">
+		{#each links as link (link.href)}
+			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved above -->
+			<a
+				href={link.href}
+				aria-current={isCurrent(link.prefix) ? 'page' : undefined}
+				onclick={(event) => link.gated && gateBehindSignIn(event)}
+			>
+				{link.label}
+			</a>
+		{/each}
+	</nav>
+{/if}

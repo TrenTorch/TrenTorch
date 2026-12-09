@@ -6,13 +6,15 @@ const auth = vi.hoisted(() => ({ session: { isLoading: false, user: null as obje
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/modules') } }));
 vi.mock('$app/paths', () => ({
-	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
+	resolve: (path: string, params?: Record<string, string>) => {
+		let out = path.startsWith('/') ? path : `/${path}`;
+		if (params) {
+			for (const [k, v] of Object.entries(params)) out = out.replace(`[${k}]`, v);
+		}
+		return out;
+	}
 }));
 vi.mock('$processes/auth/session.svelte', () => auth);
-vi.mock('$processes/progress-tracking/solved.svelte', () => ({
-	solved: { slugs: new Set<string>(), isSolved: () => false }
-}));
-vi.mock('$processes/progress-tracking/recent.svelte', () => ({ recent: { get: () => undefined } }));
 
 const props = {
 	data: {
@@ -26,23 +28,24 @@ const props = {
 	form: null
 };
 
-describe('modules hub', () => {
+describe('Curriculum hub', () => {
 	beforeEach(() => {
 		auth.session.user = null;
 	});
 	afterEach(cleanup);
 
-	it('lists the four live domains as links into their pages', () => {
+	it('lists the five live tracks as links into their pages', () => {
 		render(ModulesPage, props);
-		expect(screen.getByRole('link', { name: /AI Systems/ })).toHaveAttribute(
+		expect(screen.getByRole('link', { name: /^ML\b/ })).toHaveAttribute('href', '/modules/aisys');
+		expect(screen.getByRole('link', { name: /Inference/ })).toHaveAttribute(
 			'href',
-			'/modules/aisys'
+			'/modules/inference'
 		);
 		expect(screen.getByRole('link', { name: /GPU Programming/ })).toHaveAttribute(
 			'href',
 			'/modules/gpu'
 		);
-		expect(screen.getByRole('link', { name: /Software Engineering/ })).toHaveAttribute(
+		expect(screen.getByRole('link', { name: /DSA Sheet/ })).toHaveAttribute(
 			'href',
 			'/modules/software'
 		);
@@ -52,22 +55,16 @@ describe('modules hub', () => {
 		);
 	});
 
-	it('shows the planned domains as soon, without links', () => {
+	it('shows the planned tracks as Being written, without links', () => {
 		render(ModulesPage, props);
-		expect(screen.getByRole('heading', { name: 'Robotics' })).toBeInTheDocument();
+		expect(screen.getByText('Robotics', { selector: 'b' })).toBeInTheDocument();
 		expect(screen.queryByRole('link', { name: /Robotics|System Design/ })).toBeNull();
-		expect(screen.getAllByText('soon')).toHaveLength(2);
+		expect(screen.getAllByText('Being written')).toHaveLength(2);
 	});
 
-	it('tells a guest that opening a domain needs sign-in', () => {
+	it('renders one-click jump links for ML subjects', () => {
 		render(ModulesPage, props);
-		expect(screen.getAllByText('Sign in to open')).toHaveLength(4);
-	});
-
-	it('does not show the sign-in tag to a signed-in user', () => {
-		auth.session.user = {};
-		render(ModulesPage, props);
-		expect(screen.queryByText('Sign in to open')).toBeNull();
-		expect(screen.getAllByText('Open')).toHaveLength(4);
+		const nav = screen.getByRole('navigation', { name: 'Jump to an ML subject' });
+		expect(nav.querySelectorAll('a').length).toBe(11);
 	});
 });

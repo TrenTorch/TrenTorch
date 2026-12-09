@@ -5,7 +5,6 @@
 	import PotdSection from '$components/PotdSection.svelte';
 	import FilterBar from '$components/FilterBar.svelte';
 	import PotdHero from '$components/PotdHero.svelte';
-	import { CalendarCheck } from '@lucide/svelte';
 	import Pagination from '$components/Pagination.svelte';
 	import { getProgressStats } from '$data/questions';
 	import { solved } from '$processes/progress-tracking/solved.svelte';
@@ -111,7 +110,8 @@
 	<meta name="description" content="A new TrenTorch curriculum question, featured every day." />
 </svelte:head>
 
-<div
+<main
+	id="main"
 	class="mx-auto flex w-full max-w-[1180px] flex-col gap-8 px-4 py-8 sm:px-5 md:flex-row-reverse md:px-6 md:py-10"
 >
 	<div class="w-full shrink-0 md:w-80 md:self-stretch">
@@ -119,17 +119,12 @@
 	</div>
 
 	<div class="min-w-0 flex-1 space-y-6">
-		<header class="dot-texture">
-			<p
-				class="mb-3 flex items-center gap-2 font-mono text-xs tracking-wider text-muted-foreground uppercase"
-			>
-				<CalendarCheck class="size-3.5 text-primary" aria-hidden="true" />
-				Problem of the Day
-			</p>
-			<h1 class="mb-2 font-mono text-3xl font-bold tracking-tight sm:text-4xl">
-				One problem, Every day!
-			</h1>
-			<p class="max-w-xl text-lg text-muted-foreground">
+		<header class="cur-head mb-2">
+			<span class="label">
+				<span class="sq" aria-hidden="true"></span>Problem of the Day
+			</span>
+			<h1>One problem, Every day!</h1>
+			<p class="mt-2 max-w-xl text-base text-[var(--ink-2)]">
 				Solve today's to earn rating. Earlier ones wait below.
 			</p>
 		</header>
@@ -171,4 +166,4 @@
 			<Pagination {currentPage} {totalPages} onPageChange={goToPage} />
 		{/if}
 	</div>
-</div>
+</main>

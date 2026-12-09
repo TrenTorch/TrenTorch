@@ -89,7 +89,9 @@
 		const theory = content.metadata.theory;
 		if (!theory) return null;
 		if (theory.course === 'cuda')
-			return resolve('/modules/gpu/theory/[chapter]', { chapter: theory.step }) + `#${theory.anchor}`;
+			return (
+				resolve('/modules/gpu/theory/[chapter]', { chapter: theory.step }) + `#${theory.anchor}`
+			);
 		return resolve('/modules/software/theory/[step]', { step: theory.step }) + `#${theory.anchor}`;
 	});
 
@@ -462,7 +464,7 @@
 	<!-- A rail for the guide's sections, with the previous / next question
 	     arrows at its foot -->
 	<div
-		class="flex w-20 shrink-0 flex-col items-center gap-1 border-r border-border bg-secondary py-2"
+		class="flex w-[76px] shrink-0 flex-col items-center gap-1 border-r border-border bg-secondary py-2"
 		role="tablist"
 		aria-orientation="vertical"
 		aria-label="Question sections"
@@ -475,15 +477,18 @@
 					aria-selected={activeTab === tab.id}
 					aria-label={tab.label}
 					title={tab.label}
-					class="rail-tab relative flex h-12 w-[4.5rem] flex-col items-center justify-center gap-0.5 rounded-md transition-colors {activeTab ===
+					class="rail-tab relative flex h-12 w-[66px] flex-col items-center justify-center gap-0.5 rounded-md transition-colors {activeTab ===
 					tab.id
 						? 'rail-active bg-muted text-foreground'
 						: 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
 					onclick={() => selectTab(tab.id)}
 				>
-					<tab.icon class="size-[18px]" />
+					<tab.icon class="size-[17px]" />
 					<!-- Named on the button itself: icons alone read as "the Theory and Solution tabs are missing". -->
-					<span class="text-[10px] leading-none font-medium">{tab.label}</span>
+					<span class="text-[10px] leading-none font-medium">
+						{tab.label}{#if tab.id === 'hints' && hintsShown > 0}&nbsp;{hintsShown}/{content
+								.metadata.hints?.length}{/if}
+					</span>
 				</button>
 			{/if}
 		{/each}
@@ -494,7 +499,10 @@
 		     stay visible no matter which one a student is reading. -->
 		<div class="mb-6">
 			<div class="mb-3.5 flex items-start justify-between gap-3">
-				<h1 class="text-[2.05rem] leading-[1.15] font-semibold tracking-[-0.02em] text-foreground">
+				<h1
+					style="font-family: var(--font-serif); font-weight: 400;"
+					class="text-[clamp(26px,2.5vw,34px)] leading-[1.12] tracking-[-0.02em] text-foreground"
+				>
 					{content.metadata.title}
 				</h1>
 				{#if isCompleted}
@@ -539,8 +547,10 @@
 									class="underline decoration-border underline-offset-2 hover:decoration-foreground/50"
 									href="{resolve('/modules/gpu/theory/[chapter]', { chapter: l.step })}{l.anchor
 										? `#${l.anchor}`
-										: ''}">{l.label}</a
+										: ''}"
 								>
+									{l.label}
+								</a>
 							</li>
 						{/each}
 					</ul>
@@ -584,9 +594,9 @@
 					</h2>
 					<div class="flex flex-wrap gap-2">
 						{#each content.metadata.tags as tag (tag)}
-							<span class="rounded bg-muted px-2 py-1 font-mono text-[11px] text-muted-foreground"
-								>{tag}</span
-							>
+							<span class="rounded bg-muted px-2 py-1 font-mono text-[11px] text-muted-foreground">
+								{tag}
+							</span>
 						{/each}
 					</div>
 				</div>
@@ -610,11 +620,12 @@
 									<span class="min-w-0">
 										<span
 											class="underline decoration-border underline-offset-2 group-hover:decoration-foreground/50"
-											>{ref.title}</span
 										>
-										<span class="block text-xs text-muted-foreground"
-											>{new URL(ref.url).hostname.replace(/^www\./, '')}</span
-										>
+											{ref.title}
+										</span>
+										<span class="block text-xs text-muted-foreground">
+											{new URL(ref.url).hostname.replace(/^www\./, '')}
+										</span>
 									</span>
 								</a>
 								<!-- eslint-enable svelte/no-navigation-without-resolve -->
@@ -680,14 +691,14 @@
 		{:else if activeTab === 'solution' && !showSolution}
 			<div class="flex flex-col items-center justify-center gap-3 py-16 text-center">
 				<p class="max-w-xs text-xs text-muted-foreground">
-					Try to solve it yourself first. The solution is here if you get stuck.
+					Stuck is part of it. Try a hint first; the solution will still be here.
 				</p>
 				<button
 					type="button"
 					class="rounded-md bg-muted px-3.5 py-2 text-[13px] font-medium text-foreground transition-colors hover:bg-foreground/15"
 					onclick={() => (showSolution = true)}
 				>
-					Reveal solution
+					Show the solution
 				</button>
 			</div>
 		{:else if activeTab === 'solution'}

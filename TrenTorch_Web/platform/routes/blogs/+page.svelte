@@ -3,8 +3,6 @@
 	import { onMount } from 'svelte';
 	import { ArrowLeft, ArrowRight } from '@lucide/svelte';
 	import SEO from '$components/SEO.svelte';
-	import StatTile from '$components/StatTile.svelte';
-	import PagePill from '$components/PagePill.svelte';
 	import { withSiteName } from '$processes/seo/with-site-name';
 	import type { PageProps } from './$types';
 
@@ -56,16 +54,28 @@
 	path="/blogs"
 />
 
-<main class="mx-auto w-full max-w-[1180px] px-4 pt-8 pb-20 sm:px-5 md:px-6 md:pt-10">
+<main id="main" class="mx-auto w-full max-w-[1180px] px-4 pt-8 pb-20 sm:px-5 md:px-6 md:pt-10">
 	{#if !activeTrack}
-		<header class="dot-texture mb-9">
-			<PagePill slug="blogs/" resume={green} />
-			<h1 class="mb-3 font-mono text-3xl font-bold tracking-tight sm:text-4xl">Blogs</h1>
-			<p class="max-w-xl text-lg text-muted-foreground">Writeups from the team</p>
-			<div class="mt-6 grid max-w-md grid-cols-2 gap-3 sm:gap-4">
-				<StatTile label="Tracks" value={tracks.length} tone="positive" />
-				<StatTile label="Posts" value={allPosts.length} tone="positive" />
+		<header class="cur-head mb-9">
+			<div class="flex flex-wrap items-center justify-between gap-3">
+				<span class="label"><span class="sq" aria-hidden="true"></span>Engineering notes</span>
+				{#if green}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+					<a class="btn btn-line btn-sm" href={green.href}>Read {green.label} →</a>
+				{/if}
 			</div>
+			<h1>Blogs</h1>
+			<p class="mt-2 max-w-xl text-base text-[var(--ink-2)]">Writeups from the team</p>
+			<dl class="cur-stats">
+				<div>
+					<dt>Tracks</dt>
+					<dd>{tracks.length}</dd>
+				</div>
+				<div>
+					<dt>Posts</dt>
+					<dd>{allPosts.length}</dd>
+				</div>
+			</dl>
 		</header>
 
 		{#if tracks.length === 0}
@@ -99,32 +109,34 @@
 			</ul>
 		{/if}
 	{:else}
-		<header class="dot-texture mb-8">
-			<button
-				type="button"
-				onclick={() => openTrack(null)}
-				class="mb-5 inline-flex items-center gap-2 rounded-full border border-border bg-secondary/50 px-3.5 py-1.5 font-mono text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
-			>
-				<ArrowLeft class="size-3.5" aria-hidden="true" />
-				All tracks
-			</button>
-			<h1 class="mb-2 font-mono text-3xl font-bold tracking-tight sm:text-4xl">
+		<header class="cur-head mb-8">
+			<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+				<button
+					type="button"
+					onclick={() => openTrack(null)}
+					class="btn btn-line btn-sm inline-flex items-center gap-1.5"
+				>
+					<ArrowLeft class="size-3.5" aria-hidden="true" />
+					All tracks
+				</button>
+				<span class="label tabular-nums">
+					<span class="sq" aria-hidden="true"></span>{activeTrack.posts.length} posts
+				</span>
+			</div>
+			<h1>
 				{activeTrack.title}
 			</h1>
-			<p class="max-w-2xl text-lg text-muted-foreground">{activeTrack.description}</p>
-			<p class="mt-3 font-mono text-xs text-muted-foreground tabular-nums">
-				{activeTrack.posts.length} posts
-			</p>
+			<p class="mt-2 max-w-2xl text-base text-[var(--ink-2)]">{activeTrack.description}</p>
 		</header>
 
-		<ul class="bg-card overflow-hidden rounded-2xl border border-border">
+		<ul class="overflow-hidden rounded-2xl border border-border bg-card">
 			{#each activeTrack.posts as post, i (post.slug)}
 				<li
 					class="paper-row group relative flex flex-col gap-4 border-b border-border p-5 last:border-b-0 sm:flex-row sm:items-center"
 				>
-					<span class="hidden w-8 shrink-0 font-mono text-sm text-muted-foreground/70 sm:block"
-						>{pad(i + 1)}</span
-					>
+					<span class="hidden w-8 shrink-0 font-mono text-sm text-muted-foreground/70 sm:block">
+						{pad(i + 1)}
+					</span>
 					<div class="min-w-0 flex-1">
 						<a
 							href={resolve('/blogs/[slug]', { slug: post.slug })}

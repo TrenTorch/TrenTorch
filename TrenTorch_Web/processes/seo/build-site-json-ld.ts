@@ -1,5 +1,5 @@
 import { absoluteUrl } from './absolute-url';
-import { GITHUB_URL, LOGO_PATH, SITE_NAME, SITE_URL } from './site';
+import { GITHUB_URL, LOGO_PATH, SITE_DESCRIPTION, SITE_NAME, SITE_URL } from './site';
 
 export function buildSiteJsonLd() {
 	return [
@@ -9,6 +9,7 @@ export function buildSiteJsonLd() {
 			name: SITE_NAME,
 			url: SITE_URL,
 			logo: absoluteUrl(LOGO_PATH),
+			description: SITE_DESCRIPTION,
 			sameAs: [GITHUB_URL]
 		},
 		{
@@ -16,6 +17,7 @@ export function buildSiteJsonLd() {
 			'@type': 'WebSite',
 			name: SITE_NAME,
 			url: absoluteUrl('/'),
+			description: SITE_DESCRIPTION,
 			inLanguage: 'en'
 		}
 	];

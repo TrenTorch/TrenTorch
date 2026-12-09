@@ -82,17 +82,22 @@
 	])}
 />
 
-<main class="mx-auto w-full max-w-[860px] space-y-6 px-4 pt-8 pb-20 sm:px-5 md:px-6 md:pt-10">
-	<header class="dot-texture">
-		<a
-			href={resolve('/papers')}
-			class="mb-5 inline-flex items-center gap-2 rounded-full border border-border bg-muted px-3.5 py-1.5 font-mono text-xs text-muted-foreground transition-colors hover:border-primary hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
-		>
-			<ArrowLeft class="size-3.5" aria-hidden="true" />
-			All tracks
-		</a>
-		<h1 class="mb-2 font-mono text-3xl font-bold tracking-tight sm:text-4xl">{topic.title}</h1>
-		<p class="max-w-2xl text-lg text-muted-foreground">{topic.description}</p>
+<main
+	id="main"
+	class="mx-auto w-full max-w-[860px] space-y-6 px-4 pt-8 pb-20 sm:px-5 md:px-6 md:pt-10"
+>
+	<header class="cur-head" style="margin-bottom: 8px;">
+		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+			<a href={resolve('/papers')} class="btn btn-line btn-sm inline-flex items-center gap-1.5">
+				<ArrowLeft class="size-3.5" aria-hidden="true" />
+				All tracks
+			</a>
+			<span class="label">
+				<span class="sq" aria-hidden="true"></span>Research track · {topic.papers.length} papers
+			</span>
+		</div>
+		<h1>{topic.title}</h1>
+		<p class="mt-2 max-w-2xl text-base text-[var(--ink-2)]">{topic.description}</p>
 	</header>
 
 	<FilterBar
@@ -129,9 +134,9 @@
 						href={resolve('/papers/[slug]', { slug: paper.slug })}
 						class="row group flex items-center gap-4 px-2 py-4 transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
 					>
-						<span class="w-7 shrink-0 font-mono text-sm text-muted-foreground tabular-nums"
-							>{pad(i + 1)}</span
-						>
+						<span class="w-7 shrink-0 font-mono text-sm text-muted-foreground tabular-nums">
+							{pad(i + 1)}
+						</span>
 						<span class="min-w-0 flex-1">
 							<span
 								class="flex items-center gap-2 leading-snug font-semibold tracking-tight text-balance group-hover:text-primary"
@@ -150,9 +155,9 @@
 									: ''}
 							</span>
 						</span>
-						<span class="shrink-0 font-mono text-sm text-muted-foreground group-hover:text-primary"
-							>Open →</span
-						>
+						<span class="shrink-0 font-mono text-sm text-muted-foreground group-hover:text-primary">
+							Open →
+						</span>
 					</a>
 				</li>
 			{/each}

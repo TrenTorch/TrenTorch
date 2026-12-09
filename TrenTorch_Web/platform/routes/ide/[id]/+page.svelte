@@ -50,7 +50,7 @@
 	import TestResultsView from '$components/ide/TestResultsView.svelte';
 	import CustomRunPanel from '$components/ide/CustomRunPanel.svelte';
 	import PaneResizer from '$components/ide/PaneResizer.svelte';
-	import WindowDots from '$components/WindowDots.svelte';
+	import { safeReturnTo } from '../../../lib/safe-return-to';
 	import { recent } from '$processes/progress-tracking/recent.svelte';
 	import { dsaQuestions } from '$data/dsa-sheet';
 	import { problemsetProblems } from '$data/problemset';
@@ -63,6 +63,8 @@
 		Terminal,
 		ShieldCheck,
 		Play,
+		Maximize,
+		Minimize,
 		ChevronDown,
 		ChevronUp,
 		ArrowLeft,
@@ -115,6 +117,7 @@
 	let fromProblemset = $derived(
 		browser ? page.url.searchParams.get('src') === 'problemset' : false
 	);
+	const returnTo = $derived(safeReturnTo(browser ? page.url.searchParams.get('returnTo') : null));
 	// The same rule as the header's back arrow and drawer: back goes to the list this question came from.
 	const origin = $derived(
 		ideOrigin({
@@ -129,23 +132,25 @@
 	);
 	let fromProblemsetList = $derived(origin === 'problemset');
 	let backHref = $derived(
-		origin === 'dsa'
-			? resolve('/modules/software')
-			: origin === 'cuda'
-				? resolve('/modules/gpu/problems')
-				: origin === 'potd'
-					? fromPage
-						? resolve(`/potd?page=${fromPage}`)
-						: resolve('/potd')
-					: origin === 'problemset'
+		returnTo
+			? resolve(returnTo as '/')
+			: origin === 'dsa'
+				? resolve('/modules/software')
+				: origin === 'cuda'
+					? resolve((returnTo ?? '/modules/gpu') as '/')
+					: origin === 'potd'
 						? fromPage
-							? resolve(`/problemset?page=${fromPage}`)
-							: resolve('/problemset')
-						: fromPage
-							? resolve(`/modules/aisys?page=${fromPage}`)
-							: data.trackQuestions.partId
-								? resolve(`/modules/aisys?part=${data.trackQuestions.partId}`)
-								: resolve('/modules/aisys')
+							? resolve(`/potd?page=${fromPage}`)
+							: resolve('/potd')
+						: origin === 'problemset'
+							? fromPage
+								? resolve(`/problemset?page=${fromPage}`)
+								: resolve('/problemset')
+							: fromPage
+								? resolve(`/modules/aisys?page=${fromPage}`)
+								: data.trackQuestions.partId
+									? resolve(`/modules/aisys?part=${data.trackQuestions.partId}`)
+									: resolve('/modules/aisys')
 	);
 
 	// Remember where the student is, for the green dot on the module / problemset / DSA pages.
@@ -160,25 +165,8 @@
 		else if (data.trackQuestions.partId) recent.note('module', id);
 	});
 
-	// How the two big panes share the screen (md and up). The window dots move with the question: they sit
-	// in the guide's title bar while it is on show, and in the editor's once the guide has been folded away.
+	// The panes can expand independently; the controls use standard toolbar buttons.
 	let paneMode = $state<'split' | 'guideMax' | 'editorMax'>('split');
-	const dotActions = $derived({
-		red: { label: 'back', href: backHref },
-		yellow: {
-			label: 'fold question',
-			onclick: () => (paneMode = 'editorMax'),
-			disabled: paneMode !== 'split'
-		},
-		green:
-			paneMode === 'split'
-				? { label: 'expand question', onclick: () => (paneMode = 'guideMax') }
-				: {
-						label: paneMode === 'guideMax' ? 'restore editor' : 'restore question',
-						onclick: () => (paneMode = 'split'),
-						restore: true
-					}
-	});
 
 	// Prev/next in the same curriculum order /questions lists them in, so
 	// the guide pane's arrows step through in the exact order a student
@@ -191,6 +179,7 @@
 		if (!id) return null;
 		const query = [
 			fromPage && `from=${fromPage}`,
+			returnTo && `returnTo=${encodeURIComponent(returnTo)}`,
 			fromPotd && 'src=potd',
 			fromProblemset && 'src=problemset'
 		].filter(Boolean);
@@ -367,6 +356,17 @@
 		leftPanePercent = layout.leftPanePercent;
 		bottomPanePercent = layout.bottomPanePercent;
 
+		const themeObserver = new MutationObserver(() => {
+			const isDark =
+				document.documentElement.dataset.theme === 'dark' ||
+				document.documentElement.classList.contains('dark');
+			ideTheme.syncFromSiteMode(isDark);
+		});
+		themeObserver.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ['data-theme', 'class']
+		});
+
 		const onFullscreenChange = () => {
 			isFullscreen = document.fullscreenElement === ideRoot;
 		};
@@ -387,6 +387,7 @@
 		document.addEventListener('fullscreenchange', onFullscreenChange);
 		document.addEventListener('keydown', onIdeKeydown);
 		return () => {
+			themeObserver.disconnect();
 			document.removeEventListener('fullscreenchange', onFullscreenChange);
 			document.removeEventListener('keydown', onIdeKeydown);
 		};
@@ -829,7 +830,7 @@
 				onclick={() => (mobileActiveTab = 'guide')}
 			>
 				<BookOpen class="size-3.5" />
-				<span>Guide</span>
+				<span>Question</span>
 			</button>
 			<button
 				type="button"
@@ -840,7 +841,7 @@
 				onclick={() => (mobileActiveTab = 'editor')}
 			>
 				<Code2 class="size-3.5" />
-				<span>Editor</span>
+				<span>Code</span>
 			</button>
 			<button
 				type="button"
@@ -851,7 +852,7 @@
 				onclick={() => (mobileActiveTab = 'output')}
 			>
 				<Terminal class="size-3.5" />
-				<span>Output</span>
+				<span>Results</span>
 			</button>
 		</div>
 
@@ -868,9 +869,20 @@
 				style="--ide-left-pane-percent: {paneMode === 'guideMax' ? 100 : leftPanePercent}%"
 			>
 				<div
-					class="hidden h-10 shrink-0 items-center border-b border-border bg-secondary px-3 md:flex"
+					class="hidden h-10 shrink-0 items-center justify-between border-b border-border bg-secondary px-3 md:flex"
 				>
-					<WindowDots {...dotActions} />
+					<span class="text-xs font-medium text-muted-foreground">Question</span>
+					<button
+						type="button"
+						class="pane-control"
+						aria-label={paneMode === 'guideMax' ? 'Restore split panes' : 'Expand question pane'}
+						title={paneMode === 'guideMax' ? 'Restore split panes' : 'Expand question pane'}
+						onclick={() => (paneMode = paneMode === 'guideMax' ? 'split' : 'guideMax')}
+					>
+						{#if paneMode === 'guideMax'}<Minimize class="size-3.5" />{:else}<Maximize
+								class="size-3.5"
+							/>{/if}
+					</button>
 				</div>
 				<div class="min-h-0 flex-1">
 					<GuidePane
@@ -915,9 +927,6 @@
 						class="flex h-10 shrink-0 items-center justify-between border-b border-border bg-secondary px-3 text-xs text-muted-foreground"
 					>
 						<div class="flex items-center gap-2">
-							{#if paneMode === 'editorMax'}
-								<span class="mr-1 hidden md:flex"><WindowDots {...dotActions} /></span>
-							{/if}
 							<Code2 class="size-4 text-(--ide-accent)" />
 							{#if languageSelectable}
 								<select
@@ -930,13 +939,13 @@
 									{/each}
 								</select>
 							{:else}
-								<span class="text-sm font-medium text-foreground"
-									>{isSql
+								<span class="text-sm font-medium text-foreground">
+									{isSql
 										? 'SQL'
 										: language === 'cuda'
 											? 'CUDA C++ · runs on a virtual NVIDIA A100'
-											: 'Python'}</span
-								>
+											: 'Python'}
+								</span>
 							{/if}
 						</div>
 						<div class="flex items-center gap-2">
@@ -952,6 +961,17 @@
 									<span class="hidden sm:inline">Fix indent</span>
 								</button>
 							{/if}
+							<button
+								type="button"
+								class="pane-control hidden md:inline-flex"
+								aria-label={paneMode === 'editorMax' ? 'Restore split panes' : 'Expand editor pane'}
+								title={paneMode === 'editorMax' ? 'Restore split panes' : 'Expand editor pane'}
+								onclick={() => (paneMode = paneMode === 'editorMax' ? 'split' : 'editorMax')}
+							>
+								{#if paneMode === 'editorMax'}<Minimize class="size-3.5" />{:else}<Maximize
+										class="size-3.5"
+									/>{/if}
+							</button>
 						</div>
 					</div>
 					<div class="min-h-0 flex-1 overflow-hidden">
@@ -1015,8 +1035,10 @@
 						<span
 							class="ml-auto hidden pr-1 text-xs text-muted-foreground {resultsOpen
 								? ''
-								: 'md:inline'}">Run your code to see results</span
+								: 'md:inline'}"
 						>
+							Run your code to see results
+						</span>
 						<button
 							type="button"
 							class="hidden rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:flex {resultsOpen
@@ -1098,6 +1120,25 @@
 {/if}
 
 <style>
+	.pane-control {
+		display: inline-flex;
+		width: 28px;
+		height: 28px;
+		align-items: center;
+		justify-content: center;
+		border: 1px solid var(--rule-2);
+		border-radius: 6px;
+		color: var(--ink-2);
+		transition:
+			color 150ms ease,
+			border-color 150ms ease,
+			background-color 150ms ease;
+	}
+	.pane-control:hover {
+		border-color: var(--ultra);
+		background: var(--stone);
+		color: var(--ink);
+	}
 	/* The resizer handles only exist at md+ (mobile uses full-width tabs
 	   instead), so the dynamic sizes only need to apply there too -- below
 	   md, the plain w-full / h-[42%] utility classes in the markup stand. */
@@ -1136,8 +1177,8 @@
 		--ide-ok-fg: #06180d;
 		--ide-bad: #e5786f;
 		--ide-warn: #ffb04a;
-		--ide-sans: 'IBM Plex Sans', var(--font-sans);
-		--ide-mono: 'IBM Plex Mono', var(--font-mono);
+		--ide-sans: var(--font-sans);
+		--ide-mono: var(--font-mono);
 		--background: var(--ide-panel);
 		--secondary: var(--ide-head);
 		--muted: var(--ide-chip);

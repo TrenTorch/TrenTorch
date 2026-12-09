@@ -53,8 +53,18 @@ export interface Series {
 	dashed?: boolean;
 }
 
+/** Two rows of cells with a line from each top cell to the bottom cell it reads from (lanes to memory sectors). */
+export interface Fanout {
+	top: { label: string; cells: Cell[] };
+	bottom: { label: string; cells: Cell[]; note?: string };
+	/** `links[i]` is the index of the bottom cell that top cell `i` touches, or -1 for none */
+	links: number[];
+	caption: string;
+}
+
 export type Panel =
 	| { kind: 'frames'; title?: string; frames: Frame[] }
+	| ({ kind: 'fanout'; title?: string } & Fanout)
 	| { kind: 'bars'; title?: string; unit?: string; max?: number; bars: Bar[] }
 	| {
 			kind: 'line';

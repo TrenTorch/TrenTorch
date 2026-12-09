@@ -1,8 +1,11 @@
+import { getWidgetTheme } from '../../widgets/widget-base.js';
+
 /**
  * @param {CanvasRenderingContext2D} context
  * @param {{ x: number; y: number; width: number; height: number; values: number[][]; selectedRow?: number }} options
  */
 export function drawHeatmapGrid(context, { x, y, width, height, values, selectedRow = -1 }) {
+	const T = getWidgetTheme(context.canvas);
 	const rowCount = Math.max(1, values.length);
 	const columnCount = Math.max(1, ...values.map((row) => row.length));
 	const cellWidth = width / columnCount;
@@ -21,7 +24,7 @@ export function drawHeatmapGrid(context, { x, y, width, height, values, selected
 				cellWidth - 3,
 				cellHeight - 3
 			);
-			context.strokeStyle = 'rgba(255,255,255,.12)';
+			context.strokeStyle = T.strokeSoft;
 			context.strokeRect(
 				x + columnIndex * cellWidth,
 				y + rowIndex * cellHeight,

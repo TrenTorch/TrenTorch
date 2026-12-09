@@ -79,6 +79,11 @@
 		c.format ? c.format(v) : String(Number(v.toPrecision(4)));
 
 	// ---- charts ----
+	const FW = 640,
+		FH = 196,
+		FY1 = 18,
+		FY2 = 128,
+		FCH = 18;
 	const W = 460,
 		H = 220,
 		PAD = { l: 52, r: 12, t: 12, b: 36 };
@@ -125,18 +130,21 @@
 </script>
 
 <figure class="cuda-figure">
-	<figcaption>
+	<figcaption class="viz-head">
 		<strong>{title || config.title}</strong>
-		{#if config.illustrative}<span class="badge" title="Teaching numbers, not measurements"
-				>illustrative numbers</span
-			>{/if}
-		{#if mode}<span class="badge">{config.modes?.[mode]?.title ?? mode}</span>{/if}
+		<span class="tags">
+			{#if config.illustrative}<span class="badge" title="Teaching numbers, not measurements">
+					illustrative numbers
+				</span>{/if}
+			{#if mode}<span class="badge">{config.modes?.[mode]?.title ?? mode}</span>{/if}
+			<code class="tag">{config.id}</code>
+		</span>
 	</figcaption>
 
 	{#if controls.length}
 		<div class="controls">
 			{#each controls as c (c.id)}
-				<label class="ctl" title={c.hint}>
+				<div class="ctl" title={c.hint} role="group">
 					<span class="lbl">{c.label}</span>
 					{#if c.type === 'range'}
 						<input
@@ -153,15 +161,32 @@
 						/>
 						<output>{show(c, Number(state[c.id]))}</output>
 					{:else if c.type === 'select'}
-						<select bind:value={state[c.id]}
-							>{#each c.options as o (o.value)}<option value={o.value}>{o.label}</option
-								>{/each}</select
-						>
+						{#if c.options.length <= 5 && c.options.every((o) => o.label.length <= 18)}
+							<span class="seg" role="group" aria-label={c.label}>
+								{#each c.options as o (o.value)}
+									<button
+										type="button"
+										aria-pressed={state[c.id] === o.value}
+										onclick={(e) => {
+											e.preventDefault();
+											state[c.id] = o.value;
+										}}
+									>
+										{o.label}
+									</button>
+								{/each}
+							</span>
+						{:else}
+							<select bind:value={state[c.id]}>
+								{#each c.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+							</select>
+						{/if}
 					{:else if c.type === 'gpu'}
-						<select bind:value={state[c.id]}
-							>{#each GPU_NAMES as g (g)}<option value={g}>{g} ({getProfile(g).sms} SMs)</option
-								>{/each}</select
-						>
+						<select bind:value={state[c.id]}>
+							{#each GPU_NAMES as g (g)}<option value={g}>
+									{g} ({getProfile(g).sms} SMs)
+								</option>{/each}
+						</select>
 					{:else}
 						<input
 							type="checkbox"
@@ -169,7 +194,7 @@
 							onchange={(e) => (state[c.id] = e.currentTarget.checked)}
 						/>
 					{/if}
-				</label>
+				</div>
 			{/each}
 		</div>
 	{/if}
@@ -192,6 +217,58 @@
 					</div>
 				{/each}
 				<p class="caption">{fr.caption}</p>
+			{:else if p.kind === 'fanout'}
+				{@const nb = p.bottom.cells.length}
+				{@const cw = Math.min(40, FW / Math.max(nb, 1))}
+				{@const x0 = (FW - nb * cw) / 2}
+				<svg
+					viewBox="0 0 {FW} {FH}"
+					class="fanout"
+					role="img"
+					aria-label="{p.top.label}, each connected to the sector it reads in {p.bottom.label}"
+				>
+					<text x="0" y="9" class="fo-lbl">{p.top.label}</text>
+					{#each p.links as target, i (i)}
+						{#if target >= 0}
+							{@const xt = (i + 0.5) * (FW / p.top.cells.length)}
+							{@const xb = x0 + (target + 0.5) * cw}
+							<path
+								d="M{xt.toFixed(1)} {FY1 + FCH} C{xt.toFixed(1)} {(FY1 + FCH + FY2) /
+									2} {xb.toFixed(1)} {(FY1 + FCH + FY2) / 2} {xb.toFixed(1)} {FY2}"
+								class="fo-link"
+							/>
+						{/if}
+					{/each}
+					{#each p.top.cells as c, i (i)}
+						<rect
+							x={i * (FW / p.top.cells.length) + 1}
+							y={FY1}
+							width={FW / p.top.cells.length - 2}
+							height={FCH}
+							rx="2"
+							class="fo-lane"
+						>
+							<title>{c.title ?? `lane ${i}`}</title>
+						</rect>
+					{/each}
+					{#each p.bottom.cells as c, j (j)}
+						<rect x={x0 + j * cw + 1} y={FY2} width={cw - 2} height={FCH + 4} rx="2" class="fo-sec">
+							<title>{c.title}</title>
+						</rect>
+						{#if cw >= 24}
+							<text
+								x={x0 + (j + 0.5) * cw}
+								y={FY2 + FCH / 2 + 5}
+								text-anchor="middle"
+								class="fo-txt"
+							>
+								{c.text}
+							</text>
+						{/if}
+					{/each}
+					<text x="0" y={FH - 4} class="fo-cap">{p.bottom.label}</text>
+				</svg>
+				<p class="caption">{p.caption}</p>
 			{:else if p.kind === 'bars'}
 				{@const mx = barMax(p)}
 				<div class="bars">
@@ -207,7 +284,7 @@
 							>
 								{#each b.segments as s, si (si)}
 									<span
-										class="seg"
+										class="bseg"
 										style="width:{Math.min(100, (s.value / mx) * 100)}%; background:{toneVar[
 											s.tone
 										]}"
@@ -215,12 +292,11 @@
 									></span>
 								{/each}
 							</span>
-							<span class="bv"
-								>{b.note ??
-									b.segments.map((s) => Number(s.value.toPrecision(3))).join(' + ')}{p.unit
+							<span class="bv">
+								{b.note ?? b.segments.map((s) => Number(s.value.toPrecision(3))).join(' + ')}{p.unit
 									? ` ${p.unit}`
-									: ''}</span
-							>
+									: ''}
+							</span>
 						</div>
 					{/each}
 				</div>
@@ -250,15 +326,19 @@
 							cx={L.sx(s.points[0][0])}
 							cy={L.sy(s.points[0][1])}
 							r="3.5"
-							fill={toneVar[s.tone]}><title>{s.name}</title></circle
-						>{/each}
+							fill={toneVar[s.tone]}
+						>
+							<title>{s.name}</title>
+						</circle>{/each}
 					{#each p.series.filter((q) => q.points.length > 1) as s (s.name)}<path
 							d={L.path(s)}
 							fill="none"
 							stroke={toneVar[s.tone]}
 							stroke-width="2"
-							stroke-dasharray={s.dashed ? '5 4' : undefined}><title>{s.name}</title></path
-						>{/each}
+							stroke-dasharray={s.dashed ? '5 4' : undefined}
+						>
+							<title>{s.name}</title>
+						</path>{/each}
 					{#each p.markers ?? [] as m (m.label)}<line
 							x1={L.sx(m.x)}
 							x2={L.sx(m.x)}
@@ -271,12 +351,14 @@
 							cy={L.sy(p.point.y)}
 							r="5"
 							fill="var(--viz-active)"
-							stroke="var(--foreground)"><title>{p.point.label}</title></circle
-						>{/if}
+							stroke="var(--foreground)"
+						>
+							<title>{p.point.label}</title>
+						</circle>{/if}
 					<text x={W / 2} y={H - 2} text-anchor="middle" class="ax">{p.xLabel}</text>
-					<text x="10" y={H / 2} transform="rotate(-90 10 {H / 2})" text-anchor="middle" class="ax"
-						>{p.yLabel}</text
-					>
+					<text x="10" y={H / 2} transform="rotate(-90 10 {H / 2})" text-anchor="middle" class="ax">
+						{p.yLabel}
+					</text>
 				</svg>
 				<ul class="legend">
 					{#each p.series as s (s.name)}<li>
@@ -286,16 +368,16 @@
 			{:else if p.kind === 'table'}
 				<div class="tbl">
 					<table>
-						<thead
-							><tr
-								>{#each p.header as h (h)}<th>{h}</th>{/each}</tr
-							></thead
-						>
-						<tbody
-							>{#each p.rows as row, ri (ri)}<tr class:hl={p.highlight === ri}
-									>{#each row as c, ci (ci)}<td>{c}</td>{/each}</tr
-								>{/each}</tbody
-						>
+						<thead>
+							<tr>
+								{#each p.header as h (h)}<th>{h}</th>{/each}
+							</tr>
+						</thead>
+						<tbody>
+							{#each p.rows as row, ri (ri)}<tr class:hl={p.highlight === ri}>
+									{#each row as c, ci (ci)}<td>{c}</td>{/each}
+								</tr>{/each}
+						</tbody>
 					</table>
 				</div>
 			{:else}
@@ -305,7 +387,7 @@
 	{/each}
 
 	{#if result.readouts.length}<ReadoutBar readouts={result.readouts} />{/if}
-	<p class="live" aria-live="polite" role="status">{result.live}</p>
+	<p class="live caption" aria-live="polite" role="status">{result.live}</p>
 	{#if result.footnote}<p class="foot">{result.footnote}</p>{/if}
 	<span class="vh"><CellBox cell={{ state: 'idle' }} size={1} /></span>
 </figure>
@@ -313,61 +395,162 @@
 <style>
 	figure {
 		margin: 0;
-		padding: 0.9rem 1rem 1rem;
 		display: flex;
 		flex-direction: column;
-		gap: 0.8rem;
-		font-family: var(--ide-sans, inherit);
+		font-family: var(--sans);
+		color: var(--ink);
+		min-width: 0;
 	}
-	figcaption {
+	figure > :global(*) {
+		min-width: 0;
+		flex-shrink: 0;
+	}
+	.viz-head {
 		display: flex;
 		align-items: center;
-		gap: 0.5rem;
+		justify-content: space-between;
+		gap: 12px;
+		flex-wrap: wrap;
+		padding: 14px 18px;
+		border-bottom: 1px solid var(--rule);
+	}
+	.viz-head strong {
+		font-size: 15px;
+		font-weight: 600;
+		letter-spacing: -0.01em;
+	}
+	.tags {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
 		flex-wrap: wrap;
 	}
-	.badge {
-		font-size: 0.68rem;
-		padding: 0.05rem 0.45rem;
-		border: 1px solid var(--border);
+	.tag {
+		font: 500 11px/1 var(--mono);
+		letter-spacing: 0.06em;
+		color: var(--ink-3);
+		padding: 4px 8px;
+		border: 1px solid var(--rule);
 		border-radius: 999px;
-		color: var(--muted-foreground);
+		background: var(--stone);
+	}
+	.badge {
+		font: 500 11px/1 var(--mono);
+		letter-spacing: 0.04em;
+		padding: 4px 8px;
+		border: 1px solid var(--rule);
+		border-radius: 999px;
+		color: var(--ink-3);
 	}
 	.controls {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
-		gap: 0.5rem 1rem;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px 24px;
+		padding: 14px 18px;
+		border-bottom: 1px solid var(--rule);
+		background: var(--ivory);
 	}
 	.ctl {
 		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		font-size: 0.8rem;
+		flex-direction: column;
+		gap: 6px;
 		min-width: 0;
+		max-width: 100%;
+		font-size: 13px;
+	}
+	.ctl:has(input[type='range']) {
+		flex: 1 1 240px;
+	}
+	.ctl:has(input[type='checkbox']) {
+		flex-direction: row;
+		align-items: center;
+		gap: 8px;
 	}
 	.lbl {
-		min-width: 7rem;
-		color: var(--muted-foreground);
+		font: 500 11px/1.2 var(--mono);
+		letter-spacing: 0.07em;
+		text-transform: uppercase;
+		color: var(--ink-3);
+	}
+	.ctl:has(input[type='range']) {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		align-items: center;
+		gap: 6px 10px;
+	}
+	.ctl:has(input[type='range']) .lbl {
+		grid-column: 1 / -1;
 	}
 	.ctl input[type='range'] {
-		flex: 1;
-		min-width: 5rem;
+		min-width: 0;
+		width: 100%;
+		accent-color: var(--ultra);
 	}
 	output {
-		font: 600 0.78rem var(--font-mono, monospace);
+		font: 600 12.5px var(--mono);
 		min-width: 3.5rem;
 		text-align: right;
+		color: var(--ink);
+	}
+	.seg {
+		display: inline-flex;
+		flex-wrap: wrap;
+		gap: 4px;
+		padding: 4px;
+		background: var(--stone);
+		border-radius: 999px;
+		max-width: 100%;
+	}
+	.seg button {
+		all: unset;
+		cursor: pointer;
+		min-height: 30px;
+		padding: 0 13px;
+		display: inline-flex;
+		align-items: center;
+		border-radius: 999px;
+		font: 500 12.5px/1 var(--mono);
+		color: var(--ink-2);
+		white-space: nowrap;
+		transition:
+			background-color 0.15s,
+			color 0.15s;
+	}
+	.seg button:hover {
+		color: var(--ink);
+		background: color-mix(in oklab, var(--paper) 50%, transparent);
+	}
+	.seg button[aria-pressed='true'] {
+		background: var(--paper);
+		color: var(--ink);
+		box-shadow:
+			0 1px 0 var(--rule-2),
+			0 0 0 1px var(--rule);
+	}
+	.seg button:focus-visible {
+		outline: 2px solid var(--ultra);
+		outline-offset: 2px;
 	}
 	select {
-		flex: 1;
-		padding: 0.2rem 0.4rem;
-		border: 1px solid var(--border);
-		border-radius: 0.35rem;
-		background: var(--card);
-		color: var(--foreground);
+		padding: 6px 10px;
+		border: 1px solid var(--rule-2);
+		border-radius: 8px;
+		background: var(--paper);
+		color: var(--ink);
+		font: 500 12.5px var(--mono);
+		max-width: 100%;
+	}
+	.panel {
+		padding: 14px 18px 0;
+		min-width: 0;
+		overflow-x: auto;
 	}
 	.panel h4 {
-		margin: 0 0 0.4rem;
-		font-size: 0.85rem;
+		margin: 0 0 8px;
+		font: 500 11px/1.2 var(--mono);
+		letter-spacing: 0.07em;
+		text-transform: uppercase;
+		color: var(--ink-3);
 	}
 	.row {
 		display: flex;
@@ -378,47 +561,104 @@
 	}
 	.rl {
 		width: 8rem;
-		font-size: 0.75rem;
-		color: var(--muted-foreground);
+		font: 500 11px/1.3 var(--mono);
+		color: var(--ink-3);
 	}
 	.rn,
-	.caption,
-	.live,
 	.foot,
 	.text {
-		font-size: 0.8rem;
-		color: var(--muted-foreground);
+		font-size: 13px;
+		color: var(--ink-3);
 		margin: 0.2rem 0;
 	}
+	.caption {
+		margin: 0;
+		padding: 12px 18px;
+		border-top: 1px solid var(--rule);
+		font-size: 14.5px;
+		line-height: 1.5;
+		color: var(--ink-2);
+	}
+	.panel .caption {
+		border-top: 0;
+		padding: 8px 0 4px;
+		font-size: 13.5px;
+	}
 	.live {
-		color: var(--foreground);
+		color: var(--ink-2);
+	}
+	.foot {
+		padding: 0 18px 12px;
 	}
 	.bars {
 		display: flex;
 		flex-direction: column;
-		gap: 0.35rem;
+		gap: 8px;
 	}
 	.brow {
 		display: grid;
-		grid-template-columns: 9rem 1fr auto;
-		gap: 0.5rem;
+		grid-template-columns: minmax(5rem, 9rem) 1fr auto;
+		gap: 10px;
 		align-items: center;
-		font-size: 0.78rem;
+		font-size: 13px;
+	}
+	.bl {
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 	.track {
 		display: flex;
-		height: 0.9rem;
-		background: var(--secondary);
-		border-radius: 4px;
+		height: 10px;
+		background: var(--stone);
+		border-radius: 999px;
 		overflow: hidden;
 	}
-	.seg {
+	.bseg {
 		display: block;
 		height: 100%;
+		padding: 0;
+		background: none;
+		border-radius: 0;
 	}
 	.bv {
-		font: 600 0.75rem var(--font-mono, monospace);
-		color: var(--muted-foreground);
+		font: 600 12px var(--mono);
+		color: var(--ink-2);
+	}
+	.fanout {
+		width: 100%;
+		height: auto;
+		display: block;
+		overflow: visible;
+		padding: 6px 18px 0;
+		box-sizing: border-box;
+	}
+	.fanout .fo-lbl {
+		font: 500 9px var(--mono);
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		fill: var(--ink-3);
+	}
+	.fanout .fo-lane {
+		fill: var(--ultra);
+	}
+	.fanout .fo-link {
+		fill: none;
+		stroke: var(--ultra);
+		stroke-opacity: 0.4;
+		stroke-width: 1;
+	}
+	.fanout .fo-sec {
+		fill: color-mix(in srgb, var(--ultra) 16%, var(--paper));
+		stroke: var(--ultra);
+		stroke-width: 1;
+	}
+	.fanout .fo-txt {
+		font: 500 9px var(--mono);
+		fill: var(--ink);
+	}
+	.fanout .fo-cap {
+		font: italic 400 15px var(--serif);
+		fill: var(--ink-2);
 	}
 	.chart {
 		width: 100%;
@@ -426,14 +666,14 @@
 		overflow: visible;
 	}
 	.chart text {
-		font-size: 9px;
-		fill: var(--muted-foreground);
+		font: 500 9px var(--mono);
+		fill: var(--ink-3);
 	}
 	.chart .ax {
 		font-size: 10px;
 	}
 	.chart .grid {
-		stroke: var(--border);
+		stroke: var(--rule);
 		stroke-width: 0.5;
 	}
 	.chart .marker {
@@ -446,11 +686,12 @@
 	.legend {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.8rem;
-		margin: 0;
+		gap: 6px 16px;
+		margin: 8px 0 0;
 		padding: 0;
 		list-style: none;
-		font-size: 0.75rem;
+		font: 500 12px var(--mono);
+		color: var(--ink-2);
 	}
 	.sw {
 		display: inline-block;
@@ -464,17 +705,26 @@
 	}
 	table {
 		border-collapse: collapse;
-		font-size: 0.78rem;
+		font-size: 13px;
 		width: 100%;
 	}
 	th,
 	td {
-		border: 1px solid var(--border);
-		padding: 0.25rem 0.5rem;
+		border: 0;
+		border-bottom: 1px solid var(--rule);
+		padding: 7px 12px 7px 0;
 		text-align: left;
 	}
+	th {
+		font: 500 11px/1.3 var(--mono);
+		letter-spacing: 0.07em;
+		text-transform: uppercase;
+		color: var(--ink-3);
+		border-bottom-color: var(--ink);
+	}
 	tr.hl td {
-		background: color-mix(in oklab, var(--viz-active) 18%, transparent);
+		background: var(--stone);
+		font-weight: 600;
 	}
 	.vh {
 		display: none;

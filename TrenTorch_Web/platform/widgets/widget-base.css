@@ -11,14 +11,14 @@
 	display: grid;
 	grid-template-columns: 1fr 260px;
 	gap: 16px;
-	background: var(--secondary, #18181b);
-	border: 1px solid var(--border, #27272a);
-	border-radius: 10px;
+	background: var(--paper, #ffffff);
+	border: 1px solid var(--rule, #e8e8e3);
+	border-radius: 4px;
 	padding: 16px;
 	margin: 16px 0 20px;
-	color: var(--foreground, #e4e4e7);
+	color: var(--ink, #171820);
 	font:
-		13px/1.5 -apple-system,
+		13px/1.5 var(--sans, -apple-system),
 		BlinkMacSystemFont,
 		'Segoe UI',
 		Inter,
@@ -36,9 +36,9 @@
 	width: 100%;
 	height: 260px;
 	display: block;
-	background: var(--background, #0a0a0b);
-	border-radius: 8px;
-	border: 1px solid var(--border, #27272a);
+	background: var(--ivory, #fcfcfa);
+	border-radius: 3px;
+	border: 1px solid var(--rule, #e8e8e3);
 }
 
 .tt-widget .controls {
@@ -51,18 +51,18 @@
 	display: flex;
 	justify-content: space-between;
 	font-size: 12.5px;
-	color: var(--muted-foreground, #a1a1aa);
+	color: var(--ink-3, #6b6c74);
 	margin-bottom: 6px;
 }
 
 .tt-widget .ctrl label b {
-	color: var(--foreground, #e4e4e7);
+	color: var(--ink, #171820);
 	font-weight: 600;
 }
 
 .tt-widget input[type='range'] {
 	width: 100%;
-	accent-color: var(--accent, #ef4444);
+	accent-color: var(--ultra, #d11f1f);
 }
 
 .tt-widget .btnrow {
@@ -72,10 +72,10 @@
 
 .tt-widget button.wbtn {
 	flex: 1;
-	background: var(--muted, #27272a);
-	color: var(--foreground, #e4e4e7);
-	border: 1px solid var(--border, #3f3f46);
-	border-radius: 8px;
+	background: var(--paper, #ffffff);
+	color: var(--ink, #171820);
+	border: 1px solid var(--rule-2, #d3d3cd);
+	border-radius: 3px;
 	padding: 8px 10px;
 	font-size: 12.5px;
 	font-weight: 600;
@@ -84,9 +84,9 @@
 }
 
 .tt-widget button.wbtn.primary {
-	background: var(--accent, #ef4444);
-	color: #2a0808;
-	border-color: var(--accent, #ef4444);
+	background: transparent;
+	color: var(--ultra-ink, #ae1717);
+	border-color: var(--ultra, #d11f1f);
 }
 
 .tt-widget button.wbtn:hover {
@@ -94,9 +94,9 @@
 }
 
 .tt-widget .readout {
-	background: var(--background, #0a0a0b);
-	border: 1px solid var(--border, #27272a);
-	border-radius: 8px;
+	background: var(--ivory, #fcfcfa);
+	border: 1px solid var(--rule, #e8e8e3);
+	border-radius: 3px;
 	padding: 10px 12px;
 	font-size: 12.5px;
 	display: flex;
@@ -107,11 +107,11 @@
 .tt-widget .readout div {
 	display: flex;
 	justify-content: space-between;
-	color: var(--muted-foreground, #a1a1aa);
+	color: var(--ink-3, #6b6c74);
 }
 
 .tt-widget .readout div b {
-	color: var(--foreground, #e4e4e7);
+	color: var(--ink, #171820);
 	font-family: ui-monospace, Menlo, Consolas, monospace;
 	font-weight: 600;
 }
@@ -328,21 +328,21 @@
 	margin: 12px 0;
 	padding: 7px 10px;
 	border: 0;
-	border-left: 2px solid #f87171;
+	border-left: 2px solid var(--ultra, #d92b2b);
 	border-radius: 0;
 	background: transparent;
-	color: var(--foreground, #e4e4e7);
+	color: var(--foreground, var(--ink, #121211));
 	text-align: left;
 	cursor: pointer;
 	transition: background-color 140ms ease;
 }
 
 .interactive-visualizer-cta:hover {
-	background: color-mix(in srgb, #f87171 8%, transparent);
+	background: color-mix(in srgb, var(--ultra, #d92b2b) 8%, transparent);
 }
 
 .interactive-visualizer-cta-kicker {
-	color: #f87171;
+	color: var(--ultra-ink, var(--ultra, #d92b2b));
 	font:
 		650 10px/1.2 ui-monospace,
 		Menlo,
@@ -354,11 +354,11 @@
 .interactive-visualizer-cta-copy {
 	font-size: 12px;
 	font-weight: 500;
-	color: var(--muted-foreground, #a1a1aa);
+	color: var(--muted-foreground, var(--ink-2, #4a4a46));
 }
 
 .interactive-visualizer-cta-action {
-	color: #f87171;
+	color: var(--ultra-ink, var(--ultra, #d92b2b));
 	font:
 		600 11px/1.3 ui-monospace,
 		Menlo,

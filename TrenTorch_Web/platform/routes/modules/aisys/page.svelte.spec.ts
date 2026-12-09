@@ -4,38 +4,40 @@ import { aiSystemsParts } from '$data/domains';
 import AiSystemsPage from './+page.svelte';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/modules/aisys') } }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$app/paths', () => ({
-	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
+	resolve: (path: string, params?: Record<string, string>) => {
+		let out = path.startsWith('/') ? path : `/${path}`;
+		if (params) {
+			for (const [k, v] of Object.entries(params)) out = out.replace(`[${k}]`, v);
+		}
+		return out;
+	}
 }));
 vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$processes/progress-tracking/solved.svelte', () => ({
 	solved: { slugs: new Set<string>(), isSolved: () => false }
 }));
-vi.mock('$processes/progress-tracking/recent.svelte', () => ({ recent: { get: () => undefined } }));
 
-const props = { data: { potdSummaries: [] }, params: {}, form: null };
-
-describe('AI Systems page', () => {
+describe('ML page', () => {
 	afterEach(cleanup);
 
-	it('lists four modules a page, collapsed, and never research papers', () => {
-		render(AiSystemsPage, props);
-		for (const part of aiSystemsParts.slice(0, 4)) {
-			expect(screen.getByRole('button', { name: new RegExp(part.title) })).toHaveAttribute(
-				'aria-expanded',
-				'false'
-			);
+	it('lists all 11 ML subjects and excludes Research Papers and Inference', () => {
+		render(AiSystemsPage);
+		expect(aiSystemsParts).toHaveLength(11);
+		for (const part of aiSystemsParts) {
+			expect(screen.getAllByText(part.title).length).toBeGreaterThan(0);
 		}
-		expect(screen.queryByRole('button', { name: new RegExp(aiSystemsParts[4].title) })).toBeNull();
-		expect(screen.queryByRole('button', { name: /Research Papers/i })).toBeNull();
-		expect(screen.getByRole('button', { name: 'Next page' })).toBeInTheDocument();
+		expect(screen.queryByText(/Research Papers/i, { selector: 'b' })).toBeNull();
+		expect(screen.queryByText(/^Inference$/i, { selector: 'b' })).toBeNull();
 	});
 
-	it('opens a module in place, without leaving the page', async () => {
-		render(AiSystemsPage, props);
-		const first = screen.getByRole('button', { name: new RegExp(aiSystemsParts[0].title) });
-		await fireEvent.click(first);
-		expect(first).toHaveAttribute('aria-expanded', 'true');
-		expect(screen.getByRole('heading', { name: 'AI Systems' })).toBeInTheDocument();
+	it('filters subjects by tier', async () => {
+		render(AiSystemsPage);
+		const systemsBtn = screen.getByRole('button', { name: 'Systems' });
+		await fireEvent.click(systemsBtn);
+		expect(systemsBtn).toHaveAttribute('aria-pressed', 'true');
+		expect(screen.getByText('Distributed Systems', { selector: 'b' })).toBeInTheDocument();
+		expect(screen.queryByText('Python for Engineers', { selector: 'b' })).toBeNull();
 	});
 });

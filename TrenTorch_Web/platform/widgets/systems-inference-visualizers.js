@@ -1,5 +1,6 @@
 import { createActionButton } from '../components/visualizers/ActionButton.js';
 import { createCanvasPlot } from '../components/visualizers/CanvasPlot.js';
+import { getWidgetTheme } from './widget-base.js';
 import { createSlider } from '../components/visualizers/Slider.js';
 import { createStatsPanel } from '../components/visualizers/StatsPanel.js';
 import { seededRandom } from '../components/visualizers/seededRandom.js';
@@ -10,11 +11,16 @@ import { drawTrieDiagram } from '../components/visualizers/TrieDiagram.js';
 import { runPythonBenchmark } from './python-benchmarks.js';
 import { systemsVisualizerIdSet } from './systems-visualizer-ids.js';
 
-const accent = '#fb7185';
-const blue = '#60a5fa';
-const green = '#34d399';
-const orange = '#fbbf24';
-const red = '#f87171';
+let accent = '#fb7185';
+let blue = '#60a5fa';
+let green = '#34d399';
+let orange = '#fbbf24';
+let red = '#f87171';
+let surfaceBg = '#27272a';
+let borderMuted = '#3f3f46';
+let axisMuted = '#52525b';
+let subtleText = '#71717a';
+let inkText = '#121211';
 
 /** @type {Record<string, string>} */
 const captions = {
@@ -106,16 +112,28 @@ const captions = {
 
 /** @param {CanvasRenderingContext2D} context @param {number} width @param {number} height */
 function clear(context, width, height) {
+	const T = getWidgetTheme(context.canvas);
+	accent = T.accent;
+	blue = T.blue;
+	green = T.green;
+	orange = T.orange;
+	red = T.red;
+	surfaceBg = T.surface;
+	borderMuted = T.borderStrong;
+	axisMuted = T.borderStrong;
+	subtleText = T.muted;
+	inkText = T.ink;
+
 	context.clearRect(0, 0, width, height);
-	context.fillStyle = '#09090b';
+	context.fillStyle = T.bg;
 	context.fillRect(0, 0, width, height);
 	context.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
 	context.textBaseline = 'middle';
-	context.fillStyle = '#d4d4d8';
+	context.fillStyle = T.ink;
 }
 
 /** @param {CanvasRenderingContext2D} context @param {string} text @param {number} x @param {number} y @param {string} [color] */
-function label(context, text, x, y, color = '#d4d4d8') {
+function label(context, text, x, y, color = inkText) {
 	context.fillStyle = color;
 	context.fillText(text, x, y);
 }
@@ -124,7 +142,7 @@ function label(context, text, x, y, color = '#d4d4d8') {
 function box(context, x, y, width, height, color) {
 	context.fillStyle = color;
 	context.fillRect(x, y, width, height);
-	context.strokeStyle = 'rgba(255,255,255,.12)';
+	context.strokeStyle = getWidgetTheme(context.canvas).strokeSoft;
 	context.strokeRect(x, y, width, height);
 }
 
@@ -173,7 +191,7 @@ function draw(id, state, width, height, context, seed) {
 				);
 			}
 			const ratio = groups / heads;
-			box(context, pad, 170, totalW, 25, '#27272a');
+			box(context, pad, 170, totalW, 25, surfaceBg);
 			box(context, pad, 170, totalW * ratio, 25, accent);
 			label(
 				context,
@@ -381,14 +399,14 @@ function draw(id, state, width, height, context, seed) {
 				y,
 				Math.max(20, (width - pad * 2) / 10 - 5),
 				28,
-				active ? [accent, blue, green][index % 3] : '#27272a'
+				active ? [accent, blue, green][index % 3] : surfaceBg
 			);
 			label(
 				context,
 				active ? `S${(index % 3) + 1}` : 'free',
 				x + 3,
 				y + 42,
-				active ? '#fafafa' : '#71717a'
+				active ? inkText : subtleText
 			);
 		}
 		const bars = Math.min(12, Math.max(2, Math.round(state.secondary)));
@@ -419,14 +437,14 @@ function draw(id, state, width, height, context, seed) {
 		context.beginPath();
 		context.moveTo(pad, mid);
 		context.lineTo(width - pad, mid);
-		context.strokeStyle = '#52525b';
+		context.strokeStyle = axisMuted;
 		context.stroke();
 		for (let index = 0; index < 18; index++) {
 			const x = pad + (index * (width - pad * 2)) / 17;
 			context.beginPath();
 			context.moveTo(x, mid - 6);
 			context.lineTo(x, mid + 6);
-			context.strokeStyle = '#71717a';
+			context.strokeStyle = subtleText;
 			context.stroke();
 		}
 		const point = pad + (width - pad * 2) * ((Math.sin(state.primary) + 1) / 2);
@@ -483,7 +501,7 @@ function draw(id, state, width, height, context, seed) {
 					start: event + lane * 0.06,
 					duration: 0.42,
 					lane,
-					color: event < state.step ? [accent, blue, green, orange][lane] : '#3f3f46'
+					color: event < state.step ? [accent, blue, green, orange][lane] : borderMuted
 				}))
 			).flat()
 		});
@@ -588,7 +606,7 @@ function draw(id, state, width, height, context, seed) {
 					y,
 					(width - pad * 2) / columns - 4,
 					25,
-					row < 3 ? [blue, accent, green][row] : '#52525b'
+					row < 3 ? [blue, accent, green][row] : axisMuted
 				);
 			}
 		}
@@ -612,7 +630,7 @@ function draw(id, state, width, height, context, seed) {
 		rows.forEach(({ label: format, min, max }, index) => {
 			const y = 76 + index * 66;
 			label(context, format, pad, y + 7);
-			box(context, rangeStart, y, rangeWidth, 14, '#27272a');
+			box(context, rangeStart, y, rangeWidth, 14, surfaceBg);
 			box(
 				context,
 				rangeStart + ((min + 45) / 83) * rangeWidth,
@@ -679,7 +697,7 @@ function draw(id, state, width, height, context, seed) {
 				55 + row * 34,
 				(width - pad * 2) / columns - 4,
 				26,
-				pruned ? '#3f3f46' : [blue, accent, green, orange][index % 4]
+				pruned ? borderMuted : [blue, accent, green, orange][index % 4]
 			);
 		}
 		label(
@@ -727,7 +745,7 @@ function draw(id, state, width, height, context, seed) {
 		for (let blockIndex = 0; blockIndex < Math.min(blocks, 6); blockIndex++) {
 			const x = pad + blockIndex * ((width - pad * 2) / Math.min(blocks, 6));
 			const blockWidth = (width - pad * 2) / Math.min(blocks, 6) - 5;
-			box(context, x, 70, blockWidth, 90, '#27272a');
+			box(context, x, 70, blockWidth, 90, surfaceBg);
 			label(context, `block ${blockIndex}`, x + 3, 58, blue);
 			for (let thread = 0; thread < Math.min(threads, 12); thread++) {
 				box(
@@ -792,10 +810,10 @@ function draw(id, state, width, height, context, seed) {
 		label(context, 'Python eager stack', pad, 38, orange);
 		label(context, 'Exported runtime', width / 2 + 12, 38, green);
 		for (let index = 0; index < 4; index++) {
-			box(context, pad + index * 72, y, 64, 42, exported ? '#27272a' : orange);
+			box(context, pad + index * 72, y, 64, 42, exported ? surfaceBg : orange);
 		}
 		for (let index = 0; index < 2; index++) {
-			box(context, width / 2 + 12 + index * 100, y, 90, 42, exported ? green : '#27272a');
+			box(context, width / 2 + 12 + index * 100, y, 90, 42, exported ? green : surfaceBg);
 		}
 		label(
 			context,

@@ -5,7 +5,7 @@
 // nothing to keep in sync by hand.
 
 /**
- * @typedef {{ title: string, topics?: string[], companies?: { names: string[], roles: string } }} Meta
+ * @typedef {{ title: string, description?: string, topics?: string[], companies?: { names: string[], roles: string } }} Meta
  * @typedef {{ id: string, title: string, difficulty: string, kind?: string }} BuiltQuestion
  * @typedef {{ id: string, meta: Meta, questions: BuiltQuestion[] }} BuiltTrack
  * @typedef {{ id: string, meta: Meta, tracks: BuiltTrack[] }} BuiltSection
@@ -101,6 +101,7 @@ export function buildCatalogue(roots) {
 			title: root.meta.title,
 			sections: root.sections.map((section) => ({
 				name: section.meta.title,
+				...(section.meta.description ? { description: section.meta.description } : {}),
 				tracks: section.tracks.map((track) => {
 					const topics = inherit('topics', root, section, track) ?? [root.meta.title];
 					const companies = inherit('companies', root, section, track);

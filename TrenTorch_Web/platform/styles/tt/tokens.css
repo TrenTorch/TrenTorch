@@ -1,0 +1,433 @@
+/* TrenTorch design tokens. One file for every page: colour, type, spacing, motion and dark mode. Fonts are declared in routes/layout.css. See DESIGN.md. */
+
+:root {
+	/* ground: the paper the page is printed on */
+	--ivory: #fcfcfa;
+	--paper: #ffffff;
+	--stone: #f1f1ee;
+	--grid: #f2f2ef;
+	--clay: #b8755c;
+	--rule: #e8e8e3;
+	--rule-2: #d3d3cd;
+	/* ink */
+	--ink: #171820;
+	--ink-2: #4a4b55;
+	--ink-3: #6b6c74;
+	/* the one accent, plus its tints */
+	--ultra: #d11f1f;
+	--ultra-ink: #ae1717;
+	--peri: #f8dada;
+	--peri-2: #f1c3c3;
+	/* states (problem workspace only) */
+	--ok: #2f7a57;
+	--ok-bg: #e2f0e7;
+	--bad: #c2402a;
+	--bad-bg: #f8e1da;
+	/* dark surfaces: code, the closing band, the lead quote */
+	--night: #15161d;
+	--night-2: #1e2029;
+	--night-rule: #2e303b;
+	--night-ink: #e9e6df;
+	--night-ink-2: #a3a2a8;
+	/* type */
+	--sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+	--mono: 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+	--serif: 'Instrument Serif', 'Times New Roman', serif;
+	/* layout */
+	--pad: clamp(20px, 4vw, 48px);
+	--gut: max(var(--pad), calc((100vw - 1360px) / 2 + var(--pad)));
+	/* motion */
+	--ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Plates are drawn in the default hexes; these rules repaint them with the live theme. */
+svg [fill='#D11F1F'] {
+	fill: var(--ultra);
+}
+svg [stroke='#D11F1F'] {
+	stroke: var(--ultra);
+}
+svg [fill='#F8DADA'] {
+	fill: var(--peri);
+}
+svg [fill='#FBF9F5'] {
+	fill: var(--paper);
+}
+svg [fill='#E7E1D6'] {
+	fill: var(--stone);
+}
+svg [stroke='#E9E3D8'] {
+	stroke: var(--grid);
+}
+
+/* ---------- dark mode: html[data-theme=dark], set before first paint (see the inline script in <head>) ---------- */
+html[data-theme='dark'] {
+	color-scheme: dark;
+	/* neutral charcoal, no blue cast */
+	--ivory: #111111;
+	--paper: #181818;
+	--stone: #222221;
+	--grid: #1c1c1b;
+	--clay: #c98a72;
+	--rule: #2a2a28;
+	--rule-2: #3a3a37;
+	--ink: #edeae2;
+	--ink-2: #a9a7a1;
+	--ink-3: #7e7c77;
+	--peri: #241b1a;
+	--peri-2: #3a2522;
+	--ok: #5bc08e;
+	--ok-bg: #15241d;
+	--bad: #f07a62;
+	--bad-bg: #2a1b17;
+	--night: #0b0b0b;
+	--night-2: #151515;
+	--night-rule: #262626;
+	--night-ink: #edeae2;
+}
+html[data-theme='dark'] {
+	--ultra: #e8473c;
+	--ultra-ink: #f0645a;
+}
+html[data-theme='dark'] body {
+	background: var(--ivory);
+	color: var(--ink);
+}
+/* the drawings are inked in fixed hexes; dark mode repaints them with the live tokens */
+html[data-theme='dark'] svg [stroke='#171820'] {
+	stroke: var(--ink);
+}
+html[data-theme='dark'] svg [fill='#171820'] {
+	fill: var(--ink);
+}
+html[data-theme='dark'] svg [fill='#4A4B55'] {
+	fill: var(--ink-2);
+}
+html[data-theme='dark'] svg [stroke='#4A4B55'] {
+	stroke: var(--ink-2);
+}
+html[data-theme='dark'] svg [fill='#8A8780'] {
+	fill: var(--ink-3);
+}
+html[data-theme='dark'] svg [stroke='#8A8780'] {
+	stroke: var(--ink-3);
+}
+html[data-theme='dark'] svg [fill='#D8D2C6'],
+html[data-theme='dark'] svg [fill='#CFC8BB'] {
+	fill: #262625;
+}
+html[data-theme='dark'] svg [fill='#C9C2B4'] {
+	fill: #333331;
+}
+html[data-theme='dark'] svg [fill='#E1DACC'] {
+	fill: #222221;
+}
+html[data-theme='dark'] svg [fill='#ECEAE4'] {
+	fill: #eceae4;
+}
+html[data-theme='dark'] svg [fill='#B01A1A'] {
+	fill: #d9443a;
+}
+html[data-theme='dark'] svg [fill='#8E1414'] {
+	fill: #b5352d;
+}
+/* folders: one charcoal surface for every track, no colour casts */
+html[data-theme='dark'] .folder {
+	--tint: #1b1b1a;
+	--fg: var(--ink);
+}
+html[data-theme='dark'] .f-cover svg [fill='#FBF9F5'],
+html[data-theme='dark'] .f-cover svg [fill='#FFFFFF'] {
+	fill: #1b1b1a;
+}
+html[data-theme='dark'] .f-cover {
+	box-shadow: inset 0 0 0 1px var(--rule);
+}
+/* the toggle */
+.theme-t {
+	all: unset;
+	box-sizing: border-box;
+	cursor: pointer;
+	display: inline-grid;
+	place-items: center;
+	flex: none;
+	width: 34px;
+	height: 34px;
+	border-radius: 999px;
+	color: var(--ink-2);
+	transition:
+		background-color 0.2s,
+		color 0.2s;
+}
+.theme-t:hover {
+	background: var(--stone);
+	color: var(--ink);
+}
+.theme-t:focus-visible {
+	outline: 2px solid var(--ultra);
+	outline-offset: 2px;
+}
+.theme-t svg {
+	width: 17px;
+	height: 17px;
+	pointer-events: none;
+}
+.theme-t .moon,
+html[data-theme='dark'] .theme-t .sun {
+	display: none;
+}
+html[data-theme='dark'] .theme-t .moon {
+	display: block;
+}
+/* dark mode: surfaces that are dark on purpose stay dark; black logo files are inverted to read on the dark ground */
+html[data-theme='dark'] .q-lead {
+	background: var(--night-2);
+	border-color: var(--night-rule);
+	color: var(--night-ink);
+}
+html[data-theme='dark'] .marq .lg img {
+	filter: grayscale(1) invert(0.88);
+}
+html[data-theme='dark'] .marq .lg:hover img {
+	filter: grayscale(1) invert(1);
+}
+
+/* Logo mark: drawn in ink on porcelain; in dark mode the ink flips to light and the red stays red. */
+.tmark {
+	display: block;
+	height: 28px;
+	width: auto;
+	flex: none;
+}
+.bar .brand {
+	gap: 9px;
+}
+html[data-theme='dark'] .tmark,
+html[data-theme='dark'] .ld-torch {
+	filter: invert(1) hue-rotate(180deg) saturate(1.2);
+}
+@media (max-width: 560px) {
+	.tmark {
+		height: 23px;
+	}
+}
+
+/* ================= dark mode: flat, monochrome surfaces; red only as an indicator ================= */
+/* cards and panels: charcoal or transparent with a hairline, never a tinted fill */
+html[data-theme='dark'] .gpu {
+	background: transparent;
+	border-block: 1px solid var(--rule);
+}
+html[data-theme='dark'] .mod.also,
+html[data-theme='dark'] .cur-next,
+html[data-theme='dark'] .q-lead {
+	background: var(--paper);
+	color: var(--ink);
+	border: 1px solid var(--rule-2);
+}
+html[data-theme='dark'] .mod.also * {
+	color: inherit;
+}
+html[data-theme='dark'] .closing {
+	background: var(--night);
+	color: var(--ink);
+	border-top: 1px solid var(--rule);
+}
+html[data-theme='dark'] .tip {
+	background: var(--stone);
+	color: var(--ink);
+	border: 1px solid var(--rule-2);
+}
+html[data-theme='dark'] .sec-simple,
+html[data-theme='dark'] .win {
+	background: transparent;
+	border: 0;
+	border-left: 2px solid var(--ultra);
+	border-radius: 0;
+}
+html[data-theme='dark'] .big {
+	background: linear-gradient(transparent 88%, var(--ultra) 88% 91%, transparent 91%);
+}
+html[data-theme='dark'] .chip.acc,
+html[data-theme='dark'] .co,
+html[data-theme='dark'] .p-head .co,
+html[data-theme='dark'] .on-chip,
+html[data-theme='dark'] .t-frontier {
+	background: transparent;
+	box-shadow: inset 0 0 0 1px var(--rule-2);
+	color: var(--ultra-ink);
+}
+html[data-theme='dark'] .co.potd,
+html[data-theme='dark'] .t-systems,
+html[data-theme='dark'] .f-meta em.open {
+	background: transparent;
+	box-shadow: inset 0 0 0 1px var(--rule-2);
+	color: var(--ink);
+}
+html[data-theme='dark'] .wex li::before {
+	background: transparent;
+	box-shadow: inset 0 0 0 1px var(--rule-2);
+	color: var(--ink);
+}
+html[data-theme='dark'] .wex li:last-child::before {
+	box-shadow: inset 0 0 0 1px var(--ultra);
+	color: var(--ultra-ink);
+}
+html[data-theme='dark'] .fcount {
+	background: transparent;
+	color: var(--ultra-ink);
+	box-shadow: inset 0 0 0 1px var(--ultra);
+}
+html[data-theme='dark'] .cells span.x {
+	background: transparent;
+	color: var(--ultra-ink);
+	border-color: var(--ultra);
+}
+
+/* buttons: monochrome text actions; the arrow is the only red */
+html[data-theme='dark'] .btn-ink,
+html[data-theme='dark'] .btn-accent,
+html[data-theme='dark'] .btn-line,
+html[data-theme='dark'] .dd-btn.dd-solve.btn-ink,
+html[data-theme='dark'] .dd-btn.dd-solve.btn-line {
+	background: transparent;
+	color: var(--ink);
+	border: 1px solid var(--rule-2);
+	box-shadow: none;
+}
+html[data-theme='dark'] .btn-ink:hover,
+html[data-theme='dark'] .btn-accent:hover,
+html[data-theme='dark'] .btn-line:hover,
+html[data-theme='dark'] .dd-btn.dd-solve:hover {
+	background: transparent;
+	border-color: var(--ink);
+}
+html[data-theme='dark'] .hero .btn-ink,
+html[data-theme='dark'] .closing .btn-ink {
+	border-color: transparent;
+	padding: 0 2px;
+	border-radius: 0;
+	box-shadow: inset 0 -1px 0 var(--ink);
+}
+html[data-theme='dark'] .btn svg,
+html[data-theme='dark'] .btn .arrow,
+html[data-theme='dark'] .dd-btn svg,
+html[data-theme='dark'] .sr-go svg,
+html[data-theme='dark'] .hb.sub svg {
+	color: var(--ultra);
+	stroke: var(--ultra);
+}
+html[data-theme='dark'] .hb.sub {
+	background: transparent;
+	color: var(--ink);
+	box-shadow: inset 0 0 0 1px var(--rule-2);
+}
+html[data-theme='dark'] .hb.sub:hover {
+	background: transparent;
+	box-shadow: inset 0 0 0 1px var(--ink);
+}
+html[data-theme='dark'] .sr-go,
+html[data-theme='dark'] .sr-p:hover .sr-go {
+	background: transparent;
+	color: var(--ink);
+	padding: 0 2px;
+}
+html[data-theme='dark'] .skip:focus {
+	background: var(--paper);
+	color: var(--ink);
+}
+
+/* active states: a thin red line, never a filled pill */
+html[data-theme='dark'] .bar nav a[aria-current='page'] {
+	background: transparent;
+	border-radius: 0;
+	box-shadow: inset 0 -2px 0 var(--ultra);
+}
+html[data-theme='dark'] .bar nav a:hover {
+	background: transparent;
+	color: var(--ink);
+}
+html[data-theme='dark'] .dm[aria-pressed='true'],
+html[data-theme='dark'] .cur-nav a.on,
+html[data-theme='dark'] .cur-nav a[aria-current],
+html[data-theme='dark'] .dd-row[aria-current],
+html[data-theme='dark'] .dd-row.on,
+html[data-theme='dark'] .pl-n a[aria-current] {
+	background: transparent;
+	color: var(--ink);
+	box-shadow: inset 2px 0 0 var(--ultra);
+	border-radius: 0;
+}
+html[data-theme='dark'] .fchip[aria-pressed='true'],
+html[data-theme='dark'] .prereq details[open] summary.chip,
+html[data-theme='dark'] .navdd.open .dd-btn.dd-chip {
+	background: transparent;
+	color: var(--ink);
+	border-color: var(--ultra);
+}
+html[data-theme='dark'] .course button[aria-pressed='true'] {
+	background: transparent;
+	color: var(--ink);
+	box-shadow: inset 2px 0 0 var(--ultra);
+	border-radius: 0;
+}
+html[data-theme='dark'] .course {
+	border-color: var(--rule-2);
+}
+
+/* filters: flat segmented controls, hairline separators, red underline on the active segment */
+html[data-theme='dark'] .seg {
+	background: transparent;
+	border: 1px solid var(--rule-2);
+	border-radius: 8px;
+	padding: 0;
+	gap: 0;
+	overflow: hidden;
+}
+html[data-theme='dark'] .seg button {
+	border-radius: 0;
+	box-shadow: none;
+}
+html[data-theme='dark'] .seg button + button {
+	border-left: 1px solid var(--rule);
+}
+html[data-theme='dark'] .seg button[aria-pressed='true'] {
+	background: transparent;
+	color: var(--ink);
+	box-shadow: inset 0 -2px 0 var(--ultra);
+}
+
+/* diagrams keep their drawing; tinted plates go charcoal, red stays restrained */
+html[data-theme='dark'] svg [fill='#F8DADA'] {
+	fill: #2a1e1c;
+}
+html[data-theme='dark'] svg [fill='#F1C3C3'] {
+	fill: #3a2522;
+}
+html[data-theme='dark'] .rt[aria-selected='true'] {
+	background: transparent;
+	box-shadow: none;
+}
+/* theme-aware buttons on interactive widgets in dark mode */
+html[data-theme='dark'] .wroot button {
+	background: transparent !important;
+	border: 1px solid var(--rule-2) !important;
+	color: var(--ink) !important;
+	box-shadow: none !important;
+}
+html[data-theme='dark'] .wroot button:hover {
+	border-color: var(--ink) !important;
+}
+/* binary-search figure: animated states */
+.ds-o {
+	fill: var(--paper);
+}
+.ds-r {
+	fill: var(--peri);
+}
+.ds-m {
+	fill: var(--ultra);
+}
+html[data-theme='dark'] .ds-r {
+	fill: #2a1e1c;
+}

@@ -7,9 +7,14 @@
 
 <SEO title={withSiteName('Privacy')} description="Privacy policy for TrenTorch." path="/privacy" />
 
-<div class="container max-w-3xl px-4 py-12 md:px-6">
-	<h1 class="mb-1 font-mono text-2xl font-bold tracking-tight">Privacy</h1>
-	<p class="mb-8 text-sm text-muted-foreground">Last updated: {LAST_UPDATED}</p>
+<main id="main" class="container max-w-3xl px-4 py-12 md:px-6">
+	<span class="label mb-3 block"><span class="sq" aria-hidden="true"></span>Legal · Privacy</span>
+	<h1
+		class="mb-2 font-sans text-[clamp(30px,3.6vw,44px)] leading-none font-semibold tracking-[-0.03em]"
+	>
+		Privacy
+	</h1>
+	<p class="mb-8 font-mono text-xs text-[var(--ink-3)] uppercase">Last updated: {LAST_UPDATED}</p>
 
 	<div class="question-prose">
 		<h2>Short version</h2>
@@ -93,9 +98,9 @@
 
 		<h2>Contact</h2>
 		<p>
-			Questions about this policy: <a href="https://github.com/TrenTorch/TrenTorch-Web/issues"
-				>open an issue on GitHub</a
-			>.
+			Questions about this policy: <a href="https://github.com/TrenTorch/TrenTorch-Web/issues">
+				open an issue on GitHub
+			</a>.
 		</p>
 	</div>
-</div>
+</main>

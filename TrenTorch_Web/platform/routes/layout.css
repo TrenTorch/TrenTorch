@@ -1,4 +1,13 @@
+/* The design CSS (styles/tt) is generic: it restyles bare elements (a, button,
+   h1-h3, p, svg ...). Unlayered it would beat every Tailwind utility (e.g.
+   `a{color:inherit}` over `text-background`), so it lives in its own layer:
+   above Tailwind's preflight, below components and utilities. The order must
+   be declared before Tailwind's import. */
+@layer theme, base, tt, components, utilities;
 @import 'tailwindcss';
+@import '../styles/tt/tokens.css' layer(tt);
+@import '../styles/tt/learn.css' layer(tt);
+@import '../styles/tt/polish.css' layer(tt);
 @plugin '@tailwindcss/typography';
 
 /* Self-hosted, latin-subset variable fonts (one file per family covers
@@ -56,13 +65,101 @@
 	font-display: swap;
 }
 
+/* Design-system fonts (the redesign): Instrument Sans for UI and body,
+   Instrument Serif for titles and figure equations, Geist Mono for labels and
+   code. The latin Geist Mono above covers 100-900; the ext file adds the
+   extended range. */
+@font-face {
+	font-family: 'Instrument Sans';
+	font-style: normal;
+	font-weight: 400 700;
+	font-display: swap;
+	src: url('../fonts/instrument-sans-latin.woff2') format('woff2');
+	unicode-range:
+		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+		U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Instrument Sans';
+	font-style: normal;
+	font-weight: 400 700;
+	font-display: swap;
+	src: url('../fonts/instrument-sans-latin-ext.woff2') format('woff2');
+	unicode-range:
+		U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+2113,
+		U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: 'Geist Mono';
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: swap;
+	src: url('../fonts/geist-mono-latin-ext.woff2') format('woff2');
+	unicode-range:
+		U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+2113,
+		U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: 'Instrument Serif';
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+	src: url('../fonts/instrument-serif-400-latin.woff2') format('woff2');
+	unicode-range:
+		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+		U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Instrument Serif';
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+	src: url('../fonts/instrument-serif-400-latin-ext.woff2') format('woff2');
+	unicode-range:
+		U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+2113,
+		U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: 'Instrument Serif';
+	font-style: italic;
+	font-weight: 400;
+	font-display: swap;
+	src: url('../fonts/instrument-serif-400-italic-latin.woff2') format('woff2');
+	unicode-range:
+		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+		U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Instrument Serif';
+	font-style: italic;
+	font-weight: 400;
+	font-display: swap;
+	src: url('../fonts/instrument-serif-400-italic-latin-ext.woff2') format('woff2');
+	unicode-range:
+		U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+2113,
+		U+2C60-2C7F, U+A720-A7FF;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
 	--color-background: var(--background);
 	--color-foreground: var(--foreground);
-	--font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+	--font-sans: 'Instrument Sans', 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
 	--font-mono: 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+	--font-serif: 'Instrument Serif', 'Times New Roman', serif;
+	--color-ivory: var(--ivory);
+	--color-paper: var(--paper);
+	--color-stone: var(--stone);
+	--color-rule: var(--rule);
+	--color-rule-2: var(--rule-2);
+	--color-ink: var(--ink);
+	--color-ink-2: var(--ink-2);
+	--color-ink-3: var(--ink-3);
+	--color-ultra: var(--ultra);
+	--color-ultra-ink: var(--ultra-ink);
+	--color-peri: var(--peri);
+	--color-peri-2: var(--peri-2);
 	--color-border: var(--border);
 	--color-input: var(--input);
 	--color-ring: var(--ring);
@@ -75,6 +172,8 @@
 	--color-accent: var(--accent);
 	--color-accent-foreground: var(--accent-foreground);
 	--color-destructive: var(--destructive);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
 	--color-popover: var(--popover);
 	--color-popover-foreground: var(--popover-foreground);
 	--radius-sm: calc(var(--radius) - 4px);
@@ -84,51 +183,30 @@
 
 :root {
 	/* Squircle corners everywhere: --radius-sm/md/lg derive from this via
-	 * calc(--radius - 4px/2px), so the old 0.125rem (2px) made rounded-md
-	 * compute to 0px -- literal square corners on buttons, inputs and cards.
-	 * 0.75rem resolves to sm=8px, md=10px, lg=12px. */
+	 * calc(--radius - 4px/2px). 0.75rem resolves to sm=8px, md=10px, lg=12px. */
 	--radius: 0.75rem;
-	--background: #faf9f6;
-	--foreground: #0a0a0a;
-	--primary: #dc1414e0;
+	/* The shadcn/Tailwind theme points at the design tokens in
+	 * styles/tt/tokens.css (--ivory, --paper, --ink, --ultra ...). Those tokens
+	 * flip under html[data-theme=dark], so one mapping serves light and dark
+	 * and every page not yet redesigned picks up the palette. */
+	--background: var(--ivory);
+	--foreground: var(--ink);
+	--card: var(--paper);
+	--card-foreground: var(--ink);
+	--primary: var(--ultra);
 	--primary-foreground: #ffffff;
-	--secondary: #fafafa;
-	--secondary-foreground: #171717;
-	--muted: #f2f2f2;
-	--muted-foreground: #666666;
-	--accent: #000000;
-	--accent-foreground: #ffffff;
-	--destructive: #e5484d;
-	--border: #eaeaea;
-	--input: #eaeaea;
-	--ring: #a23a38;
-	--popover: #ffffff;
-	--popover-foreground: #171717;
-}
-
-.dark {
-	--background: #0a0a0a;
-	--foreground: #faf9f6;
-	/* Warm red-orange brand accent (a shade off CSS "orangered"): the one
-	 * spot of color in an otherwise black/white/gray system, spent on
-	 * primary CTAs, the brand mark, stat numbers, and in-progress state --
-	 * kept a distinct hue from --destructive (a cooler, pinker red) so
-	 * "this is the brand" and "this is an error" never read as the same
-	 * signal. */
-	--primary: #a01e1e;
-	--primary-foreground: #ffffff;
-	--secondary: #161616;
-	--secondary-foreground: #ededed;
-	--muted: #161616;
-	--muted-foreground: #999999;
-	--accent: #ffffff;
-	--accent-foreground: #000000;
-	--destructive: #ff6166;
-	--border: #262626;
-	--input: #262626;
-	--ring: #a23a38;
-	--popover: #161616;
-	--popover-foreground: #ededed;
+	--secondary: var(--stone);
+	--secondary-foreground: var(--ink);
+	--muted: var(--stone);
+	--muted-foreground: var(--ink-3);
+	--accent: var(--ink);
+	--accent-foreground: var(--ivory);
+	--destructive: var(--bad);
+	--border: var(--rule);
+	--input: var(--rule);
+	--ring: var(--ultra);
+	--popover: var(--paper);
+	--popover-foreground: var(--ink);
 }
 
 @layer base {

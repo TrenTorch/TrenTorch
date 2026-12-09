@@ -5,7 +5,11 @@ vi.mock('./session.svelte', () => ({ session: mockSession }));
 
 import { gateBehindSignIn } from './gate-behind-sign-in';
 import { signInPrompt } from './sign-in-prompt.svelte';
-import { takeAfterSignInDestination } from './after-sign-in-destination';
+import {
+	takeAfterSignInDestination,
+	markSignInStarted,
+	takeSignInStarted
+} from './after-sign-in-destination';
 
 function fakeStorage() {
 	const data = new Map<string, string>();
@@ -136,5 +140,35 @@ describe('gateBehindSignIn in a preview build', () => {
 		expect(event.preventDefault).not.toHaveBeenCalled();
 		expect(signInPrompt.isOpen).toBe(false);
 		vi.unstubAllEnvs();
+	});
+});
+
+describe('sign-in started marker', () => {
+	beforeEach(() => {
+		vi.stubGlobal('localStorage', fakeStorage());
+	});
+
+	it('is returned once after a sign-in starts, then forgotten', () => {
+		markSignInStarted(1_000);
+		expect(takeSignInStarted(2_000)).toBe(true);
+		expect(takeSignInStarted(2_000)).toBe(false);
+	});
+
+	it('is false when no sign-in was started', () => {
+		expect(takeSignInStarted()).toBe(false);
+	});
+
+	it('expires after an hour so a stale marker cannot redirect a later visit', () => {
+		markSignInStarted(0);
+		expect(takeSignInStarted(60 * 60 * 1000 + 1)).toBe(false);
+	});
+
+	it('is false when storage is unavailable', () => {
+		vi.stubGlobal('localStorage', {
+			getItem: () => {
+				throw new Error('blocked');
+			}
+		});
+		expect(takeSignInStarted()).toBe(false);
 	});
 });

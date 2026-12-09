@@ -24,7 +24,7 @@
 	type="article"
 />
 
-<main class="mx-auto w-full max-w-3xl px-4 py-10 md:px-6">
+<main id="main" class="mx-auto w-full max-w-3xl px-4 py-10 md:px-6">
 	<a
 		href={resolve('/blogs')}
 		class="mb-8 inline-flex items-center gap-2 rounded-full border border-border bg-secondary/50 px-3.5 py-1.5 font-mono text-xs text-muted-foreground transition-colors hover:text-foreground"

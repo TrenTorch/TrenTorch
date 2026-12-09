@@ -2,14 +2,12 @@
 	import CudaFooter from '$components/cuda/CudaFooter.svelte';
 	import { mount, unmount, type Component } from 'svelte';
 	import { resolve } from '$app/paths';
-	import TheoryReader from '$components/TheoryReader.svelte';
+	import TheoryReader, { type TheoryNavGroup } from '$components/TheoryReader.svelte';
 	import WorkbookCheck from '$components/cuda/viz/_shared/WorkbookCheck.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	// Every figure lives in components/cuda/viz/<id>/View.svelte; the chapter markdown leaves a
-	// <div class="cuda-viz" data-viz="VIZ-..."> where it belongs and it is mounted here after hydration.
 	const views = import.meta.glob('/platform/components/cuda/viz/*/View.svelte');
 
 	const diagrams: Record<string, () => Promise<{ default: Component }>> = {
@@ -58,32 +56,72 @@
 			for (const c of mounted) unmount(c);
 		};
 	}
+
+	const navGroups = $derived<TheoryNavGroup[]>(
+		data.partGroups.map((g) => ({
+			id: g.id,
+			title: g.title,
+			open: g.open,
+			items: g.items.map((item) => ({
+				code: item.code,
+				label: item.label,
+				current: item.current,
+				href: resolve('/modules/gpu/theory/[chapter]', { chapter: item.step })
+			}))
+		}))
+	);
+
+	const totalChapters = $derived(data.partGroups.reduce((s, g) => s + g.items.length, 0));
+
+	const chips = $derived([
+		...(data.chapter.prereqs.length
+			? [{ label: `Prerequisites · ${data.chapter.prereqs.join(', ')}` }]
+			: []),
+		...(data.chapter.pmpp.length ? [{ label: `PMPP ${data.chapter.pmpp.join(', ')}` }] : []),
+		...(data.chapter.problemCount > 0
+			? [
+					{
+						label: `${data.chapter.problemCount} practice problem${data.chapter.problemCount === 1 ? '' : 's'}`,
+						accent: true
+					}
+				]
+			: [])
+	]);
 </script>
 
 <TheoryReader
 	theory={data.theory}
-	backHref={resolve('/modules/gpu/theory')}
-	backLabel="CUDA course"
-	titlePrefix={data.chapter?.id}
+	backHref={resolve('/modules/gpu')}
+	backLabel="GPU Programming"
+	titlePrefix={data.chapter.id}
+	headMeta="{data.chapter.partName}{data.chapter.estMinutes
+		? ` · ${data.chapter.estMinutes} min`
+		: ''}"
+	{chips}
+	navLabel="Theory · GPU Programming"
+	navCode={data.chapter.id}
+	navTitle={data.chapter.title}
+	navHeadTitle="GPU Programming"
+	navHeadMeta="{totalChapters} chapters · {data.partGroups.length} parts"
+	{navGroups}
+	miniMeta={[`Part ${data.chapter.part}`, `${data.chapter.partPos} of ${data.chapter.partTotal}`]}
+	prereqCards={data.prereqCards}
+	prevLink={data.prev
+		? {
+				code: data.prev.id,
+				title: data.prev.title,
+				href: resolve('/modules/gpu/theory/[chapter]', { chapter: data.prev.step })
+			}
+		: null}
+	nextLink={data.next
+		? {
+				code: data.next.id,
+				title: data.next.title,
+				href: resolve('/modules/gpu/theory/[chapter]', { chapter: data.next.step })
+			}
+		: null}
 	meta={data.meta}
 	enhance={mountFigures}
 />
-
-<nav class="mx-auto flex w-full max-w-[96rem] justify-between px-4 pb-10 text-sm lg:px-8">
-	{#if data.prev}
-		<a
-			class="hover:underline"
-			href={resolve('/modules/gpu/theory/[chapter]', { chapter: data.prev.step })}
-			>← {data.prev.id}: {data.prev.title}</a
-		>
-	{:else}<span></span>{/if}
-	{#if data.next}
-		<a
-			class="hover:underline"
-			href={resolve('/modules/gpu/theory/[chapter]', { chapter: data.next.step })}
-			>{data.next.id}: {data.next.title} →</a
-		>
-	{/if}
-</nav>
 
 <CudaFooter />

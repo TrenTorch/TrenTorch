@@ -12,17 +12,18 @@
 
 	let { blocks, guide, equations, symbols }: Props = $props();
 
-	const callouts = {
-		tip: { label: 'Tip', text: 'text-muted-foreground' },
-		warning: { label: 'Warning', text: 'text-primary' },
-		intuition: { label: 'Intuition', text: 'text-muted-foreground' }
+	const ICON = {
+		tip: 'M10 2.5a5.5 5.5 0 0 0-3.2 10v2h6.4v-2A5.5 5.5 0 0 0 10 2.5zM7.6 17.5h4.8',
+		intuition: 'M10 6v4l3 2',
+		warning: 'M10 3l8 14H2zM10 8v4M10 14.5v.1'
 	} as const;
+	const label = { tip: 'Tip', warning: 'Warning', intuition: 'Intuition' } as const;
 </script>
 
 <!-- eslint-disable svelte/no-at-html-tags -- every string is escaped at build time by render-guide.ts; only term spans and KaTeX markup are added -->
 {#each blocks as block, b (b)}
 	{#if block.type === 'p'}
-		<p class="mb-3">{@html block.html}</p>
+		<p>{@html block.html}</p>
 	{:else if block.type === 'eq'}
 		<EquationBlock
 			id={block.id}
@@ -33,76 +34,85 @@
 		/>
 	{:else if block.type === 'list'}
 		{#if block.ordered}
-			<ol class="mb-3 list-decimal space-y-1.5 pl-6 marker:font-mono marker:text-muted-foreground">
-				{#each block.items as item, i (i)}
-					<li class="min-w-0 overflow-x-auto">{@html item}</li>
-				{/each}
+			<ol>
+				{#each block.items as item, i (i)}<li>{@html item}</li>{/each}
 			</ol>
 		{:else}
-			<ul class="mb-3 list-disc space-y-1.5 pl-6 marker:text-muted-foreground">
-				{#each block.items as item, i (i)}
-					<li class="min-w-0 overflow-x-auto">{@html item}</li>
-				{/each}
+			<ul>
+				{#each block.items as item, i (i)}<li>{@html item}</li>{/each}
 			</ul>
 		{/if}
 	{:else if block.type === 'table'}
-		<figure class="my-4">
-			<div class="overflow-x-auto rounded-md border border-border">
-				<table class="w-full border-collapse text-left text-sm leading-normal">
-					<thead class="font-mono text-xs text-muted-foreground">
-						<tr class="border-b border-border">
-							{#each block.head as cell, c (c)}
-								<th scope="col" class="px-3 py-2 font-normal whitespace-nowrap">{@html cell}</th>
-							{/each}
+		<div class="scroll">
+			<table class="t">
+				{#if block.caption}<caption>{@html block.caption}</caption>{/if}
+				<thead>
+					<tr>
+						{#each block.head as cell, c (c)}<th scope="col">{@html cell}</th>{/each}
+					</tr>
+				</thead>
+				<tbody>
+					{#each block.rows as row, r (r)}
+						<tr>
+							{#each row as cell, c (c)}<td>{@html cell}</td>{/each}
 						</tr>
-					</thead>
-					<tbody class="[&>tr:first-child]:border-t-0">
-						{#each block.rows as row, r (r)}
-							<tr class="border-t border-border">
-								{#each row as cell, c (c)}
-									<td class="px-3 py-2 align-top">{@html cell}</td>
-								{/each}
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
-			{#if block.caption}
-				<figcaption class="mt-1.5 font-mono text-xs text-muted-foreground">
-					{@html block.caption}
-				</figcaption>
-			{/if}
-		</figure>
+					{/each}
+				</tbody>
+			</table>
+		</div>
 	{:else if block.type === 'example'}
-		<div class="my-4 rounded-md border border-border bg-muted px-4 py-3">
-			<p class="mb-2 font-mono text-[11px] tracking-wide text-muted-foreground uppercase">
-				Worked example: {@html block.title}
-			</p>
-			<ol
-				class="list-decimal space-y-1.5 pl-5 text-[0.95rem] marker:font-mono marker:text-muted-foreground"
-			>
-				{#each block.steps as step, i (i)}
-					<li class="min-w-0 overflow-x-auto">{@html step}</li>
-				{/each}
+		<div class="wex">
+			<h4><span class="label">Worked example</span>{@html block.title}</h4>
+			<ol>
+				{#each block.steps as step, i (i)}<li><span>{@html step}</span></li>{/each}
 			</ol>
 		</div>
 	{:else if block.type === 'callout'}
-		{@const style = callouts[block.kind]}
-		<div class="my-4 border-l border-border pl-4">
-			<p class="mb-0.5 font-mono text-[11px] tracking-wide uppercase {style.text}">
-				{style.label}
-			</p>
-			<p>{@html block.html}</p>
+		<div class="callout" class:warn={block.kind === 'warning'}>
+			<svg viewBox="0 0 20 20" aria-hidden="true">
+				{#if block.kind === 'intuition'}<circle
+						cx="10"
+						cy="10"
+						r="7.5"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.4"
+					/>{/if}
+				<path
+					d={ICON[block.kind]}
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.4"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+				/>
+			</svg>
+			<p><span class="sr-only">{label[block.kind]}: </span>{@html block.html}</p>
 		</div>
 	{:else if block.type === 'figure'}
-		<figure class="my-4 rounded-md border border-border bg-muted px-4 py-3">
-			<figcaption
-				class="mb-1.5 font-mono text-[11px] tracking-wide text-muted-foreground uppercase"
+		<figure class="fig-d" style="margin-inline:0">
+			<svg
+				viewBox="0 0 120 90"
+				aria-hidden="true"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="1.2"
 			>
-				Figure:
-				{@html block.caption}
-			</figcaption>
-			<p class="text-sm">{@html block.html}</p>
+				<rect x="10" y="10" width="40" height="70" rx="3" /><rect
+					x="70"
+					y="10"
+					width="40"
+					height="70"
+					rx="3"
+				/>
+				<path d="M18 26h24M18 40h24M18 54h24M78 26h24M78 40h24M78 54h24" stroke-width="1" />
+				<path d="M50 40h20" stroke="#D11F1F" stroke-width="1.6" />
+				<circle cx="90" cy="68" r="4" fill="#D11F1F" stroke="#D11F1F" />
+			</svg>
+			<div>
+				<b>{@html block.caption}</b>
+				<p>{@html block.html}</p>
+			</div>
 		</figure>
 	{/if}
 {/each}

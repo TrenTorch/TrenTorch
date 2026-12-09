@@ -16,7 +16,7 @@ const buildExists = existsSync(BUILD_DIR);
 const GOLDEN_PATHS = [
 	{ name: 'homepage', file: 'index.html' },
 	{ name: 'modules hub', file: 'modules.html' },
-	{ name: 'AI Systems', file: 'modules/aisys.html' },
+	{ name: 'ML', file: 'modules/aisys.html' },
 	{ name: 'GPU Programming', file: 'modules/gpu.html' },
 	{ name: 'Software Engineering', file: 'modules/software.html' },
 	{ name: 'GPU Programming', file: 'modules/gpu.html' },

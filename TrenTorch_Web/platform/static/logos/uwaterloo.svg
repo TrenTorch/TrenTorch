@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="University of Waterloo">
+  <rect x="4" y="4" width="56" height="56" rx="10" fill="#FFD54F"/>
+  <path d="M4 40h56v10a10 10 0 0 1-10 10H14A10 10 0 0 1 4 50z" fill="#111"/>
+  <text x="32" y="36" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="24" fill="#111">UW</text>
+</svg>

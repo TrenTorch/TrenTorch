@@ -5,7 +5,13 @@ import type { CudaListEntry } from '$processes/cuda/cuda-course-index';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/modules/gpu') } }));
 vi.mock('$app/paths', () => ({
-	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
+	resolve: (path: string, params?: Record<string, string>) => {
+		let out = path.startsWith('/') ? path : `/${path}`;
+		if (params) {
+			for (const [k, v] of Object.entries(params)) out = out.replace(`[${k}]`, v);
+		}
+		return out;
+	}
 }));
 vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$processes/progress-tracking/solved.svelte', () => ({
@@ -14,58 +20,15 @@ vi.mock('$processes/progress-tracking/solved.svelte', () => ({
 vi.mock('$processes/progress-tracking/attempted.svelte', () => ({
 	attempted: { slugs: new Set<string>() }
 }));
-vi.mock('$processes/progress-tracking/recent.svelte', () => ({
-	recent: { get: () => undefined, note: () => {} }
-}));
 
-const chapter = (part: string, n: number) => ({
+const chapter = (part: string, n: number, problems: string[] = []) => ({
 	step: `chapter-${part}-${n}`,
 	id: `${part}${n}`,
 	title: `Chapter ${part}${n}`,
 	part,
-	estMinutes: 10
+	estMinutes: 10,
+	problems
 });
-const props = {
-	data: {
-		problems: [],
-		chapters: ['A', 'B', 'C', 'D', 'E'].flatMap((part) => [chapter(part, 1), chapter(part, 2)])
-	},
-	params: {},
-	form: null
-} as never;
-
-describe('GPU Programming page', () => {
-	afterEach(cleanup);
-
-	it('lists four parts a page, collapsed, with paging', () => {
-		render(GpuPage, props);
-		expect(screen.getByRole('button', { name: /GPU Foundations/ })).toHaveAttribute(
-			'aria-expanded',
-			'false'
-		);
-		expect(screen.getByRole('button', { name: /The Programming Model/ })).toBeInTheDocument();
-		expect(screen.queryByRole('button', { name: /Parallel Patterns/ })).toBeNull();
-		expect(screen.getByRole('button', { name: 'Next page' })).toBeInTheDocument();
-	});
-
-	it('opens a part in place and lists its chapters', async () => {
-		render(GpuPage, props);
-		await fireEvent.click(screen.getByRole('button', { name: /GPU Foundations/ }));
-		expect(screen.getByRole('link', { name: /Chapter A1/ })).toHaveAttribute(
-			'href',
-			'/modules/gpu/theory/[chapter]'
-		);
-	});
-});
-
-vi.stubGlobal(
-	'ResizeObserver',
-	class {
-		observe() {}
-		unobserve() {}
-		disconnect() {}
-	}
-);
 
 const filterProblems: CudaListEntry[] = [
 	{
@@ -85,81 +48,59 @@ const filterProblems: CudaListEntry[] = [
 		topics: ['shared-memory']
 	}
 ];
-const filterProps = {
+
+const props = {
 	data: {
 		problems: filterProblems,
 		chapters: [
-			{ step: 'a1', id: 'A1', title: 'What a GPU is', part: 'A', estMinutes: 10 },
-			{ step: 'b1', id: 'B1', title: 'Threads and blocks', part: 'B', estMinutes: 12 }
-		]
+			chapter('A', 1, ['CU-001']),
+			chapter('B', 1, ['CU-002']),
+			chapter('C', 1),
+			chapter('D', 1),
+			chapter('E', 1)
+		],
+		workbookSections: []
 	},
 	params: {},
 	form: null
 } as never;
 
-const searchInput = () => screen.getByPlaceholderText('Search chapters, problems or topics...');
-const pressFilter = async (name: string) => {
-	await fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
-	await fireEvent.click(screen.getByRole('button', { name }));
-};
-
-describe('GPU Programming page filters', () => {
+describe('GPU Programming page', () => {
 	afterEach(cleanup);
 
-	it('hides theory when a problem-only filter is active', async () => {
-		render(GpuPage, filterProps);
-		await pressFilter('Advanced');
-		expect(screen.queryByRole('button', { name: /The Programming Model/ })).toBeNull();
-		expect(screen.getByText('Fused attention')).toBeInTheDocument();
-		expect(screen.queryByText('Vector add')).toBeNull();
-	});
-
-	it('keeps theory visible and narrowed for a text search', async () => {
-		render(GpuPage, filterProps);
-		await fireEvent.input(searchInput(), { target: { value: 'threads' } });
-		expect(screen.getByText('Threads and blocks')).toBeInTheDocument();
-		expect(screen.queryByRole('button', { name: /GPU Foundations/ })).toBeNull();
-	});
-
-	it('lets users collapse and reopen a stage while filtering', async () => {
-		render(GpuPage, filterProps);
-		await pressFilter('Advanced');
-		const stage = () => screen.getByRole('button', { name: /Advanced, debugging and multi-GPU/ });
-		expect(stage()).toHaveAttribute('aria-expanded', 'true');
-		await fireEvent.click(stage());
-		expect(stage()).toHaveAttribute('aria-expanded', 'false');
-		expect(screen.queryByText('Fused attention')).toBeNull();
-		await fireEvent.click(stage());
-		expect(screen.getByText('Fused attention')).toBeInTheDocument();
-	});
-
-	it('lets users collapse and reopen a theory part while searching', async () => {
-		render(GpuPage, filterProps);
-		await fireEvent.input(searchInput(), { target: { value: 'threads' } });
-		const part = () => screen.getByRole('button', { name: /The Programming Model/ });
-		expect(part()).toHaveAttribute('aria-expanded', 'true');
-		await fireEvent.click(part());
-		expect(screen.queryByText('Threads and blocks')).toBeNull();
-		await fireEvent.click(part());
-		expect(screen.getByText('Threads and blocks')).toBeInTheDocument();
-	});
-
-	it('opens sections again when the search changes', async () => {
-		render(GpuPage, filterProps);
-		await fireEvent.input(searchInput(), { target: { value: 'threads' } });
-		await fireEvent.click(screen.getByRole('button', { name: /The Programming Model/ }));
-		expect(screen.queryByText('Threads and blocks')).toBeNull();
-		await fireEvent.input(searchInput(), { target: { value: 'thread' } });
-		expect(screen.getByText('Threads and blocks')).toBeInTheDocument();
-	});
-
-	it('goes back to the normal collapsed state when filters are cleared', async () => {
-		render(GpuPage, filterProps);
-		await fireEvent.input(searchInput(), { target: { value: 'threads' } });
-		await fireEvent.input(searchInput(), { target: { value: '' } });
-		expect(screen.getByRole('button', { name: /The Programming Model/ })).toHaveAttribute(
-			'aria-expanded',
-			'false'
+	it('renders the Parts A-G chapters and theory links', () => {
+		render(GpuPage, props);
+		expect(screen.getByRole('heading', { name: 'GPU Programming' })).toBeInTheDocument();
+		expect(screen.getByRole('heading', { name: 'GPU Foundations' })).toBeInTheDocument();
+		expect(screen.getByRole('heading', { name: 'The Programming Model' })).toBeInTheDocument();
+		expect(screen.getByRole('heading', { name: /A1 · Chapter A1/ })).toBeInTheDocument();
+		expect(screen.getByRole('link', { name: /Vector add/ })).toHaveAttribute(
+			'href',
+			'/ide/cuda-vector-add?returnTo=%2Fmodules%2Fgpu%23ch-1-1'
 		);
+	});
+
+	it('filters problems by difficulty and search query', async () => {
+		render(GpuPage, props);
+		await fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+		expect(screen.getByRole('link', { name: /Fused attention/ }).closest('li')).not.toHaveAttribute(
+			'hidden'
+		);
+		expect(
+			screen.getByRole('link', { name: /Vector add/, hidden: true }).closest('li')
+		).toHaveAttribute('hidden');
+
+		await fireEvent.click(
+			screen.getByRole('group', { name: 'Difficulty' }).querySelector('button')!
+		);
+		await fireEvent.input(screen.getByPlaceholderText('Search problems on this page'), {
+			target: { value: 'vector' }
+		});
+		expect(screen.getByRole('link', { name: /Vector add/ }).closest('li')).not.toHaveAttribute(
+			'hidden'
+		);
+		expect(
+			screen.getByRole('link', { name: /Fused attention/, hidden: true }).closest('li')
+		).toHaveAttribute('hidden');
 	});
 });

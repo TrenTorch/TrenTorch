@@ -5,7 +5,7 @@
 // `[data-widget="vector-orthogonalization-animator"]` root containing
 // `#voacanvas`, `#stepBackBtn`, `#stepForwardBtn`, `#resetBtn`,
 // `#stepLabel`, `#stepDescription`.
-import { observeCanvasResize } from './widget-base.js';
+import { observeCanvasResize, getWidgetTheme } from './widget-base.js';
 
 // Two starting vectors, deliberately not orthogonal.
 const INPUT_VECTORS = [
@@ -146,11 +146,12 @@ export function mount(root) {
 	}
 
 	function draw() {
+		const T = getWidgetTheme(canvas);
 		const w = canvas.clientWidth;
 		const h = canvas.clientHeight;
 		ctx.clearRect(0, 0, w, h);
 
-		ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+		ctx.strokeStyle = T.grid;
 		ctx.lineWidth = 1;
 		ctx.beginPath();
 		ctx.moveTo(0, h / 2);
@@ -160,12 +161,12 @@ export function mount(root) {
 		ctx.stroke();
 
 		const frame = frames[current];
-		frame.basisSoFar.forEach((b) => drawArrow([0, 0], b, '#6bbf8a', false, w, h));
+		frame.basisSoFar.forEach((b) => drawArrow([0, 0], b, T.green, false, w, h));
 		if (frame.projection) {
-			drawArrow([0, 0], frame.projection, '#f0b429', true, w, h);
+			drawArrow([0, 0], frame.projection, T.orange, true, w, h);
 		}
 		if (frame.current[0] !== 0 || frame.current[1] !== 0) {
-			drawArrow([0, 0], frame.current, '#ef4444', false, w, h);
+			drawArrow([0, 0], frame.current, T.accent, false, w, h);
 		}
 	}
 

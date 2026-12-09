@@ -33,6 +33,13 @@ function check(c: VizConfig, state: State, mode?: string) {
 				for (const r of f.rows) expect(Array.isArray(r.cells)).toBe(true);
 			}
 		}
+		if (p.kind === 'fanout') {
+			expect(p.links.length, `${c.id}: one link per top cell`).toBe(p.top.cells.length);
+			for (const target of p.links) {
+				expect(target, `${c.id}: link points at a bottom cell`).toBeGreaterThanOrEqual(-1);
+				expect(target).toBeLessThan(p.bottom.cells.length);
+			}
+		}
 		if (p.kind === 'bars')
 			for (const b of p.bars)
 				for (const s of b.segments)
@@ -79,5 +86,38 @@ describe('theory visualizations', () => {
 		expect(css).toContain('repeating-linear-gradient'); // masked = hatched
 		expect(css).toContain('⏱'); // stalled = clock glyph
 		expect(css).toContain('✕'); // error = cross glyph
+	});
+});
+
+describe('coalescing fan-out', () => {
+	const coalescing = ALL_VIZ.find((v) => v.id === 'coalescing')!;
+	const fanout = (state: State) => {
+		const panel = coalescing.compute(state, {}).panels[0];
+		if (panel.kind !== 'fanout') throw new Error('coalescing should draw a fanout panel');
+		return panel;
+	};
+
+	it('sends 32 contiguous floats to 4 sectors, 8 lanes each', () => {
+		const p = fanout({
+			...initialState(coalescing),
+			stride: '1',
+			offset: 0,
+			size: '4',
+			layout: 'contiguous'
+		});
+		expect(p.bottom.cells).toHaveLength(4);
+		const perSector = [0, 1, 2, 3].map((s) => p.links.filter((t) => t === s).length);
+		expect(perSector).toEqual([8, 8, 8, 8]);
+	});
+
+	it('sends stride 32 to 32 different sectors', () => {
+		const p = fanout({
+			...initialState(coalescing),
+			stride: '32',
+			offset: 0,
+			size: '4',
+			layout: 'contiguous'
+		});
+		expect(new Set(p.links).size).toBe(32);
 	});
 });

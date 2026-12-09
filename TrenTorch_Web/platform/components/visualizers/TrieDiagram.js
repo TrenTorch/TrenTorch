@@ -1,8 +1,11 @@
+import { getWidgetTheme } from '../../widgets/widget-base.js';
+
 /**
  * @param {CanvasRenderingContext2D} context
  * @param {{ width: number; height: number; levels: Array<Array<{ label: string; x: number }>>; hitDepth: number }} options
  */
 export function drawTrieDiagram(context, { width, height, levels, hitDepth }) {
+	const T = getWidgetTheme(context.canvas);
 	/** @param {number} level */
 	const levelY = (level) => 38 + level * ((height - 72) / Math.max(1, levels.length - 1));
 	/** @param {number} x */
@@ -22,17 +25,18 @@ export function drawTrieDiagram(context, { width, height, levels, hitDepth }) {
 				context.beginPath();
 				context.moveTo(nodeX(parent.x), levelY(level) + 14);
 				context.lineTo(nodeX(children[index].x), levelY(level + 1) - 14);
-				context.strokeStyle = level < hitDepth ? '#34d399' : '#f87171';
+				context.strokeStyle = level < hitDepth ? T.green : T.red;
 				context.stroke();
 			}
 		});
 	}
 
 	nodes.forEach((node) => {
-		const color = node.level <= hitDepth ? '#14532d' : '#7f1d1d';
+		const hit = node.level <= hitDepth;
+		const color = hit ? (T.isDark ? '#14532d' : '#dcfce7') : T.isDark ? '#7f1d1d' : '#fee2e2';
 		context.fillStyle = color;
 		context.fillRect(nodeX(node.x) - 35, levelY(node.level) - 12, 70, 24);
-		context.fillStyle = node.level <= hitDepth ? '#a7f3d0' : '#fecaca';
+		context.fillStyle = hit ? (T.isDark ? '#a7f3d0' : '#14532d') : T.isDark ? '#fecaca' : '#991b1b';
 		context.fillText(node.label, nodeX(node.x) - 29, levelY(node.level));
 	});
 }

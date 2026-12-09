@@ -418,24 +418,18 @@ export const vizCoalescing: VizConfig = {
 		return {
 			panels: [
 				{
-					kind: 'frames',
-					frames: [
-						{
-							rows: [
-								{
-									label: '32 lanes issue a load',
-									lanes: true,
-									cells: lanes32((i) => ({ text: String(i), state: 'active' as const }))
-								},
-								{
-									label: `sectors touched (${set.length})`,
-									cells,
-									note: set.length > 64 ? 'first 64 shown' : undefined
-								}
-							],
-							caption: `Each lit sector is one 32-byte transaction; its label is how many of its bytes were requested.`
-						}
-					]
+					kind: 'fanout',
+					top: {
+						label: '32 lanes issue a load',
+						cells: lanes32((i) => ({ text: String(i), state: 'active' as const }))
+					},
+					bottom: {
+						label: `global memory, in 32-byte sectors (${set.length} touched)`,
+						cells,
+						note: set.length > 64 ? 'first 64 shown' : undefined
+					},
+					links: addrs.map((a) => set.indexOf(Math.floor(a / 32))).map((i) => (i < 64 ? i : -1)),
+					caption: `Each lit sector is one 32-byte transaction; its label is how many of its bytes were requested.`
 				}
 			],
 			readouts: [

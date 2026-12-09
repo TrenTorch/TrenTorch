@@ -11,21 +11,44 @@ import {
 	twoBlobs,
 	twoMoons
 } from './classical-ml-datasets.js';
+import { getWidgetTheme } from './widget-base.js';
 import { classicalMLVisualizerIdSet } from './classical-ml-visualizer-ids.js';
 
 const colors = {
-	blue: '#60a5fa',
-	orange: '#f59e0b',
-	red: '#f87171',
-	green: '#34d399',
-	purple: '#c084fc',
-	gray: '#a1a1aa',
-	accent: '#ef4444',
-	warning: '#fbbf24',
-	grid: 'rgba(161,161,170,.2)',
-	bg: '#09090b',
-	text: '#e4e4e7'
+	blue: '#2563eb',
+	orange: '#d97706',
+	red: '#D92B2B',
+	green: '#16a34a',
+	purple: '#7c3aed',
+	gray: '#7A7A73',
+	accent: '#D92B2B',
+	warning: '#b45309',
+	grid: 'rgba(18,18,17,.08)',
+	bg: '#F6F6F3',
+	paper: '#FFFFFF',
+	surface: '#ECECE7',
+	borderStrong: '#C7C7BE',
+	text: '#121211'
 };
+
+/** @param {Element | null} canvas */
+function syncColors(canvas) {
+	const T = getWidgetTheme(canvas);
+	colors.blue = T.blue;
+	colors.orange = T.orange;
+	colors.red = T.red;
+	colors.green = T.green;
+	colors.purple = T.purple;
+	colors.gray = T.muted;
+	colors.accent = T.accent;
+	colors.warning = T.warning;
+	colors.grid = T.grid;
+	colors.bg = T.bg;
+	colors.paper = T.paper;
+	colors.surface = T.surface;
+	colors.borderStrong = T.borderStrong;
+	colors.text = T.ink;
+}
 
 /** @type {Record<string, string>} */
 const captions = {
@@ -485,7 +508,7 @@ function drawRegression(id, state, ctx, width, height) {
 			ctx.beginPath();
 			ctx.moveTo(x, y);
 			ctx.lineTo(x, mapY(slope * point.x + intercept));
-			ctx.strokeStyle = '#9ca3af';
+			ctx.strokeStyle = colors.gray;
 			ctx.globalAlpha = 0.55;
 			ctx.stroke();
 			ctx.globalAlpha = 1;
@@ -552,7 +575,7 @@ function drawClassification(id, state, ctx, width, height) {
 		const boundary = 0.9 - slope * threshold * 2;
 		ctx.moveTo(pad, mapY(boundary + 1.2));
 		ctx.lineTo(width - pad, mapY(boundary - 1.2));
-		ctx.strokeStyle = '#e5e7eb';
+		ctx.strokeStyle = colors.text;
 		ctx.lineWidth = 2;
 		ctx.stroke();
 	}
@@ -742,9 +765,9 @@ function drawTable(id, state, ctx, width, height) {
 			const x = pad + column * cellW;
 			const y = 40 + row * rowH;
 			const missing = (row * 7 + column * 5 + state.step * 3) % 17 < Math.round(state.primary * 17);
-			ctx.fillStyle = missing ? 'rgba(251,191,36,.22)' : '#18181b';
+			ctx.fillStyle = missing ? 'rgba(251,191,36,.22)' : colors.paper;
 			ctx.fillRect(x, y, cellW - 3, rowH - 3);
-			ctx.strokeStyle = missing ? colors.warning : '#3f3f46';
+			ctx.strokeStyle = missing ? colors.warning : colors.borderStrong;
 			ctx.strokeRect(x, y, cellW - 3, rowH - 3);
 			text(
 				ctx,
@@ -814,6 +837,7 @@ function drawStatistics(id, state, ctx, width, height) {
 
 /** @param {string} id @param {Record<string, any>} state @param {CanvasRenderingContext2D} ctx @param {number} width @param {number} height */
 function draw(id, state, ctx, width, height) {
+	syncColors(ctx.canvas);
 	if (id.startsWith('linear-regression-')) return drawRegression(id, state, ctx, width, height);
 	if (id.startsWith('classification-')) {
 		if (id.includes('bce-loss') || id.includes('sigmoid'))
