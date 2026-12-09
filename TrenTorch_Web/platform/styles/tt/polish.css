@@ -238,19 +238,6 @@ select {
 		}
 	}
 
-	/* theme switch: backgrounds, text and borders ease over ~0.4s */
-	html.theme-fade,
-	html.theme-fade *,
-	html.theme-fade *::before,
-	html.theme-fade *::after {
-		transition:
-			background-color 0.4s ease,
-			color 0.4s ease,
-			border-color 0.4s ease,
-			fill 0.4s ease,
-			stroke 0.4s ease !important;
-	}
-
 	/* curriculum cards: the cover lifts and its red accent wakes up */
 	.folder:hover .f-cover svg [fill='#D11F1F'],
 	.folder:focus-visible .f-cover svg [fill='#D11F1F'] {
