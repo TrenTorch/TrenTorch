@@ -20,8 +20,7 @@
 	const GITHUB_URL = 'https://github.com/TrenTorch/TrenTorch';
 	const SUPPORT_URL = 'https://github.com/sponsors/Shashank-Tripathi-07';
 
-	const totalProblems = $derived(data.problemsetTotal + data.cuda.problems);
-	const faq = $derived(landingFaq(totalProblems));
+	const faq = $derived(landingFaq(data.allProblemsTotal));
 
 	// Fresh-visit loader & scroll reveals: skip in reduced motion, automated tests, and intra-site arrivals.
 	let introActive = $state(false);
@@ -1002,8 +1001,8 @@
 </script>
 
 <SEO
-	title="TrenTorch: Free ML and CUDA Engineering, Built by Hand"
-	description={`Keep up with the frontier by building it. ${totalProblems.toLocaleString('en-US')} free problems run in your browser: PyTorch from scratch, CUDA kernels on a virtual A100, inference, and research papers.`}
+	title="TrenTorch: The Open-Source LeetCode for ML, CUDA and Inference"
+	description={`The open-source LeetCode for ML: become the top 1% of engineers. ${data.allProblemsTotal.toLocaleString('en-US')}+ free problems in ML, inference, CUDA kernels and DSA run in your browser. No paywalls.`}
 	path="/"
 	jsonLd={[...buildSiteJsonLd(), buildFaqJsonLd(faq)]}
 />
@@ -1115,13 +1114,13 @@
 						<span class="w" style="--i:6" aria-hidden="true">it<span class="stop">.</span></span>
 					</h1>
 					<p class="lede" style="--i:7">
-						The frontier moves every quarter. Stay on it by building it yourself, from first
-						principles down to the GPU.
+						The open-source platform to become the top 1% of engineers. Learn ML, inference, CUDA
+						kernels, and DSA from scratch — free, no paywalls.
 					</p>
 					<div class="stats" style="--i:8">
-						<div><b>Current</b><span>with frontier research</span></div>
-						<div><b>Deep</b><span>math to kernel</span></div>
-						<div><b>Open-source</b><span>free, no paywalls</span></div>
+						<div><b>Stay ahead</b><span>of the top 1% of engineers</span></div>
+						<div><b>Go deeper</b><span>from the math to the kernel</span></div>
+						<div><b>Pay nothing</b><span>free and open source, forever</span></div>
 					</div>
 					<div class="ctas" style="--i:9">
 						<a class="btn btn-ink" href={resolve('/problemset')}>
@@ -1222,7 +1221,7 @@
 
 			<div class="wrap q-head" data-r>
 				<div class="label"><span class="sq" aria-hidden="true"></span>In their words</div>
-				<h3>What engineers say after building with it.</h3>
+				<h3>What engineers say after learning with it.</h3>
 			</div>
 
 			<div class="quotes q-bleed" aria-label="What learners say" bind:this={quotesEl}>

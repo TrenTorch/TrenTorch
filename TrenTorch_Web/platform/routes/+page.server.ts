@@ -28,6 +28,13 @@ export const load: PageServerLoad = () => {
 	return {
 		dsaTotal: dsaQuestions.length,
 		problemsetTotal: problemsetProblems.length,
+		// Every distinct practice problem on the site: curriculum (incl. problemset), CUDA and DSA sheet.
+		allProblemsTotal: new Set([
+			...questionsById.keys(),
+			...problemsetProblems.map((p) => p.slug),
+			...cudaListEntries().map((e) => e.id),
+			...dsaQuestions.map((q) => q.id)
+		]).size,
 		// Only what the curriculum cards draw, so the question catalogue stays off the client.
 		curriculumParts: aiSystemsParts.map((part) => ({
 			id: part.id,

@@ -12,16 +12,21 @@ export function landingFaq(problemCount: number): FaqItem[] {
 		{
 			question: 'What is TrenTorch?',
 			answer:
-				'TrenTorch is a free platform for learning machine learning, CUDA and the AI stack by writing the code yourself. Each chapter explains the idea, and each problem is code you write and run in your browser against hidden tests.'
+				'TrenTorch is a free, open-source practice platform for machine learning, deep learning, inference, CUDA and DSA — like LeetCode and Codeforces for ML. It is built to take engineers to the top 1%: each chapter explains the idea from scratch, and each problem is code you write and run in your browser against hidden tests.'
 		},
 		{
 			question: 'Who is it for?',
 			answer:
-				'Engineers who want to keep up with the frontier, whether they study at a university or work at a company. You write attention, optimisers, KV caches and CUDA kernels yourself instead of only calling a library.'
+				'Engineers who want to be in the top 1% of their field, whether they study at a university or work at a company. You write attention, optimisers, KV caches and CUDA kernels yourself instead of only calling a library.'
 		},
 		{
 			question: 'Is TrenTorch really free?',
-			answer: `Yes. There is no paywall and no paid tier. The source code is public on GitHub (${GITHUB_URL}) under the PolyForm Noncommercial license.`
+			answer: `Yes. Everything is free and open source: no paywall, no paid tier, no ads. The source code is public on GitHub (${GITHUB_URL}) under the PolyForm Noncommercial license.`
+		},
+		{
+			question: 'Is there a LeetCode or Codeforces for machine learning?',
+			answer:
+				'Yes. TrenTorch is a free, open-source alternative built for ML engineers: rated coding problems, a daily Problem of the Day, and courses in ML, deep learning, inference, CUDA kernels and DSA, all solved in the browser.'
 		},
 		{
 			question: 'Do I need a GPU or any installs?',
@@ -30,7 +35,7 @@ export function landingFaq(problemCount: number): FaqItem[] {
 		},
 		{
 			question: 'What can I learn on TrenTorch?',
-			answer: `Python and maths for ML, data science, classical ML, deep learning, modern NLP and LLMs, reinforcement learning, computer vision, agents, distributed systems and production, plus inference, GPU programming, a DSA sheet and research papers read section by section. There are ${problemCount.toLocaleString('en-US')} practice problems in the problemset and the CUDA course alone.`
+			answer: `Python and maths for ML, data science, classical ML, deep learning, modern NLP and LLMs, reinforcement learning, computer vision, agents, distributed systems and production, plus inference, GPU programming, a DSA sheet and research papers read section by section. There are ${problemCount.toLocaleString('en-US')} practice problems across the curriculum, the problemset, the CUDA course and the DSA sheet.`
 		},
 		{
 			question: 'How is my work checked and saved?',

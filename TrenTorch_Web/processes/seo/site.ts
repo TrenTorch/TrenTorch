@@ -6,4 +6,4 @@ export const OG_IMAGE_WIDTH = 1200;
 export const OG_IMAGE_HEIGHT = 630;
 export const LOGO_PATH = '/logo.webp';
 export const SITE_DESCRIPTION =
-	'A free platform for engineers who want to keep up with the frontier of machine learning: build PyTorch from scratch, write CUDA kernels, learn inference and read research papers, all in the browser.';
+	'TrenTorch is a free, open-source practice platform for ML, deep learning, inference, CUDA and DSA — the LeetCode for ML, built to take engineers to the top 1%.';

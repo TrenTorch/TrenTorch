@@ -30,6 +30,7 @@ const props = {
 	data: {
 		dsaTotal: 250,
 		problemsetTotal: 250,
+		allProblemsTotal: 1100,
 		curriculumParts: aiSystemsParts.map((part) => ({
 			id: part.id,
 			title: part.title,
@@ -79,8 +80,8 @@ describe('Landing page', () => {
 			'href',
 			'https://x.com/aadityansha_06'
 		);
-		expect(screen.getByText('Open-source')).toBeInTheDocument();
-		expect(screen.getByText('free, no paywalls')).toBeInTheDocument();
+		expect(screen.getByText('Pay nothing')).toBeInTheDocument();
+		expect(screen.getByText('free and open source, forever')).toBeInTheDocument();
 		expect(screen.queryByText(/Attention \(head/i)).not.toBeInTheDocument();
 		expect(
 			screen.getByRole('application', { name: /Network with four layers/ })
