@@ -721,7 +721,7 @@ class SliceBackward(Function):
         2. Initialize grad_input to None
         3. If tensor requires gradients:
            - Create zeros array: grad_input = np.zeros(self.original_shape)
-           - Place gradients back: grad_input[self.key] = grad_output
+           - Place gradients back: np.add.at(grad_input, self.key, grad_output)
         4. Return tuple (grad_input,)
 
         EXAMPLE:
@@ -732,7 +732,7 @@ class SliceBackward(Function):
 
         HINTS:
         - Create zero gradient array with original tensor shape
-        - Use fancy indexing: grad_input[self.key] = grad_output
+        - Use np.add.at(grad_input, self.key, grad_output) so repeated indices accumulate
         - This automatically handles all slice types (single index, ranges, tuples)
         - Return as single-element tuple: (grad_input,)
         """
@@ -746,7 +746,9 @@ class SliceBackward(Function):
 
             # Place gradients back into the sliced positions
             # This is the inverse of the forward slicing operation
-            grad_input[self.key] = grad_output
+            # np.add.at accumulates, so repeated indices (e.g. x[[0, 0, 2]])
+            # each contribute their gradient instead of overwriting each other
+            np.add.at(grad_input, self.key, grad_output)
 
         return (grad_input,)
         ### END SOLUTION
