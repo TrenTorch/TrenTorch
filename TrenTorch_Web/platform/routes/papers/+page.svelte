@@ -79,7 +79,9 @@
 		})
 	);
 
-	/* ---- search + filters ---- */
+	/* ---- search + filters + latest ---- */
+	const LATEST_CUTOFF_YEAR = 2023;
+	let latestOnly = $state(false);
 	let query = $state('');
 	let statusFilter = $state<'' | 'todo' | 'attempted' | 'solved'>('');
 	let levelFilter = $state('');
@@ -89,6 +91,14 @@
 		(statusFilter ? 1 : 0) + (levelFilter ? 1 : 0) + (kindFilter ? 1 : 0)
 	);
 	const isFiltering = $derived(q !== '' || filterCount > 0);
+
+	const latestPapers = $derived(
+		[...allPapers]
+			.reverse()
+			.filter((p) => p.year >= LATEST_CUTOFF_YEAR)
+			.sort((a, b) => b.year - a.year)
+	);
+	const maxPaperYear = $derived(latestPapers[0]?.year ?? LATEST_CUTOFF_YEAR);
 
 	const searchIndex = $derived(
 		new Fuse(
@@ -125,11 +135,27 @@
 		ch.subs.reduce((n, s) => n + s.rows.filter((r) => status(r) === 'solved').length, 0);
 	const noun = (n: number) => `${n} ${n === 1 ? 'paper' : 'papers'}`;
 
+	const latestShown = $derived(latestPapers.filter((p) => shown.has(p.slug)));
+
 	function reset() {
+		latestOnly = false;
 		query = '';
 		statusFilter = '';
 		levelFilter = '';
 		kindFilter = '';
+	}
+
+	function toggleLatest(force?: boolean) {
+		latestOnly = force !== undefined ? force : !latestOnly;
+		filterOpen = false;
+		switcherOpen = false;
+		if (latestOnly && typeof window !== 'undefined') {
+			requestAnimationFrame(() => {
+				document
+					.getElementById('ch-latest')
+					?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+			});
+		}
 	}
 
 	/* ---- dropdowns, scroll spy ---- */
@@ -277,11 +303,28 @@
 
 		<nav class="cur-chs" aria-label="Chapters">
 			<ol class="cur-nav">
+				<li>
+					<button
+						type="button"
+						class="pp-nav-btn"
+						class:on={latestOnly}
+						aria-pressed={latestOnly}
+						onclick={() => toggleLatest()}
+					>
+						<i>00</i>
+						<span>Latest</span>
+						<small>{latestPapers.length}</small>
+					</button>
+				</li>
 				{#each chapters as ch (ch.id)}
 					{@const total = ch.topic.papers.length}
 					{@const done = doneIn(ch)}
 					<li hidden={isFiltering && countIn(ch) === 0}>
-						<a href="#{ch.id}" class:on={activeCh === ch.id}>
+						<a
+							href="#{ch.id}"
+							class:on={!latestOnly && activeCh === ch.id}
+							onclick={() => (latestOnly = false)}
+						>
 							<i>{ch.num}</i>
 							<span>{ch.topic.title}</span>
 							<small>{done > 0 ? `${done}/${total}` : total}</small>
@@ -296,12 +339,23 @@
 		<header class="cur-head">
 			<div class="flex flex-wrap items-center justify-between gap-3">
 				<span class="label">Track · Papers</span>
-				{#if paperGreen}
-					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved above -->
-					<a class="btn btn-line btn-sm" href={paperGreen.href} onclick={gateBehindSignIn}>
-						Continue {paperGreen.label} →
-					</a>
-				{/if}
+				<div class="flex flex-wrap items-center gap-2">
+					<button
+						type="button"
+						class="btn btn-sm {latestOnly ? 'btn-ink' : 'btn-line'} pp-latest-pill"
+						aria-pressed={latestOnly}
+						onclick={() => toggleLatest()}
+					>
+						<span class="pp-dot" aria-hidden="true"></span>
+						Latest · {latestPapers.length}
+					</button>
+					{#if paperGreen}
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved above -->
+						<a class="btn btn-line btn-sm" href={paperGreen.href} onclick={gateBehindSignIn}>
+							Continue {paperGreen.label} →
+						</a>
+					{/if}
+				</div>
 			</div>
 			<h1>Research Papers</h1>
 			<dl class="cur-stats">
@@ -346,6 +400,16 @@
 				/>
 				<kbd>/</kbd>
 			</label>
+			<button
+				type="button"
+				class="dd-btn fbtn pp-latest-btn"
+				aria-pressed={latestOnly}
+				onclick={() => toggleLatest()}
+			>
+				<span class="pp-dot" aria-hidden="true"></span>
+				Latest
+				<span class="fcount">{latestPapers.length}</span>
+			</button>
 			<div class="navdd fdd" class:open={filterOpen} bind:this={filterEl}>
 				<button
 					type="button"
@@ -424,11 +488,72 @@
 			</div>
 		</div>
 
-		{#if isFiltering && shown.size === 0}
+		{#if (isFiltering && shown.size === 0) || (latestOnly && latestShown.length === 0)}
 			<p class="cur-empty">
 				Nothing on this page matches.
 				<button type="button" class="btn-txt" onclick={reset}>Clear filters</button>
 			</p>
+		{/if}
+
+		{#if latestOnly && latestShown.length > 0}
+			<section class="cur-sec pp-sec pp-latest-sec" id="ch-latest" aria-labelledby="ch-latest-h">
+				<header>
+					<span class="num">00</span>
+					<h2 id="ch-latest-h">Latest Frontier Papers</h2>
+					<span class="cnt">{noun(latestShown.length)}</span>
+				</header>
+				<div class="pp-latest-meta">
+					<p class="cur-d">
+						Recent frontier papers from {LATEST_CUTOFF_YEAR}–{maxPaperYear}, sorted newest first —
+						including Mixture-of-Transformers, Looped Language Models (Ouro), Mamba,
+						FlashAttention-2, PagedAttention, and DPO.
+					</p>
+					<button type="button" class="btn-txt pp-all-btn" onclick={() => (latestOnly = false)}>
+						View all chapters →
+					</button>
+				</div>
+				<ul class="cur-rows">
+					{#each latestShown as paper (paper.slug)}
+						{@const st = status(paper)}
+						<li>
+							<a
+								class="cur-row"
+								href={resolve('/papers/[slug]', { slug: paper.slug })}
+								onclick={gateBehindSignIn}
+							>
+								<span
+									class="st"
+									class:st-solved={st === 'solved'}
+									class:st-attempted={st === 'attempted'}
+									title={st === 'solved'
+										? 'Solved'
+										: st === 'attempted'
+											? 'Attempted'
+											: 'Not started'}
+								></span>
+								<span class="t">
+									<span class="pp-row-top">
+										<span>{paper.title}</span>
+										{#if paper.year === maxPaperYear}
+											<span class="pp-new">NEW</span>
+										{/if}
+									</span>
+									<small class="pp-by">
+										{paper.topicTitle} · {paper.authors} · {paper.level}{paper.readMinutes
+											? ` · ${paper.readMinutes} min`
+											: ''}
+									</small>
+								</span>
+								<span class="yr">{paper.year}</span>
+								<span class="go" aria-hidden="true">
+									<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
+									{@html ARROW}
+								</span>
+							</a>
+						</li>
+					{/each}
+				</ul>
+			</section>
 		{/if}
 
 		{#each chapters as ch (ch.id)}
@@ -437,7 +562,7 @@
 				class="cur-sec pp-sec"
 				id={ch.id}
 				aria-labelledby="{ch.id}-h"
-				hidden={isFiltering && n === 0}
+				hidden={latestOnly || (isFiltering && n === 0)}
 			>
 				<header>
 					<span class="num">{ch.num}</span>
@@ -497,8 +622,21 @@
 
 	<aside class="rail cur-rail">
 		<nav class="toc" aria-label="In this chapter">
-			<h4 class="label">In this chapter</h4>
-			{#if activeChapter}
+			<h4 class="label">{latestOnly ? 'Sorted newest first' : 'In this chapter'}</h4>
+			{#if latestOnly}
+				<ol>
+					<li>
+						<button type="button" class="pp-rail-btn on" onclick={() => toggleLatest(true)}>
+							Newest · {maxPaperYear}
+						</button>
+					</li>
+					<li>
+						<button type="button" class="pp-rail-btn" onclick={() => (latestOnly = false)}>
+							All {chapters.length} chapters
+						</button>
+					</li>
+				</ol>
+			{:else if activeChapter}
 				<ol>
 					{#each activeChapter.subs as sub (sub.id)}
 						<li><a href="#{sub.id}" class:on={activeSub === sub.id}>{sub.title}</a></li>
@@ -572,5 +710,112 @@
 	}
 	.cur-rail :global(.toc a.on) {
 		color: var(--ink);
+	}
+	.pp-dot {
+		width: 7px;
+		height: 7px;
+		border-radius: 999px;
+		background: var(--ultra);
+		flex: 0 0 auto;
+	}
+	.pp-latest-btn {
+		flex: 0 0 auto;
+	}
+	.pp-latest-btn[aria-pressed='true'] {
+		background: var(--peri);
+		border-color: var(--peri-2);
+		color: var(--ink);
+	}
+	.pp-latest-pill[aria-pressed='true'] .pp-dot {
+		background: var(--peri);
+	}
+	.pp-nav-btn {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		width: 100%;
+		padding: 7px 10px;
+		border-radius: 8px;
+		border: 1px solid transparent;
+		background: transparent;
+		color: var(--ink-2);
+		font: 500 13px/1.35 var(--sans);
+		text-align: left;
+		cursor: pointer;
+		transition:
+			background 0.15s ease,
+			color 0.15s ease;
+	}
+	.pp-nav-btn:hover {
+		background: var(--stone);
+		color: var(--ink);
+	}
+	.pp-nav-btn.on {
+		background: var(--peri);
+		color: var(--ink);
+	}
+	.pp-nav-btn i {
+		font: 500 11px/1 var(--mono);
+		color: var(--ink-3);
+		font-style: normal;
+	}
+	.pp-nav-btn.on i {
+		color: var(--ultra);
+	}
+	.pp-nav-btn span {
+		flex: 1 1 auto;
+		min-width: 0;
+	}
+	.pp-nav-btn small {
+		font: 500 11px/1 var(--mono);
+		color: var(--ink-3);
+	}
+	.pp-latest-meta {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 8px 16px;
+		margin-bottom: 14px;
+	}
+	.pp-latest-meta .cur-d {
+		margin: 0;
+		flex: 1 1 320px;
+	}
+	.pp-all-btn {
+		white-space: nowrap;
+		font: 500 12.5px/1.3 var(--mono);
+	}
+	.pp-row-top {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+	}
+	.pp-new {
+		display: inline-block;
+		padding: 2px 6px;
+		border-radius: 4px;
+		background: var(--peri);
+		color: var(--ultra);
+		font: 600 10px/1.1 var(--mono);
+		letter-spacing: 0.04em;
+	}
+	.pp-rail-btn {
+		display: block;
+		width: 100%;
+		padding: 4px 0 4px 12px;
+		border: 0;
+		border-left: 2px solid transparent;
+		background: transparent;
+		color: var(--ink-3);
+		font: 400 12.5px/1.4 var(--sans);
+		text-align: left;
+		cursor: pointer;
+	}
+	.pp-rail-btn.on {
+		color: var(--ink);
+		border-left-color: var(--ultra);
+		font-weight: 500;
 	}
 </style>
