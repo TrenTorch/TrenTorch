@@ -288,7 +288,7 @@ The maintainers, code owners first and then most active first (PRs plus issues).
         <br />
         <sub>Processor engineer, breathes Assembly &amp; CUDA</sub>
         <br />
-        <sub>Issues: 1 &middot; PRs: 18</sub>
+        <sub>Issues: 1 &middot; PRs: 20</sub>
         <br />
         &nbsp;
       </td>
