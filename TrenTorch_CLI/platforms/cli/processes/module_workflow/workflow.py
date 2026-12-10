@@ -41,6 +41,19 @@ from .test_runner import check_notebook_syntax, run_inline_unit_tests, run_integ
 _PROFILE = os.environ.get("TREN_PROFILE") == "1"
 
 
+def count_completed_modules(completed: list, module_mapping: dict[str, str]) -> int:
+    """Count distinct real modules in a progress.json completed_modules list.
+
+    Entries can be "01", legacy 1 / "01_tensor", duplicates in different
+    forms, or modules that no longer exist. Normalizing and keeping only
+    known module numbers means the count can never exceed the total.
+    """
+    from platforms.cli.processes.milestone import _module_progress_to_int
+
+    known = {int(num) for num in module_mapping}
+    return len({n for n in (_module_progress_to_int(m) for m in completed) if n in known})
+
+
 def _profile(module_name: str, step: str, duration: float) -> None:
     if _PROFILE:
         print(f"[TREN_PROFILE] {module_name} {step}: {duration:.2f}s", file=sys.stderr, flush=True)
@@ -729,7 +742,7 @@ class ModuleWorkflowCommand(BaseCommand):
         _profile(module_name, "step4_progress_tracking", time.time() - _t0)
 
         new_progress = self.get_progress_data()
-        completed_count = len(new_progress.get("completed_modules", []))
+        completed_count = count_completed_modules(new_progress.get("completed_modules", []), module_mapping)
         total_modules = len(module_mapping)
         progress_percent = int((completed_count / total_modules) * 100)
 
@@ -1320,7 +1333,7 @@ class ModuleWorkflowCommand(BaseCommand):
 
         # Calculate progress percentage
         total_modules = len(module_mapping)
-        completed_count = len(completed)
+        completed_count = count_completed_modules(completed, module_mapping)
         progress_percent = int((completed_count / total_modules) * 100)
 
         # Create progress bar
