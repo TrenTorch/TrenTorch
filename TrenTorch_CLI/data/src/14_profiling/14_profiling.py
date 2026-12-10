@@ -901,7 +901,9 @@ class Profiler:
 
         in_channels = model.in_channels
         out_channels = model.out_channels
-        kernel_h = kernel_w = model.kernel_size
+        # Conv2d stores kernel_size as a (kh, kw) tuple; accept a plain int too
+        ks = model.kernel_size
+        kernel_h, kernel_w = (ks, ks) if isinstance(ks, int) else ks
 
         input_h, input_w = input_shape[-2], input_shape[-1]
         stride = model.stride if hasattr(model, 'stride') else 1
