@@ -123,6 +123,7 @@
 	title={withSiteName('GPU Programming · Curriculum')}
 	{description}
 	path="/modules/gpu"
+	cover="gpu"
 	jsonLd={[
 		buildBreadcrumbJsonLd([
 			{ name: 'Home', path: '/' },

@@ -241,6 +241,7 @@
 	title={withSiteName('Research Papers · Curriculum')}
 	{description}
 	path="/papers"
+	cover="papers"
 	jsonLd={[
 		buildBreadcrumbJsonLd([
 			{ name: 'Home', path: '/' },
