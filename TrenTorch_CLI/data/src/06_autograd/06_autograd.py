@@ -1294,6 +1294,16 @@ class MatmulBackward(Function):
         a, b = self.saved_tensors
         grad_a = grad_b = None
 
+        # 1D @ 1D is a dot product with a scalar output, so each gradient is
+        # just the other vector scaled by grad_output. The outer-product
+        # branches below would give a (k, 1) shape that sums to the wrong value.
+        if a.data.ndim == 1 and b.data.ndim == 1:
+            if isinstance(a, Tensor) and a.requires_grad:
+                grad_a = grad_output * b.data
+            if isinstance(b, Tensor) and b.requires_grad:
+                grad_b = grad_output * a.data
+            return grad_a, grad_b
+
         # Gradient for first input: grad_output @ b.T
         if isinstance(a, Tensor) and a.requires_grad:
             if b.data.ndim >= 2:
