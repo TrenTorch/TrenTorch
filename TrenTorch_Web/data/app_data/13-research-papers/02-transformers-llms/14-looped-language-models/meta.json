@@ -1,0 +1,12 @@
+{
+	"title": "Looped Language Models",
+	"topics": [],
+	"paper": {
+		"title": "Scaling Latent Reasoning via Looped Language Models",
+		"authors": "Rui-Jie Zhu, Zixuan Wang, Kai Hua, Tianyu Zhang, Ziniu Li, Haoran Que, Boyi Wei, Zixin Wen, Fan Yin, He Xing, Ge Zhang, Wenhao Huang, Yoshua Bengio, Jason Eshraghian, et al.",
+		"year": 2025,
+		"kind": "breakthrough",
+		"summary": "Pre-trains weight-tied Looped Language Models up to 2.6B on 7.7T tokens with entropy-regularized adaptive exit gating, matching 2x-4x larger models on reasoning via latent iteration.",
+		"arxivId": "2510.25741"
+	}
+}

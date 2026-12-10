@@ -1,0 +1,809 @@
+{
+	"readMinutes": 35,
+	"level": "Intermediate",
+	"summary": "Mixture-of-Transformers (MoT) decouples all non-embedding transformer weights—attention projections, feed-forward networks, and layer normalizations—by token modality while keeping self-attention global across the sequence, preserving dense per-token FLOPs while dramatically accelerating multimodal pre-training.",
+	"problem": "Dense early-fusion multimodal transformers push discrete text, quantized or diffused images, and speech units through shared weights, causing severe cross-modal gradient interference, while standard MoE routers suffer load imbalance and heavy all-to-all cluster stalls.",
+	"idea": "Give every known token modality its own dedicated LayerNorm, Q/K/V/O attention projections, and SwiGLU FFN executed over contiguous modality slices, while joining all tokens inside one unified global self-attention matrix.",
+	"result": "On 7B models, MoT matches dense Chameleon validation loss in 55.8% FLOPs, hits Chameleon+Speech audio loss in 22.9% steps, beats a 1.4B dense Transfusion baseline with a 760M model, and reaches 7B image training loss in 47.2% GPU wall-clock time on 256 A100s.",
+	"prerequisites": [
+		{
+			"id": "transformer",
+			"title": "Decoder-only Transformer block",
+			"revision": "Each layer normalizes hidden states, projects queries, keys, and values for causal self-attention, adds a residual, and applies a SwiGLU feed-forward network. MoT replaces each single weight matrix in this pipeline with a small lookup table keyed by modality.",
+			"context": null,
+			"sectionId": "architecture"
+		},
+		{
+			"id": "swiglu",
+			"title": "SwiGLU feed-forward network",
+			"revision": "SwiGLU uses three projections—gate, up, and down—scaling parameters per layer alongside attention's 4D^2 matrices. Multiplying gate and up branches gives smoother gradient flow than a plain two-layer MLP.",
+			"context": null,
+			"sectionId": "parameter-budget"
+		},
+		{
+			"id": "moe",
+			"title": "Mixture-of-Experts (MoE) routing",
+			"revision": "Standard MoE trains a learned linear router to dispatch every token to k out of E experts and re-combines outputs with softmax gates. Because assignments vary dynamically, tokens shuffle across GPUs via expensive all-to-all communication.",
+			"context": null,
+			"sectionId": "systems-speedup"
+		},
+		{
+			"id": "diffusion",
+			"title": "Multi-objective text and diffusion (Transfusion)",
+			"revision": "In Transfusion, text tokens receive next-token cross-entropy under a causal mask while image patches receive continuous diffusion velocity loss with bidirectional intra-image attention. Decoupling weights per modality lets one backbone optimize both objectives without gradient contention.",
+			"context": null,
+			"sectionId": "transfusion"
+		}
+	],
+	"glossary": {
+		"modality": {
+			"term": "Modality",
+			"abbr": null,
+			"definition": "The data type of a token—such as text subwords, discrete VQ-VAE image tokens, continuous image patches, or speech codes—known directly from the tokenizer before entering the model.",
+			"why": "Because every token's modality is already known at input time, MoT requires no learned router."
+		},
+		"sparse": {
+			"term": "Sparse architecture",
+			"abbr": null,
+			"definition": "A neural network that holds more total parameters than a dense model of the same activation cost, activating only a parameter subset for each input token.",
+			"why": null
+		},
+		"decouple": {
+			"term": "Parameter decoupling",
+			"abbr": null,
+			"definition": "Maintaining separate weight matrices for each modality inside normalization, attention projections, and feed-forward layers instead of forcing one shared weight matrix to handle heterogeneous distributions.",
+			"why": "Eliminates cross-modal gradient conflict while keeping global self-attention shared across the full sequence."
+		},
+		"globalattn": {
+			"term": "Global self-attention",
+			"abbr": null,
+			"definition": "Computing scaled dot-product attention across every token in an interleaved multimodal sequence jointly—once queries, keys, and values have been projected by their modality-specific weights.",
+			"why": "Allows text tokens to read image or speech context and vice versa inside every layer."
+		},
+		"chameleon": {
+			"term": "Chameleon",
+			"abbr": null,
+			"definition": "An early-fusion multimodal foundation model that quantizes images into discrete visual tokens via a VQ-VAE so text and images share one autoregressive transformer.",
+			"why": "Served as the unified discrete-token testbed for 2-modality (text + image) and 3-modality (+ speech) MoT pre-training."
+		},
+		"transfusion": {
+			"term": "Transfusion",
+			"abbr": null,
+			"definition": "A unified multimodal training recipe combining discrete autoregressive language modeling on text with continuous latent diffusion on images inside a single transformer.",
+			"why": "Demonstrated that MoT helps even when modalities have completely different training objectives."
+		},
+		"vqvae": {
+			"term": "VQ-VAE image tokens",
+			"abbr": "Vector Quantized Variational Autoencoder",
+			"definition": "Discrete integer visual codes produced by encoding an image into grid patches and snapping each patch vector to its nearest codebook entry.",
+			"why": "Lets early-fusion models like Chameleon treat images and text identically at the sequence level."
+		},
+		"moe": {
+			"term": "Mixture-of-Experts",
+			"abbr": "MoE",
+			"definition": "A sparse architecture that replaces feed-forward layers with E independent expert networks and a learned router sending each token to the top-k experts.",
+			"why": "MoE serves as the paper's sparse baseline; MoT avoids its all-to-all communication and load-imbalance stalls."
+		},
+		"swiglu": {
+			"term": "SwiGLU",
+			"abbr": "Swish Gated Linear Unit",
+			"definition": "A gated feed-forward activation multiplying SiLU(x W_gate) element-wise with (x W_up) before projecting down through W_down.",
+			"why": "Each FFN copy in dense Chameleon/Llama and MoT contributes roughly 3D² parameters."
+		},
+		"flops": {
+			"term": "FLOPs",
+			"abbr": "Floating-point operations",
+			"definition": "A hardware-independent count of arithmetic multiply-adds required for one forward-backward pass over a token batch.",
+			"why": "Because each token enters only one modality branch, MoT matches the active FLOPs per token of a dense model."
+		},
+		"alltoall": {
+			"term": "All-to-all communication",
+			"abbr": null,
+			"definition": "A collective GPU networking operation where every worker scatters routed tokens to remote workers hosting selected experts and gathers outputs back.",
+			"why": "Forms the primary wall-clock bottleneck in large-scale MoE training, which MoT avoids via deterministic modality grouping."
+		},
+		"heteromot": {
+			"term": "Heterogeneous MoT",
+			"abbr": null,
+			"definition": "A hybrid block assigning an MoE FFN to a compute-dense dominant modality like text while reserving a dedicated modality-specific FFN for other modalities like image.",
+			"why": "Unlocks extra capacity on heterogeneous workloads where text comprises 80% of tokens."
+		},
+		"fid": {
+			"term": "FID",
+			"abbr": "Fréchet Inception Distance",
+			"definition": "A metric comparing generated and real image feature distributions in Inception space; lower values indicate higher visual quality and diversity.",
+			"why": null
+		},
+		"clip": {
+			"term": "CLIP score",
+			"abbr": null,
+			"definition": "Cosine alignment between a generated image and its prompt measured by a dual-encoder CLIP model; higher indicates tighter text adherence.",
+			"why": null
+		},
+		"cider": {
+			"term": "CIDEr",
+			"abbr": "Consensus-based Image Description Evaluation",
+			"definition": "An n-gram TF-IDF consensus metric evaluating how closely generated captions match human reference descriptions; higher is better.",
+			"why": null
+		}
+	},
+	"symbols": {
+		"x": {
+			"name": "x_i: token hidden state",
+			"tex": "x_i",
+			"meaning": "Residual-stream embedding vector for token i entering a transformer sub-layer.",
+			"shape": "vector, R^D",
+			"analogy": "The state vector carried along a token's track."
+		},
+		"m": {
+			"name": "m_i: modality label",
+			"tex": "m_i",
+			"meaning": "Discrete modality index in {1, ..., K} (such as text, image, or speech) known deterministically from the input sequence.",
+			"shape": "scalar integer",
+			"analogy": "A stamped routing badge already attached to every token before the layer begins."
+		},
+		"Xm": {
+			"name": "X_m: grouped modality slice",
+			"tex": "X_m",
+			"meaning": "Sub-matrix gathering hidden vectors of every sequence position whose modality equals m.",
+			"shape": "matrix, N_m × D",
+			"analogy": "Sorting mixed parcels into dedicated lane trays before processing."
+		},
+		"LN": {
+			"name": "LayerNorm_m: modality normalization",
+			"tex": "\\mathrm{LayerNorm}_m",
+			"meaning": "Normalization layer (RMSNorm or LayerNorm) carrying separate learnable affine scale/bias weights per modality m.",
+			"shape": "vector parameters, R^D",
+			"analogy": "A dedicated volume knob tuning activation scale per signal type."
+		},
+		"WQ": {
+			"name": "W_Q^m: modality query projection",
+			"tex": "W_Q^m",
+			"meaning": "Weight matrix mapping normalized tokens of modality m into the shared query space.",
+			"shape": "matrix, D × D",
+			"analogy": "How text or image tokens phrase their questions in a common dictionary."
+		},
+		"WK": {
+			"name": "W_K^m: modality key projection",
+			"tex": "W_K^m",
+			"meaning": "Weight matrix mapping normalized tokens of modality m into the shared key space.",
+			"shape": "matrix, D × D",
+			"analogy": "How each modality indexes its contents for other modalities to find."
+		},
+		"WV": {
+			"name": "W_V^m: modality value projection",
+			"tex": "W_V^m",
+			"meaning": "Weight matrix extracting value vectors from tokens of modality m.",
+			"shape": "matrix, D × D",
+			"analogy": "The message packet emitted by each modality."
+		},
+		"WO": {
+			"name": "W_O^m: modality output projection",
+			"tex": "W_O^m",
+			"meaning": "Output linear map rotating attended context back into modality m's residual coordinates.",
+			"shape": "matrix, D × D",
+			"analogy": "Translating pooled cross-modal notes back into a token's native dialect."
+		},
+		"Q": {
+			"name": "Q: global queries",
+			"tex": "Q",
+			"meaning": "Full-sequence query matrix obtained by scattering all modality-projected queries back into sequence order.",
+			"shape": "matrix, S × D",
+			"analogy": "All tokens lined up to query the entire multimodal prefix."
+		},
+		"K": {
+			"name": "K: global keys",
+			"tex": "K",
+			"meaning": "Full-sequence key matrix reassembled in original sequence order across modalities.",
+			"shape": "matrix, S × D",
+			"analogy": "A single unified index containing keys from text, images, and speech."
+		},
+		"V": {
+			"name": "V: global values",
+			"tex": "V",
+			"meaning": "Full-sequence value matrix reassembled across modalities.",
+			"shape": "matrix, S × D",
+			"analogy": "A shared table of payloads read during global self-attention."
+		},
+		"dk": {
+			"name": "d_k: per-head dimension",
+			"tex": "d_k",
+			"meaning": "Feature width per attention head, D / h.",
+			"shape": "scalar integer",
+			"analogy": "Width of each attention head's matching subspace."
+		},
+		"M": {
+			"name": "M: sequence attention mask",
+			"tex": "M",
+			"meaning": "Causal mask for autoregressive tokens (plus optional bidirectional block mask inside Transfusion image patches).",
+			"shape": "matrix, S × S",
+			"analogy": "Visibility rules controlling which tokens can read one another."
+		},
+		"FFN": {
+			"name": "FFN_m: modality feed-forward network",
+			"tex": "\\mathrm{FFN}_m",
+			"meaning": "Dedicated SwiGLU feed-forward sub-network applied exclusively to tokens of modality m.",
+			"shape": "three D × D_ff / D_ff × D matrices",
+			"analogy": "A private workbench sized equally per modality."
+		},
+		"D": {
+			"name": "D: hidden width",
+			"tex": "D",
+			"meaning": "Transformer residual hidden dimension (e.g., 4096 at 7B scale).",
+			"shape": "scalar integer",
+			"analogy": "Width of the highway connecting every sub-layer."
+		},
+		"Km": {
+			"name": "K_m: number of modalities",
+			"tex": "K_m",
+			"meaning": "Distinct modality count processed by the model (2 for text+image; 3 for text+image+speech).",
+			"shape": "scalar integer",
+			"analogy": "Number of distinct specialist tracks sharing one attention road."
+		},
+		"E": {
+			"name": "E: number of MoE experts",
+			"tex": "E",
+			"meaning": "Total feed-forward experts per layer in a standard Mixture-of-Experts baseline (e.g., E = 4).",
+			"shape": "scalar integer",
+			"analogy": "Size of the dynamic expert pool in an MoE baseline."
+		}
+	},
+	"equations": {
+		"modnorm": {
+			"number": 1,
+			"caption": "Modality-specific normalization and QKV projection",
+			"tex": "\\tilde{\\htmlClass{s-Xm}{X_m}} = \\htmlClass{s-LN}{\\mathrm{LayerNorm}_m}(\\htmlClass{s-Xm}{X_m}), \\qquad Q_m = \\tilde{\\htmlClass{s-Xm}{X_m}}\\htmlClass{s-WQ}{W_Q^m}, \\quad K_m = \\tilde{\\htmlClass{s-Xm}{X_m}}\\htmlClass{s-WK}{W_K^m}, \\quad V_m = \\tilde{\\htmlClass{s-Xm}{X_m}}\\htmlClass{s-WV}{W_V^m}",
+			"plain": "Group hidden states by modality, normalize each group with its own scale parameters, and apply modality-specific Q, K, and V linear projections.",
+			"symbols": ["Xm", "LN", "WQ", "WK", "WV"],
+			"inPaper": "Equation (1)-(2) of §2 decouples both pre-attention normalization and the QKV projections per modality m. Grouping tokens by m executes these as dense contiguous GEMMs rather than masked full-sequence multiplies."
+		},
+		"globalattn": {
+			"number": 2,
+			"caption": "Global multimodal self-attention with modality output scatter",
+			"tex": "\\mathrm{Attn}(\\htmlClass{s-Q}{Q}, \\htmlClass{s-K}{K}, \\htmlClass{s-V}{V}) = \\mathrm{softmax}\\!\\left(\\frac{\\htmlClass{s-Q}{Q}\\htmlClass{s-K}{K}^{\\top}}{\\sqrt{\\htmlClass{s-dk}{d_k}}} + \\htmlClass{s-M}{M}\\right)\\htmlClass{s-V}{V}, \\qquad \\mathrm{out}_m = \\mathrm{Attn}_m\\,\\htmlClass{s-WO}{W_O^m}",
+			"plain": "Run unified self-attention across all tokens in original sequence order using the projected Q, K, and V tensors, then route each token's attended representation back through its modality's output projection.",
+			"symbols": ["Q", "K", "V", "dk", "M", "WO"],
+			"inPaper": "Global self-attention is the sole cross-modal bridge in every MoT layer. Each token attends across text, image, and speech context seamlessly, yet leaves attention through its own modality's projection."
+		},
+		"modffn": {
+			"number": 3,
+			"caption": "Full pre-norm MoT layer residual update",
+			"tex": "h_i = \\htmlClass{s-x}{x}_i + \\mathrm{out}_{i,\\htmlClass{s-m}{m_i}}, \\qquad y_i = h_i + \\htmlClass{s-FFN}{\\mathrm{FFN}_{\\htmlClass{s-m}{m_i}}}\\!\\bigl(\\htmlClass{s-LN}{\\mathrm{LayerNorm}_{\\htmlClass{s-m}{m_i}}}(h_i)\\bigr)",
+			"plain": "Add the decoupled attention output back into the residual stream, apply modality-specific post-attention normalization, evaluate only that modality's feed-forward block, and add the second residual.",
+			"symbols": ["x", "m", "FFN", "LN"],
+			"inPaper": "Because token i invokes only FFN_{m_i}, every forward and backward pass executes the exact same arithmetic operations per token as a single-modality dense transformer of width D."
+		},
+		"paramcount": {
+			"number": 4,
+			"caption": "Additional non-embedding parameters per layer: MoT vs. MoE",
+			"tex": "\\Delta P_{\\mathrm{MoT}} = (\\htmlClass{s-Km}{K_m} - 1)\\,\\bigl(4\\htmlClass{s-D}{D}^2 + 3\\htmlClass{s-D}{D}^2\\bigr) = 7(\\,\\htmlClass{s-Km}{K_m} - 1)\\htmlClass{s-D}{D}^2, \\qquad \\Delta P_{\\mathrm{MoE}} = 3(\\htmlClass{s-E}{E} - 1)\\htmlClass{s-D}{D}^2 + \\htmlClass{s-E}{E}\\htmlClass{s-D}{D}",
+			"plain": "MoT adds (K_m - 1) copies of both attention (4D²) and SwiGLU FFN (3D²) matrices per layer, whereas standard top-k MoE adds (E - 1) FFN copies plus a D-by-E router.",
+			"symbols": ["Km", "D", "E"],
+			"inPaper": "Unlike MoE, which only replicates FFNs and leaves attention weights shared, MoT discovers that decoupling attention projections yields huge multimodal efficiency gains—especially when image and speech patterns compete for QKV capacity."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Dense multimodal transformers force text, images, and speech through the exact same weights, creating training bottlenecks. MoT gives every modality its own non-embedding parameters while keeping attention global across the sequence—matching dense quality in a fraction of the compute and wall-clock time.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Early-fusion multimodal foundation models process discrete text, quantized images, and speech audio inside a single unified transformer. While simple conceptually, scaling these {{sparse|dense}} architectures is brittle: gradients from wildly different distributions collide inside shared feed-forward and attention weights."
+				},
+				{
+					"type": "p",
+					"text": "Liang et al. propose Mixture-of-Transformers (MoT), a {{decouple|parameter-decoupling}} architecture that replicates every non-embedding parameter per {{modality}} while executing {{globalattn|global self-attention}} over the full mixed sequence."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Autoregressive text + image ({{chameleon|Chameleon}} 7B): matches dense baseline validation loss using only 55.8% of the FLOPs and 45.5% of training steps overall (34.8% for the image modality).",
+						"Tri-modal text + image + speech (Chameleon+Speech 7B): reaches the dense speech pre-training loss in 22.9% of steps and 37.2% FLOPs, matching all three modalities in 55.8% validation steps.",
+						"Multi-objective autoregressive + diffusion ({{transfusion|Transfusion}} 7B): matches dense image loss in roughly 30% of steps (under one third of FLOPs); a 760M MoT model even beats a 1.4B dense baseline across FID, CLIP, and CIDEr at half the compute.",
+						"Hardware wall-clock speedup: on 256 A100 GPUs, 7B MoT achieves dense image loss in 47.2% and text loss in 75.6% of wall-clock GPU time, whereas an iso-parameter {{moe|MoE-4x}} baseline suffers a 1.7x image slowdown."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "MoE asks a learned network at runtime which expert each token needs; MoT exploits the fact that we already know which tokens are text, images, or speech at tokenization time, eliminating routers, load-balancing losses, and cross-GPU shuffling."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: why dense multimodal scaling hurts",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Text, image patches, and audio frames obey completely different statistical rhythms. Sharing one MLP and one QKV projection makes modalities fight for representation space, while learned MoE routers bring instability and distributed communication overhead.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Early-fusion multimodal models tokenize interleaved text, images, and audio into a single sequence processed by one causal transformer. Compared to bolting frozen encoders onto an LLM later, early fusion learns deeper cross-modal alignment—yet dense scaling hits an efficiency wall."
+				},
+				{
+					"type": "p",
+					"text": "Modality competition stems from structural mismatch: text subwords follow discrete Zipfian syntax, quantized images capture 2D spatial redundancies, diffusion latents evolve across continuous noise schedules, and speech units carry high-frequency acoustic periodicity. Forcing shared layer norms and linear projections to represent all of them forces painful optimization compromises."
+				},
+				{
+					"type": "p",
+					"text": "An obvious sparse fix is {{moe|Mixture-of-Experts}}, which assigns tokens via a learned gate to top-k experts. In practice, however, multi-modal MoE pre-training struggles with routing collapse across heterogeneous modalities, requires delicate auxiliary load-balancing terms, and incurs heavy {{alltoall|all-to-all}} network waits during distributed training."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (paper schematic overview): Dense vs. MoE vs. Mixture-of-Transformers",
+					"text": "Side-by-side layer schematic contrasting three architectures on an interleaved text+image stream: (a) Dense Transformer routes every token through the exact same LayerNorm, QKV/O projections, and SwiGLU FFN; (b) MoE keeps attention and norms shared while routing FFN inputs dynamically via a learned gate matrix; (c) MoT deterministically splits LayerNorms, QKV/O projections, and FFNs into dedicated modality banks (text blue, image coral, speech gold) while merging all tokens inside the single global self-attention matrix."
+				}
+			]
+		},
+		{
+			"id": "architecture",
+			"title": "The Mixture-of-Transformers architecture",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Split every weight matrix that touches a single token vector in isolation—pre-norm, Q/K/V/O projections, and SwiGLU FFN—by modality. Keep only the dot-product interaction between tokens unified.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "The design rule behind MoT is remarkably clean: inspect every operation in a pre-norm transformer layer and partition them into token-local maps versus cross-token interactions. Any weight matrix acting independently on each token vector $x_i$ is decoupled by that token's {{modality}} $m_i$."
+				},
+				{
+					"type": "p",
+					"text": "Step 1 applies modality-indexed normalization and Q/K/V projections:"
+				},
+				{
+					"type": "eq",
+					"id": "modnorm"
+				},
+				{
+					"type": "p",
+					"text": "Step 2 scatters the projected $Q_m, K_m, V_m$ slices back into their original interleaved sequence positions and executes standard {{globalattn|global self-attention}}, letting text queries match image keys and aggregate visual values (or vice versa), before applying each token's own output projection $W_O^m$:"
+				},
+				{
+					"type": "eq",
+					"id": "globalattn"
+				},
+				{
+					"type": "p",
+					"text": "Step 3 completes the layer with residual addition, a second modality-specific normalization, and a modality-specific {{swiglu|SwiGLU}} feed-forward block:"
+				},
+				{
+					"type": "eq",
+					"id": "modffn"
+				},
+				{
+					"type": "example",
+					"title": "Walking one text token and one image token through decoupled attention",
+					"steps": [
+						"Suppose token 0 is text x0 = (1.0, 0.0) and token 1 is image x1 = (0.0, 2.0), with single-head dimension d_k = 2.",
+						"Text uses W_K^(text) = I and W_V^(text) = I, giving k0 = (1.0, 0.0) and v0 = (1.0, 0.0).",
+						"Image uses W_Q^(img) = 0.5 I, W_K^(img) = [[1, 1], [0, 1]], and a distinct value map, producing q1 = (0.0, 1.0), k1 = (1.0, 2.0), and v1 = (0.0, 3.0).",
+						"Causal global attention at position 1 scores both past tokens: s_10 = (q1 · k0)/√2 = 0.0000 and s_11 = (q1 · k1)/√2 = 2/√2 ≈ 1.4142.",
+						"Softmax turns these into weights (0.1956, 0.8044), yielding mixed context 0.1956·(1,0) + 0.8044·(0,3) = (0.1956, 2.4133) before multiplying by W_O^(img)."
+					]
+				}
+			]
+		},
+		{
+			"id": "parameter-budget",
+			"title": "Parameter accounting, FLOPs invariance, and MoE comparison",
+			"ref": "§2.1",
+			"depth": 2,
+			"simple": "Decoupling increases stored parameters linearly with K_m modalities while leaving per-token FLOPs literally identical to a dense model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "For hidden dimension $D$, a dense Llama-style transformer layer contains $4D^2$ attention projection weights ($W_Q, W_K, W_V, W_O$) and roughly $3D^2$ SwiGLU weights, totaling about $7D^2$ non-embedding weights per layer (plus negligible $2D$ normalization scales). Replicating this set across $K_m$ modalities adds $(K_m - 1) \\cdot 7D^2$ parameters."
+				},
+				{
+					"type": "eq",
+					"id": "paramcount"
+				},
+				{
+					"type": "p",
+					"text": "Crucially, because each token activates exactly one modality set of weights, the total multiply-add {{flops|FLOPs}} executed for a training batch or generated token remain unchanged compared to the dense baseline—provided sequence composition and width $D$ match. Meanwhile, an {{moe|MoE}} model with $E$ experts replicates only FFN parameters ($3D^2$ per added expert) plus an $E \\cdot D$ router gate."
+				},
+				{
+					"type": "table",
+					"head": [
+						"Model variant (D = 4096)",
+						"Non-embedding params / layer",
+						"Extra params vs. Dense",
+						"Active FLOPs / token vs. Dense"
+					],
+					"rows": [
+						["Dense Transformer", "7D² = 117.44M", "0", "1.00×"],
+						["MoT (K_m = 2: text + image)", "14D² = 234.88M", "+117.44M", "1.00×"],
+						["MoT (K_m = 3: + speech)", "21D² = 352.32M", "+234.88M", "1.00×"],
+						[
+							"MoE-4x (E = 4 experts)",
+							"16D² + 4D = 268.45M",
+							"+151.01M",
+							"~1.00× (+ router overhead)"
+						]
+					],
+					"caption": "Per-layer parameter and active-compute scaling at 7B model width (D = 4096)"
+				},
+				{
+					"type": "example",
+					"title": "Exact 7B layer budget verification",
+					"steps": [
+						"At D = 4096, D² = 16,777,216 weights per unit.",
+						"Dense layer holds 7 × 16,777,216 = 117,440,512 parameters (117.44M).",
+						"Bi-modal MoT (K_m = 2) doubles that to 234,881,024 stored weights, yet any single forward token touches only 117,440,512 weights.",
+						"MoE-4x (E = 4) adds 3 × 3D² + 4D = 9 × 16,777,216 + 16,384 = 151,011,328 parameters, sitting between K_m = 2 and K_m = 3 in total storage while still lacking decoupled attention."
+					]
+				}
+			]
+		},
+		{
+			"id": "token-grouping",
+			"title": "Sparse token grouping without padding waste",
+			"ref": "§2.2",
+			"depth": 2,
+			"simple": "Instead of multiplying every token by every modality and masking afterward, MoT gathers indices per modality into dense contiguous sub-tensors, runs tight GEMMs, and scatters back.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "A naive implementation might run all $K_m$ modality projections on the full sequence and zero out mismatched positions—destroying the FLOPs equivalence by multiplying compute $K_m$-fold. Algorithm 1 of the paper avoids this cleanly."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Compute boolean or integer index sets for each modality present in the flattened (B · S, D) batch.",
+						"Gather each modality slice X_m of shape (N_m, D) into contiguous memory and apply LayerNorm_m followed by W_Q^m, W_K^m, W_V^m (skipping modalities with N_m = 0).",
+						"Scatter Q_m, K_m, V_m back into unified (B, S, D) buffers and compute a single causal FlashAttention pass across the full interleaved sequence.",
+						"Re-gather attended outputs by modality to evaluate W_O^m, post-attention LayerNorm_m, and FFN_m, scattering results back to residual positions."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "When coding this in Exercise 1 and Exercise 2, always guard against N_m = 0 batches (e.g., pure text evaluation batches where image and speech counts are zero) by skipping empty modality slices instead of launching zero-row multiplies."
+				}
+			]
+		},
+		{
+			"id": "results-overview",
+			"title": "Experimental setup across three multimodal paradigms",
+			"ref": "§3",
+			"depth": 1,
+			"simple": "The authors evaluate MoT across two token spaces (discrete VQ-VAE vs. continuous diffusion) and up to three modalities across scales from 37M up to 7B parameters.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Rather than cherry-picking one small benchmark, the paper runs strictly FLOPs-controlled pre-training comparisons across three major settings, matching total parameters against MoE-4x and active FLOPs against dense Transformers from 37M, 94M, 443M, 880M/1.5B, up to 7B parameters:"
+				},
+				{
+					"type": "list",
+					"ordered": false,
+					"items": [
+						"Setting 1 — Discrete autoregressive text + image (Chameleon): 1024-codebook VQ-VAE image tokens trained under pure next-token cross-entropy.",
+						"Setting 2 — Tri-modal discrete Chameleon + Speech: adding self-supervised HuBERT-quantized semantic speech units alongside text and images.",
+						"Setting 3 — Mixed objective Transfusion: autoregressive text paired with continuous latent diffusion images evaluated via MSE velocity loss, FID, CLIP, and CIDEr."
+					]
+				}
+			]
+		},
+		{
+			"id": "chameleon",
+			"title": "Chameleon: discrete text and image scaling",
+			"ref": "§3.1",
+			"depth": 1,
+			"simple": "In 7B Chameleon pre-training, MoT matches the final dense model's validation loss in just 55.8% of total FLOPs and 34.8% of image training steps.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Under the {{chameleon|Chameleon}} recipe, images are compressed into discrete tokens via a {{vqvae|VQ-VAE}} and interleaved directly with subword text. Both modalities compete inside identical cross-entropy training steps."
+				},
+				{
+					"type": "p",
+					"text": "At 7B scale, MoT shows steep step-matching gains over the dense baseline: it reaches the dense model's final image validation loss after just 34.8% of training steps, and matches overall validation loss using 45.5% of steps and 55.8% of pre-training {{flops|FLOPs}}. Meanwhile, {{moe|MoE-4x}} suffers noticeably slower convergence on visual tokens despite holding more parameters."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 2 (Chameleon 7B pre-training and validation scaling curves)",
+					"text": "Training and Obelisc validation loss curves plotted over tokens and matched-step ratios. The coral MoT curve drops sharply below both the black Dense Transformer curve and dashed gray MoE-4x curve within the first 100B tokens, maintaining a lower loss floor for both image and text tokens throughout 7B pre-training."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Even when text and images share the same discrete cross-entropy objective, their statistical structure differs enough that separating non-embedding weights delivers a ~2x data efficiency leap."
+				}
+			]
+		},
+		{
+			"id": "chameleon-speech",
+			"title": "Scaling to three modalities: adding speech",
+			"ref": "§3.2",
+			"depth": 1,
+			"simple": "Adding speech hurts dense models across all modalities unless weights are decoupled. MoT reaches the dense speech training loss in 22.9% of steps and 37.2% of FLOPs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Section 3.2 extends Chameleon with tokenized speech ($K_m = 3$: text, image, speech), initialized cleanly alongside text/image streams. On a 7B backbone, tri-modal MoT achieves the final speech pre-training loss of the dense 7B model in just 22.9% of steps and 37.2% of total FLOPs."
+				},
+				{
+					"type": "p",
+					"text": "Across validation sets for all three modalities jointly, 7B MoT reaches the final dense baseline performance in 55.8% of validation steps—showing that adding a third modality does not dilute visual or linguistic capacity once parameters are isolated per track."
+				},
+				{
+					"type": "table",
+					"head": [
+						"7B Setting & Target",
+						"MoT Compute / Steps to Match Dense",
+						"Dense Baseline",
+						"Takeaway"
+					],
+					"rows": [
+						[
+							"Chameleon 7B (overall val loss)",
+							"55.8% FLOPs (45.5% steps)",
+							"100%",
+							"Nearly 2× training compute savings"
+						],
+						[
+							"Chameleon 7B (image steps)",
+							"34.8% steps",
+							"100%",
+							"Visual tokens gain most from decoupling"
+						],
+						[
+							"Chameleon+Speech 7B (speech loss)",
+							"22.9% steps / 37.2% FLOPs",
+							"100%",
+							"4.4× faster step convergence on speech"
+						],
+						[
+							"Chameleon+Speech 7B (tri-modal val)",
+							"55.8% steps",
+							"100%",
+							"Consistent win across all 3 modalities"
+						]
+					],
+					"caption": "7B discrete multimodal step-matching savings reported in Sections 3.1–3.2"
+				}
+			]
+		},
+		{
+			"id": "transfusion",
+			"title": "Transfusion: mixing autoregression with continuous diffusion",
+			"ref": "§3.3",
+			"depth": 1,
+			"simple": "When text uses causal cross-entropy and images use noisy latent diffusion inside one backbone, MoT cuts steps to match image quality to 30%, and a 760M MoT beats a 1.4B dense model.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "If two discrete token streams already benefit from decoupling, multi-objective training raises the stakes further. In {{transfusion|Transfusion}}, text tokens receive causal next-token cross-entropy loss while continuous VAE image latents are trained with denoising diffusion under bidirectional intra-image attention masks."
+				},
+				{
+					"type": "p",
+					"text": "At 760M parameters—using roughly half the training and inference FLOPs of a 1.4B dense Transfusion baseline—MoT outperforms the larger dense model across every image-generation and understanding metric:"
+				},
+				{
+					"type": "table",
+					"head": [
+						"Metric (FLOPs-controlled benchmark)",
+						"760M MoT (~0.5× FLOPs)",
+						"1.4B Dense Transfusion",
+						"Direction"
+					],
+					"rows": [
+						["CLIP score (COCO-2014 5K)", "0.214", "0.206", "Higher is better"],
+						["FID score (COCO-2014 5K)", "21.145", "24.688", "Lower is better"],
+						["Image captioning CIDEr", "0.320", "0.286", "Higher is better"]
+					],
+					"caption": "760M MoT vs. 1.4B Dense Transfusion comparison (Figure 4 caption)"
+				},
+				{
+					"type": "p",
+					"text": "Scaling up to 7B parameters, Transfusion MoT matches the dense model's image training and validation loss in roughly 30% of steps (less than one third of FLOPs). On downstream evaluations after pre-training, 7B MoT improves COCO captioning CIDEr from 31.5 to 40.6 and cuts COCO-30k {{fid|FID}} from 9.22 (1T dense) to 8.14."
+				},
+				{
+					"type": "p",
+					"text": "Following pre-training (0.5T tokens), fine-tuning the 7B Transfusion MoT model on visually appealing generation data plus 8k image-editing pairs (MagicBrush) preserves crisp text rendering ('GO BIG OR GO MOT'), complex hand anatomy, and instruction-following edits over dense baselines."
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Reader erratum: Table 1 in Section 3.3 of the published TeX prints '2.10N' for the 7B Tokens/Batch column alongside '0.52M', '1.05M', and '2.10M'; read this as a typographical slip for 2.10M tokens per batch."
+				}
+			]
+		},
+		{
+			"id": "ablation",
+			"title": "Ablations: why decoupling attention matters as much as FFNs",
+			"ref": "§3.4",
+			"depth": 1,
+			"simple": "SwiGLU FFN decoupling alone recovers much of the gain, but decoupling QKV projections and LayerNorms too provides further non-trivial reductions across both text and image losses.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Standard {{moe|MoE}} models only replicate feed-forward layers and share attention projections across all tokens. Does MoT truly need modality-specific $W_Q^m, W_K^m, W_V^m, W_O^m$ and normalizations, or would per-modality FFNs suffice?"
+				},
+				{
+					"type": "p",
+					"text": "Section 3.4 isolates three progressive ablations (text+image Chameleon and Transfusion): (1) FFN-only decoupling, (2) FFN + QKVO attention decoupling, and (3) full MoT (adding per-modality LayerNorm). Decoupling FFN produces the single largest drop in visual loss, adding QKVO yields an additional consistent gain on both image generation and text modeling, and decoupling LayerNorm completes the gap—particularly stabilizing mixed-objective Transfusion gradients where diffusion noise levels vary activation norms dramatically."
+				}
+			]
+		},
+		{
+			"id": "leave-one-out",
+			"title": "Leave-one-out analysis: asymmetric modality savings",
+			"ref": "§4.1",
+			"depth": 1,
+			"simple": "What if only one modality gets decoupled while the remaining modalities stay bundled? Even partial decoupling accelerates the isolated modality while stabilizing the shared trunk.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Suppose a team adds a specialized modality (such as image or speech) onto a mostly text-dominated corpus. Section 4.1 runs leave-one-out studies on the tri-modal setting: isolating just one modality into its own parameter track while pooling the remaining two modalities together."
+				},
+				{
+					"type": "p",
+					"text": "Isolating speech delivers rapid acceleration on audio convergence without waiting for image optimization; isolating image similarly speeds up visual loss. Yet full 3-way decoupling outperforms every partial configuration because removing speech from text/image weights protects linguistic and visual representations from mutual interference."
+				}
+			]
+		},
+		{
+			"id": "hetero-mot",
+			"title": "Heterogeneous MoT: combining MoT with MoE for skewed workloads",
+			"ref": "§4.2",
+			"depth": 1,
+			"simple": "When one modality dominates sequence volume (such as 4x more text tokens than image tokens), pairing an MoE text branch with a dedicated MoT image branch beats pure MoE.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Real training mixtures are rarely balanced 1:1:1—text often accounts for 80% of tokens (4 text tokens per 1 image token in Section 4.2). A single text parameter bank can become bottlenecked compared to image capacity per token."
+				},
+				{
+					"type": "p",
+					"text": "Section 4.2 introduces {{heteromot|Heterogeneous MoT}}: tokens belonging to the text modality route through an $E$-expert {{moe|MoE}} FFN layer, while visual tokens keep their dedicated deterministic MoT attention and FFN weights. Across balanced parameter budgets, Heterogeneous MoT improves text validation loss beyond uniform MoT while preserving MoT's clean convergence advantage on images."
+				}
+			]
+		},
+		{
+			"id": "systems-speedup",
+			"title": "Systems analysis: wall-clock speedup on 256 GPUs",
+			"ref": "§5",
+			"depth": 1,
+			"simple": "Matching FLOPs means nothing if all-to-all routing stalls your cluster. Because MoT uses fixed modality offsets, it translates theoretical compute efficiency into 47.2% real GPU wall-clock time on images.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Sparse FLOP counts often deceive practitioners: an {{moe|MoE}} model can look cheaper on paper yet run significantly slower on real multi-node clusters because tokens scatter dynamically across ranks via {{alltoall|all-to-all}} collectives and suffer straggler waits when expert loads skew."
+				},
+				{
+					"type": "p",
+					"text": "Measured end-to-end on 256 NVIDIA A100 GPUs (AWS p4de.24xlarge) running 7B Chameleon pre-training, MoT avoids dynamic cross-node token exchange because every GPU applies lightweight local boolean grouping to its micro-batch while keeping all weights replicated or cleanly sharded via standard FSDP:"
+				},
+				{
+					"type": "table",
+					"head": [
+						"7B Model (256 A100 GPUs)",
+						"GPU Wall-Clock Time to Dense Image Loss",
+						"GPU Wall-Clock Time to Dense Text Loss",
+						"Cluster Behavior"
+					],
+					"rows": [
+						[
+							"Dense Transformer",
+							"100%",
+							"100%",
+							"No sparse overhead; suffers cross-modal interference"
+						],
+						[
+							"MoE-4x (learned router)",
+							"170% (1.7× slowdown)",
+							"~100% (no speedup)",
+							"All-to-all communication and load skew stall training"
+						],
+						[
+							"MoT (deterministic grouping)",
+							"47.2% (2.12× faster)",
+							"75.6% (1.32× faster)",
+							"Zero dynamic routing network traffic"
+						]
+					],
+					"caption": "Real wall-clock GPU training time on 256 A100 GPUs (Section 5 / Figure 7)"
+				},
+				{
+					"type": "example",
+					"title": "Converting wall-clock ratios to speedups",
+					"steps": [
+						"MoT reaches the dense model's final image training loss in 47.2% of GPU time: speedup = 1 / 0.472 = 2.12x.",
+						"MoT reaches the dense text training loss in 75.6% of GPU time: speedup = 1 / 0.756 = 1.32x.",
+						"Meanwhile, MoE-4x spends 1.70x as much GPU time as the dense baseline on images—more than 3.6x slower wall-clock than MoT."
+					]
+				}
+			]
+		},
+		{
+			"id": "horizontal-scaling",
+			"title": "Horizontal GPU scaling trends",
+			"ref": "§5.1",
+			"depth": 2,
+			"simple": "Far from shrinking with scale, MoT's step advantage widens monotonically as clusters grow from 16 to 256 GPUs.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Does deterministic parameter decoupling lose efficiency once global batch sizes grow? To test cluster scaling, the authors sweep 16, 32, 64, and 256 GPUs in the 443M Chameleon setting with step count held constant (scaling global batch size and total tokens linearly)."
+				},
+				{
+					"type": "table",
+					"head": ["GPU Count", "Steps to Match Image Val Loss", "Steps to Match Text Val Loss"],
+					"rows": [
+						["16 GPUs", "42.1%", "75.7%"],
+						["256 GPUs", "21.6%", "50.9%"]
+					],
+					"caption": "Obelisc validation loss step-matching across horizontal cluster scale (443M Chameleon)"
+				},
+				{
+					"type": "p",
+					"text": "As compute scales 16× from 16 to 256 GPUs, the fraction of steps MoT needs to match dense image loss nearly halves again—falling from 42.1% down to 21.6%—and text steps drop from 75.7% to 50.9%. Larger batches reduce gradient noise per modality bank, letting each specialist track converge even faster."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Everything in one page",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Decouple every token-wise projection and norm by modality, keep global attention unified, and route deterministically with zero routers—doubling multimodal training efficiency without touching active FLOPs.",
+			"blocks": [
+				{
+					"type": "table",
+					"head": ["Design Decision", "What MoT Does", "Empirical Payoff"],
+					"rows": [
+						[
+							"Routing mechanism",
+							"Deterministic modality lookup (zero learned gate)",
+							"Zero routing collapse, zero load imbalance, no all-to-all"
+						],
+						[
+							"Decoupled weights",
+							"LayerNorm_m, W_Q^m, W_K^m, W_V^m, W_O^m, FFN_m",
+							"Eliminates text/image/speech gradient contention"
+						],
+						[
+							"Cross-modal bridge",
+							"Single global self-attention matrix QK^T / √d_k",
+							"Full token-to-token alignment across modalities"
+						],
+						[
+							"7B Chameleon",
+							"Discrete text + VQ-VAE images",
+							"Matches dense in 55.8% FLOPs (34.8% image steps)"
+						],
+						[
+							"7B Chameleon+Speech",
+							"Text + image + HuBERT speech units",
+							"Speech loss in 22.9% steps / 37.2% FLOPs"
+						],
+						[
+							"7B Transfusion",
+							"Autoregressive text + diffusion images",
+							"Image loss in ~30% steps; FID 8.14 vs. 9.22; CIDEr 40.6 vs. 31.5"
+						],
+						[
+							"256 A100 Wall-Clock",
+							"Contiguous modality slice GEMMs",
+							"47.2% image time (2.12×), 75.6% text time (1.32×) vs. 1.7× MoE slowdown"
+						]
+					],
+					"caption": "Mixture-of-Transformers summary across architecture, objectives, and cluster systems"
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Work through the three accompanying exercises in order: (1) group token slices into modality-specific SwiGLU FFNs, (2) run modality-decoupled QKVO projections around unified causal attention, and (3) compose the full pre-norm MoT block."
+				}
+			]
+		}
+	]
+}

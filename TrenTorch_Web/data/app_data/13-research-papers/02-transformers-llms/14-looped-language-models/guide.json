@@ -1,0 +1,714 @@
+{
+	"readMinutes": 38,
+	"level": "Advanced",
+	"summary": "Ouro (LoopLM) pre-trains a weight-tied causal Transformer stack iterated recurrently in latent space across 7.7T tokens with entropy-regularized adaptive exit gating, allowing 1.4B and 2.6B checkpoints to match 4B-to-12B dense baselines via iterative knowledge manipulation.",
+	"problem": "Dense transformers must grow parameter count linearly to add depth, while verbal Chain-of-Thought emits slow discrete tokens one by one; naive weight-tied loops either destabilize in residual norms or collapse exit gates onto shallow steps.",
+	"idea": "Stabilize a shared causal decoder stack with Sandwich RMSNorm, train across T_max recurrent steps with an entropy bonus toward a uniform depth prior (Stage I), freeze the backbone to fit a marginal-improvement stopping gate (Stage II), and reuse last-step KV caches at decode.",
+	"result": "Ouro-1.4B-R4 matches 4B baselines (78.92 GSM8K, 82.40 MATH500), Ouro-2.6B-R4 competes up to 12B (90.85 MATH500), Last-step KV sharing cuts decoding KV cache 4.00x at 78.85 GSM8K, and Elementary Math jumps +155.6% from Loop 1 to Loop 4.",
+	"prerequisites": [
+		{
+			"id": "transformer",
+			"title": "Autoregressive Transformer stack",
+			"revision": "An autoregressive decoder maps input token embeddings through L stacked attention and feed-forward layers before projecting final hidden states onto vocabulary logits. Ouro ties weights across outer iterations so hidden vectors refine repeatedly through the same L layers.",
+			"context": null,
+			"sectionId": "architecture"
+		},
+		{
+			"id": "cot",
+			"title": "Verbal Chain-of-Thought vs. latent computation",
+			"revision": "Verbal CoT buys test-time compute by decoding explicit scratchpad tokens one by one through the output vocabulary. Looped transformers instead recycle continuous hidden vectors inside the network before emitting the next token.",
+			"context": null,
+			"sectionId": "introduction"
+		},
+		{
+			"id": "entropykl",
+			"title": "Shannon entropy and KL divergence",
+			"revision": "For a discrete distribution p over T_max depths, Shannon entropy H(p) measures how spread out halting probability is, peaking when all steps have mass 1/T_max. Penalizing KL(p || Uniform) subtracts H(p) up to constant ln(T_max), preserving exploration across depths.",
+			"context": null,
+			"sectionId": "stage1-objective"
+		},
+		{
+			"id": "kvcache",
+			"title": "Transformer KV caching",
+			"revision": "During decoding, causal self-attention caches past keys and values per layer so new tokens only compute their current projection. In a naive T_max-step loop, every step writes its own K/V state unless states are reused across steps.",
+			"context": null,
+			"sectionId": "kv-cache"
+		}
+	],
+	"glossary": {
+		"looplm": {
+			"term": "LoopLM (Universal Transformer)",
+			"abbr": null,
+			"definition": "A causal language model whose shared L-layer Transformer stack executes T_max recurrent passes over hidden vectors before predicting the next token.",
+			"why": "Ouro scales LoopLMs to 1.4B and 2.6B parameters on 7.7T tokens."
+		},
+		"latent": {
+			"term": "Latent reasoning",
+			"abbr": null,
+			"definition": "Performing multi-step compositional computation directly inside continuous hidden state iterations rather than writing discrete intermediate words into context.",
+			"why": null
+		},
+		"weighttying": {
+			"term": "Recurrent weight tying",
+			"abbr": null,
+			"definition": "Applying the identical parameter matrices across loop steps t = 1 ... T_max, increasing effective computation depth without adding stored weights.",
+			"why": "Lets a 1.4B parameter budget execute 96 effective layers at 4 loops."
+		},
+		"sandwich": {
+			"term": "Sandwich RMSNorm",
+			"abbr": null,
+			"definition": "Applying RMSNorm both before entering a sub-layer and immediately to the sub-layer branch output right before residual addition.",
+			"why": "Prevents activation norm explosion across iterated recurrent steps."
+		},
+		"exitgate": {
+			"term": "Adaptive exit gate",
+			"abbr": null,
+			"definition": "A learned linear layer predicting an instantaneous halt hazard lambda_t in (0, 1) at the end of every recurrent loop step.",
+			"why": "Enables dynamic test-time depth selection without retraining."
+		},
+		"survival": {
+			"term": "Survival probability",
+			"abbr": null,
+			"definition": "The probability S_t that computation has not halted during any step 1 through t, formed by multiplying (1 - lambda_j) across prior steps.",
+			"why": "Turns independent scalar hazards into a normalized probability distribution over depths."
+		},
+		"qexit": {
+			"term": "Q-exit",
+			"abbr": null,
+			"definition": "An inference halting rule that stops as soon as the cumulative exit probability up to step m reaches threshold q.",
+			"why": "Sweeping q from 0 to 1 sweeps a continuous compute-vs-accuracy Pareto frontier."
+		},
+		"upcycle": {
+			"term": "Layer-duplication upcycling",
+			"abbr": null,
+			"definition": "Doubling physical layer count L from 24 (1.4B) to 48 (2.6B) mid-training while preserving learned weights.",
+			"why": "Ouro Stage 1b uses upcycling to build Ouro-2.6B from the 1.4B 3T-token checkpoint."
+		},
+		"manipulation": {
+			"term": "Knowledge manipulation",
+			"abbr": null,
+			"definition": "Composing, chaining, or inverting already-memorized facts (multi-hop QA, symbolic evaluation) in contrast to raw factual memorization.",
+			"why": "Ouro shows looping boosts knowledge manipulation dramatically while raw bit capacity per parameter stays invariant."
+		},
+		"capo": {
+			"term": "Capo (knowledge capacity)",
+			"abbr": null,
+			"definition": "A synthetic biography benchmark measuring how many bits of factual attribute knowledge a model stores per parameter.",
+			"why": "Proves LoopLMs match dense ~2 bits/parameter storage efficiency."
+		},
+		"mano": {
+			"term": "Mano (modular arithmetic)",
+			"abbr": null,
+			"definition": "A synthetic prefix-expression arithmetic task over F_23 evaluating multi-step symbolic composition without verbal scratchpads.",
+			"why": "Isolates latent reasoning depth gains away from memorization."
+		},
+		"faithfulness": {
+			"term": "Step faithfulness",
+			"abbr": null,
+			"definition": "Whether later recurrent steps actually drive final answers rather than outputting a static guess after step 1 (post-hoc rationalization).",
+			"why": "Safety evaluations on Quora and HEx-PHI verify early loops align with safe final judgments."
+		},
+		"cot": {
+			"term": "Chain-of-Thought",
+			"abbr": "CoT",
+			"definition": "Generating explicit intermediate reasoning tokens one by one through the language vocabulary before giving the final answer.",
+			"why": "Ouro contrasts verbal CoT against iterative latent computation inside hidden states."
+		},
+		"kvcache": {
+			"term": "KV cache",
+			"abbr": "Key-Value cache",
+			"definition": "Cached key and value tensors from prior tokens reused during autoregressive decoding so earlier sequence prefixes are not recomputed.",
+			"why": "Sharing the last recurrent step's KV cache shrinks decode KV memory by 4.00x."
+		}
+	},
+	"symbols": {
+		"ht": {
+			"name": "h^(t): hidden state at step t",
+			"tex": "h^{(t)}",
+			"meaning": "Residual stream activation tensor after completing recurrent pass t over all L shared layers.",
+			"shape": "matrix, S × d",
+			"analogy": "The evolving latent scratchpad across thinking iterations."
+		},
+		"ML": {
+			"name": "M^L: shared L-layer transformer stack",
+			"tex": "\\mathcal{M}^L",
+			"meaning": "Causal Transformer block of L layers (24 for 1.4B, 48 for 2.6B) applied identically at each loop t.",
+			"shape": "parameterized operator",
+			"analogy": "A reusable reasoning subroutine invoked multiple rounds."
+		},
+		"lt": {
+			"name": "lambda_t: instantaneous exit hazard",
+			"tex": "\\lambda_t",
+			"meaning": "Scalar sigmoid score predicting the conditional probability of halting at step t given survival through t - 1.",
+			"shape": "scalar in (0, 1)",
+			"analogy": "Instant 'I am confident enough to stop now' signal."
+		},
+		"phi": {
+			"name": "phi: exit gate parameters",
+			"tex": "\\phi",
+			"meaning": "Lightweight linear projection mapping hidden states into raw exit logits.",
+			"shape": "vector w in R^d + scalar b",
+			"analogy": "The halting judge watching the latent scratchpad."
+		},
+		"St": {
+			"name": "S_t: survival probability",
+			"tex": "S_t",
+			"meaning": "Cumulative probability that computation passes beyond step t without halting.",
+			"shape": "scalar in [0, 1]",
+			"analogy": "Fraction of probability still continuing down the loop."
+		},
+		"pt": {
+			"name": "p_phi(t | x): exit PMF",
+			"tex": "p_{\\phi}(t \\mid x)",
+			"meaning": "Normalized discrete probability distribution placing exact mass on halting at step t in 1..T_max.",
+			"shape": "vector of length T_max summing to 1",
+			"analogy": "Weighted betting slip spread across allowed loop depths."
+		},
+		"Tm": {
+			"name": "T_max: maximum recurrent steps",
+			"tex": "T_{\\max}",
+			"meaning": "Maximum number of loop passes allowed (e.g., 8 in Stage 1a, 4 in Stage 1b/evaluation).",
+			"shape": "scalar integer",
+			"analogy": "Upper cap on latent thinking steps per token."
+		},
+		"q": {
+			"name": "q: Q-exit confidence threshold",
+			"tex": "q",
+			"meaning": "Cumulative probability threshold in (0, 1] triggering early termination at inference.",
+			"shape": "scalar in (0, 1]",
+			"analogy": "Target cumulative certainty before emitting a token."
+		},
+		"li": {
+			"name": "ell_i^(t): step cross-entropy loss",
+			"tex": "\\ell_i^{(t)}",
+			"meaning": "Next-token negative log-likelihood predicted from loop step t hidden state at position i.",
+			"shape": "scalar >= 0",
+			"analogy": "Task error incurred if halted at step t."
+		},
+		"beta": {
+			"name": "beta: entropy regularization weight",
+			"tex": "\\beta",
+			"meaning": "Coefficient encouraging exploration over all T_max depths in Stage I (0.1 in Stage 1a, 0.05 in Stage 1b).",
+			"shape": "scalar >= 0",
+			"analogy": "Bonus preventing the gate from locking onto step 1 too early."
+		},
+		"Iit": {
+			"name": "I_i^(t): marginal step improvement",
+			"tex": "I_i^{(t)}",
+			"meaning": "Clamped cross-entropy reduction achieved by progressing from step t - 1 to step t.",
+			"shape": "scalar >= 0 (nats)",
+			"analogy": "Measured value gained from taking one more thought iteration."
+		},
+		"wit": {
+			"name": "w_i^(t): Stage II continuation target",
+			"tex": "w_i^{(t)}",
+			"meaning": "Smooth binary target pushing the gate to keep looping whenever step improvement exceeds gamma.",
+			"shape": "scalar in (0, 1)",
+			"analogy": "Supervisory label telling the gate whether an extra loop paid off."
+		},
+		"k": {
+			"name": "k: sigmoid steepness",
+			"tex": "k",
+			"meaning": "Sharpness constant converting improvement margins into soft labels (set to 50.0 in Stage II).",
+			"shape": "scalar (50.0)",
+			"analogy": "Slope controlling how crisply useful gains separate from noise."
+		},
+		"gamma": {
+			"name": "gamma: improvement threshold",
+			"tex": "\\gamma",
+			"meaning": "Minimum nats of loss drop required to justify spending another recurrent iteration (0.005 in Stage II).",
+			"shape": "scalar (0.005)",
+			"analogy": "Diminishing-returns cutoff triggering early exit."
+		}
+	},
+	"equations": {
+		"loopstep": {
+			"number": 1,
+			"caption": "Weight-tied recurrent Transformer iteration and hazard",
+			"tex": "\\htmlClass{s-ht}{h^{(t)}} = \\htmlClass{s-ML}{\\mathcal{M}^L}\\!\\bigl(\\htmlClass{s-ht}{h^{(t-1)}}\\bigr), \\qquad \\htmlClass{s-lt}{\\lambda_t} = \\sigma\\!\\bigl(\\mathrm{Linear}_{\\htmlClass{s-phi}{\\phi}}(\\htmlClass{s-ht}{h^{(t)}})\\bigr)",
+			"plain": "Repeatedly transform hidden states using the shared L-layer decoder stack and score each iteration with a linear exit gate.",
+			"symbols": ["ht", "ML", "lt", "phi"],
+			"inPaper": "Equation (1) defines LoopLM recurrence: every token advances through the same L layers T_max times, yielding step-indexed predictions and halt hazards."
+		},
+		"exitpmf": {
+			"number": 2,
+			"caption": "Survival product and normalized categorical exit distribution",
+			"tex": "\\htmlClass{s-St}{S_t} = \\prod_{j=1}^{t} (1 - \\htmlClass{s-lt}{\\lambda_j}), \\qquad \\htmlClass{s-pt}{p_{\\phi}(t \\mid x)} = \\begin{cases} \\htmlClass{s-lt}{\\lambda_t}\\,\\htmlClass{s-St}{S_{t-1}} & t < \\htmlClass{s-Tm}{T_{\\max}} \\\\ \\htmlClass{s-St}{S_{\\htmlClass{s-Tm}{T_{\\max}}-1}} & t = \\htmlClass{s-Tm}{T_{\\max}} \\end{cases}",
+			"plain": "Weight each step's exit hazard by the survival probability of reaching that step, placing all remaining mass on the final step.",
+			"symbols": ["St", "lt", "pt", "Tm"],
+			"inPaper": "Because remaining mass collapses onto T_max, p_phi forms a valid normalized probability vector across 1..T_max for any hazards lambda_t in [0, 1]."
+		},
+		"qexit": {
+			"number": 3,
+			"caption": "Q-exit inference halting threshold",
+			"tex": "t_{\\mathrm{exit}}(x) = \\min \\left\\{ m \\in \\{1, \\dots, \\htmlClass{s-Tm}{T_{\\max}}\\} \\;\\middle|\\; \\sum_{t=1}^{m} \\htmlClass{s-pt}{p_{\\phi}(t \\mid x)} \\ge \\htmlClass{s-q}{q} \\right\\}",
+			"plain": "Stop looping as soon as cumulative exit mass crosses the confidence threshold q.",
+			"symbols": ["Tm", "pt", "q"],
+			"inPaper": "At deployment time, Q-exit enables dynamic per-token or per-query compute scaling cleanly across a single trained checkpoint."
+		},
+		"stage1": {
+			"number": 4,
+			"caption": "Stage I entropy-regularized joint training loss",
+			"tex": "\\mathcal{L}_{\\mathrm{Stage\\,I}} = \\mathbb{E}\\!\\left[ \\sum_{i} \\left( \\sum_{t=1}^{\\htmlClass{s-Tm}{T_{\\max}}} \\htmlClass{s-pt}{p_{\\phi}(t \\mid x_{1:i})}\\,\\htmlClass{s-li}{\\ell_i^{(t)}} - \\htmlClass{s-beta}{\\beta}\\, H\\bigl(\\htmlClass{s-pt}{p_{\\phi}(\\cdot \\mid x_{1:i})}\\bigr) \\right) \\right]",
+			"plain": "Minimize expected cross-entropy under the gate distribution minus beta times the gate's Shannon entropy.",
+			"symbols": ["Tm", "pt", "li", "beta"],
+			"inPaper": "Up to an additive constant beta * ln(T_max), subtracting Shannon entropy equals adding beta * KL(p_phi || Uniform), forcing every depth to receive pre-training signal."
+		},
+		"stage2": {
+			"number": 5,
+			"caption": "Stage II marginal loss reduction and soft continuation target",
+			"tex": "\\htmlClass{s-Iit}{I_i^{(t)}} = \\max\\!\\bigl(0,\\; \\ell_{i,\\mathrm{stop}}^{(t-1)} - \\ell_{i,\\mathrm{stop}}^{(t)}\\bigr), \\qquad \\htmlClass{s-wit}{w_i^{(t)}} = \\sigma\\!\\Bigl(\\htmlClass{s-k}{k}\\bigl(\\htmlClass{s-Iit}{I_i^{(t)}} - \\htmlClass{s-gamma}{\\gamma}\\bigr)\\Bigr)",
+			"plain": "Measure how much cross-entropy dropped between step t - 1 and step t, then sigmoid-threshold that gain around cutoff gamma to train the exit gate.",
+			"symbols": ["Iit", "wit", "k", "gamma"],
+			"inPaper": "With the language model frozen in Stage II (k = 50.0, gamma = 0.005), Stage II teaches the exit gate to stop whenever extra looping yields negligible improvement."
+		},
+		"caporatio": {
+			"number": 6,
+			"caption": "Capo knowledge capacity ratio (bits per parameter)",
+			"tex": "R(F) = \\frac{N \\log_2(N_0 / e^{p_1}) + N \\log_2(S_0 / e^{p_2})}{P}",
+			"plain": "Normalize exact factual bits memorized across N synthetic biographies (measured from name and attribute losses p_1, p_2) by total parameter count P.",
+			"symbols": [],
+			"inPaper": "Across varying widths, layers, and loop counts, LoopLMs sustain ~2 bits per parameter—matching standard transformers—proving recurrence trades parameter count for manipulation power rather than cramming extra memorization bits."
+		}
+	},
+	"sections": [
+		{
+			"id": "abstract",
+			"title": "Abstract: what the paper claims",
+			"ref": "Abstract",
+			"depth": 1,
+			"simple": "Ouro treats recurrent iteration inside weight-tied Transformer layers as a first-class scaling dimension during 7.7T-token pre-training—matching 2x–4x larger dense models at 1.4B and 2.6B parameters while reasoning cleanly in latent space.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Modern LLM scaling relies almost exclusively on two axes: piling on unique parameters or generating lengthy {{cot|verbal Chain-of-Thought}} tokens at inference. Both hit physical limits—dense depth inflates memory footprint, while long token chains burn bandwidth on redundant verbalization."
+				},
+				{
+					"type": "p",
+					"text": "Ouro introduces {{looplm|Looped Language Models (LoopLMs)}} pre-trained natively from scratch on 7.7 trillion tokens with recurrent iterative computation baked into the pre-training objective itself."
+				},
+				{
+					"type": "list",
+					"ordered": true,
+					"items": [
+						"Ouro-1.4B-R4 matches dense 4B models across knowledge and reasoning benchmarks (MMLU 67.35, BBH 71.02, GSM8K 78.92, MATH500 82.40).",
+						"Ouro-2.6B-R4 competes with models up to 12B parameters (MMLU-Pro 55.73, BBH 80.46, MATH500 90.85), while Ouro-Thinking-2.6B reaches 64.7/90.0 on AIME24, 76.4 on OlympiadBench, and 53.7 on SuperGPQA.",
+						"Through controlled synthetic tasks (Capo, Mano, Multi-hop QA) and theory, the authors establish why looping works: raw memorization capacity stays constant (~2 bits/param), whereas multi-step knowledge manipulation jumps dramatically.",
+						"Last-step KV sharing cuts decoding cache overhead by 4.00× with virtually zero accuracy drop (78.85 vs. 78.92 GSM8K), and looped latent steps exhibit stronger safety alignment and genuine step-by-step causal faithfulness."
+					]
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Rather than bolting recurrence onto an already-trained checkpoint or inventing tiny toy demos, Ouro shows that baking latent iterative refinement into pre-training yields a parameter-efficient model whose accuracy keeps climbing with loop depth."
+				}
+			]
+		},
+		{
+			"id": "introduction",
+			"title": "Introduction: a third axis of intelligence scaling",
+			"ref": "§1",
+			"depth": 1,
+			"simple": "Pre-training typically only trades off model size vs. tokens seen. Ouro argues iterative depth over shared weights provides an orthogonal 'latent compute' dimension during both pre-training and test time.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Traditional scaling laws balance parameter count $N$ against dataset size $D$, then rely on test-time decoding heuristics like majority voting or {{cot|Chain-of-Thought}} to tackle hard reasoning. Yet emitting verbal tokens commits to linear sequential decoding and discrete bottlenecks."
+				},
+				{
+					"type": "p",
+					"text": "By executing shared weights for $t = 1 \\dots T_{\\max}$ recurrent iterations per token, a {{looplm|LoopLM}} expands computational FLOPs at a fixed weight budget, executing {{latent|latent reasoning}} before projecting into discrete words."
+				},
+				{
+					"type": "figure",
+					"caption": "Figure 1 (paper architecture & scaling overview)",
+					"text": "Overview diagram contrasting standard L-layer feed-forward passes against Ouro's weight-tied recurrent loop: token embeddings enter M^L, pass out to an optional LMHead or feed straight back through the same M^L up to T_max iterations under an adaptive exit gate, pushing 1.4B and 2.6B checkpoints onto the Pareto frontier alongside 4B–12B dense baselines."
+				}
+			]
+		},
+		{
+			"id": "related-works",
+			"title": "Background: Universal Transformers and latent reasoning",
+			"ref": "§2",
+			"depth": 1,
+			"simple": "Looped Transformers began with Dehghani et al.'s Universal Transformer in 2018, followed by Coconut and recurrent depth works—but earlier studies either lacked billion-scale 7T+ token pre-training or struggled with exit-gate collapse.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Parameter sharing across depth traces back to Universal Transformers, ALBERT, and recent continuous-thought works (Geiping et al. / Huginn 3.5B, Coconut). What was missing was an industrial-scale pre-training recipe showing adaptive-exit LoopLMs outperforming iso-FLOP and 3x-larger dense models across general benchmarks, safety tests, and mechanistic probes."
+				}
+			]
+		},
+		{
+			"id": "architecture",
+			"title": "Architecture: weight tying, sandwich RMSNorm, and gating",
+			"ref": "§3.1",
+			"depth": 1,
+			"simple": "Ouro loops a Llama-like causal stack (RoPE, SwiGLU, MHA) stabilized with Sandwich RMSNorm on every branch and scored at each loop step by a lightweight linear exit gate.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Ouro employs a standard causal decoder skeleton using the 49,152-token SmolLM2 tokenizer, multi-head self-attention (MHA), SwiGLU MLPs, and RoPE positional embeddings. At 1.4B scale the shared stack contains $L = 24$ layers of width $d = 2048$; at 2.6B scale {{upcycle|layer-duplication upcycling}} expands the shared trunk to $L = 48$ layers."
+				},
+				{
+					"type": "p",
+					"text": "To run $T_{\\max}$ passes without residual activation explosion, Ouro wraps every attention and FFN sub-layer with {{sandwich|Sandwich RMSNorm}}: normalizing both before entering a block and immediately after the block before residual addition. Each iteration updates latent vectors via Equation (1):"
+				},
+				{
+					"type": "eq",
+					"id": "loopstep"
+				},
+				{
+					"type": "callout",
+					"kind": "warning",
+					"text": "Notice how Sandwich RMSNorm differs from pre-norm Llama: adding norm(sublayer(norm(h))) keeps residual stream variances bounded even if a checkpoint extrapolates beyond its trained T_max loop steps."
+				}
+			]
+		},
+		{
+			"id": "gating-qexit",
+			"title": "Adaptive gating, survival mass, and Q-exit",
+			"ref": "§3.2",
+			"depth": 2,
+			"simple": "Scalar sigmoid hazards lambda_t turn into a normalized probability distribution across steps via survival products, allowing dynamic test-time early exit via cumulative threshold q.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "At each step $t$, the linear gate produces an instantaneous stopping probability $\\lambda_t \\in (0, 1)$. Using the cumulative {{survival|survival product}} $S_t$, Ouro constructs an exact discrete distribution over termination depths $1 \\dots T_{\\max}$:"
+				},
+				{
+					"type": "eq",
+					"id": "exitpmf"
+				},
+				{
+					"type": "p",
+					"text": "Any remaining probability mass that survives $t = 1 \\dots T_{\\max}-1$ is assigned cleanly to $T_{\\max}$, guaranteeing $\\sum_{t=1}^{T_{\\max}} p_\\phi(t \\mid x) = 1$. At test time, {{qexit|Q-exit}} halts computation at the first step whose cumulative distribution hits threshold $q$:"
+				},
+				{
+					"type": "eq",
+					"id": "qexit"
+				},
+				{
+					"type": "example",
+					"title": "Computing PMF, CDF, and Q-exit by hand (T_max = 4)",
+					"steps": [
+						"Suppose a sequence produces gate hazards lambda = [0.20, 0.50, 0.60, 0.80].",
+						"Step 1: p(1) = 0.20 × 1.00 = 0.20; survival S_1 = 0.80; CDF = 0.20.",
+						"Step 2: p(2) = 0.50 × 0.80 = 0.40; survival S_2 = 0.80 × 0.50 = 0.40; CDF = 0.60.",
+						"Step 3: p(3) = 0.60 × 0.40 = 0.24; survival S_3 = 0.40 × 0.40 = 0.16; CDF = 0.84.",
+						"Step 4 (final step): lambda_4 is ignored and p(4) = S_3 = 0.16; CDF = 1.00.",
+						"With q = 0.50, Q-exit stops at step 2 (0.60 >= 0.50); with q = 0.80 it stops at step 3 (0.84 >= 0.80); with q = 0.90 it runs all 4 steps."
+					]
+				}
+			]
+		},
+		{
+			"id": "stage1-objective",
+			"title": "Stage I training objective: uniform prior via entropy regularization",
+			"ref": "§3.3",
+			"depth": 2,
+			"simple": "Training a naive expected loss lets the gate collapse to shallow steps. Ouro preserves uniform exploration over all T_max depths by adding a Shannon entropy bonus during Stage I pre-training.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "If you train joint backbone + gate weights on raw expected cross-entropy $\\sum_t p_\\phi(t \\mid x)\\ell^{(t)}$, the model quickly collapses $p_\\phi$ onto early or late depths, starving intermediate iterations of gradients."
+				},
+				{
+					"type": "p",
+					"text": "Ouro fixes this cleanly by maximizing gate entropy alongside expected task loss:"
+				},
+				{
+					"type": "eq",
+					"id": "stage1"
+				},
+				{
+					"type": "p",
+					"text": "Writing out $D_{\\mathrm{KL}}(p_\\phi \\|\\mathrm{Uniform}) = \\ln T_{\\max} - H(p_\\phi)$ reveals that minimizing Stage I loss is mathematically identical to regularizing against a uniform depth prior rather than a geometric prior. Appendix ablations at 776M parameters over 20B FineWeb-Edu tokens confirm that geometric priors concentrate mass onto shallow steps ($t=1, 2$), causing late-training oscillations and worse convergence, whereas the uniform prior maintains unbiased credit assignment across every loop step."
+				},
+				{
+					"type": "example",
+					"title": "Stage I loss & KL equivalence arithmetic (beta = 0.05)",
+					"steps": [
+						"Using our gating PMF p = [0.20, 0.40, 0.24, 0.16] and per-step losses [2.40, 1.90, 1.50, 1.35]:",
+						"Expected task loss = 0.20(2.40) + 0.40(1.90) + 0.24(1.50) + 0.16(1.35) = 1.816000 nats.",
+						"Shannon entropy H(p) = -sum p_t ln(p_t) = 1.324125 nats (below uniform ln(4) = 1.386294).",
+						"Stage I loss = 1.816000 - 0.05 × 1.324125 = 1.749794.",
+						"Cross-check KL equivalence: KL(p || Unif) = 0.062170, so E[loss] + beta × KL = 1.819108 = 1.749794 + 0.05 × ln(4)."
+					]
+				}
+			]
+		},
+		{
+			"id": "stage2-objective",
+			"title": "Stage II adaptive exit loss: stopping when thought saturates",
+			"ref": "§3.4",
+			"depth": 2,
+			"simple": "With the backbone frozen in Stage II, Ouro trains the exit gate cleanly using whether an extra loop actually lowered cross-entropy by at least gamma = 0.005 nats.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Once pre-training completes, Stage II freezes the backbone weights entirely and fine-tunes only the {{exitgate|exit gate}} to turn it into an accurate stopping detector. Rather than guessing heuristically when to halt, Ouro measures the actual cross-entropy drop achieved by advancing from step $t - 1$ to step $t$:"
+				},
+				{
+					"type": "eq",
+					"id": "stage2"
+				},
+				{
+					"type": "p",
+					"text": "Here $k = 50.0$ and $\\gamma = 0.005$ nats. When an additional loop reduces loss by far more than $0.005$ nats, $w_i^{(t)} \\approx 1$, training the gate to continue (small $\\lambda_t$). When marginal improvement falls below $0.005$ nats, $w_i^{(t)}$ drops below $0.5$, teaching the gate to exit early and save compute."
+				},
+				{
+					"type": "example",
+					"title": "Comparing big vs. saturating step improvements (k = 50, gamma = 0.005)",
+					"steps": [
+						"Suppose step 2 -> 3 cuts cross-entropy from 1.900 to 1.500: improvement I = 0.400 nats >> 0.005.",
+						"Then w^(3) = sigmoid(50 × (0.400 - 0.005)) = sigmoid(19.75) ≈ 1.000000 -> gate target is ~0% stop hazard (keep looping).",
+						"Now suppose step 3 -> 4 only nudges loss from 1.350 to 1.348: improvement I = 0.002 nats < 0.005.",
+						"Then w^(4) = sigmoid(50 × (0.002 - 0.005)) = sigmoid(-0.15) = 0.462570 -> stop target (1 - w) rises to 0.537430, signaling diminishing returns."
+					]
+				}
+			]
+		},
+		{
+			"id": "training-pipeline",
+			"title": "Training pipeline across 7.7 trillion tokens",
+			"ref": "§4",
+			"depth": 1,
+			"simple": "Ouro progresses smoothly from 8-step exploratory pre-training (Stage 1a, 3T tokens) through 4-step refinement and 2.6B upcycling (Stage 1b, 3T tokens), cooldown annealing (1.4T), long context (64K), and 8.3M-sample Reasoning SFT.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Scaling a recurrent transformer across 7.7T tokens requires staged hyperparameter annealing so early instability from shared parameters does not accumulate:"
+				},
+				{
+					"type": "table",
+					"head": ["Stage", "Tokens / Scale", "Loop Steps & Beta", "Role in Pipeline"],
+					"rows": [
+						[
+							"Stage 1a (Pre-training)",
+							"3.0T tokens (1.4B)",
+							"T_max = 8, beta = 0.1",
+							"Heavy exploration across up to 8 recurrent depths"
+						],
+						[
+							"Stage 1b (Refinement / Upcycle)",
+							"3.0T tokens (1.4B & 2.6B)",
+							"T_max = 4, beta = 0.05",
+							"Duplicates 24 -> 48 layers for 2.6B; tightens to 4 loops"
+						],
+						[
+							"CT Annealing",
+							"1.4T tokens",
+							"High-quality mix",
+							"Cooldown schedule sharpening downstream accuracy"
+						],
+						[
+							"LongCT (64K Context)",
+							"20B tokens",
+							"Context -> 64K",
+							"Extends RoPE and KV behavior to 64K sequence lengths"
+						],
+						[
+							"Mid-Training + Reasoning SFT",
+							"300B + 8.3M samples",
+							"Thinking SFT",
+							"Produces Ouro-Thinking checkpoints for competition math & coding"
+						]
+					],
+					"caption": "Multi-stage 7.7T-token training curriculum (Section 4)"
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Training instability check: early depth-8 training helps condition Sandwich RMSNorm for deep stability; upcycling from 24 to 48 layers at 3T tokens launches Ouro-2.6B warm-started rather than paying full cold pre-training cost."
+				}
+			]
+		},
+		{
+			"id": "benchmarks",
+			"title": "Main results: 1.4B matches 4B, 2.6B rivals 12B",
+			"ref": "§5.1",
+			"depth": 1,
+			"simple": "Evaluated with 4 recurrent steps (-R4), Ouro-1.4B matches dense 4B baselines and Ouro-2.6B beats models up to 12B on reasoning, while Ouro-Thinking hits 90.0 on AIME24 and 76.4 on OlympiadBench.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Despite holding only 1.4B or 2.6B weights in memory, running 4 recurrent iterations (-R4) allows Ouro to punch far above its parameter class—especially on multi-step mathematical and logical reasoning:"
+				},
+				{
+					"type": "table",
+					"head": ["Model", "MMLU / MMLU-Pro", "BBH", "GSM8K", "MATH500"],
+					"rows": [
+						["Ouro-1.4B-R4", "67.35 (MMLU)", "71.02", "78.92", "82.40"],
+						["Ouro-2.6B-R4", "55.73 (MMLU-Pro)", "80.46", "–", "90.85"]
+					],
+					"caption": "Base and Reasoning LoopLM benchmark highlights (Section 5.1)"
+				},
+				{
+					"type": "p",
+					"text": "After Reasoning SFT, Ouro-Thinking-2.6B-R4 reaches 64.7 / 90.0 on AIME24, 76.4 on OlympiadBench, and 53.7 on SuperGPQA. Equally telling is the per-category breakdown across all 57 MMLU subjects comparing Loop 1 against Loop 4 (Appendix Table 4): procedural and logical domains skyrocket—Elementary Mathematics jumps +155.6% (0.3095 to 0.7910), Formal Logic +143.3% (0.2381 to 0.5794), Logical Fallacies +127.8% (0.3313 to 0.7546), and High School Statistics +126.9%—while fact-retrieval domains move modestly (+7.8% Moral Scenarios, +8.3% Global Facts, +13.7% Virology)."
+				}
+			]
+		},
+		{
+			"id": "depth-extrapolation",
+			"title": "Recurrent depth scaling and extrapolation beyond training",
+			"ref": "§5.2",
+			"depth": 2,
+			"simple": "Performance rises steadily from 1 to 4 recurrent passes—and because Stage I trained up to 8 loops on clean Sandwich RMSNorms, models generalize smoothly without exploding.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Plotting accuracy across loop steps $t = 1, 2, 3, 4$ demonstrates monotonic gains across math, logic, and coding tasks, turning depth into an inference slider. Even though Stage 1b refines at $T_{\\max} = 4$, prior Stage 1a exposure to 8 recurrent steps gives internal representations clean fixed-point convergence behavior across iterations."
+				},
+				{
+					"type": "p",
+					"text": "Evaluating {{qexit|Q-exit}} thresholds in Section 5.2 traces an adaptable compute-accuracy curve: simpler factual prompts saturate near 1–2 loops (low latency), while multi-step reasoning queries naturally accumulate survival mass into loops 3–4 before crossing confidence threshold $q$."
+				}
+			]
+		},
+		{
+			"id": "kv-cache",
+			"title": "Inference memory: 4.00x KV cache reduction via step sharing",
+			"ref": "§5.3",
+			"depth": 2,
+			"simple": "Prefill needs full per-step KV caches (>10 pt GSM8K drop otherwise), whereas decoding needs only the last step's KV cache—cutting decoding KV memory 4.00x with virtually zero loss.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "At first glance, running 4 recurrent passes threatens to quadruple serving {{kvcache|KV cache}} memory ($4\\times$ keys and values per token). Section 5.3 tests which KV tensors can safely be shared across steps during prefill versus autoregressive decoding:"
+				},
+				{
+					"type": "table",
+					"head": [
+						"Decode KV Cache Strategy (Full Prefill)",
+						"GSM8K",
+						"MATH500",
+						"Decode KV Memory Savings"
+					],
+					"rows": [
+						["Full 4-step cache (baseline)", "78.92", "82.40", "1.00×"],
+						["Last-step KV cache reuse", "78.85", "80.40", "4.00× savings"],
+						["First-step KV cache reuse", "18.73", "8.43", "4.00× savings (collapses)"]
+					],
+					"caption": "KV cache sharing ablation across prefill and decode phases (Section 5.3)"
+				},
+				{
+					"type": "p",
+					"text": "The asymmetry between prefill and decode is striking: compressing prefill KV drops GSM8K by more than 10 points, because tokens in the prompt still undergo fresh cross-step semantic refinement. Once refined, however, decoding tokens can read exclusively from the final ($t = T_{\\max}$) KV entries stored by prior tokens—yielding a 4.00× KV memory reduction while retaining 78.85 vs. 78.92 on GSM8K."
+				}
+			]
+		},
+		{
+			"id": "physics-of-looplm",
+			"title": "Physics of LoopLMs: capacity vs. knowledge manipulation",
+			"ref": "§6",
+			"depth": 1,
+			"simple": "Controlled synthetic laboratories (Capo, Mano, Multi-hop QA) prove why looping helps: it adds zero extra bits per parameter of static storage, yet boosts multi-step knowledge manipulation exponentially.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Does repeating layers 4 times pack 4× more facts into parameters, or does it compute better operations over existing facts? Section 6 disentangles the two hypotheses using three Physics-of-LLMs testbeds and formal graph-reachability theory."
+				},
+				{
+					"type": "p",
+					"text": "First, {{capo|Capo}} trains RoPE-GPT models on synthetic biographies $\\mathrm{bioS}(N)$ (~47.6 bits per person across birthday, birthplace, school, major, employer) and measures bits memorized per parameter:"
+				},
+				{
+					"type": "eq",
+					"id": "caporatio"
+				},
+				{
+					"type": "p",
+					"text": "Across depths and loop counts, LoopLMs achieve ~2 bits per parameter—matching non-looped Transformers—confirming looping does not create extra factual storage beyond parameter count. Second, on {{mano|Mano}} (evaluating modular arithmetic trees over $\\mathbb{F}_{23}$ in prefix notation without scratchpads) and synthetic 5-layer hierarchical 3-hop QA (500 single-token names, 20 relations, 800,000 possible 3-hop questions), recurrent models solve complex {{manipulation|manipulation}} using far fewer training samples—surpassing even iso-FLOP 24-layer non-looped baselines!"
+				},
+				{
+					"type": "p",
+					"text": "Theoretically, the authors prove that looped computation solves diameter-$D$ graph reachability using only $O(1 + \\log \\max\\{1, D\\})$ recurrent steps via iterative pointer-doubling across attention heads—strictly fewer sequential steps than continuous Chain-of-Thought ($O(1 + D)$) or quadratic-cost discrete CoT ($O(n^2)$)."
+				},
+				{
+					"type": "callout",
+					"kind": "intuition",
+					"text": "Why loop when you could just widen attention or stack unique layers? Static deep stacks must learn each compositional jump cleanly from scratch per layer index; looping forces the same relation-chaining operator to act iteratively, giving logarithmic parallel depth compression."
+				}
+			]
+		},
+		{
+			"id": "safety-faithfulness",
+			"title": "Safety, step faithfulness, and hidden-state trajectories",
+			"ref": "§7",
+			"depth": 1,
+			"simple": "Recurrent iterations refine latent alignment too: Ouro shows low harmfulness rates (0.009 / 0.003 on HEx-PHI) and higher mechanistic step faithfulness across loops rather than post-hoc rationalization.",
+			"blocks": [
+				{
+					"type": "p",
+					"text": "Proponents of explicit verbal Chain-of-Thought often worry whether opaque {{latent|latent reasoning}} can still be audited safely. Section 7 evaluates safety refusal behavior on HEx-PHI alongside hidden-state causal probing on Quora."
+				},
+				{
+					"type": "p",
+					"text": "Harmfulness scores on HEx-PHI drop remarkably low (0.009 and 0.003 rates across checkpoints, decreasing consistently with extra loops). Meanwhile, Quora step-{{faithfulness|faithfulness}} interventions—measuring consistency between intermediate logit predictions and final-step transitions—reveal active refinement across intermediate iterations (e.g., matching transitions in 551/1000 cases between steps [2, 3] and 361/1000 between steps [2, 4]) rather than early lock-in followed by passive noise."
+				},
+				{
+					"type": "p",
+					"text": "Section 7 also examines speculative execution compatibility: because shallow loop steps ($t=1$) emit fast draft approximations sharing weights with full $t=4$ verification, looped architectures naturally pair drafting and self-verification inside one weight footprint."
+				}
+			]
+		},
+		{
+			"id": "recap",
+			"title": "Everything in one page",
+			"ref": "Recap",
+			"depth": 1,
+			"simple": "Tie weights across recurrent passes, protect exploration with a uniform-prior entropy bonus, freeze the trunk to train diminishing-returns exit gating, and share the last loop step's KV cache for 4x serving efficiency.",
+			"blocks": [
+				{
+					"type": "table",
+					"head": ["Component / Finding", "Concrete Mechanism or Result", "Why It Matters"],
+					"rows": [
+						[
+							"Backbone & Stability",
+							"Weight-tied MHA+SwiGLU+RoPE with Sandwich RMSNorm",
+							"1.4B (24L) and upcycled 2.6B (48L) trained across 7.7T tokens"
+						],
+						[
+							"Gating & Q-Exit",
+							"Survival product PMF over hazards lambda_t; stop at CDF >= q",
+							"Normalizes arbitrary exit probabilities cleanly"
+						],
+						[
+							"Stage I Pre-training",
+							"Expected loss minus beta * Shannon entropy (beta = 0.1 -> 0.05)",
+							"Equivalent to KL against uniform prior; stops shallow collapse"
+						],
+						[
+							"Stage II Exit Tuning",
+							"Frozen LM; soft target sigma(50 * (I - 0.005))",
+							"Halts when marginal loop gain drops under 0.005 nats"
+						],
+						[
+							"KV Cache Sharing",
+							"Full 4x prefill + Last-step-only decode KV reuse",
+							"4.00x decoding memory reduction; 78.85 vs. 78.92 GSM8K"
+						],
+						[
+							"Empirical Frontier",
+							"1.4B-R4 matches 4B; 2.6B-R4 rivals 12B (MATH500 90.85)",
+							"Reasoning subjects (+155.6% Elem Math) gain far more than facts (+8.3% Global Facts)"
+						],
+						[
+							"Theoretical Mechanism",
+							"~2 bits/param Capo storage; O(1 + log max{1,D}) loops",
+							"Proves looping excels at iterative knowledge manipulation"
+						]
+					],
+					"caption": "Ouro (LoopLM) complete architecture, training, systems, and physics summary"
+				},
+				{
+					"type": "callout",
+					"kind": "tip",
+					"text": "Solidify every equation by completing the three accompanying coding exercises: (1) implement the Sandwich-RMSNorm recurrent transformer loop, (2) convert hazards into survival PMFs and Q-exit steps, and (3) build the exact Stage I entropy and Stage II marginal-improvement objectives."
+				}
+			]
+		}
+	]
+}

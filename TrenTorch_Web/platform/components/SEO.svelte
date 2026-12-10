@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { absoluteUrl } from '$processes/seo/absolute-url';
-	import { OG_IMAGE_HEIGHT, OG_IMAGE_PATH, OG_IMAGE_WIDTH, SITE_NAME } from '$processes/seo/site';
+	import { OG_IMAGE_HEIGHT, OG_IMAGE_WIDTH, SITE_NAME } from '$processes/seo/site';
 	import { toJsonLdScript } from '$processes/seo/to-json-ld-script';
 
 	interface Props {
@@ -11,12 +11,22 @@
 		type?: 'website' | 'article';
 		noindex?: boolean;
 		jsonLd?: object | object[];
+		// A module cover in static/og. Without one the page shares with no image.
+		cover?: 'ml' | 'inference' | 'gpu' | 'rl' | 'papers' | 'system-design';
 	}
 
-	let { title, description, path, type = 'website', noindex = false, jsonLd }: Props = $props();
+	let {
+		title,
+		description,
+		path,
+		type = 'website',
+		noindex = false,
+		jsonLd,
+		cover
+	}: Props = $props();
 
 	const canonical = $derived(absoluteUrl(path));
-	const image = absoluteUrl(OG_IMAGE_PATH);
+	const image = $derived(cover && absoluteUrl(`/og/${cover}.png`));
 	const scripts = $derived([jsonLd ?? []].flat().map(toJsonLdScript));
 </script>
 
@@ -33,15 +43,19 @@
 	<meta property="og:title" content={title} />
 	<meta property="og:description" content={description} />
 	<meta property="og:url" content={canonical} />
-	<meta property="og:image" content={image} />
-	<meta property="og:image:width" content={String(OG_IMAGE_WIDTH)} />
-	<meta property="og:image:height" content={String(OG_IMAGE_HEIGHT)} />
-	<meta property="og:image:alt" content="TrenTorch: build PyTorch by hand, in your browser" />
+	{#if image}
+		<meta property="og:image" content={image} />
+		<meta property="og:image:width" content={String(OG_IMAGE_WIDTH)} />
+		<meta property="og:image:height" content={String(OG_IMAGE_HEIGHT)} />
+		<meta property="og:image:alt" content={title} />
+	{/if}
 
-	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'} />
 	<meta name="twitter:title" content={title} />
 	<meta name="twitter:description" content={description} />
-	<meta name="twitter:image" content={image} />
+	{#if image}
+		<meta name="twitter:image" content={image} />
+	{/if}
 
 	{#each scripts as script (script)}
 		<!-- Safe: the payload is our own JSON, and toJsonLdScript escapes every `<`
