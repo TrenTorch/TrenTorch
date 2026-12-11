@@ -284,11 +284,11 @@ The maintainers, code owners first and then most active first (PRs plus issues).
       <td align="center" valign="top" width="50.0%">
         <a href="https://github.com/aadityansha06"><img src=".github/assets/avatars/aadityansha06-card.svg" width="209" height="197" alt="Aadityansha"/></a>
         <br />
-        <sub><strong>Maintainer,Brand & Product Head </strong></sub>
+        <sub><strong>Maintainer &amp; Growth Lead</strong></sub>
         <br />
         <sub>Processor engineer, breathes Assembly &amp; CUDA</sub>
         <br />
-        <sub>Issues: 1 &middot; PRs: 20</sub>
+        <sub>Issues: 1 &middot; PRs: 21</sub>
         <br />
         &nbsp;
       </td>
