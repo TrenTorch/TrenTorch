@@ -68,6 +68,10 @@ QUESTION_COUNT_RE = re.compile(r"(<!-- question-count -->)[^<]*(<!-- /question-c
 # issues, most first), so nobody has to be hand-placed.
 FIXED_TEAM_HEAD = ["Shashank-Tripathi-07", "ShivtejG236"]
 
+# Logins left out of both README grids on purpose (not counted, not listed).
+# Without this the script would add them straight back on the next merge.
+HIDDEN_LOGINS = {"Shashank-Tripathi-07", "ShivtejG236"}
+
 # Custom avatar images checked into the repo, used instead of the person's
 # live GitHub avatar URL. Add an entry here (and the image under
 # .github/assets/) for anyone who wants their own picture instead of
@@ -549,7 +553,7 @@ CONTRIBUTORS_INTRO = (
 
 def build_grids(counts: dict, existing: dict, roles: dict):
     """Returns (team_block, contributors_block), each intro plus table."""
-    team, contributors = split_by_role(list(counts), roles, counts)
+    team, contributors = split_by_role([login for login in counts if login not in HIDDEN_LOGINS], roles, counts)
     team_block = TEAM_INTRO + build_table(team, counts, existing, roles, TEAM_COLUMNS, TEAM_SHOWN_PX, cards=True)
     # Collapsed, since this grid keeps growing and would otherwise push the
     # rest of the README far down the page.
