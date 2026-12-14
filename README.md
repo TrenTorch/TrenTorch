@@ -9,7 +9,7 @@
 
 [![CI](https://github.com/TrenTorch/TrenTorch/actions/workflows/validate.yml/badge.svg?branch=TrenTorch-Dev)](https://github.com/TrenTorch/TrenTorch/actions/workflows/validate.yml)
 [![Problems](https://img.shields.io/endpoint?url=https%3A%2F%2Ftrentorch-status.shashanktripathi07.workers.dev%2Fapi%2Fbadge%2Fproblems)](https://trentorch.com)
-[![Contributors](https://img.shields.io/badge/contributors-24-orange.svg)](#team-engineers)
+[![Contributors](https://img.shields.io/badge/contributors-25-orange.svg)](#team-engineers)
 [![CodeFactor A+](https://img.shields.io/badge/CodeFactor-A%2B-2ecc71?logo=codefactor&logoColor=white)](https://www.codefactor.io/repository/github/trentorch/trentorch)
 [![Python](https://img.shields.io/badge/python-3.11.5+-3776ab?logo=python&logoColor=white)](https://python.org)
 [![License](https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-blue.svg)](LICENSE)
@@ -251,7 +251,7 @@ The maintainers, code owners first and then most active first (PRs plus issues).
         <br />
         <sub>Catches bugs, builds solutions &amp; ships fast</sub>
         <br />
-        <sub>Issues: 14 &middot; PRs: 69</sub>
+        <sub>Issues: 14 &middot; PRs: 72</sub>
         <br />
         &nbsp;
       </td>
@@ -279,13 +279,31 @@ The maintainers, code owners first and then most active first (PRs plus issues).
 Everyone else who has had a PR merged, most active first (PRs plus issues), or is credited as a `Co-authored-by:` on one. Want to show up here? Get a PR merged, or get credited as a co-author on someone else's: the first-contribution bot will say hello on your first PR, and this grid updates automatically after it merges. A closed-without-merging PR doesn't count, and neither does an issue on its own.
 
 <details>
-<summary>Show all 20 contributors</summary>
+<summary>Show all 23 contributors</summary>
 
 <div align="center">
 
 <table>
   <tbody>
     <tr>
+      <td align="center" valign="top" width="25.0%">
+        <a href="https://github.com/Shashank-Tripathi-07"><img src=".github/assets/avatars/Shashank-Tripathi-07.svg" width="96" height="96" alt="Shashank-Tripathi-07"/></a>
+        <br />
+        <b>Shashank-Tripathi-07</b>
+        <br />
+        <sub>Spots bugs, fixes them & contributes</sub>
+        <br />
+        <sub>Issues: 18 &middot; PRs: 190</sub>
+      </td>
+      <td align="center" valign="top" width="25.0%">
+        <a href="https://github.com/ShivtejG236"><img src=".github/assets/avatars/ShivtejG236.svg" width="96" height="96" alt="ShivtejG236"/></a>
+        <br />
+        <b>ShivtejG236</b>
+        <br />
+        <sub>Spots bugs, fixes them & contributes</sub>
+        <br />
+        <sub>Issues: 6 &middot; PRs: 130</sub>
+      </td>
       <td align="center" valign="top" width="25.0%">
         <a href="https://github.com/JashT14"><img src=".github/assets/avatars/JashT14.svg" width="96" height="96" alt="JashT14"/></a>
         <br />
@@ -301,6 +319,19 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <b>AllenGeorge08</b>
         <br />
         <sub>Spots bugs, fixes them &amp; contributes</sub>
+        <br />
+        <sub>Issues: 5 &middot; PRs: 5</sub>
+      </td>
+    </tr>
+  </tbody>
+  <tbody>
+    <tr>
+      <td align="center" valign="top" width="25.0%">
+        <a href="https://github.com/TryingtobeingNikhil"><img src=".github/assets/avatars/TryingtobeingNikhil.svg" width="96" height="96" alt="TryingtobeingNikhil"/></a>
+        <br />
+        <b>TryingtobeingNikhil</b>
+        <br />
+        <sub>Spots bugs, fixes them & contributes</sub>
         <br />
         <sub>Issues: 5 &middot; PRs: 5</sub>
       </td>
@@ -322,10 +353,6 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <br />
         <sub>Issues: 2 &middot; PRs: 3</sub>
       </td>
-    </tr>
-  </tbody>
-  <tbody>
-    <tr>
       <td align="center" valign="top" width="25.0%">
         <a href="https://github.com/VrajVed"><img src=".github/assets/avatars/VrajVed.svg" width="96" height="96" alt="VrajVed"/></a>
         <br />
@@ -335,6 +362,10 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <br />
         <sub>Issues: 1 &middot; PRs: 2</sub>
       </td>
+    </tr>
+  </tbody>
+  <tbody>
+    <tr>
       <td align="center" valign="top" width="25.0%">
         <a href="https://github.com/KeuqS"><img src=".github/assets/avatars/KeuqS.svg" width="96" height="96" alt="KeuqS"/></a>
         <br />
@@ -362,10 +393,6 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <br />
         <sub>Issues: 0 &middot; PRs: 2</sub>
       </td>
-    </tr>
-  </tbody>
-  <tbody>
-    <tr>
       <td align="center" valign="top" width="25.0%">
         <a href="https://github.com/NaveenChandraAdhikari"><img src=".github/assets/avatars/NaveenChandraAdhikari.svg" width="96" height="96" alt="NaveenChandraAdhikari"/></a>
         <br />
@@ -375,6 +402,10 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <br />
         <sub>Issues: 1 &middot; PRs: 1</sub>
       </td>
+    </tr>
+  </tbody>
+  <tbody>
+    <tr>
       <td align="center" valign="top" width="25.0%">
         <a href="https://github.com/pendi1901"><img src=".github/assets/avatars/pendi1901.svg" width="96" height="96" alt="pendi1901"/></a>
         <br />
@@ -402,10 +433,6 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <br />
         <sub>Issues: 1 &middot; PRs: 1</sub>
       </td>
-    </tr>
-  </tbody>
-  <tbody>
-    <tr>
       <td align="center" valign="top" width="25.0%">
         <a href="https://github.com/abhay2geek"><img src=".github/assets/avatars/abhay2geek.svg" width="96" height="96" alt="abhay2geek"/></a>
         <br />
@@ -415,6 +442,10 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <br />
         <sub>Issues: 0 &middot; PRs: 1</sub>
       </td>
+    </tr>
+  </tbody>
+  <tbody>
+    <tr>
       <td align="center" valign="top" width="25.0%">
         <a href="https://github.com/bernalalexis-try"><img src=".github/assets/avatars/bernalalexis-try.svg" width="96" height="96" alt="bernalalexis-try"/></a>
         <br />
@@ -442,10 +473,6 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <br />
         <sub>Issues: 0 &middot; PRs: 1</sub>
       </td>
-    </tr>
-  </tbody>
-  <tbody>
-    <tr>
       <td align="center" valign="top" width="25.0%">
         <a href="https://github.com/mayuriphad"><img src=".github/assets/avatars/mayuriphad.svg" width="96" height="96" alt="mayuriphad"/></a>
         <br />
@@ -455,6 +482,10 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <br />
         <sub>Issues: 0 &middot; PRs: 1</sub>
       </td>
+    </tr>
+  </tbody>
+  <tbody>
+    <tr>
       <td align="center" valign="top" width="25.0%">
         <a href="https://github.com/MayurK-cmd"><img src=".github/assets/avatars/MayurK-cmd.svg" width="96" height="96" alt="MayurK-cmd"/></a>
         <br />
