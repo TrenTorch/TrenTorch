@@ -68,9 +68,9 @@ QUESTION_COUNT_RE = re.compile(r"(<!-- question-count -->)[^<]*(<!-- /question-c
 # issues, most first), so nobody has to be hand-placed.
 FIXED_TEAM_HEAD = ["Shashank-Tripathi-07", "ShivtejG236"]
 
-# Logins left out of both README grids on purpose (not counted, not listed).
-# Without this the script would add them straight back on the next merge.
-HIDDEN_LOGINS = {"Shashank-Tripathi-07", "ShivtejG236"}
+# Logins listed under Open-Source Contributors only, even though they are
+# maintainers: they stay out of the Team Engineers table and show no role line.
+CONTRIBUTOR_ONLY_LOGINS = {"Shashank-Tripathi-07", "ShivtejG236"}
 
 # Custom avatar images checked into the repo, used instead of the person's
 # live GitHub avatar URL. Add an entry here (and the image under
@@ -93,8 +93,6 @@ CORE_ENGINEERS = {"yashanand12ssdn-ops"}
 # What the Team Engineers table shows under each name. The role above
 # (resolve_role) still decides who counts as team; this is only the label.
 ROLE_TITLES = {
-    "Shashank-Tripathi-07": "Principal Maintainer & Infrastructure Architect",
-    "ShivtejG236": "Maintainer & Head of EngOps",
     "maanas1234": "Maintainer & Core Engineer",
     "aadityansha06": "Maintainer & Growth Lead",
 }
@@ -553,7 +551,10 @@ CONTRIBUTORS_INTRO = (
 
 def build_grids(counts: dict, existing: dict, roles: dict):
     """Returns (team_block, contributors_block), each intro plus table."""
-    team, contributors = split_by_role([login for login in counts if login not in HIDDEN_LOGINS], roles, counts)
+    # Contributor-only logins are treated as having no role, so they land in
+    # the contributors grid and get no role line there.
+    roles = {login: (None if login in CONTRIBUTOR_ONLY_LOGINS else role) for login, role in roles.items()}
+    team, contributors = split_by_role(list(counts), roles, counts)
     team_block = TEAM_INTRO + build_table(team, counts, existing, roles, TEAM_COLUMNS, TEAM_SHOWN_PX, cards=True)
     # Collapsed, since this grid keeps growing and would otherwise push the
     # rest of the README far down the page.
@@ -726,6 +727,40 @@ def selftest_split() -> bool:
     return ok
 
 
+def selftest_contributor_only() -> bool:
+    """Logins in CONTRIBUTOR_ONLY_LOGINS appear in the contributors grid
+    only, never in the Team Engineers grid, and carry no role line."""
+    counts = {
+        "Shashank-Tripathi-07": {"prs": 2, "issues": 0},
+        "ShivtejG236": {"prs": 1, "issues": 0},
+        "maanas1234": {"prs": 5, "issues": 3},
+        "newcomer": {"prs": 3, "issues": 0},
+    }
+    roles = {"Shashank-Tripathi-07": "Principal Maintainer", "ShivtejG236": "Maintainer", "maanas1234": "Maintainer", "newcomer": None}
+    existing = {login: (login, DEFAULT_INTRO) for login in counts}
+    # build_grids asks avatar_src for each photo, which downloads it and writes
+    # an SVG under AVATAR_DIR. Stub it so the test touches neither network nor disk.
+    global avatar_src
+    real_avatar_src = avatar_src
+    avatar_src = lambda login, card_name="": f"{AVATAR_DIR}/{login}.svg"  # noqa: E731
+    try:
+        team_block, contributors_block = build_grids(counts, existing, roles)
+    finally:
+        avatar_src = real_avatar_src
+    ok = (
+        "github.com/maanas1234" in team_block
+        and "github.com/Shashank-Tripathi-07" not in team_block
+        and "github.com/ShivtejG236" not in team_block
+        and "github.com/Shashank-Tripathi-07" in contributors_block
+        and "github.com/ShivtejG236" in contributors_block
+        and "Maintainer" not in contributors_block
+        and "Show all 3 contributors" in contributors_block
+    )
+    if not ok:
+        print("selftest_contributor_only FAILED", file=sys.stderr)
+    return ok
+
+
 def selftest_question_count() -> bool:
     cell = "| **What** | <!-- question-count -->350+<!-- /question-count --> coding problems |"
     updated, n = update_question_count(cell, 1647)
@@ -757,6 +792,7 @@ def selftest() -> bool:
         selftest_co_author_regex(),
         selftest_only_pr_authors(),
         selftest_split(),
+        selftest_contributor_only(),
         selftest_question_count(),
     ]
     ok = all(results)
