@@ -54,7 +54,7 @@
 		"@types/katex": "^0.16.8",
 		"@types/node": "^26",
 		"brace-expansion": "^5.0.13",
-		"eslint": "^10.14.0",
+		"eslint": "^10.16.0",
 		"eslint-config-prettier": "^10.1.8",
 		"eslint-plugin-svelte": "^3.24.1",
 		"globals": "^17.14.0",
