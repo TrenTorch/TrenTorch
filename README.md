@@ -245,32 +245,6 @@ The maintainers, code owners first and then most active first (PRs plus issues).
   <tbody>
     <tr>
       <td align="center" valign="top" width="50.0%">
-        <a href="https://github.com/Shashank-Tripathi-07"><img src=".github/assets/avatars/Shashank-Tripathi-07-card.svg" width="209" height="197" alt="Rocky"/></a>
-        <br />
-        <sub><strong>Principal Maintainer &amp; Infrastructure Architect</strong></sub>
-        <br />
-        <sub>IIT Guwahati<br />Debugs autograd for fun, ships before sunrise</sub>
-        <br />
-        <sub>Issues: 18 &middot; PRs: 190</sub>
-        <br />
-        &nbsp;
-      </td>
-      <td align="center" valign="top" width="50.0%">
-        <a href="https://github.com/ShivtejG236"><img src=".github/assets/avatars/ShivtejG236-card.svg" width="209" height="197" alt="Shivtej Gaikwad"/></a>
-        <br />
-        <sub><strong>Maintainer &amp; Head of EngOps</strong></sub>
-        <br />
-        <sub>IIT Guwahati<br />Shows up, builds systems, moves on to the next thing</sub>
-        <br />
-        <sub>Issues: 6 &middot; PRs: 130</sub>
-        <br />
-        &nbsp;
-      </td>
-    </tr>
-  </tbody>
-  <tbody>
-    <tr>
-      <td align="center" valign="top" width="50.0%">
         <a href="https://github.com/maanas1234"><img src=".github/assets/avatars/maanas1234-card.svg" width="209" height="197" alt="Maanas Tyagi"/></a>
         <br />
         <sub><strong>Maintainer &amp; Core Engineer</strong></sub>
