@@ -246,7 +246,7 @@ class ResetCommand(BaseCommand):
         # Reset progress.json
         progress_file = user_data_dir / "progress.json"
         progress_file.write_text(
-            json.dumps({"version": "1.0", "completed_modules": [], "completion_dates": {}}, indent=2)
+            json.dumps({"version": "1.0", "completed_modules": [], "completion_dates": []}, indent=2)
         )
 
         # Reset milestones.json
@@ -311,7 +311,7 @@ class ResetCommand(BaseCommand):
 
         progress_file = user_data_dir / "progress.json"
         progress_file.write_text(
-            json.dumps({"version": "1.0", "completed_modules": [], "completion_dates": {}}, indent=2)
+            json.dumps({"version": "1.0", "completed_modules": [], "completion_dates": []}, indent=2)
         )
 
         console.print(
