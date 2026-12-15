@@ -9,8 +9,7 @@ description = "TrenTorch - Machine Learning Systems Engineering Framework from S
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [
-    {name = "Shashank Tripathi"},
-    {name = "Shivtej Gaikwad"},
+    {name = "Maanas Tyagi"},
     {name = "Aadityansha Verma"},
 ]
 license = {text = "MIT"}
@@ -75,7 +74,7 @@ doc_baseurl = "/TrenTorch/"
 [project.urls]
 Homepage = "https://trentorch.vercel.app"
 Repository = "https://github.com/TrenTorch/TrenTorch"
-Documentation = "https://github.com/ShivtejG236/docs4TrenTorch"
+Documentation = "https://github.com/TrenTorch/TrenTorch/tree/TrenTorch-Web-Dev/TrenTorch_CLI/docs"
 Issues = "https://github.com/TrenTorch/TrenTorch/issues"
 
 # trentorch's own source now lives at data/trentorch/ (grouped with the

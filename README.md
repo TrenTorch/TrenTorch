@@ -8,7 +8,6 @@
 **TrenTorch Web: the browser version of TrenTorch. Hundreds of ML coding problems, graded instantly by Python running in your tab.**
 
 [![CI](https://github.com/TrenTorch/TrenTorch/actions/workflows/validate.yml/badge.svg?branch=TrenTorch-Web-Dev)](https://github.com/TrenTorch/TrenTorch/actions/workflows/validate.yml)
-[![Problems](https://img.shields.io/endpoint?url=https%3A%2F%2Ftrentorch-status.shashanktripathi07.workers.dev%2Fapi%2Fbadge%2Fproblems)](https://trentorch.com)
 [![Contributors](https://img.shields.io/badge/contributors-0-orange.svg)](#team-engineers)
 [![SvelteKit](https://img.shields.io/badge/SvelteKit-2-ff3e00?logo=svelte&logoColor=white)](https://svelte.dev/docs/kit)
 [![License](https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-blue.svg)](LICENSE)
@@ -191,31 +190,9 @@ Pull requests for the web app should target `TrenTorch-Web-Dev`. Found a securit
   <tbody>
     <tr>
       <td align="center" valign="top" width="50.0%">
-        <a href="https://github.com/Shashank-Tripathi-07"><img src=".github/assets/avatars/Shashank-Tripathi-07-card.svg" width="209" height="197" alt="Rocky"/></a>
-        <br />
-        <sub><strong>Principal Maintainer &amp; Infrastructure Architect</strong></sub>
-        <br />
-        <sub>IIT Guwahati<br />Debugs autograd for fun, ships before sunrise</sub>
-        <br />
-        &nbsp;
-      </td>
-      <td align="center" valign="top" width="50.0%">
-        <a href="https://github.com/ShivtejG236"><img src=".github/assets/avatars/ShivtejG236-card.svg" width="209" height="197" alt="Shivtej Gaikwad"/></a>
-        <br />
-        <sub><strong>Maintainer &amp; Head of EngOps</strong></sub>
-        <br />
-        <sub>IIT Guwahati<br />Shows up, builds systems, moves on to the next thing</sub>
-        <br />
-        &nbsp;
-      </td>
-    </tr>
-  </tbody>
-  <tbody>
-    <tr>
-      <td align="center" valign="top" width="50.0%">
         <a href="https://github.com/maanas1234"><img src=".github/assets/avatars/maanas1234-card.svg" width="209" height="197" alt="Maanas Tyagi"/></a>
         <br />
-        <sub><strong>Maintainer &amp; Core Engineer</strong></sub>
+        <sub><strong>Principal Maintainer &amp; Core Engineer</strong></sub>
         <br />
         <sub>Catches bugs, builds solutions &amp; ships fast</sub>
         <br />
@@ -235,6 +212,10 @@ Pull requests for the web app should target `TrenTorch-Web-Dev`. Found a securit
 </table>
 
 </div>
+
+## Open-Source Contributors
+
+Thank you to everyone who has built TrenTorch with us, including [Shashank-Tripathi-07](https://github.com/Shashank-Tripathi-07) and [ShivtejG236](https://github.com/ShivtejG236). The full list, with live activity counts, is in the [main README](https://github.com/TrenTorch/TrenTorch#open-source-contributors).
 
 ---
 

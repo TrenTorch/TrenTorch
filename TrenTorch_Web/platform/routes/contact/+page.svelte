@@ -15,22 +15,8 @@
 
 	const TEAM = [
 		{
-			name: 'Rocky',
-			role: 'Principal Maintainer & Infrastructure Architect',
-			github: 'Shashank-Tripathi-07',
-			x: 'rockyt07',
-			linkedin: 'in/rocky0714'
-		},
-		{
-			name: 'Shivtej Gaikwad',
-			role: 'Maintainer & Head of EngOps',
-			github: 'ShivtejG236',
-			x: 'ShivtejG236',
-			linkedin: 'in/shivtej-gaikwad'
-		},
-		{
 			name: 'Maanas Tyagi',
-			role: 'Maintainer & Core Engineer',
+			role: 'Principal Maintainer & Core Engineer',
 			github: 'maanas1234',
 			x: 'maanas_tyagi',
 			linkedin: 'in/maanas-tyagi-1b955b23b'

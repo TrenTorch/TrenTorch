@@ -68,14 +68,7 @@ describe('Landing page', () => {
 		expect(screen.getAllByText('45').length).toBeGreaterThanOrEqual(1);
 		expect(screen.getByText('28')).toBeInTheDocument();
 		expect(screen.getByText(/Designed by/i)).toBeInTheDocument();
-		expect(screen.getByRole('link', { name: 'Shashank Tripathi' })).toHaveAttribute(
-			'href',
-			'https://x.com/rockyt07'
-		);
-		expect(screen.getByRole('link', { name: 'Shivtej Gaikwad' })).toHaveAttribute(
-			'href',
-			'https://x.com/ShivtejG236'
-		);
+		expect(screen.queryByText(/Shashank|Shivtej/)).not.toBeInTheDocument();
 		expect(screen.getByRole('link', { name: 'Aadityansha Verma' })).toHaveAttribute(
 			'href',
 			'https://x.com/aadityansha_06'
