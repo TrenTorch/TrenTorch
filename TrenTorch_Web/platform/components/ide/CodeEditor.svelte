@@ -268,7 +268,18 @@
 	}
 
 	onMount(() => {
-		loadCm().then(() => rebuildEditor(value));
+		let cancelled = false;
+		loadCm()
+			.then(() => {
+				if (cancelled) return;
+				rebuildEditor(value);
+			})
+			.catch((err) => {
+				if (!cancelled) console.error('Failed to load CodeMirror:', err);
+			});
+		return () => {
+			cancelled = true;
+		};
 	});
 
 	// Picking another theme rebuilds the editor with its colours, keeping the code.
@@ -305,7 +316,10 @@
 		editorView?.requestMeasure();
 	});
 
-	onDestroy(() => editorView?.destroy());
+	onDestroy(() => {
+		editorView?.destroy();
+		editorView = null;
+	});
 </script>
 
 <div

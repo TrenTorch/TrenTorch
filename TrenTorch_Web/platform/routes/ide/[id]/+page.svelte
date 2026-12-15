@@ -1078,16 +1078,20 @@
 									unifiedExecutor.consoleFigures.set([]);
 								}}
 							/>
-						{:else if content}
-							{#key content.id}
-								<CustomRunPanel
-									functionNames={customFunctionNames}
-									isRunning={$isRunning}
-									output={$consoleOutput}
-									hasError={$consoleError}
-									onRun={handleRunCustom}
-								/>
-							{/key}
+						{/if}
+						<!-- Keep the draft mounted across tab switches, but reset it for a new problem. -->
+						{#if content && !isSql}
+							<div class="h-full" hidden={activeRightTab !== 'custom'}>
+								{#key content.id}
+									<CustomRunPanel
+										functionNames={customFunctionNames}
+										isRunning={$isRunning}
+										output={$consoleOutput}
+										hasError={$consoleError}
+										onRun={handleRunCustom}
+									/>
+								{/key}
+							</div>
 						{/if}
 					</div>
 				</div>
