@@ -40,7 +40,7 @@ describe('Contact page', () => {
 			],
 			[
 				'Aadityansha Verma',
-				'Maintainer & Growth Lead',
+				'Principal Maintainer & Growth Lead',
 				'aadityansha_06',
 				'aadityansha06',
 				'in/aadityansha-verma-a4a35a213'
