@@ -201,7 +201,7 @@ Pull requests for the web app should target `TrenTorch-Web-Dev`. Found a securit
       <td align="center" valign="top" width="50.0%">
         <a href="https://github.com/aadityansha06"><img src=".github/assets/avatars/aadityansha06-card.svg" width="209" height="197" alt="Aadityansha"/></a>
         <br />
-        <sub><strong>Maintainer &amp; Growth Lead</strong></sub>
+        <sub><strong>Principal Maintainer &amp; Growth Lead</strong></sub>
         <br />
         <sub>Processor engineer, breathes Assembly &amp; CUDA</sub>
         <br />

@@ -23,7 +23,7 @@
 		},
 		{
 			name: 'Aadityansha Verma',
-			role: 'Maintainer & Growth Lead',
+			role: 'Principal Maintainer & Growth Lead',
 			github: 'aadityansha06',
 			x: 'aadityansha_06',
 			linkedin: 'in/aadityansha-verma-a4a35a213'
