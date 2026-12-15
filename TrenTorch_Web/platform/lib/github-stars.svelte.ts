@@ -1,18 +1,16 @@
 import { browser } from '$app/env';
 
 // Live GitHub star count: read from the GitHub API, cached for an hour in
-// localStorage so we stay under its rate limit, shown as "951+" (with a "k"
-// above 1000). The fallback is the number at the time of the redesign, used
+// localStorage so we stay under its rate limit, and shown as the exact number
+// (for example "993", or "1,204" past a thousand). The fallback is only used
 // when the API can't be reached.
 const REPO_URL = 'https://api.github.com/repos/TrenTorch/TrenTorch';
 const CACHE_KEY = 'tt-stars';
 const CACHE_MS = 36e5;
-export const FALLBACK_STARS = 951;
+export const FALLBACK_STARS = 993;
 
 export function formatStars(n: number): string {
-	const text =
-		n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '')}k` : String(n);
-	return `${text}+`;
+	return n.toLocaleString('en');
 }
 
 function readCache(): number | null {
