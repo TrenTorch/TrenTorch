@@ -43,7 +43,7 @@ jobs:
             const PRINCIPAL_MAINTAINER_LABEL = "Principal Maintainer";
             const MAINTAINER_LABEL = "Maintainer";
             const CORE_ENGINEER_LABEL = "Core Engineer";
-            const PROJECT_LEAD_LOGIN = "Shashank-Tripathi-07";
+            const PROJECT_LEAD_LOGIN = "maanas1234";
             const CORE_ENGINEERS = new Set(["yashanand12ssdn-ops"]);
 
             const isIssue = !!context.payload.issue;
