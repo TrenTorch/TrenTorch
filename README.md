@@ -51,17 +51,6 @@ There are two ways in, and they cover the same ground:
 
 Every problem has a statement, a theory section, a starter file, tests, and a reference solution you can open once you want to compare. A **Problem of the Day** features one new web question every day.
 
-### How the web version runs
-
-The site is a prerendered SvelteKit app. Python runs in your browser through Pyodide, and the tests grade it there, so running a question needs no server. Supabase handles sign-in and saves which questions you have solved.
-
-```mermaid
-flowchart LR
-    you(["You"]) --> site["trentorch.com<br/>SvelteKit, prerendered"]
-    site --> py["Pyodide<br/>runs your Python and the tests"]
-    site --> db["Supabase<br/>sign-in and saved progress"]
-```
-
 > [!NOTE]
 > The CLI curriculum is our implementation of [TinyTorch](https://mlsysbook.ai/tinytorch) (Harvard CS249r), rebuilt and extended in our own style. The browser version is our own, built independently.
 
