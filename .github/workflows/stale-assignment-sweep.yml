@@ -46,7 +46,7 @@ jobs:
             const MARKER = "<!-- stale-assignment -->";
             // Pinged when nobody else can be identified as the assigner,
             // for example when the assignee assigned themselves.
-            const FALLBACK_MAINTAINER = "Shashank-Tripathi-07";
+            const FALLBACK_MAINTAINER = "aadityansha06";
             const now = Date.now();
             const daysAgo = (iso) => (now - new Date(iso).getTime()) / 86400000;
 
