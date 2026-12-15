@@ -57,7 +57,7 @@ git push origin your-github-username/your-improvement
 # then open a PR on GitHub targeting dev
 ```
 
-- **Branch names**: `<github-username>/<feature-name>`, lowercase, hyphens (e.g. `shivtej/fix-attention-mask`). Not `feature/`, not a bare description, your username first, always.
+- **Branch names**: `<github-username>/<feature-name>`, lowercase, hyphens (e.g. `your-username/fix-attention-mask`). Not `feature/`, not a bare description, your username first, always.
 - **Never work directly on `dev` or `main`.**
 - **Always use the virtual environment.**
 
