@@ -43,7 +43,7 @@ jobs:
             const PRINCIPAL_MAINTAINER_LABEL = "Principal Maintainer";
             const MAINTAINER_LABEL = "Maintainer";
             const CORE_ENGINEER_LABEL = "Core Engineer";
-            const PROJECT_LEAD_LOGIN = "maanas1234";
+            const PROJECT_LEADS = new Set(["maanas1234", "aadityansha06"]);
             const CORE_ENGINEERS = new Set(["yashanand12ssdn-ops"]);
 
             const isIssue = !!context.payload.issue;
@@ -53,7 +53,7 @@ jobs:
 
             const labelsToAdd = [];
 
-            if (author === PROJECT_LEAD_LOGIN) {
+            if (PROJECT_LEADS.has(author)) {
               labelsToAdd.push(PRINCIPAL_MAINTAINER_LABEL);
             } else if (CORE_ENGINEERS.has(author)) {
               labelsToAdd.push(CORE_ENGINEER_LABEL);
