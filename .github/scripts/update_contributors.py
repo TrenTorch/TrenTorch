@@ -54,13 +54,11 @@ CARD_GAP = 6  # small gap under the photo; the roles sit right below it
 # Names that differ from what the README parsed or GitHub reports.
 DISPLAY_NAMES = {"maanas1234": "Maanas Tyagi"}
 
-# The README's problem count follows what trentorch.com shows. The status
-# page's Worker reads it off the home page and republishes it as JSON. We
-# ask its workers.dev address because trentorch.com's bot protection can
-# challenge GitHub's runners. SITE_STATS_URL overrides it for testing.
-SITE_STATS_URL = os.environ.get(
-    "SITE_STATS_URL", "https://trentorch-status.shashanktripathi07.workers.dev/api/site-stats"
-)
+# The README's problem count follows what trentorch.com shows. The home page's
+# meta description states it ("2,191+ free problems ..."), so we read it from
+# there. SITE_STATS_URL overrides the address for testing.
+SITE_STATS_URL = os.environ.get("SITE_STATS_URL", "https://trentorch.com/")
+PROBLEM_COUNT_RE = re.compile(r"([0-9][0-9,]*)\+? free problems")
 QUESTION_COUNT_RE = re.compile(r"(<!-- question-count -->)[^<]*(<!-- /question-count -->)")
 
 # The two code owners always lead the Team Engineers table, in this order.
@@ -81,20 +79,20 @@ AVATAR_OVERRIDES = {
     "Shashank-Tripathi-07": ".github/assets/rocky-avatar.png",
 }
 
-# Role tag shown right under each person's name. PROJECT_LEAD_LOGIN /
+# Role tag shown right under each person's name. PROJECT_LEAD_LOGINS /
 # CORE_ENGINEERS mirror maintainer-badge.yml's own hardcoded roster by hand
 # (keep both in sync); everyone else gets "Maintainer" if they hold live
 # Maintain/Admin repo permission, computed fresh each run same as
 # maintainer-badge.yml does, or no role line at all for outside
 # contributors.
-PROJECT_LEAD_LOGIN = "maanas1234"
+PROJECT_LEAD_LOGINS = {"maanas1234", "aadityansha06"}
 CORE_ENGINEERS = {"yashanand12ssdn-ops"}
 
 # What the Team Engineers table shows under each name. The role above
 # (resolve_role) still decides who counts as team; this is only the label.
 ROLE_TITLES = {
     "maanas1234": "Principal Maintainer & Core Engineer",
-    "aadityansha06": "Maintainer & Growth Lead",
+    "aadityansha06": "Principal Maintainer & Growth Lead",
 }
 
 # Avatars are rendered as squircles. GitHub strips CSS from a README, so
@@ -106,7 +104,7 @@ SHOWN_PX = 96
 
 
 def resolve_role(login: str) -> str | None:
-    if login == PROJECT_LEAD_LOGIN:
+    if login in PROJECT_LEAD_LOGINS:
         return "Principal Maintainer"
     if login in CORE_ENGINEERS:
         return "Core Engineer"
@@ -447,15 +445,13 @@ def split_by_role(logins, roles: dict, counts: dict):
 
 
 def parse_site_stats(body: str):
-    """The problem count from the status Worker's JSON, or None if the body
-    isn't what we expect. Pure, so --selftest can check it."""
-    try:
-        problems = json.loads(body).get("problems")
-    except (ValueError, AttributeError):
+    """The problem count stated on the home page ("2,191+ free problems"), or
+    None if the page doesn't say. Pure, so --selftest can check it."""
+    match = PROBLEM_COUNT_RE.search(body)
+    if not match:
         return None
-    if isinstance(problems, int) and not isinstance(problems, bool) and 0 < problems <= 1_000_000:
-        return problems
-    return None
+    problems = int(match.group(1).replace(",", ""))
+    return problems if 0 < problems <= 1_000_000 else None
 
 
 def fetch_question_count():
@@ -714,12 +710,13 @@ def selftest_split() -> bool:
     team, contributors = split_by_role(logins, roles, counts)
     expected_team = ["maanas1234", "aadityansha06", "teammate"]
     expected_contributors = ["JashT14", "newcomer", "outsider"]
+    leads_ok = all(resolve_role(lead) == "Principal Maintainer" for lead in ("maanas1234", "aadityansha06"))
     bots_ok = is_bot_login("dependabot[bot]") and is_bot_login("Copilot") and not is_bot_login("JashT14")
-    ok = team == expected_team and contributors == expected_contributors and bots_ok
+    ok = team == expected_team and contributors == expected_contributors and bots_ok and leads_ok
     if not ok:
         print(
             f"selftest_split FAILED: got team={team!r} contributors={contributors!r}, "
-            f"expected team={expected_team!r} contributors={expected_contributors!r}, bots_ok={bots_ok}",
+            f"expected team={expected_team!r} contributors={expected_contributors!r}, bots_ok={bots_ok}, leads_ok={leads_ok}",
             file=sys.stderr,
         )
     return ok
@@ -763,11 +760,11 @@ def selftest_question_count() -> bool:
     cell = "| **What** | <!-- question-count -->350+<!-- /question-count --> coding problems |"
     updated, n = update_question_count(cell, 1647)
     ok = (
-        parse_site_stats('{"problems":1647,"readAt":1}') == 1647
+        parse_site_stats('<meta name="description" content="Top 1%. 2,191+ free problems in ML">') == 2191
+        and parse_site_stats("1647 free problems") == 1647
         and parse_site_stats('{"error":"x"}') is None
-        and parse_site_stats("not json") is None
-        and parse_site_stats('{"problems":0}') is None
-        and parse_site_stats('{"problems":true}') is None
+        and parse_site_stats("not a page") is None
+        and parse_site_stats("0 free problems") is None
         and n == 1
         and "<!-- question-count -->1647<!-- /question-count -->" in updated
         and update_question_count("no markers", 5)[1] == 0
