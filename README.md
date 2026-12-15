@@ -15,6 +15,15 @@
 
 [**Open trentorch.com**](https://trentorch.com) &nbsp;·&nbsp; [Quickstart](#quickstart) &nbsp;·&nbsp; [Curriculum](#curriculum) &nbsp;·&nbsp; [Contributing](#contributing) &nbsp;·&nbsp; [FAQ](#faq)
 
+<table>
+  <tr>
+    <td align="center" width="170"><b><!-- question-count -->2197<!-- /question-count --></b><br /><sub>coding problems</sub></td>
+    <td align="center" width="170"><b>12</b><br /><sub>topic areas</sub></td>
+    <td align="center" width="170"><b>20</b><br /><sub>CLI modules</sub></td>
+    <td align="center" width="170"><b>0</b><br /><sub><code>import torch</code> needed</sub></td>
+  </tr>
+</table>
+
 <p>
   <img src=".github/assets/screenshot-questions.png" width="49%" alt="The TrenTorch ML curriculum page: subjects, chapters and problem counts, with a track menu on the left" />
   <img src=".github/assets/screenshot-ide.png" width="49%" alt="The TrenTorch in-browser editor: problem statement on the left, Python editor on the right, with Run and Submit buttons" />
@@ -28,6 +37,8 @@
 
 Most people learn ML frameworks by importing them. TrenTorch goes the other way: every operation traces back to raw NumPy, the architecture matches what production frameworks use, and there is no `import torch` anywhere in the curriculum. You know what `loss.backward()` does because you wrote it.
 
+It is for people who already use PyTorch and want to know what happens underneath, and for people preparing for ML interviews who would rather solve real problems than reread notes. You need Python and some NumPy. You do not need a GPU.
+
 There are two ways in, and they cover the same ground:
 
 | | [TrenTorch Web](https://trentorch.com) | TrenTorch CLI |
@@ -39,6 +50,17 @@ There are two ways in, and they cover the same ground:
 | **Code** | [`TrenTorch_Web/`](TrenTorch_Web) (SvelteKit) | [`TrenTorch_CLI/`](TrenTorch_CLI) (Python) |
 
 Every problem has a statement, a theory section, a starter file, tests, and a reference solution you can open once you want to compare. A **Problem of the Day** features one new web question every day.
+
+### How the web version runs
+
+The site is a prerendered SvelteKit app. Python runs in your browser through Pyodide, and the tests grade it there, so running a question needs no server. Supabase handles sign-in and saves which questions you have solved.
+
+```mermaid
+flowchart LR
+    you(["You"]) --> site["trentorch.com<br/>SvelteKit, prerendered"]
+    site --> py["Pyodide<br/>runs your Python and the tests"]
+    site --> db["Supabase<br/>sign-in and saved progress"]
+```
 
 > [!NOTE]
 > The CLI curriculum is our implementation of [TinyTorch](https://mlsysbook.ai/tinytorch) (Harvard CS249r), rebuilt and extended in our own style. The browser version is our own, built independently.
@@ -224,9 +246,21 @@ flowchart TD
 
 ## Contributing
 
-Issues and pull requests are welcome. Start with the [contributing guide](TrenTorch_CLI/docs/CONTRIBUTING.md): open an issue first, and ask to be assigned before you start on it. CI has to be green and one review from someone other than the author is required to merge. The first-contribution bot greets you on your first PR. Code quality is tracked on [CodeFactor](https://www.codefactor.io/repository/github/trentorch/trentorch), where the repository is graded A+.
+Issues and pull requests are welcome. The full rules are in the [contributing guide](TrenTorch_CLI/docs/CONTRIBUTING.md). In short:
 
-Found a security problem? Do not open a public issue. Read [SECURITY.md](SECURITY.md).
+1. Pick an issue, or open one. Issues labelled [`good first issue`](https://github.com/TrenTorch/TrenTorch/labels/good%20first%20issue) are a good place to start.
+2. Ask to be assigned before you begin.
+3. Open a pull request. CI has to be green, and one review from someone other than the author is needed to merge.
+
+The first-contribution bot greets you on your first PR, and once it merges you appear in the contributors grid below.
+
+| Need | Where |
+|---|---|
+| Try the product | [trentorch.com](https://trentorch.com) |
+| Ask a question or share an idea | [Discussions](https://github.com/TrenTorch/TrenTorch/discussions) |
+| Report a bug | [Issues](https://github.com/TrenTorch/TrenTorch/issues) |
+| Report a security problem | [SECURITY.md](SECURITY.md). Do not open a public issue. |
+| Get in touch | [trentorch.com/contact](https://trentorch.com/contact) |
 
 ---
 
