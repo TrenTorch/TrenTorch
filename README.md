@@ -242,7 +242,7 @@ The maintainers, code owners first and then most active first (PRs plus issues).
       <td align="center" valign="top" width="50.0%">
         <a href="https://github.com/maanas1234"><img src=".github/assets/avatars/maanas1234-card.svg" width="209" height="197" alt="Maanas Tyagi"/></a>
         <br />
-        <sub><strong>Maintainer &amp; Core Engineer</strong></sub>
+        <sub><strong>Principal Maintainer &amp; Core Engineer</strong></sub>
         <br />
         <sub>Catches bugs, builds solutions &amp; ships fast</sub>
         <br />
@@ -546,7 +546,7 @@ This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). It applies 
 <details>
 <summary>Is TrenTorch free?</summary>
 
-Yes, for personal, educational, and noncommercial use, under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use is not covered. If you want to use it in a paid course or inside a company, get in touch at [rocky@trentorch.com](mailto:rocky@trentorch.com) or through [trentorch.com/contact](https://trentorch.com/contact).
+Yes, for personal, educational, and noncommercial use, under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use is not covered. If you want to use it in a paid course or inside a company, get in touch through [trentorch.com/contact](https://trentorch.com/contact).
 
 </details>
 

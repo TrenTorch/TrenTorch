@@ -66,7 +66,7 @@ QUESTION_COUNT_RE = re.compile(r"(<!-- question-count -->)[^<]*(<!-- /question-c
 # The two code owners always lead the Team Engineers table, in this order.
 # Everyone else, in both grids, is ordered by activity (merged PRs plus
 # issues, most first), so nobody has to be hand-placed.
-FIXED_TEAM_HEAD = ["Shashank-Tripathi-07", "ShivtejG236"]
+FIXED_TEAM_HEAD = ["maanas1234", "aadityansha06"]
 
 # Logins listed under Open-Source Contributors only, even though they are
 # maintainers: they stay out of the Team Engineers table and show no role line.
@@ -87,13 +87,13 @@ AVATAR_OVERRIDES = {
 # Maintain/Admin repo permission, computed fresh each run same as
 # maintainer-badge.yml does, or no role line at all for outside
 # contributors.
-PROJECT_LEAD_LOGIN = "Shashank-Tripathi-07"
+PROJECT_LEAD_LOGIN = "maanas1234"
 CORE_ENGINEERS = {"yashanand12ssdn-ops"}
 
 # What the Team Engineers table shows under each name. The role above
 # (resolve_role) still decides who counts as team; this is only the label.
 ROLE_TITLES = {
-    "maanas1234": "Maintainer & Core Engineer",
+    "maanas1234": "Principal Maintainer & Core Engineer",
     "aadityansha06": "Maintainer & Growth Lead",
 }
 
@@ -692,29 +692,27 @@ def selftest_only_pr_authors() -> bool:
 
 def selftest_split() -> bool:
     """The code owners lead the Team Engineers section (Principal
-    Maintainer, then ShivtejG236), the rest of the team and all the
+    Maintainer, then aadityansha06), the rest of the team and all the
     contributors go by activity (PRs plus issues), and bots are ignored."""
     roles = {
         "aadityansha06": "Maintainer",
-        "ShivtejG236": "Maintainer",
-        "maanas1234": "Maintainer",
-        "Shashank-Tripathi-07": "Principal Maintainer",
+        "teammate": "Maintainer",
+        "maanas1234": "Principal Maintainer",
         "JashT14": None,
         "outsider": None,
         "newcomer": None,
     }
     counts = {
         "aadityansha06": {"prs": 5, "issues": 1},
-        "ShivtejG236": {"prs": 1, "issues": 0},
+        "teammate": {"prs": 9, "issues": 0},
         "maanas1234": {"prs": 5, "issues": 3},
-        "Shashank-Tripathi-07": {"prs": 2, "issues": 0},
         "JashT14": {"prs": 2, "issues": 2},
         "outsider": {"prs": 1, "issues": 0},
         "newcomer": {"prs": 3, "issues": 0},
     }
-    logins = ["outsider", "aadityansha06", "ShivtejG236", "newcomer", "maanas1234", "Shashank-Tripathi-07", "JashT14"]
+    logins = ["outsider", "aadityansha06", "teammate", "newcomer", "maanas1234", "JashT14"]
     team, contributors = split_by_role(logins, roles, counts)
-    expected_team = ["Shashank-Tripathi-07", "ShivtejG236", "maanas1234", "aadityansha06"]
+    expected_team = ["maanas1234", "aadityansha06", "teammate"]
     expected_contributors = ["JashT14", "newcomer", "outsider"]
     bots_ok = is_bot_login("dependabot[bot]") and is_bot_login("Copilot") and not is_bot_login("JashT14")
     ok = team == expected_team and contributors == expected_contributors and bots_ok
