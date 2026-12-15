@@ -5,48 +5,56 @@
   <img src=".github/assets/hero-light.svg" width="100%" alt="TrenTorch: learn ML by building it" />
 </picture>
 
-**Learn ML by building it: a from-scratch machine learning framework in NumPy, and hundreds of coding questions that run in your browser.**
+<p><b>A machine learning framework you build yourself in NumPy, and <!-- question-count -->1647<!-- /question-count --> coding problems that run in your browser.</b></p>
 
 [![CI](https://github.com/TrenTorch/TrenTorch/actions/workflows/validate.yml/badge.svg?branch=TrenTorch-Dev)](https://github.com/TrenTorch/TrenTorch/actions/workflows/validate.yml)
-[![Problems](https://img.shields.io/endpoint?url=https%3A%2F%2Ftrentorch-status.shashanktripathi07.workers.dev%2Fapi%2Fbadge%2Fproblems)](https://trentorch.com)
 [![Contributors](https://img.shields.io/badge/contributors-25-orange.svg)](#team-engineers)
 [![CodeFactor A+](https://img.shields.io/badge/CodeFactor-A%2B-2ecc71?logo=codefactor&logoColor=white)](https://www.codefactor.io/repository/github/trentorch/trentorch)
 [![Python](https://img.shields.io/badge/python-3.11.5+-3776ab?logo=python&logoColor=white)](https://python.org)
 [![License](https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-blue.svg)](LICENSE)
 
-<a href="https://vercel.com/oss"><img src="https://vercel.com/oss/program-badge-2026.svg" height="24" alt="Vercel OSS Program" /></a>
-
-[Try it in the browser](https://trentorch.com) · [Quickstart](#quickstart) · [Curriculum](#curriculum) · [Contributing](#contributing) · [FAQ](#faq)
-
-<table>
-  <tr>
-    <td align="center" width="170"><b><!-- question-count -->1647<!-- /question-count --></b><br /><sub>coding problems</sub></td>
-    <td align="center" width="170"><b>12</b><br /><sub>topic areas</sub></td>
-    <td align="center" width="170"><b>20</b><br /><sub>framework modules</sub></td>
-    <td align="center" width="170"><b>0</b><br /><sub><code>import torch</code> needed</sub></td>
-  </tr>
-</table>
+[**Open trentorch.com**](https://trentorch.com) &nbsp;·&nbsp; [Quickstart](#quickstart) &nbsp;·&nbsp; [Curriculum](#curriculum) &nbsp;·&nbsp; [Contributing](#contributing) &nbsp;·&nbsp; [FAQ](#faq)
 
 <p>
-  <img src=".github/assets/screenshot-questions.png" width="49%" alt="The TrenTorch questions page: a list of tracks with question counts and a progress bar" />
-  <img src=".github/assets/screenshot-ide.png" width="49%" alt="The TrenTorch in-browser editor: problem statement on the left, Python editor and test results on the right" />
+  <img src=".github/assets/screenshot-questions.png" width="49%" alt="The TrenTorch ML curriculum page: subjects, chapters and problem counts, with a track menu on the left" />
+  <img src=".github/assets/screenshot-ide.png" width="49%" alt="The TrenTorch in-browser editor: problem statement on the left, Python editor on the right, with Run and Submit buttons" />
 </p>
 
 </div>
 
 ---
 
+## About
+
+Most people learn ML frameworks by importing them. TrenTorch goes the other way: every operation traces back to raw NumPy, the architecture matches what production frameworks use, and there is no `import torch` anywhere in the curriculum. You know what `loss.backward()` does because you wrote it.
+
+There are two ways in, and they cover the same ground:
+
+| | [TrenTorch Web](https://trentorch.com) | TrenTorch CLI |
+|---|---|---|
+| **Where** | Your browser. Nothing to install. | Your terminal and Jupyter |
+| **What** | <!-- question-count -->1647<!-- /question-count --> coding problems across 12 topic areas | 20 modules that build a framework, from tensors to a capstone |
+| **How it runs** | Python in WebAssembly (Pyodide), graded instantly | Your own machine, on the CPU with NumPy |
+| **Progress** | Saved to your account | Saved locally under `user_data/` |
+| **Code** | [`TrenTorch_Web/`](TrenTorch_Web) (SvelteKit) | [`TrenTorch_CLI/`](TrenTorch_CLI) (Python) |
+
+Every problem has a statement, a theory section, a starter file, tests, and a reference solution you can open once you want to compare. A **Problem of the Day** features one new web question every day.
+
 > [!NOTE]
 > The CLI curriculum is our implementation of [TinyTorch](https://mlsysbook.ai/tinytorch) (Harvard CS249r), rebuilt and extended in our own style. The browser version is our own, built independently.
 
+---
+
 ## Quickstart
 
-**In the browser:** open [trentorch.com](https://trentorch.com), sign in with GitHub, Google, or email, and start a question. Nothing to install. Python runs in your browser (Pyodide) and your code is graded instantly.
+### In the browser
 
-**In your terminal:**
+Open [trentorch.com](https://trentorch.com), sign in with GitHub, Google, or email, and start a question.
+
+### In your terminal
 
 > [!IMPORTANT]
-> **Python 3.11.5 or newer is required** (3.11.5 is the oldest supported version; 3.11 to 3.13 are tested). Python 3.10 and 3.11.0 to 3.11.4 are no longer supported, because some of our dependencies have security fixes that only ship for 3.11.5 and up. Check yours with `python3 --version` (or `python --version` on Windows). `pip install` will refuse to install the CLI on an older Python.
+> **Python 3.11.5 or newer is required** (3.11 to 3.13 are tested). Older versions are not supported, because some dependencies only ship security fixes for 3.11.5 and up. Check yours with `python3 --version` (`python --version` on Windows). `pip install` refuses to install the CLI on an older Python.
 
 ```bash
 git clone https://github.com/TrenTorch/TrenTorch.git
@@ -73,7 +81,7 @@ tren module start 01
 
 </details>
 
-`tren setup` adds `tren` to your PATH, so later terminals just need `tren`, no activating first. The [command reference](TrenTorch_CLI/docs/command-reference.md) covers the rest (`tren tui`, `tren serve`, `tren milestone`, `tren benchmark`).
+`tren setup` adds `tren` to your PATH, so later terminals just need `tren`, with no activating first. The [command reference](TrenTorch_CLI/docs/command-reference.md) covers the rest (`tren tui`, `tren serve`, `tren milestone`, `tren benchmark`).
 
 <details>
 <summary>Run the web app locally</summary>
@@ -97,30 +105,11 @@ Sign-in uses Supabase. Copy `.env.example` to `.env` and fill in your own projec
 
 </details>
 
-## Why build it yourself
-
-Most people learn ML frameworks by importing them. We wanted to know how they work, so we built one. Every operation traces back to raw NumPy, the architecture matches what production frameworks use, and there is no `import torch` anywhere in the curriculum. You know what `loss.backward()` does because you wrote it.
-
-<table>
-  <tr>
-    <td valign="top" width="33%"><b>1. Pick a problem</b><br /><sub>Each one comes with a problem statement, a theory section and a starter file.</sub></td>
-    <td valign="top" width="33%"><b>2. Write the code</b><br /><sub>Python runs in your browser (Pyodide), or in your terminal with the CLI. Nothing to set up for the web version.</sub></td>
-    <td valign="top" width="33%"><b>3. Get graded</b><br /><sub>Tests run instantly, and a reference solution is there once you want to compare.</sub></td>
-  </tr>
-</table>
+---
 
 ## Curriculum
 
-The same ground, two ways:
-
-| | [TrenTorch Web](https://trentorch.com) | TrenTorch CLI |
-|---|---|---|
-| **Where** | Your browser | Your terminal and Jupyter |
-| **What** | <!-- question-count -->1647<!-- /question-count --> coding problems in 12 topic areas | 20 modules that build a framework, from tensors to a capstone |
-| **Progress** | Saved to your account | Saved locally under `user_data/` |
-| **Code** | [`TrenTorch_Web/`](TrenTorch_Web) (SvelteKit) | [`TrenTorch_CLI/`](TrenTorch_CLI) (Python) |
-
-A **Problem of the Day** features one new web question every day.
+What each version covers. Open a section for the detail.
 
 <details>
 <summary>Web: 12 topic areas and their tracks</summary>
@@ -171,6 +160,10 @@ As you progress, you unlock recreations of landmark ML results, run on your own 
 | 2018+ | MLPerf | Production-grade optimization |
 
 </details>
+
+---
+
+## Repository
 
 <details>
 <summary>Repository structure</summary>
@@ -226,6 +219,8 @@ flowchart TD
 ```
 
 </details>
+
+---
 
 ## Contributing
 
@@ -544,6 +539,8 @@ TrenTorch's CLI is our implementation, built on the curriculum and foundation of
 
 This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). It applies in issues, pull requests, discussions, and on [trentorch.com](https://trentorch.com).
 
+---
+
 ## FAQ
 
 <details>
@@ -604,7 +601,13 @@ Open a [GitHub issue](https://github.com/TrenTorch/TrenTorch/issues) with steps 
 
 ---
 
+---
+
 <div align="center">
+
+<a href="https://vercel.com/oss"><img src="https://vercel.com/oss/program-badge-2026.svg" height="24" alt="Vercel OSS Program" /></a>
+
+<br />
 
 <b>Build it yourself. Understand it fully.</b>
 

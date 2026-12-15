@@ -2,10 +2,8 @@
 	import { Mail, X as XIcon } from '@lucide/svelte';
 
 	const X_ACCOUNTS = [
-		{ handle: '@Rocky_T07', url: 'https://x.com/Rocky_T07' },
 		{ handle: '@maanas_tyagi', url: 'https://x.com/maanas_tyagi' },
-		{ handle: '@aadityansha_06', url: 'https://x.com/aadityansha_06' },
-		{ handle: '@ShivtejG236', url: 'https://x.com/ShivtejG236' }
+		{ handle: '@aadityansha_06', url: 'https://x.com/aadityansha_06' }
 	];
 </script>
 
