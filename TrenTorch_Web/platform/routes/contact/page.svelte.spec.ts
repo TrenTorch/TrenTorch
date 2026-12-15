@@ -32,22 +32,8 @@ describe('Contact page', () => {
 		render(ContactPage);
 		for (const [name, role, x, github, linkedin] of [
 			[
-				'Rocky',
-				'Principal Maintainer & Infrastructure Architect',
-				'rockyt07',
-				'Shashank-Tripathi-07',
-				'in/rocky0714'
-			],
-			[
-				'Shivtej Gaikwad',
-				'Maintainer & Head of EngOps',
-				'ShivtejG236',
-				'ShivtejG236',
-				'in/shivtej-gaikwad'
-			],
-			[
 				'Maanas Tyagi',
-				'Maintainer & Core Engineer',
+				'Principal Maintainer & Core Engineer',
 				'maanas_tyagi',
 				'maanas1234',
 				'in/maanas-tyagi-1b955b23b'

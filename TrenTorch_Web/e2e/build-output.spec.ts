@@ -10,11 +10,13 @@ import { buildCurriculum } from '../processes/curriculum-build/build.mjs';
 const BUILD_DIR = join(import.meta.dirname, '..', 'build');
 const buildExists = existsSync(BUILD_DIR);
 
-// Headroom over the current total (about 1.5 MB) so normal growth passes, but a
-// dependency or data file pulled into the client by accident does not. The
-// curriculum used to be bundled and made this 5.4 MB. Raise it deliberately in
-// the PR that needs more.
-const JS_BUDGET_BYTES = 2_500_000;
+// Headroom over the current total (about 3.6 MB: KaTeX, the markdown reader,
+// the Supabase client, the question index and the editor) so normal growth
+// passes, but a dependency or data file pulled into the client by accident does
+// not. The curriculum used to be bundled and made this 5.4 MB when the app was
+// about 1.5 MB, so the same mistake today would land around 7.5 MB. Raise it
+// deliberately in the PR that needs more.
+const JS_BUDGET_BYTES = 4_000_000;
 
 // Third-party files served as they are from /vendor/ (plotly.js, 4.8 MB) are not part of the
 // app bundle: a script tag loads one the first time a question needs it, and the service worker

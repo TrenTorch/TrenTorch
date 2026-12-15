@@ -19,7 +19,6 @@
 	const { data }: { data: PageData } = $props();
 
 	const GITHUB_URL = 'https://github.com/TrenTorch/TrenTorch';
-	const SUPPORT_URL = 'https://github.com/sponsors/Shashank-Tripathi-07';
 
 	const faq = $derived(landingFaq(data.allProblemsTotal));
 
@@ -2010,20 +2009,6 @@
 							<li>We never sell your data</li>
 							<li>Funded by sponsorships and donations</li>
 						</ul>
-						<div class="ctas">
-							<a class="btn btn-ink" href={SUPPORT_URL} target="_blank" rel="noopener noreferrer">
-								Support TrenTorch <svg class="arrow" viewBox="0 0 16 16" aria-hidden="true">
-									<path
-										d="M2 8h11M9 4l4 4-4 4"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.6"
-										stroke-linecap="round"
-										stroke-linejoin="round"
-									/>
-								</svg>
-							</a>
-						</div>
 					</div>
 					<div class="free-plate" id="gdPlate" data-r bind:this={gdPlateEl}>
 						{@html gdSvg}
@@ -2218,15 +2203,10 @@
 					<span class="label">TrenTorch</span>
 					<p style="color:var(--ink-2);max-width:32ch;font-size:14.5px">
 						An open learning institution for machine learning, GPUs and inference. Built by
-						<a href="https://x.com/rockyt07" target="_blank" rel="noopener noreferrer">
-							Shashank Tripathi
-						</a>,
 						<a href="https://x.com/aadityansha_06" target="_blank" rel="noopener noreferrer">
 							Aadityansha Verma
-						</a>,
-						<a href="https://x.com/ShivtejG236" target="_blank" rel="noopener noreferrer">
-							Shivtej Gaikwad
-						</a>, and
+						</a>
+						and
 						<a href="https://x.com/maanas_tyagi" target="_blank" rel="noopener noreferrer">
 							Maanas Tyagi
 						</a>.
@@ -2279,9 +2259,6 @@
 							>
 								Code of Conduct
 							</a>
-						</li>
-						<li>
-							<a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer">Support</a>
 						</li>
 					</ul>
 				</div>
@@ -4429,9 +4406,6 @@
 		width: 6px;
 		height: 6px;
 		background: var(--ultra);
-	}
-	.free .ctas {
-		margin-top: 30px;
 	}
 	.free-plate {
 		grid-column: 7/13;
