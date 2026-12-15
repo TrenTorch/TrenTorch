@@ -5,7 +5,7 @@
 		"type": "organisation",
 		"role": "maintainer",
 		"name": "TrenTorch",
-		"email": "rocky@trentorch.com",
+		"email": "aadityansha@trentorch.com",
 		"phone": "",
 		"description": "We aim to make frontier AI education free for the world to learn and build. TrenTorch is an open-source team building an educational, from-scratch machine learning curriculum: tensor to transformer, built by hand with just NumPy underneath. The CLI (TrenTorch) is our implementation of Harvard's TinyTorch (CS249r), rebuilt in our own style and pushed further; TrenTorch-Web is our own browser-based version of the same curriculum, built independently. Funding keeps the curriculum free and funds the team building it.",
 		"webpageUrl": {
@@ -64,7 +64,13 @@
 			{
 				"guid": "email",
 				"type": "other",
-				"address": "rocky@trentorch.com",
+				"address": "aadityansha@trentorch.com",
+				"description": "No payment processor set up yet. Email us to arrange funding or discuss sponsorship."
+			},
+			{
+				"guid": "email-maanas",
+				"type": "other",
+				"address": "maanas@trentorch.com",
 				"description": "No payment processor set up yet. Email us to arrange funding or discuss sponsorship."
 			}
 		],
@@ -73,11 +79,11 @@
 				"guid": "operating-support",
 				"status": "active",
 				"name": "Operating support",
-				"description": "Covers everything that keeps TrenTorch and TrenTorch-Web running month to month: domain and Vercel hosting, and the full team's time (Principal Maintainer + four Core Engineers).",
+				"description": "Covers everything that keeps TrenTorch and TrenTorch-Web running month to month: domain and Vercel hosting, and the team's time.",
 				"amount": 2200,
 				"currency": "USD",
 				"frequency": "monthly",
-				"channels": ["email"]
+				"channels": ["email", "email-maanas"]
 			},
 			{
 				"guid": "one-time-support",
@@ -87,7 +93,7 @@
 				"amount": 2000,
 				"currency": "USD",
 				"frequency": "one-time",
-				"channels": ["email"]
+				"channels": ["email", "email-maanas"]
 			}
 		]
 	}

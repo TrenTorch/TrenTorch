@@ -62,13 +62,13 @@ representing the community in public spaces.
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the maintainers in any of these ways:
 
-- Email [rocky@trentorch.com](mailto:rocky@trentorch.com)
+- Email [aadityansha@trentorch.com](mailto:aadityansha@trentorch.com)
 - Open a private advisory from the repository's
   [Security tab](https://github.com/TrenTorch/TrenTorch/security) (Report a
   vulnerability). Only the maintainers can see it, so it works as a private
   channel for conduct reports too
 - Send a direct message to
-  [@Shashank-Tripathi-07](https://github.com/Shashank-Tripathi-07) on GitHub
+  [@aadityansha06](https://github.com/aadityansha06) on GitHub
 
 If the report is about the maintainer named above, contact one of the other
 maintainers listed under Team Engineers in the [README](README.md#team-engineers)

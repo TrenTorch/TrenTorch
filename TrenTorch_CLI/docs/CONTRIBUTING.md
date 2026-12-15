@@ -112,7 +112,7 @@ Make your changes, then open a PR that references the issue.
   - Not sure which? Open your PR against `TrenTorch-Dev`. If it only changes `TrenTorch_Web/`, a bot moves it to `TrenTorch-Web-Dev` for you. If it changes both the CLI and the website, the bot asks you to split it into two PRs.
   - `TrenTorch-Main` is updated only by maintainers when changes are stable.
 
-- **Branch names**: `<github-username>/<feature-name>`, lowercase, hyphens (for example `shivtej/fix-attention-mask`). Your username first, always.
+- **Branch names**: `<github-username>/<feature-name>`, lowercase, hyphens (for example `your-username/fix-attention-mask`). Your username first, always.
 - **PR titles** follow [Conventional Commits](https://www.conventionalcommits.org/) (`fix:`, `feat:`, `docs:`, `ci:`, and so on). A check enforces it.
 - **No AI co-author trailers.** A check rejects commits that credit an AI tool as a co-author or carry a "Generated with" footer.
 - **Never work directly on `TrenTorch-Dev`, `TrenTorch-Web-Dev` or `TrenTorch-Main`.**

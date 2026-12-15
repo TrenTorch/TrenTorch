@@ -73,7 +73,7 @@ echo "════════════════════════�
 # see docs/design.md#community-dashboard-and-progress-sync-removed).
 echo ""
 echo "▶ Step 1: Cloning and installing (branch: $BRANCH)..."
-REPO_SLUG="${GITHUB_REPOSITORY:-Shashank-Tripathi-07/TrenTorch}"
+REPO_SLUG="${GITHUB_REPOSITORY:-TrenTorch/TrenTorch}"
 CLONE_URL="https://github.com/${REPO_SLUG}.git"
 if [ -n "$GITHUB_TOKEN" ]; then
     CLONE_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO_SLUG}.git"
