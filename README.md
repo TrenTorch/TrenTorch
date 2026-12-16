@@ -269,7 +269,7 @@ The maintainers, code owners first and then most active first (PRs plus issues).
         <br />
         <sub>Catches bugs, builds solutions &amp; ships fast</sub>
         <br />
-        <sub>Issues: 14 &middot; PRs: 88</sub>
+        <sub>Issues: 14 &middot; PRs: 90</sub>
         <br />
         &nbsp;
       </td>
@@ -416,7 +416,7 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <br />
         <b>AYUSH-RAJ-1</b>
         <br />
-        <sub>Spots bugs, fixes them & contributes</sub>
+        <sub>Spots bugs, fixes them &amp; contributes</sub>
         <br />
         <sub>Issues: 1 &middot; PRs: 1</sub>
       </td>
@@ -429,7 +429,7 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <br />
         <b>c2-07</b>
         <br />
-        <sub>Spots bugs, fixes them & contributes</sub>
+        <sub>Spots bugs, fixes them &amp; contributes</sub>
         <br />
         <sub>Issues: 1 &middot; PRs: 1</sub>
       </td>
