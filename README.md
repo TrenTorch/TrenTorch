@@ -5,7 +5,7 @@
   <img src=".github/assets/hero-light.svg" width="100%" alt="TrenTorch: learn ML by building it" />
 </picture>
 
-<p><b>A machine learning framework you build yourself in NumPy, and <!-- question-count -->2197<!-- /question-count --> coding problems that run in your browser.</b></p>
+<p><b>A machine learning framework you build yourself in NumPy, and <!-- question-count -->2202<!-- /question-count --> coding problems that run in your browser.</b></p>
 
 [![CI](https://github.com/TrenTorch/TrenTorch/actions/workflows/validate.yml/badge.svg?branch=TrenTorch-Dev)](https://github.com/TrenTorch/TrenTorch/actions/workflows/validate.yml)
 [![Contributors](https://img.shields.io/badge/contributors-27-orange.svg)](#team-engineers)
@@ -17,7 +17,7 @@
 
 <table>
   <tr>
-    <td align="center" width="170"><b><!-- question-count -->2197<!-- /question-count --></b><br /><sub>coding problems</sub></td>
+    <td align="center" width="170"><b><!-- question-count -->2202<!-- /question-count --></b><br /><sub>coding problems</sub></td>
     <td align="center" width="170"><b>12</b><br /><sub>topic areas</sub></td>
     <td align="center" width="170"><b>20</b><br /><sub>CLI modules</sub></td>
     <td align="center" width="170"><b>0</b><br /><sub><code>import torch</code> needed</sub></td>
@@ -44,7 +44,7 @@ There are two ways in, and they cover the same ground:
 | | [TrenTorch Web](https://trentorch.com) | TrenTorch CLI |
 |---|---|---|
 | **Where** | Your browser. Nothing to install. | Your terminal and Jupyter |
-| **What** | <!-- question-count -->2197<!-- /question-count --> coding problems across 12 topic areas | 20 modules that build a framework, from tensors to a capstone |
+| **What** | <!-- question-count -->2202<!-- /question-count --> coding problems across 12 topic areas | 20 modules that build a framework, from tensors to a capstone |
 | **How it runs** | Python in WebAssembly (Pyodide), graded instantly | Your own machine, on the CPU with NumPy |
 | **Progress** | Saved to your account | Saved locally under `user_data/` |
 | **Code** | [`TrenTorch_Web/`](TrenTorch_Web) (SvelteKit) | [`TrenTorch_CLI/`](TrenTorch_CLI) (Python) |
