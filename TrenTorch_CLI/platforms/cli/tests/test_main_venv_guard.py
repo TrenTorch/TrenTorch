@@ -3,21 +3,19 @@ MC/DC coverage for TrenTorchCLI.run()'s virtual-environment guard.
 
 Every `tren` command other than `setup` (and no-command) is gated by:
 
-    in_venv = is_venv_active()
+    in_venv = is_venv_active()   # asked of the shared helper
     allow_system = os.environ.get("TREN_ALLOW_SYSTEM") == "1"
     if not in_venv and not allow_system:
         ... return 1
 
-is_venv_active() ORs two signals (sys.prefix != sys.base_prefix and
-sys.real_prefix), so with TREN_ALLOW_SYSTEM that is three independent
-atomic conditions. This is the single highest-traffic decision in the
-whole CLI -- it runs on every invocation of every command.
+The helper answers "yes" for a differing sys.prefix or a legacy
+sys.real_prefix; the TREN_ALLOW_SYSTEM override is the third way through.
+Every command goes through this check, so each way is tested alone against
+a "nothing set" baseline that must be blocked.
 
-A "blocked" baseline (all False) plus each condition flipped alone (each
-flip alone must move the outcome to "allowed") gives real MC/DC. A fourth
-input, VIRTUAL_ENV, is pinned the other way: since #433 it must NOT let
-the guard through on its own, because a stale value left in the shell
-would otherwise wave system Python through.
+The VIRTUAL_ENV variable is tested the other way round: since #433 it must
+not open the guard by itself, because a value left over in the shell would
+let system Python through.
 """
 
 import sys
@@ -49,9 +47,7 @@ def cli(monkeypatch):
     return app
 
 
-def _set_conditions(
-    monkeypatch, *, differing_prefix, virtual_env_set, allow_system_set, real_prefix_set=False
-):
+def _set_conditions(monkeypatch, *, differing_prefix, virtual_env_set, allow_system_set, legacy_marker=False):
     if differing_prefix:
         monkeypatch.setattr(sys, "prefix", "/fake/venv")
         monkeypatch.setattr(sys, "base_prefix", "/fake/system")
@@ -64,7 +60,7 @@ def _set_conditions(
     else:
         monkeypatch.delenv("VIRTUAL_ENV", raising=False)
 
-    if real_prefix_set:
+    if legacy_marker:
         monkeypatch.setattr(sys, "real_prefix", "/fake/old-venv", raising=False)
     else:
         monkeypatch.delattr(sys, "real_prefix", raising=False)
@@ -94,27 +90,24 @@ def test_differing_prefix_alone_is_allowed(cli, monkeypatch):
 
 
 def test_stale_virtual_env_var_alone_is_blocked(cli, monkeypatch, capsys):
-    """Only VIRTUAL_ENV differs from the baseline -> still blocked (#433).
-    This is system Python (sys.prefix == sys.base_prefix) with a
-    VIRTUAL_ENV left over in the shell, exactly what the guard exists to
-    stop."""
+    """System Python plus a VIRTUAL_ENV left in the shell must still be
+    stopped (#433); that is the situation the guard is there for."""
     _set_conditions(monkeypatch, differing_prefix=False, virtual_env_set=True, allow_system_set=False)
 
     assert cli.run(["module"]) == 1
     assert "Virtual Environment Required" in capsys.readouterr().out
 
 
-def test_real_prefix_alone_is_allowed(cli, monkeypatch):
-    """D=True, everything else False -> allowed. Paired with the baseline:
-    only D differs, isolating legacy virtualenv's sys.real_prefix. The
-    guard only started honouring this once it moved onto
-    is_venv_active(), matching what CLIConfig.validate() already did."""
+def test_legacy_virtualenv_marker_alone_is_allowed(cli, monkeypatch):
+    """Only sys.real_prefix set (old virtualenv) lets the command run. The
+    guard honours it because it uses the shared helper, like
+    CLIConfig.validate() does."""
     _set_conditions(
         monkeypatch,
         differing_prefix=False,
         virtual_env_set=False,
         allow_system_set=False,
-        real_prefix_set=True,
+        legacy_marker=True,
     )
 
     assert cli.run(["module"]) == 0

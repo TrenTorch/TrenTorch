@@ -1,75 +1,62 @@
-"""
-MC/DC coverage for is_venv_active(), the single venv-detection helper
-every venv check in the CLI calls (issues #348 and #433: they used to
-carry separate, disagreeing copies of this check).
+"""is_venv_active(): the single yes/no answer all venv checks in the CLI share.
 
-2 atoms, OR'd: sys.prefix != sys.base_prefix and sys.real_prefix. A
-"none" baseline plus each atom flipped alone. VIRTUAL_ENV is pinned to
-NOT count on its own (#433).
+Inputs are the interpreter's own markers (sys.prefix vs sys.base_prefix, and
+the legacy sys.real_prefix). The VIRTUAL_ENV variable must never change the
+answer by itself; see #433.
 """
 
+import itertools
 import sys
+
+import pytest
 
 from platforms.cli.core.virtual_env_manager import is_venv_active
 
 
-def _set_signals(monkeypatch, *, venv_var, differing_prefix, real_prefix):
-    if venv_var:
-        monkeypatch.setenv("VIRTUAL_ENV", "/fake/venv")
-    else:
-        monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+@pytest.fixture
+def interpreter(monkeypatch):
+    """Return a function that fakes the interpreter markers."""
 
-    if differing_prefix:
-        monkeypatch.setattr(sys, "prefix", "/fake/venv")
-        monkeypatch.setattr(sys, "base_prefix", "/fake/system")
-    else:
-        monkeypatch.setattr(sys, "prefix", "/fake/same")
-        monkeypatch.setattr(sys, "base_prefix", "/fake/same")
+    def configure(*, prefix_differs=False, legacy_real_prefix=False, virtual_env_var=False):
+        if virtual_env_var:
+            monkeypatch.setenv("VIRTUAL_ENV", "/somewhere/else/.venv")
+        else:
+            monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+        monkeypatch.setattr(sys, "base_prefix", "/usr/base")
+        monkeypatch.setattr(sys, "prefix", "/usr/venv" if prefix_differs else "/usr/base")
+        if legacy_real_prefix:
+            monkeypatch.setattr(sys, "real_prefix", "/usr/base", raising=False)
+        else:
+            monkeypatch.delattr(sys, "real_prefix", raising=False)
 
-    if real_prefix:
-        monkeypatch.setattr(sys, "real_prefix", "/fake/old-venv", raising=False)
-    else:
-        monkeypatch.delattr(sys, "real_prefix", raising=False)
+    return configure
 
 
-def test_no_signal_is_not_a_venv(monkeypatch):
-    """Baseline: all three False -> False."""
-    _set_signals(monkeypatch, venv_var=False, differing_prefix=False, real_prefix=False)
+@pytest.mark.parametrize(
+    "prefix_differs, legacy_real_prefix, virtual_env_var",
+    list(itertools.product([False, True], repeat=3)),
+)
+def test_answer_depends_only_on_the_two_interpreter_markers(
+    interpreter, prefix_differs, legacy_real_prefix, virtual_env_var
+):
+    interpreter(
+        prefix_differs=prefix_differs,
+        legacy_real_prefix=legacy_real_prefix,
+        virtual_env_var=virtual_env_var,
+    )
+
+    assert is_venv_active() is (prefix_differs or legacy_real_prefix)
+
+
+def test_leftover_virtual_env_variable_on_system_python_is_not_a_venv(interpreter):
+    interpreter(virtual_env_var=True)
+
     assert is_venv_active() is False
 
 
-def test_stale_virtual_env_var_alone_is_not_a_venv(monkeypatch):
-    """System interpreter with a VIRTUAL_ENV left over in the shell (#433):
-    the env var only says an activate script ran once, not which Python
-    is running, so on its own it does not count."""
-    _set_signals(monkeypatch, venv_var=True, differing_prefix=False, real_prefix=False)
-    assert is_venv_active() is False
-
-
-def test_activated_venv_is_a_venv(monkeypatch):
-    """A normally activated venv sets VIRTUAL_ENV AND runs the venv's own
-    interpreter, so the prefix check still catches it."""
-    _set_signals(monkeypatch, venv_var=True, differing_prefix=True, real_prefix=False)
-    assert is_venv_active() is True
-
-
-def test_differing_prefix_alone_is_a_venv(monkeypatch):
-    """Venv interpreter run directly without activating (no VIRTUAL_ENV):
-    the prefix mismatch alone is enough."""
-    _set_signals(monkeypatch, venv_var=False, differing_prefix=True, real_prefix=False)
-    assert is_venv_active() is True
-
-
-def test_real_prefix_alone_is_a_venv(monkeypatch):
-    """Legacy virtualenv (< 20.0) only sets sys.real_prefix."""
-    _set_signals(monkeypatch, venv_var=False, differing_prefix=False, real_prefix=True)
-    assert is_venv_active() is True
-
-
-def test_venv_directory_on_disk_does_not_count(monkeypatch, tmp_path):
-    """A .venv directory existing is not a process-level signal; only
-    CLIConfig.validate() layers that check on top of this helper."""
+def test_a_venv_folder_in_the_working_directory_is_not_enough(interpreter, tmp_path, monkeypatch):
     (tmp_path / ".venv").mkdir()
     monkeypatch.chdir(tmp_path)
-    _set_signals(monkeypatch, venv_var=False, differing_prefix=False, real_prefix=False)
+    interpreter()
+
     assert is_venv_active() is False

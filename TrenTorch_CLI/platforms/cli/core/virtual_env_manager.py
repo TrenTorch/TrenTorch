@@ -15,38 +15,28 @@ def get_venv_bin_dir(venv_path: Path) -> Path:
 
 
 def is_venv_active() -> bool:
-    """Return True if the running interpreter belongs to a virtual environment.
+    """Say whether this process is running from inside a virtual environment.
 
-    Two signals are checked, and either one is enough:
+    The one place the CLI asks this question; every other check calls it so
+    they cannot disagree. Two things count as "yes":
 
-    1. ``sys.prefix != sys.base_prefix``: this Python is a venv's own
-       interpreter, whether the venv was activated or its interpreter
-       was run directly (``.venv/bin/python``, or the PATH entry
-       ``tren setup`` adds). The Python docs call this check sufficient:
-       https://docs.python.org/3/library/venv.html
-    2. ``sys.real_prefix`` exists: set only by legacy ``virtualenv``
-       (before 20.0), which never touched ``sys.base_prefix``.
+    * ``sys.prefix`` differs from ``sys.base_prefix``. That is true for any
+      ``venv`` interpreter, activated or started by its full path.
+    * ``sys.real_prefix`` exists. Only old ``virtualenv`` releases (before
+      20.0) set it, and they left ``sys.base_prefix`` alone.
 
-    Precedence: none. The signals are OR'd, so either positive wins and
-    neither can veto the other.
+    The ``VIRTUAL_ENV`` variable is ignored on purpose. It only says some
+    shell once ran an activate script. It can be left over from another
+    project or from a venv that was deleted, while the interpreter actually
+    running is the system one (#433).
 
-    ``VIRTUAL_ENV`` is deliberately not a signal. It only records that an
-    ``activate`` script ran in this shell at some point, not which Python
-    is running now, so a value left over from another project or a
-    deleted venv made a system Python count as a venv (#433). The Python
-    docs say it "cannot be relied upon" for this, since activating is
-    optional.
-
-    Known gap: on Python 3.11 to 3.13, ``sys.prefix`` is moved into the
-    venv by the ``site`` module, so running the venv's interpreter with
-    ``-S`` makes check 1 miss it. Python 3.14 sets it during path
-    initialization instead, which closes the gap.
-
-    This only inspects the current process. Whether a ``.venv`` directory
-    exists on disk is a separate question, answered by callers that need
-    it (see ``CLIConfig.validate``).
+    Whether a ``.venv`` folder exists on disk is not answered here, because
+    this looks at the current process only. ``CLIConfig.validate`` adds that
+    extra check itself.
     """
-    return sys.prefix != sys.base_prefix or hasattr(sys, "real_prefix")
+    if hasattr(sys, "real_prefix"):
+        return True
+    return sys.prefix != sys.base_prefix
 
 
 def get_venv_path() -> Path:

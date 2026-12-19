@@ -1,10 +1,11 @@
 """
-MC/DC coverage for info.py's venv-detection decision
-(_gather_system_info's in_venv, which delegates to is_venv_active() since
-#433) and InfoCommand.run's venv_exists and in_venv display decision.
-Kept concise: the helper itself is covered in
-test_virtual_env_manager_is_venv_active.py; these pin that info.py
-reports what the helper decides.
+What `tren info` says about the virtual environment.
+
+_gather_system_info() takes its "active" flag from is_venv_active() (#433),
+and InfoCommand.run() turns that plus "does the venv folder exist" into the
+status text. The helper has its own tests in
+test_virtual_env_manager_is_venv_active.py; here we only check that info
+repeats what the helper decides.
 """
 
 import sys
@@ -16,19 +17,18 @@ from platforms.cli.cli_platform.system.info import InfoCommand, _gather_system_i
 from platforms.cli.core.config import CLIConfig
 
 # ---------------------------------------------------------------------------
-# in_venv = (base_prefix != prefix) or real_prefix; VIRTUAL_ENV ignored (#433)
+# _gather_system_info: follows the interpreter markers, ignores VIRTUAL_ENV (#433)
 # ---------------------------------------------------------------------------
 
 
 def test_stale_virtual_env_var_alone_reports_inactive(tmp_path, monkeypatch):
-    """A VIRTUAL_ENV left in the shell while system Python runs is not a
-    venv (#433): it only says an activate script ran at some point."""
+    """System Python with a leftover VIRTUAL_ENV is reported as not active."""
     monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path))
     monkeypatch.setattr(sys, "prefix", "/same")
     monkeypatch.setattr(sys, "base_prefix", "/same")
     monkeypatch.delattr(sys, "real_prefix", raising=False)
     info = _gather_system_info(tmp_path)
-    assert info["venv_active"] is False
+    assert info["venv_active"] is False  # the variable alone changes nothing
 
 
 def test_differing_prefixes_alone_reports_active(monkeypatch, tmp_path):
@@ -67,6 +67,7 @@ def test_real_prefix_alone_reports_active(monkeypatch, tmp_path):
 
 
 def _run_info(tmp_path, monkeypatch, *, venv_exists, in_venv, running_prefix=None):
+    """Run InfoCommand with a stubbed system-info dict; return what it printed."""
     fake_venv = tmp_path / ".venv"
     if venv_exists:
         fake_venv.mkdir()
@@ -88,7 +89,7 @@ def _run_info(tmp_path, monkeypatch, *, venv_exists, in_venv, running_prefix=Non
     cmd = InfoCommand(CLIConfig.from_project_root(tmp_path))
     buf = StringIO()
     cmd.console = Console(file=buf, width=200, no_color=True)
-    monkeypatch.setattr(sys, "prefix", running_prefix or str(fake_venv))
+    monkeypatch.setattr(sys, "prefix", str(fake_venv) if running_prefix is None else running_prefix)
     cmd.run(type("Args", (), {"json": False})())
     return buf.getvalue()
 
@@ -106,12 +107,13 @@ def test_venv_exists_but_not_active_shows_not_activated(tmp_path, monkeypatch):
     assert "Not Activated" in out
 
 
-def test_active_venv_path_is_the_running_interpreters_prefix(tmp_path, monkeypatch):
-    """The path shown is sys.prefix, the venv this Python actually runs
-    from, not VIRTUAL_ENV, which can be unset (venv run without
-    activating) or point at another project's venv."""
+def test_shown_venv_path_comes_from_sys_prefix_not_the_env_variable(tmp_path, monkeypatch):
+    """VIRTUAL_ENV may be unset or name another project's venv, so the printed
+    location has to be the one this interpreter really runs from."""
     monkeypatch.setenv("VIRTUAL_ENV", "/some/other/project/.venv")
+
     out = _run_info(tmp_path, monkeypatch, venv_exists=True, in_venv=True, running_prefix="/the/running/venv")
+
     assert "/the/running/venv" in out
     assert "/some/other/project/.venv" not in out
 

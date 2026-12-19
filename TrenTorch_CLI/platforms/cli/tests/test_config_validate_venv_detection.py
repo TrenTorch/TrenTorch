@@ -1,11 +1,10 @@
 """
-MC/DC coverage for CLIConfig.validate()'s in_venv decision, which
-gatekeeps `tren`'s own startup validation (main.py's
-validate_environment() call). It is is_venv_active() (shared with every
-other venv check since #348/#433) plus validate()'s own extra fallback.
-3 atoms: sys.prefix != sys.base_prefix, sys.real_prefix, and
-(venv_path.exists() and packages importable). VIRTUAL_ENV alone is pinned
-to NOT satisfy the check (#433).
+CLIConfig.validate(): when does it complain that no venv is active?
+
+It runs at startup (main.py's validate_environment()). The venv counts as
+fine if is_venv_active() says so (differing sys.prefix, or the legacy
+sys.real_prefix), or if the venv folder exists and the needed packages
+import. A VIRTUAL_ENV variable on its own does not count (#433).
 """
 
 import sys
@@ -48,8 +47,8 @@ def _validate(tmp_path, monkeypatch, *, venv_var, differing_prefix, real_prefix,
 
 
 def test_stale_virtual_env_var_alone_reports_the_issue(tmp_path, monkeypatch):
-    """VIRTUAL_ENV set, everything else False -> the venv issue IS reported
-    (#433): a leftover VIRTUAL_ENV says nothing about which Python runs."""
+    """A leftover VIRTUAL_ENV says nothing about which Python is running,
+    so the venv problem is still reported (#433)."""
     issues = _validate(
         tmp_path, monkeypatch, venv_var=True, differing_prefix=False, real_prefix=False, venv_dir_exists=False
     )
