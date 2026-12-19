@@ -63,7 +63,9 @@ def _health_tab_text():
 
 
 @pytest.mark.parametrize("legacy_virtualenv, expected", [(True, True), (False, False)])
-def test_status_endpoint_reports_venv_like_the_shared_check(monkeypatch, tmp_path, legacy_virtualenv, expected):
+def test_status_endpoint_reports_venv_like_the_shared_check(
+    monkeypatch, tmp_path, legacy_virtualenv, expected
+):
     _fake_interpreter(monkeypatch, legacy_virtualenv=legacy_virtualenv)
 
     assert _status_endpoint_in_venv_flag(tmp_path) is expected

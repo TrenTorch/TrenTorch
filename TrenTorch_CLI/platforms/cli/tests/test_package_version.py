@@ -1,64 +1,94 @@
-"""Regression tests for the public ``trentorch`` package version."""
+"""trentorch.__version__: where it comes from and which pyproject.toml it trusts."""
 
+import tomllib
 from pathlib import Path
 
+import pytest
 import trentorch
 
-
-def test_package_version_matches_project_metadata():
-    """The package and project metadata must expose the same version."""
-    project_root = Path(__file__).parents[3]
-    pyproject_content = (project_root / "pyproject.toml").read_text(encoding="utf-8")
-    project_version = next(
-        line.split("=", 1)[1].strip().strip('"').strip("'")
-        for line in pyproject_content.splitlines()
-        if line.strip().startswith("version")
-    )
-
-    assert trentorch.__version__ == project_version
+PYPROJECT = Path(__file__).parents[3] / "pyproject.toml"
 
 
-def test_project_version_ignores_unrelated_parent_pyproject(tmp_path):
-    """A parent project's version must not be mistaken for TrenTorch's."""
-    decoy = tmp_path / "pyproject.toml"
-    decoy.write_text('[project]\nname = "unrelated-project"\nversion = "9.9.9"\n', encoding="utf-8")
-
-    assert trentorch._read_project_version(decoy) is None
+def _write(folder, name, version, extra=""):
+    file = folder / "pyproject.toml"
+    file.write_text(f'{extra}[project]\nname = "{name}"\nversion = "{version}"\n', encoding="utf-8")
+    return file
 
 
-def test_get_version_skips_decoy_parent_and_finds_trentorch_project(tmp_path, monkeypatch):
-    """The source-checkout walk must ignore a nested project's metadata."""
-    package_init = tmp_path / "venv" / "lib" / "site-packages" / "trentorch" / "__init__.py"
-    package_init.parent.mkdir(parents=True)
-    package_init.write_text("", encoding="utf-8")
+def test_version_agrees_with_the_projects_own_pyproject():
+    expected = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]["version"]
 
-    decoy = package_init.parents[3] / "pyproject.toml"
-    decoy.write_text('[project]\nname = "unrelated-project"\nversion = "9.9.9"\n', encoding="utf-8")
-    project = tmp_path / "pyproject.toml"
-    project.write_text('[project]\nname = "trentorch"\nversion = "1.2.3"\n', encoding="utf-8")
+    assert trentorch.__version__ == expected
 
-    def missing_distribution(_package):
-        raise trentorch._metadata.PackageNotFoundError(_package)
 
-    monkeypatch.setattr(trentorch, "__file__", str(package_init))
-    monkeypatch.setattr(trentorch._metadata, "version", missing_distribution)
+def test_installed_package_metadata_takes_priority(monkeypatch):
+    monkeypatch.setattr(trentorch._metadata, "version", lambda _name: "2.3.4")
+
+    assert trentorch._get_version() == "2.3.4"
+
+
+def test_pyproject_of_another_project_is_not_used(tmp_path):
+    assert trentorch._read_project_version(_write(tmp_path, "unrelated-project", "9.9.9")) is None
+
+
+def test_version_must_be_in_the_project_table(tmp_path):
+    file = _write(tmp_path, "trentorch", "1.2.3", extra='[tool.other]\nversion = "9.9.9"\n\n')
+
+    assert trentorch._read_project_version(file) == "1.2.3"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "",  # nothing in it
+        "[project]\nname = 'trentorch'\n",  # no version
+        "[project]\nname = 'trentorch'\nversion = 3\n",  # version is not text
+        "[project\nname = ",  # not valid TOML
+    ],
+    ids=["empty", "no-version", "non-text-version", "invalid-toml"],
+)
+def test_unusable_pyproject_gives_none(tmp_path, content):
+    file = tmp_path / "pyproject.toml"
+    file.write_text(content, encoding="utf-8")
+
+    assert trentorch._read_project_version(file) is None
+
+
+def test_missing_or_undecodable_pyproject_gives_none(tmp_path):
+    binary = tmp_path / "pyproject.toml"
+    binary.write_bytes(b"\xff\xfe\x00bad")
+
+    assert trentorch._read_project_version(tmp_path / "absent.toml") is None
+    assert trentorch._read_project_version(binary) is None
+
+
+def test_source_checkout_search_skips_a_nearer_unrelated_pyproject(tmp_path, monkeypatch):
+    """Walking up from site-packages meets a foreign pyproject first; keep going."""
+    init_file = tmp_path / "venv" / "lib" / "site-packages" / "trentorch" / "__init__.py"
+    init_file.parent.mkdir(parents=True)
+    init_file.write_text("", encoding="utf-8")
+    _write(init_file.parents[3], "unrelated-project", "9.9.9")
+    _write(tmp_path, "trentorch", "1.2.3")
+
+    def not_installed(name):
+        raise trentorch._metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(trentorch, "__file__", str(init_file))
+    monkeypatch.setattr(trentorch._metadata, "version", not_installed)
 
     assert trentorch._get_version() == "1.2.3"
 
 
-def test_project_version_ignores_version_outside_project_table(tmp_path):
-    """Only the matching project's version field is used."""
-    pyproject = tmp_path / "pyproject.toml"
-    pyproject.write_text(
-        '[tool.other]\nversion = "9.9.9"\n\n[project]\nname = "trentorch"\nversion = "1.2.3"\n',
-        encoding="utf-8",
-    )
+def test_fallback_when_nothing_is_found(tmp_path, monkeypatch):
+    init_file = tmp_path / "trentorch" / "__init__.py"
+    init_file.parent.mkdir()
+    init_file.write_text("", encoding="utf-8")
 
-    assert trentorch._read_project_version(pyproject) == "1.2.3"
+    def not_installed(name):
+        raise trentorch._metadata.PackageNotFoundError(name)
 
+    monkeypatch.setattr(trentorch, "__file__", str(init_file))
+    monkeypatch.setattr(trentorch._metadata, "version", not_installed)
+    monkeypatch.setattr(trentorch, "_read_project_version", lambda _path: None)
 
-def test_version_prefers_installed_distribution_metadata(monkeypatch):
-    """Installed wheels expose their version through standard metadata."""
-    monkeypatch.setattr(trentorch._metadata, "version", lambda package: "2.3.4")
-
-    assert trentorch._get_version() == "2.3.4"
+    assert trentorch._get_version() == "0.1.0"

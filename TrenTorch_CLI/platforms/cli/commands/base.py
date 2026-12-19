@@ -4,10 +4,9 @@ Base command class for TrenTorch CLI.
 
 import logging
 import os
-import sys
 from abc import ABC, abstractmethod
 from argparse import ArgumentParser, Namespace
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from ..core.config import CLIConfig
@@ -20,17 +19,13 @@ logger = logging.getLogger(__name__)
 
 @contextmanager
 def suppress_output():
-    """Context manager to suppress stdout and stderr temporarily."""
-    with open(os.devnull, "w") as out_null, open(os.devnull, "w") as err_null:
-        old_stdout = sys.stdout
-        old_stderr = sys.stderr
-        sys.stdout = out_null
-        sys.stderr = err_null
-        try:
-            yield
-        finally:
-            sys.stdout = old_stdout
-            sys.stderr = old_stderr
+    """Throw away anything printed to stdout or stderr inside the ``with`` block.
+
+    The real streams are put back on the way out, including when the block
+    raises.
+    """
+    with open(os.devnull, "w") as sink, redirect_stdout(sink), redirect_stderr(sink):
+        yield
 
 
 class BaseCommand(ABC):

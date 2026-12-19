@@ -65,7 +65,9 @@ def test_cmd_launcher_returns_nonzero_for_unknown_command():
 
 
 @on_windows
-@pytest.mark.parametrize("script", [CLI_ROOT / "bin" / "tren.ps1", REPO_ROOT / "bin" / "tren.ps1"], ids=["cli", "repo"])
+@pytest.mark.parametrize(
+    "script", [CLI_ROOT / "bin" / "tren.ps1", REPO_ROOT / "bin" / "tren.ps1"], ids=["cli", "repo"]
+)
 def test_powershell_launcher_runs_cli(script):
     result = _run([*POWERSHELL, str(script), "--help"])
 
@@ -74,7 +76,9 @@ def test_powershell_launcher_runs_cli(script):
 
 
 @on_windows
-@pytest.mark.parametrize("script", [CLI_ROOT / "bin" / "tren.ps1", REPO_ROOT / "bin" / "tren.ps1"], ids=["cli", "repo"])
+@pytest.mark.parametrize(
+    "script", [CLI_ROOT / "bin" / "tren.ps1", REPO_ROOT / "bin" / "tren.ps1"], ids=["cli", "repo"]
+)
 def test_powershell_launcher_returns_nonzero_for_unknown_command(script):
     result = _run([*POWERSHELL, str(script), "no_such_command_for_test"])
 

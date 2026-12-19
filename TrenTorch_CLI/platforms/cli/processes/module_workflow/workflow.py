@@ -597,19 +597,14 @@ class ModuleWorkflowCommand(BaseCommand):
 
         module_name = module_mapping[normalized]
 
-        # --skip-tests / --skip-export skip steps, not the requirement that the
-        # student's notebook exists. Skipped in maintainer-verification mode,
-        # which runs against src/ without a student notebook.
+        # The --skip-* flags skip work, not the rule that the student must have
+        # started the module. Maintainer verification runs from src/ with no
+        # student notebook, so it is exempt.
         verify_solution = os.environ.get("TREN_DEV_VERIFY_SOLUTION") == "1"
-        if not verify_solution:
-            short_name = module_name.split("_", 1)[1] if "_" in module_name else module_name
-            notebook_file = (
-                self.config.project_root / "data" / "modules" / module_name / f"{short_name}.ipynb"
-            )
-            if not notebook_file.exists():
-                self.console.print(f"[yellow]⚠️  Module {normalized} not started yet[/yellow]")
-                self.console.print(f"💡 Run: [bold cyan]tren module start {normalized}[/bold cyan]")
-                return 1
+        if not verify_solution and not self._student_notebook_exists(module_name):
+            self.console.print(f"[yellow]⚠️  Module {normalized} not started yet[/yellow]")
+            self.console.print(f"💡 Run: [bold cyan]tren module start {normalized}[/bold cyan]")
+            return 1
 
         # Validate sequential completion: all previous modules must be completed.
         # Skipped in maintainer-verification mode (TREN_DEV_VERIFY_SOLUTION=1):
@@ -802,6 +797,12 @@ class ModuleWorkflowCommand(BaseCommand):
 
         return 0
 
+    def _student_notebook_exists(self, module_name: str) -> bool:
+        """True once `tren module start` has created the student's notebook for this module."""
+        short_name = module_name.split("_", 1)[-1]
+        notebook = self.config.project_root / "data" / "modules" / module_name / f"{short_name}.ipynb"
+        return notebook.exists()
+
     def complete_all_modules(self, skip_tests: bool = False, skip_export: bool = False) -> int:
         """Complete all modules in sequence.
 
@@ -833,11 +834,6 @@ class ModuleWorkflowCommand(BaseCommand):
         )
         console.print()
 
-        def has_notebook(name: str) -> bool:
-            short_name = name.split("_", 1)[-1]
-            notebook = self.config.project_root / "data" / "modules" / name / f"{short_name}.ipynb"
-            return notebook.exists()
-
         done = 0
         failures = 0
         gap_at: str | None = None  # first module with no notebook
@@ -847,13 +843,13 @@ class ModuleWorkflowCommand(BaseCommand):
         for position, number in enumerate(numbers):
             name = mapping[number]
 
-            if not has_notebook(name):
+            if not self._student_notebook_exists(name):
                 console.print(
                     f"  [dim yellow]⏭️  Module {number}: {name} (not started - no notebook)[/dim yellow]"
                 )
                 gap_at = number
                 for later in numbers[position + 1 :]:
-                    if has_notebook(mapping[later]):
+                    if self._student_notebook_exists(mapping[later]):
                         beyond_gap_with_notebook.append((later, mapping[later]))
                     else:
                         beyond_gap_empty += 1
@@ -905,7 +901,9 @@ class ModuleWorkflowCommand(BaseCommand):
             return 1
 
         if gap_at is None:
-            panel(f"[bold green]✅ All modules completed![/bold green]\n\nPassed: {done}", "🎉 Success", "green")
+            panel(
+                f"[bold green]✅ All modules completed![/bold green]\n\nPassed: {done}", "🎉 Success", "green"
+            )
             return 0
 
         lines = [

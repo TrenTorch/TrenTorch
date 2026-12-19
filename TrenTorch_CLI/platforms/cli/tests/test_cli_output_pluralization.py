@@ -1,28 +1,28 @@
-"""
-Singular/plural agreement helper used by counted CLI output.
-
-The call sites (`tren module status`, `tren module start`, `tren dev
-preflight`) are covered where they already have tests, for example
-test_start_module_milestone_countdown.py.
-"""
+"""pluralize(): singular for exactly one, "s" for every other count (zero included)."""
 
 import pytest
 
 from platforms.cli.core.text import pluralize
 
+WORDS = ["day", "hour", "minute", "module", "change"]
 
-@pytest.mark.parametrize(
-    ("word", "count", "expected"),
-    [
-        ("day", 1, "day"),
-        ("day", 0, "days"),
-        ("day", 2, "days"),
-        ("minute", 1, "minute"),
-        ("hour", 1, "hour"),
-        ("module", 1, "module"),
-        ("change", 1, "change"),
-        ("change", 7, "changes"),
-    ],
-)
-def test_pluralize_agrees_with_count(word, count, expected):
-    assert pluralize(word, count) == expected
+
+@pytest.mark.parametrize("word", WORDS)
+def test_exactly_one_stays_singular(word):
+    assert pluralize(word, 1) == word
+
+
+@pytest.mark.parametrize("word", WORDS)
+@pytest.mark.parametrize("count", [0, 2, 3, 11, 100])
+def test_any_other_count_adds_s(word, count):
+    assert pluralize(word, count) == f"{word}s"
+
+
+def test_negative_counts_are_plural():
+    assert pluralize("day", -1) == "days"
+
+
+def test_it_is_importable_from_the_core_package():
+    from platforms.cli.core import pluralize as exported
+
+    assert exported is pluralize

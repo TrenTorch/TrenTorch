@@ -114,7 +114,11 @@ def test_wrong_root_type_warns_expected_format_and_uses_default(tmp_path):
     console, shown = _console()
 
     result = read_json_or_warn(
-        file, {"started_modules": []}, console=console, label="Your saved progress", validate=validate_progress
+        file,
+        {"started_modules": []},
+        console=console,
+        label="Your saved progress",
+        validate=validate_progress,
     )
 
     text = shown.getvalue()
@@ -125,7 +129,9 @@ def test_wrong_root_type_warns_expected_format_and_uses_default(tmp_path):
 
 
 def test_repaired_fields_are_named_in_a_warning(tmp_path):
-    file = _write(tmp_path / "progress.json", json.dumps({"started_modules": None, "completed_modules": ["01"]}))
+    file = _write(
+        tmp_path / "progress.json", json.dumps({"started_modules": None, "completed_modules": ["01"]})
+    )
     console, shown = _console()
 
     result = read_json_or_warn(file, {}, console=console, validate=validate_progress)
@@ -210,7 +216,10 @@ def test_milestone_status_survives_a_list_in_progress_json(tmp_path):
     project = tmp_path / "project"
     (project / "user_data").mkdir(parents=True)
     _write(project / "user_data" / "progress.json", "[]")
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(CLI_ROOT), os.environ.get("PYTHONPATH")]))}
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(filter(None, [str(CLI_ROOT), os.environ.get("PYTHONPATH")])),
+    }
 
     run = subprocess.run(
         [sys.executable, "-m", "platforms.cli.main", "milestone", "status"],

@@ -1,18 +1,16 @@
-"""
-Small text helpers for CLI output.
-"""
+"""Small helpers for wording CLI output."""
 
 
 def pluralize(word: str, count: int) -> str:
-    """Return `word` in its singular or plural form for `count`.
+    """Give ``word`` as written for one thing, or with an "s" for any other count.
 
-    Only the regular "+s" plural is handled, which covers every noun the
-    CLI currently counts (day, hour, minute, module, change). Pass the
-    singular form; irregular nouns need their own handling.
+    Pass the singular form. Only the plain "add s" plural is supported, which is
+    enough for every noun the CLI counts (day, hour, minute, module, change).
+    Words with irregular plurals need handling of their own.
 
-        >>> f"{1} {pluralize('day', 1)} ago"
-        '1 day ago'
-        >>> f"{3} {pluralize('day', 3)} ago"
-        '3 days ago'
+        >>> f"{1} {pluralize('module', 1)}"
+        '1 module'
+        >>> f"{0} {pluralize('module', 0)}"
+        '0 modules'
     """
-    return word if count == 1 else f"{word}s"
+    return word + ("" if count == 1 else "s")

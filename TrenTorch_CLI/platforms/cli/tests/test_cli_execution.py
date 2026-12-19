@@ -202,36 +202,59 @@ class TestCommandExecution:
         )
 
     @pytest.fixture
-    def cli_with_new_flag(self, monkeypatch):
-        """A CLI whose parser has one extra global flag, like a contributor just added it."""
+    def cli_with_extra_flag(self, monkeypatch):
+        """A CLI whose parser also has `--dry-run`, as if a contributor had added it."""
         cli = TrenTorchCLI()
-        original = cli.create_parser
+        build_parser = cli.create_parser
 
-        def patched():
-            parser = original()
+        def build_parser_with_flag():
+            parser = build_parser()
             parser.add_argument("--dry-run", "-n", action="store_true", help="Preview without changes")
             return parser
 
-        # patch the instance, since _show_help calls self.create_parser()
-        monkeypatch.setattr(cli, "create_parser", patched)
+        # _show_help calls self.create_parser(), so replace it on the instance
+        monkeypatch.setattr(cli, "create_parser", build_parser_with_flag)
         return cli
 
-    def test_new_flag_shows_in_rich_help(self, cli_with_new_flag):
-        cli = cli_with_new_flag
-        cli.console = Console(record=True, width=120)  # wide so nothing wraps
+    def test_rich_help_lists_every_global_option_with_its_description(self, cli_with_extra_flag):
+        cli_with_extra_flag.console = Console(record=True, width=120)  # wide enough to avoid wrapping
 
-        assert cli._show_help() == 0
-        out = cli.console.export_text()
+        assert cli_with_extra_flag._show_help() == 0
+        text = cli_with_extra_flag.console.export_text()
+        options_part = text.split("Global Options:", 1)[1]
 
-        assert "--dry-run" in out
-        assert "Preview without changes" in out
+        for flags, description in [
+            ("--help, -h", "Show this help message and exit"),
+            ("--version", "Show version number"),
+            ("--dry-run, -n", "Preview without changes"),
+        ]:
+            line = next((row for row in options_part.splitlines() if flags in row), None)
+            assert line is not None, f"{flags} missing from help:\n{options_part}"
+            assert description in line
 
-    def test_new_flag_is_parsed(self, cli_with_new_flag):
-        ns = cli_with_new_flag.create_parser().parse_args(["--dry-run"])
-        assert ns.dry_run is True
+    def test_rich_help_does_not_treat_brackets_in_help_text_as_markup(self, monkeypatch):
+        cli = TrenTorchCLI()
+        build_parser = cli.create_parser
 
-    def test_new_flag_in_argparse_help(self, cli_with_new_flag):
-        assert "--dry-run" in cli_with_new_flag.create_parser().format_help()
+        def build_parser_with_bracketed_help():
+            parser = build_parser()
+            parser.add_argument("--mode", help="Pick [fast] or [slow]")
+            return parser
+
+        monkeypatch.setattr(cli, "create_parser", build_parser_with_bracketed_help)
+        cli.console = Console(record=True, width=120)
+
+        cli._show_help()
+
+        assert "Pick [fast] or [slow]" in cli.console.export_text()
+
+    def test_extra_flag_is_accepted_by_the_parser(self, cli_with_extra_flag):
+        parsed = cli_with_extra_flag.create_parser().parse_args(["-n"])
+
+        assert parsed.dry_run is True
+
+    def test_extra_flag_appears_in_argparse_help(self, cli_with_extra_flag):
+        assert "--dry-run" in cli_with_extra_flag.create_parser().format_help()
 
 
 class TestCommandGrouping:

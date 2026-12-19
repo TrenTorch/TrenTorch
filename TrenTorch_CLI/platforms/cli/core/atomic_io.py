@@ -89,7 +89,10 @@ def read_json_or_warn(
         _warn(
             console,
             [
-                (f"⚠️  {shown_name} exists but couldn't be read -- carrying on as if it were empty.", "yellow"),
+                (
+                    f"⚠️  {shown_name} exists but couldn't be read -- carrying on as if it were empty.",
+                    "yellow",
+                ),
                 (f"   File: {file}", "dim"),
                 (f"   Error: {problem}", "dim"),
                 ("   Your data may still be inside it. Make a copy of the file before", "dim"),
@@ -106,7 +109,10 @@ def read_json_or_warn(
         _warn(
             console,
             [
-                (f"⚠️  {shown_name} is not in the expected format -- carrying on as if it were empty.", "yellow"),
+                (
+                    f"⚠️  {shown_name} is not in the expected format -- carrying on as if it were empty.",
+                    "yellow",
+                ),
                 (f"   File: {file}", "dim"),
                 ("   It is valid JSON, but the layout is not what this command needs.", "dim"),
                 ("   Make a copy first if you want to keep the original.", "dim"),

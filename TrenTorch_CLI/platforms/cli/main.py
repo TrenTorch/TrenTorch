@@ -352,16 +352,13 @@ The best way to learn:
         self.console.print()
 
         self.console.print(f"[{Theme.SECTION}]Global Options:[/{Theme.SECTION}]")
-        parser = self.create_parser()
-        options = [a for a in parser._actions if a.option_strings]  # skips subparsers/positionals
-        col = max(len(", ".join(a.option_strings)) for a in options) + 3
-
-        for action in options:
-            flags = ", ".join(action.option_strings)
-            pad = " " * (col - len(flags))
-            self.console.print(
-                f"  [{Theme.OPTION}]{escape(flags)}[/{Theme.OPTION}]{pad}{escape(action.help or '')}"
-            )
+        flag_actions = [action for action in self.create_parser()._actions if action.option_strings]
+        options_table = Table(show_header=False, box=None, padding=(0, 3, 0, 2))
+        options_table.add_column("flags", style=Theme.OPTION, no_wrap=True)
+        options_table.add_column("help")
+        for action in flag_actions:  # positionals and subparsers have no option_strings
+            options_table.add_row(escape(", ".join(action.option_strings)), escape(action.help or ""))
+        self.console.print(options_table)
         self.console.print()
 
         return 0

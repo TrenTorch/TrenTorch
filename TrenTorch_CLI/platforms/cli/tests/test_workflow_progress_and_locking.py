@@ -192,12 +192,11 @@ def _mock_complete_module_dependencies(monkeypatch, *, integration_result=None, 
 
 
 def _create_notebook(workflow, module_number="01"):
-    """complete_module refuses modules whose notebook was never created."""
-    module_name = workflow_module.get_module_mapping()[module_number]
-    short_name = module_name.split("_", 1)[1]
-    module_dir = workflow.config.project_root / "data" / "modules" / module_name
-    module_dir.mkdir(parents=True, exist_ok=True)
-    (module_dir / f"{short_name}.ipynb").write_text("{}", encoding="utf-8")
+    """Give a module the notebook that `tren module start` would have made."""
+    folder_name = workflow_module.get_module_mapping()[module_number]
+    folder = workflow.config.project_root / "data" / "modules" / folder_name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{folder_name.split('_', 1)[1]}.ipynb").write_text("{}", encoding="utf-8")
 
 
 def test_complete_module_full_success_path_returns_0_and_celebrates(workflow, monkeypatch):

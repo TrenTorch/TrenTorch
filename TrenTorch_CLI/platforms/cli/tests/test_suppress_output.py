@@ -1,80 +1,76 @@
-"""Tests for suppress_output() in platforms.cli.commands.base."""
+"""suppress_output(): silences stdout and stderr inside a block, then restores them."""
 
-import builtins
 import sys
-from unittest import mock
 
 import pytest
 
 from platforms.cli.commands.base import suppress_output
 
 
-def test_output_is_hidden(capsys):
+def test_prints_inside_the_block_are_discarded(capsys):
     with suppress_output():
-        print("hidden")
-        print("also hidden", file=sys.stderr)
+        print("to stdout")
+        print("to stderr", file=sys.stderr)
+        sys.stdout.write("raw write")
 
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert captured.err == ""
+    seen = capsys.readouterr()
+    assert (seen.out, seen.err) == ("", "")
 
 
-def test_streams_restored_after_normal_use():
-    original_stdout = sys.stdout
-    original_stderr = sys.stderr
+def test_output_before_and_after_the_block_is_untouched(capsys):
+    print("before")
+    with suppress_output():
+        print("inside")
+    print("after")
+
+    assert capsys.readouterr().out == "before\nafter\n"
+
+
+def test_streams_are_swapped_inside_and_restored_after():
+    out_before, err_before = sys.stdout, sys.stderr
 
     with suppress_output():
-        assert sys.stdout is not original_stdout
-        assert sys.stderr is not original_stderr
+        assert sys.stdout is not out_before
+        assert sys.stderr is not err_before
 
-    assert sys.stdout is original_stdout
-    assert sys.stderr is original_stderr
+    assert sys.stdout is out_before
+    assert sys.stderr is err_before
 
 
-def test_streams_restored_when_body_raises():
-    original_stdout = sys.stdout
-    original_stderr = sys.stderr
+def test_streams_are_restored_and_error_propagates_when_the_block_raises():
+    out_before, err_before = sys.stdout, sys.stderr
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="boom"):
         with suppress_output():
             raise RuntimeError("boom")
 
-    assert sys.stdout is original_stdout
-    assert sys.stderr is original_stderr
+    assert sys.stdout is out_before
+    assert sys.stderr is err_before
 
 
-def test_first_open_failure_leaves_streams_untouched():
-    original_stdout = sys.stdout
-    original_stderr = sys.stderr
+def test_nested_use_restores_each_level():
+    outer_out = sys.stdout
 
-    with mock.patch("builtins.open", side_effect=OSError("cannot open devnull")):
-        with pytest.raises(OSError):
-            with suppress_output():
-                pass
+    with suppress_output():
+        middle_out = sys.stdout
+        with suppress_output():
+            assert sys.stdout is not middle_out
+        assert sys.stdout is middle_out
 
-    assert sys.stdout is original_stdout
-    assert sys.stderr is original_stderr
+    assert sys.stdout is outer_out
 
 
-def test_second_open_failure_leaves_streams_untouched_and_closes_first_handle():
-    original_stdout = sys.stdout
-    original_stderr = sys.stderr
-    real_open = builtins.open
-    opened = []
+def test_failure_to_open_the_null_device_changes_nothing(monkeypatch):
+    out_before, err_before = sys.stdout, sys.stderr
 
-    def flaky_open(*args, **kwargs):
-        if opened:
-            raise OSError("cannot open devnull")
-        handle = real_open(*args, **kwargs)
-        opened.append(handle)
-        return handle
+    def refuse(*_args, **_kwargs):
+        raise OSError("no null device")
 
-    with mock.patch("builtins.open", side_effect=flaky_open):
-        with pytest.raises(OSError):
-            with suppress_output():
-                pass
+    monkeypatch.setattr("builtins.open", refuse)
 
-    assert sys.stdout is original_stdout
-    assert sys.stderr is original_stderr
-    assert len(opened) == 1
-    assert opened[0].closed
+    with pytest.raises(OSError, match="no null device"):
+        with suppress_output():
+            pass
+
+    assert sys.stdout is out_before
+    assert sys.stderr is err_before

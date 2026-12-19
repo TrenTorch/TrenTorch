@@ -9,10 +9,11 @@ Two behaviours are covered:
 import io
 import os
 
-import conftest
 import pytest
-from conftest import TrenTorchTestReporter, _configure_windows_streams, pytest_terminal_summary
 from rich.console import Console
+
+import conftest
+from conftest import TrenTorchTestReporter, _configure_windows_streams, pytest_terminal_summary
 
 
 class _Stream:

@@ -1,14 +1,14 @@
 """
-TrenTorch Update Command
+The `tren system update` command.
 
-Check for updates using GitHub API and perform in-place updates.
-Uses tren --version* tags to determine latest version.
+It asks the GitHub API for the newest version tag, then updates the install in
+place from a fresh clone.
 
-IMPORTANT: This command preserves student work during updates:
-- data/modules/     (student notebooks in progress)
-- data/trentorch/core/  (student implementations)
-- user_data/            (progress tracking)
-- .venv/            (virtual environment)
+A student's own work must survive an update. These are never overwritten:
+- data/modules/          notebooks being worked on
+- data/trentorch/core/   the student's own implementations
+- user_data/             saved progress
+- .venv/                 the virtual environment
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from platforms.cli.commands.base import BaseCommand
 
 
 class UpdateCommand(BaseCommand):
-    """Check for and install TrenTorch updates."""
+    """Look for a newer TrenTorch release and install it."""
 
     REPO_URL = "https://github.com/TrenTorch/TrenTorch.git"
     REPO = "TrenTorch/TrenTorch"
@@ -199,7 +199,7 @@ class UpdateCommand(BaseCommand):
                 self.console.print(f"[red]Git clone failed: {result.stderr}[/red]")
                 return False
 
-            # Set sparse checkout to only get TrenTorch/TrenTorch_CLI
+            # Only the CLI folder is needed, so limit the checkout to it
             self.console.print("[dim]  Fetching trentorch files...[/dim]")
             result = subprocess.run(
                 ["git", "sparse-checkout", "set", self.SPARSE_PATH],
@@ -328,7 +328,7 @@ class UpdateCommand(BaseCommand):
                 if not self._update_file(src_file, dst_file, file_name):
                     success = False
 
-            # Step 4: Special handling for trentorch/ package
+            # Step 4: the trentorch/ package needs its own merge rules
             src_pkg = src_root / "data" / "trentorch"
             dst_pkg = project_root / "data" / "trentorch"
             if not self._update_trentorch_package(src_pkg, dst_pkg):
