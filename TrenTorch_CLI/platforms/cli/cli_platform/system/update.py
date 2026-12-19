@@ -36,7 +36,7 @@ class UpdateCommand(BaseCommand):
     # Directories/files to UPDATE (overwrite with new version)
     UPDATE_DIRS = [
         "data/src",  # Module source notebooks
-        "platforms/cli",  # CLI tool
+        "platforms/cli",  # the tren command itself
         "tests",  # Test suites
         "data/milestones",  # Milestone scripts
         "data/datasets",  # Sample datasets
@@ -200,7 +200,7 @@ class UpdateCommand(BaseCommand):
                 return False
 
             # Only the CLI folder is needed, so limit the checkout to it
-            self.console.print("[dim]  Fetching trentorch files...[/dim]")
+            self.console.print("[dim]  Downloading the CLI files...[/dim]")
             result = subprocess.run(
                 ["git", "sparse-checkout", "set", self.SPARSE_PATH],
                 capture_output=True,

@@ -76,22 +76,52 @@
 		],
 		"plans": [
 			{
-				"guid": "operating-support",
+				"guid": "milestone-1-licence",
 				"status": "active",
-				"name": "Operating support",
-				"description": "Covers everything that keeps TrenTorch and TrenTorch-Web running month to month: domain and Vercel hosting, and the team's time. Planned milestones, in order: (1) licence cleanup and upstream attribution, with the project under Apache-2.0; (2) rewrite the TinyTorch-derived module text in our own words so the whole project can be Apache-2.0; (3) a quality review of the problem set; (4) twelve months of hosting for trentorch.com; (5) at least one community engagement every quarter.",
-				"amount": 2200,
-				"currency": "USD",
-				"frequency": "monthly",
+				"name": "Milestone 1: Licence cleanup and attribution",
+				"description": "Move the whole project to Apache-2.0, keep upstream TinyTorch credit and notices correct, and add contributor sign-off (DCO). Funded by email arrangement; no payment processor is set up yet.",
+				"amount": 75000,
+				"currency": "INR",
+				"frequency": "one-time",
 				"channels": ["email", "email-maanas"]
 			},
 			{
-				"guid": "one-time-support",
+				"guid": "milestone-2-rewrite",
 				"status": "active",
-				"name": "One-time project support",
-				"description": "General one-time backing for the project as a whole, no specific earmark.",
-				"amount": 2000,
-				"currency": "USD",
+				"name": "Milestone 2: Original module text",
+				"description": "Rewrite the TinyTorch-derived module text in our own words so the entire project can be Apache-2.0. Funded by email arrangement; no payment processor is set up yet.",
+				"amount": 75000,
+				"currency": "INR",
+				"frequency": "one-time",
+				"channels": ["email", "email-maanas"]
+			},
+			{
+				"guid": "milestone-3-problems",
+				"status": "active",
+				"name": "Milestone 3: Problem set quality review",
+				"description": "A full quality review of the problem set: correctness of statements, tests and solutions. Funded by email arrangement; no payment processor is set up yet.",
+				"amount": 100000,
+				"currency": "INR",
+				"frequency": "one-time",
+				"channels": ["email", "email-maanas"]
+			},
+			{
+				"guid": "milestone-4-hosting",
+				"status": "active",
+				"name": "Milestone 4: Twelve months of hosting",
+				"description": "Domain and hosting for trentorch.com for twelve months. Funded by email arrangement; no payment processor is set up yet.",
+				"amount": 75000,
+				"currency": "INR",
+				"frequency": "one-time",
+				"channels": ["email", "email-maanas"]
+			},
+			{
+				"guid": "milestone-5-community",
+				"status": "active",
+				"name": "Milestone 5: Community engagement",
+				"description": "At least one community engagement every quarter (for example a contributor sprint or an open session). Funded by email arrangement; no payment processor is set up yet.",
+				"amount": 75000,
+				"currency": "INR",
 				"frequency": "one-time",
 				"channels": ["email", "email-maanas"]
 			}
