@@ -62,17 +62,20 @@ class ConvertCommand(BaseCommand):
                 [d for d in src_dir.iterdir() if d.is_dir() and not d.name.startswith((".", "_"))]
             )
         else:
-            module_dirs = []
-            # sorted() makes "first match wins" deterministic: all three matchers
-            # are many-to-one, and iterdir() order is filesystem-dependent.
-            for d in sorted(src_dir.iterdir()):
-                if d.is_dir() and (
-                    d.name == args.module
-                    or d.name.startswith(f"{args.module}_")
-                    or d.name.endswith(f"_{args.module}")
-                ):
-                    module_dirs.append(d)
-                    break
+            wanted = args.module
+
+            def matches(folder: Path) -> bool:
+                return folder.is_dir() and (
+                    folder.name == wanted
+                    or folder.name.startswith(f"{wanted}_")
+                    or folder.name.endswith(f"_{wanted}")
+                )
+
+            # More than one folder can match (e.g. "12_attention" and
+            # "13_multi_head_attention" for "attention"). Look in name order so
+            # the same one wins on every OS, whatever order iterdir() gives.
+            first = next((folder for folder in sorted(src_dir.iterdir()) if matches(folder)), None)
+            module_dirs = [first] if first is not None else []
             if not module_dirs:
                 console.print(f"[red]❌ Module not found: {args.module}[/red]")
                 return 1
