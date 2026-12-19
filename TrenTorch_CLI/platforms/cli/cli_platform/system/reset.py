@@ -60,7 +60,7 @@ class SystemResetCommand(BaseCommand):
                         else "  • [bold]Progress tracking[/bold] - Completion history\n"
                     )
                     + "\n"
-                    "[dim]The src/ files remain untouched - start over with:[/dim]\n"
+                    "[dim]Nothing in src/ was changed. To begin again, run:[/dim]\n"
                     "  [cyan]tren module start 01[/cyan]",
                     title="🔄 System Reset",
                     border_style="red",
@@ -152,7 +152,7 @@ class SystemResetCommand(BaseCommand):
                     Panel(
                         f"[green]✅ Reset complete![/green]\n\n"
                         f"Cleared: {', '.join(summary) if summary else 'nothing to clear'}\n\n"
-                        "[dim]To start over:[/dim]\n"
+                        "[dim]To begin again, run:[/dim]\n"
                         "  [cyan]tren module start 01[/cyan]",
                         title="🔄 System Reset Complete",
                         border_style="green",

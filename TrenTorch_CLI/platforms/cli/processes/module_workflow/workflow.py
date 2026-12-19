@@ -816,16 +816,16 @@ class ModuleWorkflowCommand(BaseCommand):
         """
         from rich import box
 
-        module_mapping = get_module_mapping()
-        module_nums = sorted(module_mapping.keys(), key=int)
-        total = len(module_nums)
-
+        mapping = get_module_mapping()
+        numbers = sorted(mapping, key=int)
+        total = len(numbers)
         console = self.console
+
         console.print(
             Panel(
                 f"[bold cyan]Completing All Modules ({total} total)[/bold cyan]\n\n"
-                "This will test and export each module in sequence.\n"
-                "[dim]Stops at the first module that has not been started.[/dim]",
+                "Each module is tested and exported, in order.\n"
+                "[dim]The run stops at the first module you have not started.[/dim]",
                 title="🔄 Complete All Modules",
                 border_style="cyan",
                 box=box.ROUNDED,
@@ -833,123 +833,90 @@ class ModuleWorkflowCommand(BaseCommand):
         )
         console.print()
 
-        def _notebook_path(mod_name: str) -> Path:
-            short = mod_name.split("_", 1)[1] if "_" in mod_name else mod_name
-            return self.config.project_root / "data" / "modules" / mod_name / f"{short}.ipynb"
+        def has_notebook(name: str) -> bool:
+            short_name = name.split("_", 1)[-1]
+            notebook = self.config.project_root / "data" / "modules" / name / f"{short_name}.ipynb"
+            return notebook.exists()
 
-        passed = 0
-        failed = 0
-        stop_module_num = None
-        stop_module_name = None
-        unreached_with_notebook: list[tuple[str, str]] = []
-        not_started_remaining = 0
+        done = 0
+        failures = 0
+        gap_at: str | None = None  # first module with no notebook
+        beyond_gap_with_notebook: list[tuple[str, str]] = []
+        beyond_gap_empty = 0
 
-        for i, module_num in enumerate(module_nums):
-            module_name = module_mapping[module_num]
-            notebook_path = _notebook_path(module_name)
+        for position, number in enumerate(numbers):
+            name = mapping[number]
 
-            if not notebook_path.exists():
+            if not has_notebook(name):
                 console.print(
-                    f"  [dim yellow]⏭️  Module {module_num}: {module_name}"
-                    " (not started - no notebook)[/dim yellow]"
+                    f"  [dim yellow]⏭️  Module {number}: {name} (not started - no notebook)[/dim yellow]"
                 )
-                stop_module_num = module_num
-                stop_module_name = module_name
-
-                # Classify every later module
-                for later_num in module_nums[i + 1 :]:
-                    later_name = module_mapping[later_num]
-                    if _notebook_path(later_name).exists():
-                        unreached_with_notebook.append((later_num, later_name))
+                gap_at = number
+                for later in numbers[position + 1 :]:
+                    if has_notebook(mapping[later]):
+                        beyond_gap_with_notebook.append((later, mapping[later]))
                     else:
-                        not_started_remaining += 1
+                        beyond_gap_empty += 1
                 break
 
-            console.print(f"  [cyan]▶[/cyan] Module {module_num}: {module_name}...", end=" ")
-
-            # Temporarily suppress the elaborate complete_module output
-            # by calling the core logic directly
-            result = self._complete_module_quiet(module_num, module_name, skip_tests, skip_export)
-
-            if result == 0:
-                passed += 1
-                console.print("[green]✓[/green]")
-            else:
-                failed += 1
+            console.print(f"  [cyan]▶[/cyan] Module {number}: {name}...", end=" ")
+            outcome = self._complete_module_quiet(number, name, skip_tests, skip_export)
+            if outcome != 0:
+                failures += 1
                 console.print("[red]✗[/red]")
-                # Stop on first failure
-                console.print(f"\n[red]❌ Failed at module {module_num}[/red]")
+                console.print(f"\n[red]❌ Failed at module {number}[/red]")
                 break
+            done += 1
+            console.print("[green]✓[/green]")
 
         console.print()
 
-        # --- Summary and exit codes ---
+        def panel(text: str, title: str, color: str) -> None:
+            console.print(Panel(text, title=title, border_style=color, box=box.ROUNDED))
 
-        if passed == 0 and failed == 0:
-            # Stopped at the very first module -- nothing completed
-            body_lines = [
+        def gap_details() -> list[str]:
+            lines = []
+            if beyond_gap_with_notebook:
+                listed = ", ".join(f"{num}: {name}" for num, name in beyond_gap_with_notebook)
+                lines.append(f"Not reached because of the gap: {listed}")
+            return lines
+
+        start_hint = f"\n[dim]Hint: [cyan]tren module start {gap_at}[/cyan][/dim]"
+
+        if failures:
+            not_run = total - done - failures
+            panel(
+                "[bold red]❌ Module completion failed[/bold red]\n\n"
+                f"Passed: {done}  Failed: {failures}  Skipped: {not_run}",
+                "⚠️ Failure",
+                "red",
+            )
+            return 1
+
+        if done == 0:
+            # The very first module was already missing.
+            lines = [
                 "[bold yellow]No modules to complete[/bold yellow]\n",
-                f"Stopped at module {stop_module_num}: {stop_module_name} (not started)",
+                f"Stopped at module {gap_at}: {mapping[gap_at]} (not started)",
+                *gap_details(),
+                start_hint,
             ]
-            if unreached_with_notebook:
-                names = ", ".join(f"{n}: {nm}" for n, nm in unreached_with_notebook)
-                body_lines.append(f"Not reached because of the gap: {names}")
-            body_lines.append(f"\n[dim]Hint: [cyan]tren module start {stop_module_num}[/cyan][/dim]")
-            console.print(
-                Panel(
-                    "\n".join(body_lines),
-                    title="⚠️ Nothing Completed",
-                    border_style="yellow",
-                    box=box.ROUNDED,
-                )
-            )
+            panel("\n".join(lines), "⚠️ Nothing Completed", "yellow")
             return 1
 
-        if failed > 0:
-            skipped = total - passed - failed
-            console.print(
-                Panel(
-                    f"[bold red]❌ Module completion failed[/bold red]\n\n"
-                    f"Passed: {passed}  Failed: {failed}  Skipped: {skipped}",
-                    title="⚠️ Failure",
-                    border_style="red",
-                    box=box.ROUNDED,
-                )
-            )
-            return 1
-
-        if passed == total:
-            console.print(
-                Panel(
-                    f"[bold green]✅ All modules completed![/bold green]\n\nPassed: {passed}",
-                    title="🎉 Success",
-                    border_style="green",
-                    box=box.ROUNDED,
-                )
-            )
+        if gap_at is None:
+            panel(f"[bold green]✅ All modules completed![/bold green]\n\nPassed: {done}", "🎉 Success", "green")
             return 0
 
-        # Partial completion -- stopped at an unstarted module
-        body_lines = [
-            f"[bold green]Completed {passed} of {total} {pluralize('module', total)}[/bold green]\n",
-            f"Stopped at module {stop_module_num}: {stop_module_name} (not started - no notebook)",
+        lines = [
+            f"[bold green]Completed {done} of {total} {pluralize('module', total)}[/bold green]\n",
+            f"Stopped at module {gap_at}: {mapping[gap_at]} (not started - no notebook)",
+            *gap_details(),
         ]
-        if unreached_with_notebook:
-            names = ", ".join(f"{n}: {nm}" for n, nm in unreached_with_notebook)
-            body_lines.append(f"Not reached because of the gap: {names}")
-        if not_started_remaining > 0:
-            body_lines.append(
-                f"Not started: {not_started_remaining} {pluralize('module', not_started_remaining)}"
-            )
-        body_lines.append(f"\n[dim]Hint: [cyan]tren module start {stop_module_num}[/cyan][/dim]")
-        console.print(
-            Panel(
-                "\n".join(body_lines),
-                title="📦 Progress Saved",
-                border_style="green",
-                box=box.ROUNDED,
-            )
-        )
+        if beyond_gap_empty:
+            lines.append(f"Not started: {beyond_gap_empty} {pluralize('module', beyond_gap_empty)}")
+        lines.append(start_hint)
+        panel("\n".join(lines), "📦 Progress Saved", "green")
         return 0
 
     def _complete_module_quiet(

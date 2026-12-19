@@ -1,4 +1,6 @@
-"""Tests for complete_all_modules stop-at-first-unstarted-module behavior (issue #501)."""
+"""`complete_all_modules` runs modules in order and stops at the first one that
+has no notebook (issue #501) or that fails.
+"""
 
 from io import StringIO
 
@@ -9,150 +11,128 @@ import platforms.cli.processes.module_workflow.workflow as workflow_module
 from platforms.cli.core.config import CLIConfig
 from platforms.cli.processes.module_workflow.workflow import ModuleWorkflowCommand
 
-# Full 20-module mapping matching the real repo's discovery order.
-_FULL_MAPPING = {f"{i:02d}": f"{i:02d}_mod{i:02d}" for i in range(1, 21)}
+ALL_MODULES = {f"{n:02d}": f"{n:02d}_mod{n:02d}" for n in range(1, 21)}
+
+
+class Runner:
+    """A workflow command with fake notebooks and a stubbed per-module step."""
+
+    def __init__(self, command):
+        self.command = command
+        self.attempted = []
+
+    def add_notebooks(self, *numbers):
+        for number in numbers:
+            name = ALL_MODULES[number]
+            folder = self.command.config.project_root / "data" / "modules" / name
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f"{name.split('_', 1)[1]}.ipynb").write_text("{}", encoding="utf-8")
+
+    def run(self, monkeypatch, fail_on=()):
+        def fake_step(command, number, name, skip_tests, skip_export):
+            self.attempted.append(number)
+            if number in fail_on:
+                return 1
+            command.update_progress(number, name)
+            return 0
+
+        monkeypatch.setattr(ModuleWorkflowCommand, "_complete_module_quiet", fake_step)
+        code = self.command.complete_all_modules(skip_tests=True, skip_export=True)
+        return code, self.command.console.file.getvalue()
+
+    @property
+    def completed(self):
+        return self.command.get_progress_data()["completed_modules"]
 
 
 @pytest.fixture
-def workflow(tmp_path, monkeypatch):
+def runner(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("TREN_DEV_VERIFY_SOLUTION", raising=False)
-    monkeypatch.setattr(workflow_module, "get_module_mapping", lambda: _FULL_MAPPING.copy())
-    cmd = ModuleWorkflowCommand(CLIConfig.from_project_root(tmp_path))
-    cmd.console = Console(file=StringIO(), width=200, no_color=True)
-    # Seed empty progress
-    cmd.save_progress_data({"started_modules": [], "completed_modules": []})
-    return cmd
+    monkeypatch.setattr(workflow_module, "get_module_mapping", lambda: dict(ALL_MODULES))
+    command = ModuleWorkflowCommand(CLIConfig.from_project_root(tmp_path))
+    command.console = Console(file=StringIO(), width=200, no_color=True)
+    command.save_progress_data({"started_modules": [], "completed_modules": []})
+    return Runner(command)
 
 
-def _create_notebook(workflow, module_num: str):
-    """Create a fake notebook for the given module number."""
-    module_name = _FULL_MAPPING[module_num]
-    short_name = module_name.split("_", 1)[1]
-    module_dir = workflow.config.project_root / "data" / "modules" / module_name
-    module_dir.mkdir(parents=True, exist_ok=True)
-    (module_dir / f"{short_name}.ipynb").write_text("{}", encoding="utf-8")
+def test_no_notebooks_means_nothing_runs_and_exit_code_1(runner, monkeypatch):
+    code, out = runner.run(monkeypatch)
+
+    assert code == 1
+    assert runner.attempted == []
+    assert runner.completed == []
+    assert "No modules to complete" in out
+    assert "tren module start 01" in out
+    assert "All modules completed" not in out
 
 
-def _stub_quiet(monkeypatch, *, fail_on=None):
-    """Stub _complete_module_quiet to return 0 (or 1 for modules in fail_on)."""
-    fail_set = set(fail_on or [])
+def test_a_gap_stops_the_run_and_names_the_modules_behind_it(runner, monkeypatch):
+    runner.add_notebooks("01", "03")
 
-    def _fake(self, module_num, module_name, skip_tests, skip_export):
-        if module_num in fail_set:
-            return 1
-        # Record completion in progress (mirrors the real method)
-        self.update_progress(module_num, module_name)
-        return 0
+    code, out = runner.run(monkeypatch)
 
-    monkeypatch.setattr(ModuleWorkflowCommand, "_complete_module_quiet", _fake)
-
-
-# ---------------------------------------------------------------------------
-# Case 1: Nothing started -- no notebooks at all
-# ---------------------------------------------------------------------------
+    assert code == 0
+    assert runner.attempted == ["01"]
+    assert runner.completed == ["01"]
+    assert "Stopped at module 02" in out
+    assert "Not reached because of the gap: 03: 03_mod03" in out
+    assert "tren module start 02" in out
+    assert "All modules completed" not in out
 
 
-def test_nothing_started_returns_1_and_says_no_modules_to_complete(workflow, monkeypatch):
-    _stub_quiet(monkeypatch)
+def test_gap_in_the_middle_reports_progress_saved(runner, monkeypatch):
+    runner.add_notebooks("01", "02", "04")
 
-    rc = workflow.complete_all_modules(skip_tests=True, skip_export=True)
-    output = workflow.console.file.getvalue()
+    code, out = runner.run(monkeypatch)
 
-    assert rc == 1
-    assert "No modules to complete" in output
-    assert "tren module start 01" in output
-    assert "All modules completed" not in output
-    assert not workflow.is_module_completed("01")
-
-
-# ---------------------------------------------------------------------------
-# Case 2: Notebooks for 01 and 03 only → completes 01, stops at 02,
-#          names 03 as unreached
-# ---------------------------------------------------------------------------
+    assert code == 0
+    assert runner.attempted == ["01", "02"]
+    assert sorted(runner.completed) == ["01", "02"]
+    assert "Stopped at module 03" in out
+    assert "Not reached because of the gap: 04: 04_mod04" in out
+    assert "Progress Saved" in out
+    assert "Completed 2 of 20 modules" in out
 
 
-def test_gap_completes_up_to_gap_and_names_unreached(workflow, monkeypatch):
-    _create_notebook(workflow, "01")
-    _create_notebook(workflow, "03")
-    _stub_quiet(monkeypatch)
+def test_modules_after_the_gap_without_notebooks_are_counted(runner, monkeypatch):
+    runner.add_notebooks("01", "03")
 
-    rc = workflow.complete_all_modules(skip_tests=True, skip_export=True)
-    output = workflow.console.file.getvalue()
+    _, out = runner.run(monkeypatch)
 
-    assert rc == 0
-    progress = workflow.get_progress_data()
-    assert "01" in progress["completed_modules"]
-    assert "03" not in progress["completed_modules"]
-    assert "Stopped at module 02" in output
-    assert "03" in output and "Not reached because of the gap" in output
-    assert "All modules completed" not in output
+    # 02 is the gap, 03 has a notebook, and 04..20 (17 modules) have none.
+    assert "Not started: 17 modules" in out
 
 
-# ---------------------------------------------------------------------------
-# Case 3: Notebooks 01-03, module 02 fails → 03 never attempted
-# ---------------------------------------------------------------------------
+def test_failure_stops_the_run_and_later_modules_are_not_tried(runner, monkeypatch):
+    runner.add_notebooks("01", "02", "03")
+
+    code, out = runner.run(monkeypatch, fail_on={"02"})
+
+    assert code == 1
+    assert runner.attempted == ["01", "02"]
+    assert runner.completed == ["01"]
+    assert "Failed at module 02" in out
+    assert "Passed: 1  Failed: 1  Skipped: 18" in out
 
 
-def test_failure_at_module_02_stops_and_does_not_attempt_03(workflow, monkeypatch):
-    _create_notebook(workflow, "01")
-    _create_notebook(workflow, "02")
-    _create_notebook(workflow, "03")
-    _stub_quiet(monkeypatch, fail_on={"02"})
+def test_failure_on_the_first_module_is_a_failure_not_an_empty_run(runner, monkeypatch):
+    runner.add_notebooks("01")
 
-    rc = workflow.complete_all_modules(skip_tests=True, skip_export=True)
-    output = workflow.console.file.getvalue()
+    code, out = runner.run(monkeypatch, fail_on={"01"})
 
-    assert rc == 1
-    progress = workflow.get_progress_data()
-    assert "01" in progress["completed_modules"]
-    assert "02" not in progress["completed_modules"]
-    assert "03" not in progress["completed_modules"]
-    assert "Failed at module 02" in output
+    assert code == 1
+    assert "Failed at module 01" in out
+    assert "No modules to complete" not in out
 
 
-# ---------------------------------------------------------------------------
-# Case 4: All 20 notebooks present → all complete, success panel
-# ---------------------------------------------------------------------------
+def test_every_notebook_present_completes_all_twenty_in_order(runner, monkeypatch):
+    runner.add_notebooks(*ALL_MODULES)
 
+    code, out = runner.run(monkeypatch)
 
-def test_all_notebooks_present_completes_all(workflow, monkeypatch):
-    for num in _FULL_MAPPING:
-        _create_notebook(workflow, num)
-    _stub_quiet(monkeypatch)
-
-    rc = workflow.complete_all_modules(skip_tests=True, skip_export=True)
-    output = workflow.console.file.getvalue()
-
-    assert rc == 0
-    progress = workflow.get_progress_data()
-    assert len(progress["completed_modules"]) == 20
-    assert "All modules completed!" in output
-
-
-# ---------------------------------------------------------------------------
-# Case 5: 01 and 02 present, 03 missing, 04 present → completes 01+02,
-#          stops at 03, names 04 as unreached
-# ---------------------------------------------------------------------------
-
-
-def test_stop_in_middle_names_later_notebooks(workflow, monkeypatch):
-    _create_notebook(workflow, "01")
-    _create_notebook(workflow, "02")
-    # 03 missing
-    _create_notebook(workflow, "04")
-    _stub_quiet(monkeypatch)
-
-    rc = workflow.complete_all_modules(skip_tests=True, skip_export=True)
-    output = workflow.console.file.getvalue()
-
-    assert rc == 0
-    progress = workflow.get_progress_data()
-    assert "01" in progress["completed_modules"]
-    assert "02" in progress["completed_modules"]
-    assert "03" not in progress["completed_modules"]
-    assert "04" not in progress["completed_modules"]
-    assert "Stopped at module 03" in output
-    assert "04" in output and "Not reached because of the gap" in output
-    assert "Progress Saved" in output
-    assert "All modules completed" not in output
+    assert code == 0
+    assert runner.attempted == list(ALL_MODULES)
+    assert len(runner.completed) == 20
+    assert "All modules completed!" in out
+    assert "Progress Saved" not in out
