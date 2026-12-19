@@ -23,9 +23,9 @@ Every change starts with an issue and ends with a merged PR. The order matters, 
 
 3. **Wait for approval and assignment.** A maintainer replies to say the approach is right (or suggests a different one) and assigns the issue to you. Only the assigned person works on an issue.
 
-4. **Open the PR.** Once you are assigned, create a feature branch from the appropriate development branch:
-   - **CLI contributions:** `TrenTorch-Dev`
-   - **Web contributions:** `TrenTorch-Web-Dev`
+4. **Open the PR.** Once the issue is yours, make a feature branch off the right development branch:
+   - **CLI changes:** branch from `TrenTorch-Dev`
+   - **Web changes:** branch from `TrenTorch-Web-Dev`
 
    Then make the change, and open a PR that references the issue (for example `Fixes #123`). The maintainers review it. They will either request changes, or make the changes themselves, and then merge it.
 
@@ -104,22 +104,22 @@ git push origin your-github-username/your-improvement
 # then open a PR on GitHub targeting the same development branch you used
 ```
 
-Make your changes, then open a PR that references the issue.
+When the change is ready, open a PR that points back at the issue.
 
-- **Target branch**:
-  - `TrenTorch-Dev` is the default branch for CLI contributions.
-  - `TrenTorch-Web-Dev` is the target branch for Web contributions.
-  - `TrenTorch-Main` is updated only by maintainers when changes are stable.
+- **Which branch to target**:
+  - CLI changes go to `TrenTorch-Dev`.
+  - Web changes go to `TrenTorch-Web-Dev`.
+  - `TrenTorch-Main` only moves when a maintainer promotes stable work into it.
 
 - **Branch names**: `<github-username>/<feature-name>`, lowercase, hyphens (for example `your-username/fix-attention-mask`). Your username first, always.
 - **PR titles** follow [Conventional Commits](https://www.conventionalcommits.org/) (`fix:`, `feat:`, `docs:`, `ci:`, and so on). A check enforces it.
 - **No AI co-author trailers.** A check rejects commits that credit an AI tool as a co-author or carry a "Generated with" footer.
-- **Never work directly on `TrenTorch-Dev`, `TrenTorch-Web-Dev` or `TrenTorch-Main`.**
+- **Do not commit straight to `TrenTorch-Dev`, `TrenTorch-Web-Dev` or `TrenTorch-Main`.** Always use your own branch.
 - **Always use the virtual environment.**
 
 ## Testing
 
-CLI-specific commands:
+Commands for CLI work:
 
 ```bash
 tren module test NN          # for example: tren module test 01, one module's own tests
@@ -128,7 +128,7 @@ pytest tests/                # everything: integration, regression, e2e
 pytest platforms/cli/tests/  # the tren CLI's own test suite
 ```
 
-Web contributors: see the Web testing commands below.
+If you are working on the Web, use the Web commands further down instead.
 
 Web (run from `TrenTorch_Web/`):
 
