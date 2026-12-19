@@ -13,14 +13,6 @@ The full and current list of contributors is in the "Team Engineers" and
 what is the git history (`git log`, `git shortlog -sne`) and the contributors
 page on GitHub: https://github.com/TrenTorch/TrenTorch/graphs/contributors
 
-Upstream
---------
-The TrenTorch CLI is derived from TinyTorch, from the Machine Learning Systems
-project at Harvard (https://github.com/harvard-edge/cs249r_book).
-Copyright (c) 2024-2026 President and Fellows of Harvard College and the
-TinyTorch contributors. See NOTICE for the licence terms that come with it.
-
 Licence
 -------
-Apache License 2.0. See LICENSE. Third-party and upstream material that keeps
-its own terms is listed in NOTICE.
+Apache License 2.0. See LICENSE. Notes on third-party material are in NOTICE.
