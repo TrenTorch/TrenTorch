@@ -1,53 +1,24 @@
-"""
-Atomic JSON reads and writes for the CLI's own state files (progress.json,
-milestones.json, benchmark results, ...).
+"""Safe reading and writing of the CLI's JSON state files.
 
-Every save used to write via `open(path, "w")` followed by
-`json.dump(...)`. `open(path, "w")` truncates the file to 0 bytes the
-moment it's called, before a single byte of the new content is written --
-so anything short of a clean process exit between that truncation and
-json.dump() finishing (a crash, Ctrl+C, power loss, OOM kill) leaves a
-truncated, unparseable file on disk. Every read site for these files
-already wraps json.load() in a broad except that resets to an empty
-default on JSONDecodeError, which means an interrupted save doesn't just
-lose the write in progress -- it silently erases everything that was
-already saved, with zero indication to the user.
+The CLI keeps a few small JSON files (progress.json, milestones.json,
+benchmark results). Two things used to go wrong with them:
 
-os.replace() is atomic on both POSIX and Windows: a reader can only ever
-see the old complete file or the new complete file, never a partial one.
-Writing the new content to a temp file in the same directory first (same
-filesystem, so the rename is guaranteed atomic rather than falling back
-to a slower non-atomic copy) and only replacing the real path once that
-write has fully succeeded gets the same durability every other line of
-this codebase already assumes state files have.
+* Saving. Opening a file for writing empties it straight away. If the
+  program died before the new content was written (crash, Ctrl+C, power cut),
+  the file stayed empty or half written, and the next read threw away all
+  earlier progress. ``atomic_write_json`` writes to a temporary file first and
+  swaps it in with ``os.replace``, which is atomic on Linux, macOS and Windows,
+  so readers only ever see the old file or the complete new one.
 
-atomic_write_json() closes the write-side half of that hazard. The other
-half is the read side: even with atomic writes, a file can still end up
-corrupted by something outside this CLI's control (a manual edit gone
-wrong, a disk error, an old pre-atomic-write crash from before this fix
-existed). Every read site used to catch that with a bare
-`except (OSError, json.JSONDecodeError): pass` and silently fall back to
-an empty default -- so a student whose real progress.json exists on disk
-but can't be parsed just sees "0/20 modules complete" with no hint that
-their actual data might still be sitting right there, unreadable. Command
-output is not the place to explain that; the moment the file fails to
-parse is. read_json_or_warn() prints a specific, actionable message right
-then (the exact path, the exact error, and what to do about it) before
-falling back to the same default the old silent code used -- the CLI
-still works, but the user finds out why their progress looks wrong
-instead of being left to assume it's just gone.
+* Loading. A damaged file (hand edit, disk error, an old interrupted save)
+  was read as "nothing saved yet" without a word, so a student saw 0 modules
+  done and had no idea their data might still be on disk. ``read_json_or_warn``
+  still falls back to a default so the CLI keeps working, but it tells the user
+  which file was the problem, what went wrong, and to back it up.
 
-The same "tell the user, don't crash" rule applies one level up from
-parsing: a file can be valid JSON and still be the wrong *shape* -- a
-list at the root, a null or a string where a list belongs. Those used
-to reach callers that assume a dict with list fields, crashing with
-AttributeError/TypeError or (for string values) silently doing
-substring membership instead of list membership. read_json_or_warn()
-accepts an optional `validate=` callback for callers to supply their
-own shape rules; a root that isn't the expected shape falls back to
-default with a warning, and any fields the validator had to reset are
-named in a second warning so the user knows what changed before the
-next save overwrites the file.
+  The same applies to a file that is valid JSON with the wrong layout (a list
+  where an object belongs, and so on). Callers can pass a ``validate``
+  function that checks and repairs the layout; see ``state_schema``.
 """
 
 import json
@@ -58,26 +29,29 @@ from pathlib import Path
 
 
 def atomic_write_json(path: str | Path, data: object, *, indent: int = 2) -> None:
-    """Write `data` as JSON to `path`, atomically.
+    """Save ``data`` as JSON at ``path`` so that it is never left half written.
 
-    On any failure (including one raised while writing), the original
-    file at `path` -- if it exists -- is left untouched; the partial
-    temp file is cleaned up rather than left behind.
+    The folder is created if needed. If anything fails, including while the
+    JSON is being produced, an existing file at ``path`` stays as it was and the
+    temporary file is removed.
     """
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
 
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    # Same folder as the target, so the final rename stays on one filesystem.
+    handle, temp_path = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    swapped_in = False
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=indent)
-        os.replace(tmp_name, path)
-    except BaseException:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            json.dump(data, out, indent=indent)
+        os.replace(temp_path, target)
+        swapped_in = True
+    finally:
+        if not swapped_in:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass  # already gone; the original error is what matters
 
 
 def read_json_or_warn(
@@ -88,107 +62,88 @@ def read_json_or_warn(
     label: str | None = None,
     validate=None,
 ) -> object:
-    """Read JSON from `path`, warning the user (instead of staying silent)
-    if the file exists but can't be read.
+    """Load JSON from ``path``; on a problem, say so and return ``default``.
 
-    A missing file is completely normal (first run, nothing saved yet) and
-    returns `default` with no output at all. A file that exists but fails
-    to parse or open is different -- that's data loss the user needs to
-    know about, not a routine "nothing here yet" case -- so it prints
-    exactly what happened and where, then falls back to `default` so the
-    CLI keeps working.
+    * File missing: normal on a first run. ``default`` is returned, silently.
+    * File unreadable or not valid JSON: a warning with the path and the error
+      is shown, then ``default`` is returned.
+    * ``validate`` given: it receives the parsed value and returns either
+      ``None`` (wrong layout: warn, return ``default``) or
+      ``(data, repaired_fields)``. When fields were repaired, a second warning
+      lists them, so the user knows the file differed from what was expected.
 
-    `validate`, if given, is called with the parsed value before it is
-    returned. It returns either:
-      * None -- the JSON parsed, but its root isn't the shape this
-        caller expects. Treated the same as a parse failure: warn,
-        fall back to `default`.
-      * (data, repaired_keys) -- `data` is the value to use, and
-        `repaired_keys` is a list of field names that were reset to
-        their empty defaults. If non-empty, a warning naming the reset
-        fields is printed so the user knows their file was corrected
-        rather than silently accepted.
-
-    `console`, if given, is a rich Console the message is printed through
-    (matching the command's own output styling); without one, the message
-    goes to stderr via plain print() so it's never silently dropped even
-    from a code path with no console handy.
+    ``label`` is the name shown in messages (default: the file name).
+    ``console`` is a rich Console to print through; without one the messages go
+    to stderr, so they are never lost.
     """
-    path = Path(path)
-    if not path.exists():
+    file = Path(path)
+    if not file.exists():
         return default
 
+    shown_name = label or file.name
+
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, json.JSONDecodeError) as e:
-        name = label or path.name
-        _print_warning(
+        with open(file, encoding="utf-8") as src:
+            data = json.load(src)
+    except (OSError, json.JSONDecodeError) as problem:
+        _warn(
             console,
             [
-                (f"⚠️  {name} exists but couldn't be read -- continuing as if it's empty.", "yellow"),
-                (f"   File: {path}", "dim"),
-                (f"   Error: {e}", "dim"),
-                ("   Your data may still be in that file -- back it up before running anything", "dim"),
-                ("   that writes to it, then ask a maintainer for help recovering it.", "dim"),
+                (f"⚠️  {shown_name} exists but couldn't be read -- carrying on as if it were empty.", "yellow"),
+                (f"   File: {file}", "dim"),
+                (f"   Error: {problem}", "dim"),
+                ("   Your data may still be inside it. Make a copy of the file before", "dim"),
+                ("   running a command that saves, and ask a maintainer how to recover it.", "dim"),
             ],
         )
         return default
 
-    if validate is not None:
-        result = validate(data)
-        if result is None:
-            name = label or path.name
-            _print_warning(
-                console,
-                [
-                    (
-                        f"⚠️  {name} is not in the expected format -- continuing as if it's empty.",
-                        "yellow",
-                    ),
-                    (f"   File: {path}", "dim"),
-                    ("   The file is valid JSON, but its contents aren't the shape this command", "dim"),
-                    ("   expects. Back it up before running anything that writes to it if you", "dim"),
-                    ("   want to keep the original.", "dim"),
-                ],
-            )
-            return default
-        data, repaired = result
-        if repaired:
-            name = label or path.name
-            _print_warning(
-                console,
-                [
-                    (f"⚠️  {name} had unexpected values -- reset the invalid fields.", "yellow"),
-                    (f"   File: {path}", "dim"),
-                    (f"   Reset: {', '.join(repaired)}", "dim"),
-                    ("   Your valid data was kept. Back the file up if you want to inspect", "dim"),
-                    ("   the original values.", "dim"),
-                ],
-            )
+    if validate is None:
         return data
 
+    outcome = validate(data)
+    if outcome is None:
+        _warn(
+            console,
+            [
+                (f"⚠️  {shown_name} is not in the expected format -- carrying on as if it were empty.", "yellow"),
+                (f"   File: {file}", "dim"),
+                ("   It is valid JSON, but the layout is not what this command needs.", "dim"),
+                ("   Make a copy first if you want to keep the original.", "dim"),
+            ],
+        )
+        return default
+
+    data, repaired_fields = outcome
+    if repaired_fields:
+        _warn(
+            console,
+            [
+                (f"⚠️  {shown_name} had unexpected values -- the invalid fields were reset.", "yellow"),
+                (f"   File: {file}", "dim"),
+                (f"   Reset: {', '.join(repaired_fields)}", "dim"),
+                ("   Everything valid was kept. Copy the file if you want the old values.", "dim"),
+            ],
+        )
     return data
 
 
-def _print_warning(console, lines) -> None:
-    """Shared warning printer for read_json_or_warn.
+def _warn(console, lines) -> None:
+    """Show warning ``lines``, a list of (text, rich_style) pairs.
 
-    style=, not inline [tag] markup: the error text is
-    attacker/accident-controlled (arbitrary file content), and
-    wrapping it in f"[yellow]{e}[/yellow]" would let any literal
-    "[...]" inside that text be parsed as (possibly malformed)
-    Rich markup instead of shown as plain text.
+    Styles go through ``style=`` and never into the text as ``[tag]`` markup,
+    because the text can include file contents or error messages, and any
+    square brackets in them would be misread as rich markup.
 
-    soft_wrap=True: a file path or error message shouldn't
-    get reflowed mid-word to fit the console width -- found
-    via CI, where a long enough temp-dir path wrapped right
-    through the middle of the filename, corrupting both the
-    displayed path and the split into two useless fragments.
+    ``markup=False`` makes that explicit: rich would otherwise still parse
+    brackets inside the text itself.
+
+    ``soft_wrap=True`` stops long paths from being broken in the middle of a
+    name to fit the terminal width.
     """
-    if console is not None:
-        for text, style in lines:
-            console.print(text, style=style, soft_wrap=True)
-    else:
+    if console is None:
         for text, _style in lines:
             print(text, file=sys.stderr)
+        return
+    for text, style in lines:
+        console.print(text, style=style, soft_wrap=True, markup=False)
