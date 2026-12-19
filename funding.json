@@ -1,6 +1,6 @@
 {
-	"$schema": "https://fundingjson.org/schema/v1.1.0.json",
-	"version": "v1.1.0",
+	"$schema": "https://fundingjson.org/schema/v1.1.1.json",
+	"version": "v1.1.1",
 	"entity": {
 		"type": "organisation",
 		"role": "maintainer",
@@ -22,9 +22,9 @@
 			},
 			"repositoryUrl": {
 				"url": "https://github.com/TrenTorch/TrenTorch",
-				"wellKnown": "https://github.com/TrenTorch/TrenTorch/blob/main/.well-known/funding-manifest-urls"
+				"wellKnown": "https://github.com/TrenTorch/TrenTorch/blob/TrenTorch-Dev/.well-known/funding-manifest-urls"
 			},
-			"licenses": ["PolyForm-Noncommercial-1.0.0"],
+			"licenses": ["spdx:Apache-2.0"],
 			"tags": [
 				"machine-learning",
 				"deep-learning",
@@ -44,10 +44,10 @@
 				"url": "https://trentorch.com"
 			},
 			"repositoryUrl": {
-				"url": "https://github.com/TrenTorch/TrenTorch-Web",
-				"wellKnown": "https://github.com/TrenTorch/TrenTorch-Web/blob/main/.well-known/funding-manifest-urls"
+				"url": "https://github.com/TrenTorch/TrenTorch/tree/TrenTorch-Dev/TrenTorch_Web",
+				"wellKnown": "https://github.com/TrenTorch/TrenTorch/blob/TrenTorch-Dev/.well-known/funding-manifest-urls"
 			},
-			"licenses": ["PolyForm-Noncommercial-1.0.0"],
+			"licenses": ["spdx:Apache-2.0"],
 			"tags": [
 				"machine-learning",
 				"deep-learning",
@@ -79,7 +79,7 @@
 				"guid": "operating-support",
 				"status": "active",
 				"name": "Operating support",
-				"description": "Covers everything that keeps TrenTorch and TrenTorch-Web running month to month: domain and Vercel hosting, and the team's time.",
+				"description": "Covers everything that keeps TrenTorch and TrenTorch-Web running month to month: domain and Vercel hosting, and the team's time. Planned milestones, in order: (1) licence cleanup and upstream attribution, with the project under Apache-2.0; (2) rewrite the TinyTorch-derived module text in our own words so the whole project can be Apache-2.0; (3) a quality review of the problem set; (4) twelve months of hosting for trentorch.com; (5) at least one community engagement every quarter.",
 				"amount": 2200,
 				"currency": "USD",
 				"frequency": "monthly",

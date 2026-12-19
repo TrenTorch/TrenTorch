@@ -11,7 +11,7 @@
 [![Contributors](https://img.shields.io/badge/contributors-27-orange.svg)](#team-engineers)
 [![CodeFactor A+](https://img.shields.io/badge/CodeFactor-A%2B-2ecc71?logo=codefactor&logoColor=white)](https://www.codefactor.io/repository/github/trentorch/trentorch)
 [![Python](https://img.shields.io/badge/python-3.11.5+-3776ab?logo=python&logoColor=white)](https://python.org)
-[![License](https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 [**Open trentorch.com**](https://trentorch.com) &nbsp;·&nbsp; [Quickstart](#quickstart) &nbsp;·&nbsp; [Curriculum](#curriculum) &nbsp;·&nbsp; [Contributing](#contributing) &nbsp;·&nbsp; [FAQ](#faq)
 
@@ -578,7 +578,7 @@ TrenTorch's CLI is our implementation, built on the curriculum and foundation of
 
 ## License
 
-[PolyForm Noncommercial License 1.0.0](LICENSE): free for personal, educational, and noncommercial use. Not licensed for commercial use.
+[Apache License 2.0](LICENSE). Some material from upstream projects, such as TinyTorch, keeps its own terms. See [NOTICE](NOTICE).
 
 ## Code of Conduct
 
@@ -591,7 +591,7 @@ This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). It applies 
 <details>
 <summary>Is TrenTorch free?</summary>
 
-Yes, for personal, educational, and noncommercial use, under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use is not covered. If you want to use it in a paid course or inside a company, get in touch through [trentorch.com/contact](https://trentorch.com/contact).
+Yes. The code is under the [Apache License 2.0](LICENSE), so you can use, change, and share it, including for work. A few parts that come from upstream projects, such as TinyTorch, keep their own terms. See [NOTICE](NOTICE) for which ones.
 
 </details>
 
