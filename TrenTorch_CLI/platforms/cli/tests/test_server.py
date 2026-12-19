@@ -16,12 +16,12 @@ from platforms.cli.server.handler import TrenTorchRequestHandler
 
 
 @pytest.fixture
-def running_server():
+def running_server(monkeypatch):
     """Start the companion handler on an ephemeral loopback port."""
     config = CLIConfig.from_project_root()
     TrenTorchRequestHandler.config = config
     TrenTorchRequestHandler.allowed_hosts = set()
-    TrenTorchRequestHandler.trust_ip_literal_hosts = False
+    monkeypatch.setattr(TrenTorchRequestHandler, "trust_ip_literal_hosts", False)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), TrenTorchRequestHandler)
     port = server.server_port
@@ -32,7 +32,6 @@ def running_server():
     finally:
         server.shutdown()
         server.server_close()
-        TrenTorchRequestHandler.trust_ip_literal_hosts = False
 
 
 # ---------------------------------------------------------------------------
@@ -378,49 +377,70 @@ def test_cross_origin_and_foreign_host_are_blocked(running_server):
         assert resp.status == 200
 
 
-def _status_code(base_url, headers):
+def _status_for(base_url, headers):
+    """HTTP status of GET /api/status sent with the given extra headers."""
     request = urllib.request.Request(f"{base_url}/api/status", headers=headers)
     try:
-        with urllib.request.urlopen(request) as resp:
-            return resp.status
-    except urllib.error.HTTPError as err:
-        return err.code
+        with urllib.request.urlopen(request) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
 
 
-def test_lan_ip_host_is_rejected_on_a_loopback_bind(running_server):
-    """Default bind: nothing but loopback names reaches the API."""
-    assert _status_code(running_server, {"Host": "192.168.1.5:8080"}) == 403
+def test_lan_address_is_refused_when_bound_to_loopback(running_server):
+    assert _status_for(running_server, {"Host": "192.168.1.5:8080"}) == 403
 
 
-def test_bind_all_accepts_lan_ip_but_not_foreign_names(running_server):
-    """`tren serve --host 0.0.0.0`: other machines reach the server by this
-    machine's IP. Before the fix every such call got 403, because the only
-    trusted extras were the literal "0.0.0.0" and "localhost"."""
-    TrenTorchRequestHandler.trust_ip_literal_hosts = True
-    lan = {"Host": "192.168.1.5:8080", "Origin": "http://192.168.1.5:8080"}
-    assert _status_code(running_server, lan) == 200
-    assert _status_code(running_server, {"Host": "[fe80::1]:8080"}) == 200
-    # A page served from a public IP must not be able to call the API.
-    assert _status_code(running_server, {"Host": "8.8.8.8:8080"}) == 403
-    assert _status_code(running_server, {"Origin": "http://8.8.8.8"}) == 403
-    # DNS rebinding uses an attacker-controlled name: still blocked.
-    assert _status_code(running_server, {"Host": "evil.example.com"}) == 403
-    assert _status_code(running_server, {"Origin": "http://evil.example.com"}) == 403
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Host": "192.168.1.5:8080", "Origin": "http://192.168.1.5:8080"},
+        {"Host": "10.0.0.7:8080"},
+        {"Host": "[fe80::1]:8080"},
+        {"Origin": "http://172.16.0.9"},
+    ],
+    ids=["lan-host-and-origin", "ten-net", "ipv6-link-local", "origin-only"],
+)
+def test_wildcard_bind_accepts_private_addresses(running_server, monkeypatch, headers):
+    monkeypatch.setattr(TrenTorchRequestHandler, "trust_ip_literal_hosts", True)
+
+    assert _status_for(running_server, headers) == 200
 
 
-def test_serve_bind_all_enables_ip_literal_trust(monkeypatch):
-    """ServeCommand turns the IP-literal allowance on only for bind-all hosts."""
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Host": "8.8.8.8:8080"},
+        {"Origin": "http://8.8.8.8"},
+        {"Host": "evil.example.com"},
+        {"Origin": "http://evil.example.com"},
+    ],
+    ids=["public-ip-host", "public-ip-origin", "name-host", "name-origin"],
+)
+def test_wildcard_bind_still_refuses_public_ips_and_names(running_server, monkeypatch, headers):
+    """A public IP page must not reach the API; names are the DNS-rebinding route."""
+    monkeypatch.setattr(TrenTorchRequestHandler, "trust_ip_literal_hosts", True)
+
+    assert _status_for(running_server, headers) == 403
+
+
+@pytest.mark.parametrize(
+    "host, expect_trust",
+    [("0.0.0.0", True), ("::", True), ("127.0.0.1", False), ("192.168.1.10", False)],
+)
+def test_serve_trusts_ip_literals_only_for_wildcard_hosts(monkeypatch, host, expect_trust):
     from argparse import Namespace
     from unittest.mock import MagicMock, patch
 
-    cmd = ServeCommand(CLIConfig.from_project_root())
-    monkeypatch.setattr(cmd, "console", MagicMock())
-    for host, expected in (("0.0.0.0", True), ("::", True), ("127.0.0.1", False), ("192.168.1.10", False)):
-        with patch("platforms.cli.server.command.ThreadingHTTPServer") as server:
-            server.return_value.serve_forever.side_effect = KeyboardInterrupt
-            cmd.run(Namespace(port=0, host=host, no_browser=True))
-        assert TrenTorchRequestHandler.trust_ip_literal_hosts is expected, host
-    TrenTorchRequestHandler.trust_ip_literal_hosts = False
+    monkeypatch.setattr(TrenTorchRequestHandler, "trust_ip_literal_hosts", not expect_trust)
+    command = ServeCommand(CLIConfig.from_project_root())
+    monkeypatch.setattr(command, "console", MagicMock())
+
+    with patch("platforms.cli.server.command.ThreadingHTTPServer") as fake_server:
+        fake_server.return_value.serve_forever.side_effect = KeyboardInterrupt
+        command.run(Namespace(port=0, host=host, no_browser=True))
+
+    assert TrenTorchRequestHandler.trust_ip_literal_hosts is expect_trust
 
 
 def test_no_wildcard_cors_header(running_server):

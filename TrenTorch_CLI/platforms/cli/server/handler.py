@@ -65,12 +65,12 @@ class TrenTorchRequestHandler(SimpleHTTPRequestHandler):
     config: CLIConfig = None  # Injected by server
     # Extra hostnames the operator explicitly bound to (see ServeCommand).
     allowed_hosts: set[str] = set()
-    # Set when bound to every interface (0.0.0.0 / ::). Other machines then
-    # reach the server by one of this machine's IPs, which can't be listed
-    # up front, so private / loopback / link-local IP-literal Host/Origin
-    # values are accepted. Public IPs stay rejected (a page served from one
-    # must not be able to call the API), and so do names (DNS rebinding needs
-    # an attacker-controlled name).
+    # True while the server listens on every network interface (0.0.0.0 or ::).
+    # Other machines then connect through one of this computer's own addresses,
+    # and we cannot list those ahead of time. So Host/Origin values that are
+    # private, loopback or link-local IP addresses are accepted. Public IPs are
+    # refused, since a page served from one must not be able to call the API.
+    # Names are refused too: DNS rebinding relies on a name the attacker owns.
     trust_ip_literal_hosts: bool = False
 
     def __init__(self, *args, **kwargs):
@@ -87,16 +87,17 @@ class TrenTorchRequestHandler(SimpleHTTPRequestHandler):
     def _trusted_hostnames(self) -> set[str]:
         return LOOPBACK_HOSTS | {h.lower() for h in self.allowed_hosts}
 
-    def _is_trusted_hostname(self, hostname: str) -> bool:
-        hostname = hostname.lower()
-        if hostname in self._trusted_hostnames():
+    def _host_is_allowed(self, hostname: str) -> bool:
+        name = hostname.lower()
+        if name in self._trusted_hostnames():
             return True
-        if not self.trust_ip_literal_hosts or not hostname:
+        if not (self.trust_ip_literal_hosts and name):
             return False
         try:
-            return ipaddress.ip_address(hostname.strip("[]")).is_private
+            address = ipaddress.ip_address(name.strip("[]"))
         except ValueError:
-            return False
+            return False  # a DNS name (or garbage); only IP addresses can qualify
+        return address.is_private
 
     @staticmethod
     def _safe_hostname(url: str) -> str:
@@ -120,13 +121,13 @@ class TrenTorchRequestHandler(SimpleHTTPRequestHandler):
         (Origin header). Static assets do not call this; only the API does.
         """
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip().lower()
-        if host and not self._is_trusted_hostname(host):
+        if host and not self._host_is_allowed(host):
             return False
 
         origin = self.headers.get("Origin")
         if origin:
             origin_host = self._safe_hostname(origin)
-            if not self._is_trusted_hostname(origin_host):
+            if not self._host_is_allowed(origin_host):
                 return False
 
         return True
@@ -150,7 +151,7 @@ class TrenTorchRequestHandler(SimpleHTTPRequestHandler):
         # `origin` also rejects the request outright when stripping would
         # have changed it, rather than silently echoing a mangled value.
         safe_origin = origin.replace("\r", "").replace("\n", "")
-        if origin and safe_origin == origin and self._is_trusted_hostname(origin_host):
+        if origin and safe_origin == origin and self._host_is_allowed(origin_host):
             self.send_header("Access-Control-Allow-Origin", safe_origin)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
