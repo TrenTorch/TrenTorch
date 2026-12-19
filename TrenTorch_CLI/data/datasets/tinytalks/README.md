@@ -217,7 +217,7 @@ A: [Next answer]
 
 ### Generation Process
 
-1. **Manual Curation** - All Q&A pairs hand-written by TrenTorch maintainers
+1. **Manual Curation** - All Q&A pairs hand-written by TinyTorch maintainers
 2. **Diversity Sampling** - Systematic coverage of topics within each level
 3. **Quality Control** - Each pair reviewed for grammar, factual accuracy, appropriateness
 4. **Balance Verification** - Ensured even distribution across levels
@@ -309,7 +309,7 @@ If you use TinyTalks in your work, please cite:
 ```bibtex
 @dataset{tinytalks2025,
   title={TinyTalks: A Conversational Q\&A Dataset for Educational Transformers},
-  author={TrenTorch Contributors},
+  author={TinyTorch Contributors},
   year={2025},
   publisher={GitHub},
   url={https://github.com/harvard-edge/cs249r_book/tree/main/tinytorch/datasets/tinytalks},
@@ -318,7 +318,7 @@ If you use TinyTalks in your work, please cite:
 ```
 
 **Text citation:**
-TrenTorch Contributors. (2025). TinyTalks: A Conversational Q&A Dataset for Educational Transformers (Version 1.0.0). https://github.com/harvard-edge/cs249r_book/tree/main/tinytorch/datasets/tinytalks
+TinyTorch Contributors. (2025). TinyTalks: A Conversational Q&A Dataset for Educational Transformers (Version 1.0.0). https://github.com/harvard-edge/cs249r_book/tree/main/tinytorch/datasets/tinytalks
 
 ---
 
@@ -402,6 +402,6 @@ Just like TrenTorch makes deep learning accessible, TinyTalks makes conversation
 
 ---
 
-*Built with ❤️ by the TrenTorch community*
+*Built with ❤️ by the TinyTorch community*
 
 *"The best way to understand transformers is to see them learn."*

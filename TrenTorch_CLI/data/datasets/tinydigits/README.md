@@ -136,11 +136,11 @@ TinyDigits is curated from the sklearn digits dataset for educational use in Tre
 - Derived from UCI ML hand-written digits datasets
 - License: BSD 3-Clause (sklearn)
 
-**TrenTorch Curation**:
+**TinyTorch Curation**:
 ```bibtex
 @misc{tinydigits2025,
   title={TinyDigits: Curated Educational Dataset for ML Systems Learning},
-  author={TrenTorch Project},
+  author={TinyTorch Project},
   year={2025},
   note={Balanced subset of sklearn digits optimized for edge deployment}
 }

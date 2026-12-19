@@ -104,10 +104,10 @@ class LogoCommand(BaseCommand):
 
         # Personal message - flows naturally, only the tagline pops
         explanation.append(
-            "TrenTorch grew from the TinyML movement that started at Harvard in CS 249R. As I taught "
+            "TinyTorch grew from the TinyML movement that started at Harvard in CS 249R. As I taught "
             "thousands of students, both online and in person, I realized something was missing: there "
             "was no way to truly engineer ML systems from the ground up. So that's why I built "
-            "TrenTorch—a hands-on companion to ",
+            "TinyTorch—a hands-on companion to ",
             style="italic dim",
         )
         explanation.append("www.mlsysbook.ai", style="italic magenta")

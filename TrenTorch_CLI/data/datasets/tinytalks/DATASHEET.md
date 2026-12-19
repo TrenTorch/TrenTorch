@@ -12,11 +12,11 @@ TinyTalks was created to provide an educational, lightweight conversational Q&A 
 
 ### 2. Who created the dataset and on behalf of which entity?
 
-TinyTalks was created by the TrenTorch Contributors as part of the TrenTorch educational deep learning framework. It was developed specifically for the Transformer milestone (Module 13 / Milestone 05) of the TrenTorch curriculum.
+TinyTalks was created by the TinyTorch Contributors as part of the TinyTorch educational deep learning framework. It was developed specifically for the Transformer milestone (Module 13 / Milestone 05) of the TinyTorch curriculum.
 
 ### 3. Who funded the creation of the dataset?
 
-This dataset was created as an open-source educational resource without specific funding. It is part of the broader TrenTorch project.
+This dataset was created as an open-source educational resource without specific funding. It is part of the broader TinyTorch project.
 
 ---
 
@@ -107,7 +107,7 @@ No. The dataset was explicitly designed to be:
 
 ### 16. How was the data associated with each instance acquired?
 
-All Q&A pairs were **manually authored** by TrenTorch contributors. No scraping, crowdsourcing, or automated generation was used for v1.0.
+All Q&A pairs were **manually authored** by TinyTorch contributors. No scraping, crowdsourcing, or automated generation was used for v1.0.
 
 ### 17. What mechanisms or procedures were used to collect the data?
 
@@ -122,7 +122,7 @@ Not applicable. This is an original curated dataset, not a sample from a larger 
 
 ### 19. Who was involved in the data collection process and how were they compensated?
 
-TrenTorch contributors (open-source volunteers). No monetary compensation. Contributors are acknowledged in project documentation.
+TinyTorch contributors (open-source volunteers). No monetary compensation. Contributors are acknowledged in project documentation.
 
 ### 20. Over what timeframe was the data collected?
 
@@ -130,7 +130,7 @@ December 2024 - January 2025 (v1.0 release)
 
 ### 21. Were any ethical review processes conducted?
 
-Informal ethical review by TrenTorch maintainers, focusing on:
+Informal ethical review by TinyTorch maintainers, focusing on:
 - Appropriateness for educational use
 - Absence of bias and offensive content
 - Privacy considerations (no PII)
@@ -264,7 +264,7 @@ No export controls or regulatory restrictions apply.
 
 ### 36. Who will be supporting/hosting/maintaining the dataset?
 
-**TrenTorch Contributors** (maintainers of the TrenTorch project)
+**TinyTorch Contributors** (maintainers of the TinyTorch project)
 
 Primary maintainer: VJ (@profvjreddi on GitHub)
 
