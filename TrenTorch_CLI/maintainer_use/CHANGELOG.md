@@ -156,3 +156,4 @@
 | 2026-09-19 | Fix (config): cast venv_path to Path in CLIConfig.validate() to prevent AttributeError (#292) | Jash Thakkar | Rocky | Rocky |
 | 2026-09-19 | Feature (cli): add native Windows script wrappers for bin/tren (.cmd and .ps1) (#289) | Jash Thakkar | Rocky | Rocky |
 | 2026-09-19 | Fix: calculate a real study streak instead of a hardcoded 0 (#286) | Rocky | Rocky | Rocky |
+| 2026-12-20 | Docs: relicense from PolyForm Noncommercial to Apache-2.0 (new LICENSE and NOTICE, restored TinyTorch attribution, root CONTRIBUTING.md with DCO sign-off, DCO check workflow, AUTHORS, fixed funding.json) | Maanas | TBD | TBD |
