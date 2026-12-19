@@ -1,19 +1,23 @@
+# PowerShell launcher for the tren CLI.
 $ErrorActionPreference = "Stop"
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-# Resolve Python executable: prefer active virtual environment, then local .venv, then system python
-$pythonExe = "python"
-if (-not $env:VIRTUAL_ENV) {
-    $localVenv = Join-Path $ScriptDir "..\.venv\Scripts\python.exe"
-    $rootVenv = Join-Path $ScriptDir "..\..\.venv\Scripts\python.exe"
-    if (Test-Path $localVenv) {
-        $pythonExe = (Resolve-Path $localVenv).Path
-    } elseif (Test-Path $rootVenv) {
-        $pythonExe = (Resolve-Path $rootVenv).Path
+# Pick the interpreter. An activated venv means plain "python" is correct.
+# Otherwise try a .venv one level up, then two levels up, then PATH.
+function Get-TrenPython {
+    if ($env:VIRTUAL_ENV) {
+        return "python"
     }
+    foreach ($venvDir in @("..\.venv", "..\..\.venv")) {
+        $candidate = Join-Path $PSScriptRoot "$venvDir\Scripts\python.exe"
+        if (Test-Path -LiteralPath $candidate) {
+            return (Resolve-Path -LiteralPath $candidate).Path
+        }
+    }
+    return "python"
 }
 
-$trenScript = Join-Path $ScriptDir "tren"
-& $pythonExe $trenScript @args
-$exitCode = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 0 }
-exit $exitCode
+& (Get-TrenPython) (Join-Path $PSScriptRoot "tren") @args
+
+# Native commands set $LASTEXITCODE; if nothing ran it stays unset.
+if ($null -eq $LASTEXITCODE) { exit 0 }
+exit $LASTEXITCODE

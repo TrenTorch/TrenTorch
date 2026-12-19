@@ -119,32 +119,32 @@ def test_venv_dir_exists_but_packages_unavailable_still_reports_the_issue(tmp_pa
     assert any(_VENV_ISSUE_SUBSTRING in i for i in issues)
 
 
-def test_validate_accepts_str_venv_path_without_attribute_error(tmp_path, monkeypatch):
-    """Calling validate with a string path outside a venv must not raise AttributeError."""
+def _outside_any_venv(tmp_path, monkeypatch):
+    """Make the interpreter look like it is not in a venv; return a config for tmp_path."""
     monkeypatch.delenv("VIRTUAL_ENV", raising=False)
     monkeypatch.setattr(sys, "prefix", "/fake/same")
     monkeypatch.setattr(sys, "base_prefix", "/fake/same")
     monkeypatch.delattr(sys, "real_prefix", raising=False)
     (tmp_path / "data" / "src").mkdir(parents=True)
-
     config = CLIConfig.from_project_root(tmp_path)
     config.required_packages = []
+    return config
+
+
+def test_validate_takes_the_venv_path_as_a_plain_string(tmp_path, monkeypatch):
+    """A str (not Path) venv_path used to be a possible AttributeError; it must just work."""
+    config = _outside_any_venv(tmp_path, monkeypatch)
+
     issues = config.validate(venv_path=str(tmp_path / ".venv"))
 
-    assert any(_VENV_ISSUE_SUBSTRING in i for i in issues)
+    assert any(_VENV_ISSUE_SUBSTRING in issue for issue in issues)
 
 
-def test_validate_default_venv_path_without_attribute_error(tmp_path, monkeypatch):
-    """Calling validate with its default (venv_path=".venv") outside a venv must not raise AttributeError."""
-    monkeypatch.delenv("VIRTUAL_ENV", raising=False)
-    monkeypatch.setattr(sys, "prefix", "/fake/same")
-    monkeypatch.setattr(sys, "base_prefix", "/fake/same")
-    monkeypatch.delattr(sys, "real_prefix", raising=False)
-    (tmp_path / "data" / "src").mkdir(parents=True)
+def test_validate_works_with_no_venv_path_argument(tmp_path, monkeypatch):
+    """The default relative ".venv" is resolved against the cwd without error."""
+    config = _outside_any_venv(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path)
 
-    config = CLIConfig.from_project_root(tmp_path)
-    config.required_packages = []
     issues = config.validate()
 
-    assert any(_VENV_ISSUE_SUBSTRING in i for i in issues)
+    assert any(_VENV_ISSUE_SUBSTRING in issue for issue in issues)

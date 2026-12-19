@@ -19,18 +19,27 @@ from pathlib import Path
 def _configure_windows_streams(
     platform: str = sys.platform, os_name: str = os.name, stdout=None, stderr=None
 ) -> bool:
-    """Configure UTF-8 streams on Windows to prevent UnicodeEncodeError in pytest hooks and reporters."""
-    if platform == "win32" or os_name == "nt":
-        os.environ.setdefault("PYTHONIOENCODING", "utf-8")
-        streams = (stdout if stdout is not None else sys.stdout, stderr if stderr is not None else sys.stderr)
-        for stream in streams:
-            if hasattr(stream, "reconfigure"):
-                try:
-                    stream.reconfigure(encoding="utf-8", errors="replace")
-                except Exception:
-                    pass
-        return True
-    return False
+    """Switch stdout/stderr to UTF-8 on Windows, where the console default
+    codec cannot print some characters the reporter may emit.
+
+    Returns True when the switch was applied, False on other platforms.
+    """
+    on_windows = platform == "win32" or os_name == "nt"
+    if not on_windows:
+        return False
+
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+    targets = [sys.stdout if stdout is None else stdout, sys.stderr if stderr is None else stderr]
+    for target in targets:
+        reconfigure = getattr(target, "reconfigure", None)
+        if reconfigure is None:
+            continue  # e.g. a captured stream that cannot be reconfigured
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            # Stream is closed or detached; nothing left to configure.
+            continue
+    return True
 
 
 # Configure UTF-8 streams immediately upon module load
@@ -298,18 +307,20 @@ class TrenTorchTestReporter:
         if not self.use_rich:
             return
 
-        if terminalreporter and hasattr(terminalreporter, "stats"):
-            stats = terminalreporter.stats
-            passed = len(stats.get("passed", []))
-            failed = len(stats.get("failed", []))
-            skipped = len(stats.get("skipped", []))
-            if passed or failed or skipped:
-                self.passed = passed
-                self.failed = failed
-                self.skipped = skipped
+        # pytest's own tally is authoritative when it has one.
+        stats = getattr(terminalreporter, "stats", None)
+        if stats:
+            tally = {kind: len(stats.get(kind, [])) for kind in ("passed", "failed", "skipped")}
+            if any(tally.values()):
+                self.passed, self.failed, self.skipped = (
+                    tally["passed"],
+                    tally["failed"],
+                    tally["skipped"],
+                )
 
         total = self.passed + self.failed + self.skipped
 
+        # Plain ASCII divider: box-drawing characters break on legacy Windows consoles.
         self.console.print("\n" + "=" * 50)
         status = "[green]ALL PASSED[/green]" if self.failed == 0 else f"[red]{self.failed} FAILED[/red]"
         self.console.print(

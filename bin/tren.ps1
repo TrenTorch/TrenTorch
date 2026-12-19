@@ -1,6 +1,7 @@
+# Repo-root shortcut: hands everything to the real launcher in TrenTorch_CLI\bin.
 $ErrorActionPreference = "Stop"
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$target = Join-Path $ScriptDir "..\TrenTorch_CLI\bin\tren.ps1"
-& $target @args
-$exitCode = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 0 }
-exit $exitCode
+
+& (Join-Path $PSScriptRoot "..\TrenTorch_CLI\bin\tren.ps1") @args
+
+if ($null -eq $LASTEXITCODE) { exit 0 }
+exit $LASTEXITCODE
