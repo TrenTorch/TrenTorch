@@ -202,9 +202,7 @@ class ModuleResetCommand(BaseCommand):
             return 0
 
     def _update_progress_tracking(self, module_number: str, module_name: str) -> None:
-        """Remove module from completed progress in user_data/progress.json."""
-        console = self.console
-
+        """Take one module out of the saved progress (user_data/progress.json)."""
         user_data_dir = self.config.project_root / "user_data"
         user_data_dir.mkdir(parents=True, exist_ok=True)
         progress_file = user_data_dir / "progress.json"
@@ -213,35 +211,24 @@ class ModuleResetCommand(BaseCommand):
             progress = read_json_or_warn(
                 progress_file,
                 {},
-                console=console,
+                console=self.console,
                 label="Your saved progress",
                 validate=validate_progress,
             )
         else:
-            progress = {
-                "version": "1.0",
-                "started_modules": [],
-                "completed_modules": [],
-                "last_worked": None,
-            }
+            progress = {"version": "1.0", "started_modules": [], "completed_modules": [], "last_worked": None}
 
-        # Remove from completed and started modules
-        if "completed_modules" in progress:
-            if module_number in progress["completed_modules"]:
-                progress["completed_modules"].remove(module_number)
-
-        if "started_modules" in progress:
-            if module_number in progress["started_modules"]:
-                progress["started_modules"].remove(module_number)
-
+        for key in ("completed_modules", "started_modules"):
+            if module_number in progress.get(key, []):
+                progress[key].remove(module_number)
         progress["last_updated"] = datetime.now().isoformat()
 
         try:
             atomic_write_json(progress_file, progress)
-        except OSError as e:
-            console.print(
-                f"[yellow]⚠️  Could not save progress.json: {e}[/yellow]\n"
-                f"    Module {module_number} may still show as completed until this is fixed."
+        except OSError as error:
+            self.console.print(
+                f"[yellow]⚠️  Could not save progress.json: {error}[/yellow]\n"
+                f"    Module {module_number} may still be listed as completed until this is fixed."
             )
 
     def _clear_all_progress(self) -> None:
