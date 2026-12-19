@@ -7,7 +7,7 @@
 		"name": "TrenTorch",
 		"email": "aadityansha@trentorch.com",
 		"phone": "",
-		"description": "We aim to make frontier AI education free for the world to learn and build. TrenTorch is an open-source team building an educational, from-scratch machine learning curriculum: tensor to transformer, built by hand with just NumPy underneath. The CLI (TrenTorch) is our implementation of Harvard's TinyTorch (CS249r), rebuilt in our own style and pushed further; TrenTorch-Web is our own browser-based version of the same curriculum, built independently. Funding keeps the curriculum free and funds the team building it.",
+		"description": "We aim to make frontier AI education free for the world to learn and build. TrenTorch is an open-source team building an educational, from-scratch machine learning curriculum: coding problems from tensors to transformers, built by hand with just NumPy underneath and run in the browser at trentorch.com. Funding keeps the curriculum free and funds the team building it.",
 		"webpageUrl": {
 			"url": "https://trentorch.com"
 		}
@@ -16,35 +16,12 @@
 		{
 			"guid": "trentorch",
 			"name": "TrenTorch",
-			"description": "Learn PyTorch and frontier ML by building your own PyTorch, from scratch, tensor to transformer, just NumPy underneath. 20 progressive modules across classical ML, deep learning foundations, language modeling, vision, and systems/optimization. Our implementation of Harvard's TinyTorch (CS249r), rebuilt in our own style and pushed further.",
+			"description": "Learn ML by building it: thousands of from-scratch coding problems, tensor to transformer, just NumPy underneath, running in your browser with no install.",
 			"webpageUrl": {
 				"url": "https://trentorch.com"
 			},
 			"repositoryUrl": {
 				"url": "https://github.com/TrenTorch/TrenTorch",
-				"wellKnown": "https://github.com/TrenTorch/TrenTorch/blob/TrenTorch-Dev/.well-known/funding-manifest-urls"
-			},
-			"licenses": ["spdx:Apache-2.0"],
-			"tags": [
-				"machine-learning",
-				"deep-learning",
-				"education",
-				"python",
-				"numpy",
-				"from-scratch",
-				"transformers",
-				"curriculum"
-			]
-		},
-		{
-			"guid": "trentorch-web",
-			"name": "TrenTorch-Web",
-			"description": "The web version of TrenTorch: the same from-scratch, module-by-module ML curriculum, running in the browser, no local install.",
-			"webpageUrl": {
-				"url": "https://trentorch.com"
-			},
-			"repositoryUrl": {
-				"url": "https://github.com/TrenTorch/TrenTorch/tree/TrenTorch-Dev/TrenTorch_Web",
 				"wellKnown": "https://github.com/TrenTorch/TrenTorch/blob/TrenTorch-Dev/.well-known/funding-manifest-urls"
 			},
 			"licenses": ["spdx:Apache-2.0"],
@@ -79,7 +56,7 @@
 				"guid": "milestone-1-licence",
 				"status": "active",
 				"name": "Milestone 1: Licence cleanup and attribution",
-				"description": "Move the whole project to Apache-2.0, keep upstream TinyTorch credit and notices correct, and add contributor sign-off (DCO). Funded by email arrangement; no payment processor is set up yet.",
+				"description": "Move the whole project to Apache-2.0, keep the licence and notices correct, and add contributor sign-off (DCO). Funded by email arrangement; no payment processor is set up yet.",
 				"amount": 75000,
 				"currency": "INR",
 				"frequency": "one-time",
@@ -88,8 +65,8 @@
 			{
 				"guid": "milestone-2-rewrite",
 				"status": "active",
-				"name": "Milestone 2: Original module text",
-				"description": "Rewrite the TinyTorch-derived module text in our own words so the entire project can be Apache-2.0. Funded by email arrangement; no payment processor is set up yet.",
+				"name": "Milestone 2: Curriculum content",
+				"description": "New and improved web problems and theory sections across the 12 topic areas. Funded by email arrangement; no payment processor is set up yet.",
 				"amount": 75000,
 				"currency": "INR",
 				"frequency": "one-time",

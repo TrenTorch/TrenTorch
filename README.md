@@ -1,16 +1,15 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/hero-dark.svg" />
-  <img src=".github/assets/hero-light.svg" width="100%" alt="TrenTorch: learn ML by building it" />
+  <source srcset=".github/assets/hero-dark.svg" media="(prefers-color-scheme: dark)" />
+  <img alt="TrenTorch: learn ML by building it" src=".github/assets/hero-light.svg" width="100%" />
 </picture>
 
-<p><b>A machine learning framework you build yourself in NumPy, and <!-- question-count -->2202<!-- /question-count --> coding problems that run in your browser.</b></p>
+<p><b><!-- question-count -->2202<!-- /question-count --> machine learning coding problems that run in your browser, built on raw NumPy.</b></p>
 
-[![CI](https://github.com/TrenTorch/TrenTorch/actions/workflows/validate.yml/badge.svg?branch=TrenTorch-Dev)](https://github.com/TrenTorch/TrenTorch/actions/workflows/validate.yml)
+[![CI](https://github.com/TrenTorch/TrenTorch/actions/workflows/ci.yml/badge.svg?branch=TrenTorch-Dev)](https://github.com/TrenTorch/TrenTorch/actions/workflows/ci.yml)
 [![Contributors](https://img.shields.io/badge/contributors-27-orange.svg)](#team-engineers)
 [![CodeFactor A+](https://img.shields.io/badge/CodeFactor-A%2B-2ecc71?logo=codefactor&logoColor=white)](https://www.codefactor.io/repository/github/trentorch/trentorch)
-[![Python](https://img.shields.io/badge/python-3.11.5+-3776ab?logo=python&logoColor=white)](https://python.org)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 [**Open trentorch.com**](https://trentorch.com) &nbsp;·&nbsp; [Quickstart](#quickstart) &nbsp;·&nbsp; [Curriculum](#curriculum) &nbsp;·&nbsp; [Contributing](#contributing) &nbsp;·&nbsp; [FAQ](#faq)
@@ -19,7 +18,6 @@
   <tr>
     <td align="center" width="170"><b><!-- question-count -->2202<!-- /question-count --></b><br /><sub>coding problems</sub></td>
     <td align="center" width="170"><b>12</b><br /><sub>topic areas</sub></td>
-    <td align="center" width="170"><b>20</b><br /><sub>CLI modules</sub></td>
     <td align="center" width="170"><b>0</b><br /><sub><code>import torch</code> needed</sub></td>
   </tr>
 </table>
@@ -39,20 +37,9 @@ Most people learn ML frameworks by importing them. TrenTorch goes the other way:
 
 It is for people who already use PyTorch and want to know what happens underneath, and for people preparing for ML interviews who would rather solve real problems than reread notes. You need Python and some NumPy. You do not need a GPU.
 
-There are two ways in, and they cover the same ground:
-
-| | [TrenTorch Web](https://trentorch.com) | TrenTorch CLI |
-|---|---|---|
-| **Where** | Your browser. Nothing to install. | Your terminal and Jupyter |
-| **What** | <!-- question-count -->2202<!-- /question-count --> coding problems across 12 topic areas | 20 modules that build a framework, from tensors to a capstone |
-| **How it runs** | Python in WebAssembly (Pyodide), graded instantly | Your own machine, on the CPU with NumPy |
-| **Progress** | Saved to your account | Saved locally under `user_data/` |
-| **Code** | [`TrenTorch_Web/`](TrenTorch_Web) (SvelteKit) | [`TrenTorch_CLI/`](TrenTorch_CLI) (Python) |
+TrenTorch runs at [trentorch.com](https://trentorch.com): <!-- question-count -->2202<!-- /question-count --> coding problems across 12 topic areas, with Python running in your browser through WebAssembly (Pyodide) and graded instantly. Your progress is saved to your account. The code is in [`TrenTorch_Web/`](TrenTorch_Web) (SvelteKit).
 
 Every problem has a statement, a theory section, a starter file, tests, and a reference solution you can open once you want to compare. A **Problem of the Day** features one new web question every day.
-
-> [!NOTE]
-> The CLI curriculum is our implementation of [TinyTorch](https://mlsysbook.ai/tinytorch) (Harvard CS249r), rebuilt and extended in our own style. The browser version is our own, built independently.
 
 ---
 
@@ -62,37 +49,7 @@ Every problem has a statement, a theory section, a starter file, tests, and a re
 
 Open [trentorch.com](https://trentorch.com), sign in with GitHub, Google, or email, and start a question.
 
-### In your terminal
-
-> [!IMPORTANT]
-> **Python 3.11.5 or newer is required** (3.11 to 3.13 are tested). Older versions are not supported, because some dependencies only ship security fixes for 3.11.5 and up. Check yours with `python3 --version` (`python --version` on Windows). `pip install` refuses to install the CLI on an older Python.
-
-```bash
-git clone https://github.com/TrenTorch/TrenTorch.git
-cd TrenTorch/TrenTorch_CLI
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt && pip install -e .
-tren setup
-tren module start 01
-```
-
-<details>
-<summary>Windows (PowerShell)</summary>
-
-```powershell
-git clone https://github.com/TrenTorch/TrenTorch.git
-cd TrenTorch\TrenTorch_CLI
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-pip install -e .
-tren setup
-tren module start 01
-```
-
-</details>
-
-`tren setup` adds `tren` to your PATH, so later terminals just need `tren`, with no activating first. The [command reference](TrenTorch_CLI/docs/command-reference.md) covers the rest (`tren tui`, `tren serve`, `tren milestone`, `tren benchmark`).
+### Run it locally
 
 <details>
 <summary>Run the web app locally</summary>
@@ -123,7 +80,7 @@ Sign-in uses Supabase. Copy `.env.example` to `.env` and fill in your own projec
 What each version covers. Open a section for the detail.
 
 <details>
-<summary>Web: 12 topic areas and their tracks</summary>
+<summary>12 topic areas and their tracks</summary>
 
 Every question has a problem statement, a theory section, a starter file, tests, and a reference solution.
 
@@ -144,34 +101,6 @@ Every question has a problem statement, a theory section, a starter file, tests,
 
 </details>
 
-<details>
-<summary>CLI: 20 modules</summary>
-
-| Part | Modules | What you build |
-|---|---|---|
-| I. Foundations | 01-08 | Tensors, activations, layers, losses, dataloader, autograd, optimizers, training |
-| II. Vision | 09 | Conv2d, CNNs for image classification |
-| III. Language | 10-13 | Tokenization, embeddings, attention, transformers |
-| IV. Optimization | 14-20 | Profiling, quantization, compression, acceleration, memoization, benchmarking, capstone |
-
-</details>
-
-<details>
-<summary>CLI: historical milestones</summary>
-
-As you progress, you unlock recreations of landmark ML results, run on your own framework:
-
-| Year | Milestone | What you reproduce |
-|---|---|---|
-| 1958 | Perceptron | Binary classification with gradient descent |
-| 1969 | XOR Crisis | Multi-layer networks solving non-linear problems |
-| 1986 | Backpropagation | Multi-layer network training |
-| 1998 | CNN Revolution | Image classification with convolutions |
-| 2017 | Transformer Era | Language generation with self-attention |
-| 2018+ | MLPerf | Production-grade optimization |
-
-</details>
-
 ---
 
 ## Repository
@@ -181,28 +110,7 @@ As you progress, you unlock recreations of landmark ML results, run on your own 
 
 ```text
 TrenTorch/
-├── TrenTorch_CLI/                 # The `tren` CLI and the framework curriculum
-│   ├── data/
-│   │   ├── src/                       # Curriculum source (edit here), 01_tensor to 20_capstone
-│   │   ├── modules/                   # Generated notebooks (student-facing, stubs only)
-│   │   ├── solutions/                 # Reference implementations (maintainer and CI only)
-│   │   ├── datasets/                  # Small training datasets
-│   │   ├── milestones/                # Historical ML recreations
-│   │   └── trentorch/                 # Generated package you import from
-│   ├── platforms/
-│   │   ├── cli/                       # The `tren` CLI
-│   │   │   ├── core/                      # Config, console, theme, runtime
-│   │   │   ├── cli_platform/              # Setup, system, package and dev commands
-│   │   │   ├── processes/                 # Module workflow, milestone, benchmark, olympics, convert
-│   │   │   ├── tui/                       # Terminal dashboard
-│   │   │   ├── server/, companion_ui/     # Local companion web UI
-│   │   │   └── tests/
-│   │   └── dev_tools/                 # Maintainer scripts
-│   ├── docs/                          # Command reference, design notes, contributing guide
-│   ├── user_data/                     # Your progress and benchmarks (not committed)
-│   └── tests/                         # Integration, end-to-end and environment tests
-│
-├── TrenTorch_Web/                 # The browser version (SvelteKit, trentorch.com)
+├── TrenTorch_Web/                 # The app (SvelteKit, trentorch.com)
 │   ├── platform/                      # Routes, components, assets
 │   ├── processes/                     # Question runner, IDE content, POTD, auth, progress
 │   ├── data/                          # Curriculum, question content (app_data/), POTD schedule
@@ -214,28 +122,13 @@ TrenTorch/
 └── .github/                       # CI, bots and shared assets
 ```
 
-The CLI workflow: `TrenTorch_CLI/data/src/*.py` becomes `TrenTorch_CLI/data/modules/*.ipynb` (you solve it), and your solutions end up in `TrenTorch_CLI/data/trentorch/*.py`.
-
-</details>
-
-<details>
-<summary>CLI: how a module flows</summary>
-
-```mermaid
-flowchart TD
-    src["data/src/NN_name.py<br/>curriculum source"] -->|"built into"| nb["data/modules/*.ipynb<br/>stubs for you to fill in"]
-    nb -->|"tren module start NN"| you(["You implement it"])
-    you -->|"tren module complete NN<br/>(tests, then export)"| pkg["data/trentorch/*.py<br/>your own framework"]
-    pkg -->|"unlocks"| ms["tren milestone run<br/>landmark ML results"]
-```
-
 </details>
 
 ---
 
 ## Contributing
 
-Issues and pull requests are welcome. The full rules are in the [contributing guide](TrenTorch_CLI/docs/CONTRIBUTING.md). In short:
+Issues and pull requests are welcome. The full rules are in the [contributing guide](CONTRIBUTING.md). In short:
 
 1. Pick an issue, or open one. Issues labelled [`good first issue`](https://github.com/TrenTorch/TrenTorch/labels/good%20first%20issue) are a good place to start.
 2. Ask to be assigned before you begin.
@@ -255,7 +148,7 @@ The first-contribution bot greets you on your first PR, and once it merges you a
 
 ## Team Engineers
 
-The maintainers, code owners first and then most active first (PRs plus issues). Counts are recomputed whenever a PR merges, from real issue/PR activity via [`.github/workflows/update-contributors.yml`](.github/workflows/update-contributors.yml).
+The maintainers, code owners first and then most active first (PRs plus issues). Counts are recomputed whenever a PR merges, from real issue and PR activity via [`.github/workflows/update-contributors.yml`](.github/workflows/update-contributors.yml).
 
 <div align="center">
 
@@ -563,9 +456,7 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
 
 ---
 
-## Credit
-
-TrenTorch's CLI is our implementation, built on the curriculum and foundation of [TinyTorch](https://mlsysbook.ai/tinytorch), created by [Prof. Vijay Janapa Reddi](https://vijay.seas.harvard.edu) and the [ML Systems Book](https://mlsysbook.ai) community at Harvard University.
+## Related projects
 
 <details>
 <summary>Related educational frameworks</summary>
@@ -578,7 +469,7 @@ TrenTorch's CLI is our implementation, built on the curriculum and foundation of
 
 ## License
 
-[Apache License 2.0](LICENSE). Some material from upstream projects, such as TinyTorch, keeps its own terms. See [NOTICE](NOTICE).
+[Apache License 2.0](LICENSE). Third-party packages keep their own licences. See [NOTICE](NOTICE).
 
 ## Code of Conduct
 
@@ -591,21 +482,14 @@ This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). It applies 
 <details>
 <summary>Is TrenTorch free?</summary>
 
-Yes. The code is under the [Apache License 2.0](LICENSE), so you can use, change, and share it, including for work. A few parts that come from upstream projects, such as TinyTorch, keep their own terms. See [NOTICE](NOTICE) for which ones.
-
-</details>
-
-<details>
-<summary>Web or CLI: which should I start with?</summary>
-
-Start with the web app if you want to try questions right now with nothing to install. Use the CLI if you want to build the framework yourself, module by module, in notebooks on your own machine. They cover the same ground, and progress is not shared between them.
+Yes. The code is under the [Apache License 2.0](LICENSE), so you can use, change, and share it, including for work.
 
 </details>
 
 <details>
 <summary>Do I need a GPU, PyTorch, or TensorFlow?</summary>
 
-No. Everything runs on the CPU with NumPy, and the curriculum never imports PyTorch or TensorFlow. The CLI needs Python 3.11.5 or newer (older versions, including 3.10, are not supported). The web app runs Python 3.12 inside your browser.
+No. Everything runs on the CPU with NumPy, and the curriculum never imports PyTorch or TensorFlow. The web app runs Python 3.12 inside your browser, so there is nothing to install.
 
 </details>
 
@@ -617,16 +501,9 @@ In your browser, using Pyodide (Python compiled to WebAssembly). Running and gra
 </details>
 
 <details>
-<summary>How is this different from TinyTorch?</summary>
-
-The CLI curriculum is our own implementation of [TinyTorch](https://mlsysbook.ai/tinytorch) from Harvard's CS249r: same foundation, rebuilt and extended in our style. The web app is a separate, independent project built on its own question bank.
-
-</details>
-
-<details>
 <summary>How do I add or fix a question?</summary>
 
-Open an issue first and ask to be assigned, as described in the [contributing guide](TrenTorch_CLI/docs/CONTRIBUTING.md). Web questions are plain files under `TrenTorch_Web/data/app_data/`, and the [authoring guide](TrenTorch_Web/data/app_data/README.md) explains the layout. CLI modules are edited in `TrenTorch_CLI/data/src/`.
+Open an issue first and ask to be assigned, as described in the [contributing guide](CONTRIBUTING.md). Questions are plain files under `TrenTorch_Web/data/app_data/`, and the [authoring guide](TrenTorch_Web/data/app_data/README.md) explains the layout.
 
 </details>
 
