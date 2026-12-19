@@ -1,19 +1,17 @@
-name: 'Web Deploy'
+name: Web Deploy
 
-# Deploys TrenTorch_Web to the Vercel project when a commit lands on
-# TrenTorch-Dev or TrenTorch-Web-Dev and touches the web app. This replaces
-# Vercel's own Git integration for those branches: commits that only touch the
-# CLI never reach Vercel at all.
+# Publishes TrenTorch_Web to Vercel after a push to TrenTorch-Web-Dev or
+# TrenTorch-Dev that changes the web app. This stands in for Vercel's own Git
+# integration on those two branches, so a commit that never touches the web
+# app never triggers a Vercel build.
 #
-# Web changes are developed on TrenTorch-Web-Dev, so that branch is the one
-# served as the project's main deployment (`--prod`). TrenTorch-Dev is for CLI
-# work; if a commit there happens to touch the web app (a dependency bump, a
-# shared fix), it still gets a preview deploy, never `--prod`.
+# TrenTorch-Web-Dev is the production line and gets `--prod`. A web change that
+# reaches TrenTorch-Dev (a dependency bump, say) is published as a preview only.
 #
-# Push-triggered, so the code is already reviewed and merged. That is why this
-# one builds and deploys in a single job with the secrets, unlike the PR
-# preview pair (web-preview-build / web-preview-deploy), which splits those
-# steps because PR code is untrusted.
+# A push means the code was already reviewed and merged, so build and deploy
+# share one job and the Vercel secrets are available to the build. The pull
+# request preview workflows (web-preview-build and web-preview-deploy) keep
+# those two stages apart because code from a pull request is not trusted.
 
 on:
   push:
@@ -36,45 +34,49 @@ jobs:
     timeout-minutes: 15
     environment: web-preview
     steps:
-      - name: Checkout
+      - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Setup Node
+      - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: TrenTorch_Web/package-lock.json
 
-      - name: Install dependencies
+      - name: Install packages
         working-directory: TrenTorch_Web
         run: npm ci
 
-      - name: Build
+      - name: Build the site
         working-directory: TrenTorch_Web
         env:
           PUBLIC_SUPABASE_URL: ${{ vars.PUBLIC_SUPABASE_URL }}
           PUBLIC_SUPABASE_ANON_KEY: ${{ vars.PUBLIC_SUPABASE_ANON_KEY }}
         run: |
-          if [ -z "$PUBLIC_SUPABASE_URL" ] || [ -z "$PUBLIC_SUPABASE_ANON_KEY" ]; then
-            echo "::notice::PUBLIC_SUPABASE_URL / PUBLIC_SUPABASE_ANON_KEY not set; building with fake values. Sign-in will not work."
-            # The unset repo variables arrive here as empty strings, and
-            # dotenv-cli never overrides a variable that already exists, even
-            # an empty one. Without this, the build gets an empty URL and the
-            # site shows "supabaseUrl is required" (a 500 page) in the browser.
-            unset PUBLIC_SUPABASE_URL PUBLIC_SUPABASE_ANON_KEY
-            npx dotenv-cli -e .env.test -- npm run build
-            grep -rlq "ci-does-not-hit-this" build || { echo "::error::Fake Supabase values did not reach the build."; exit 1; }
-          else
+          if [ -n "$PUBLIC_SUPABASE_URL" ] && [ -n "$PUBLIC_SUPABASE_ANON_KEY" ]; then
             npm run build
+            exit 0
+          fi
+          echo "::notice::Supabase variables are not set, so this build uses placeholder values and sign-in will not work."
+          # Unset repository variables still reach the shell as empty strings,
+          # and dotenv-cli will not replace a variable that already exists,
+          # even an empty one. Clear them first, otherwise the site is built
+          # with a blank Supabase URL and fails in the browser with
+          # "supabaseUrl is required".
+          unset PUBLIC_SUPABASE_URL PUBLIC_SUPABASE_ANON_KEY
+          npx dotenv-cli -e .env.test -- npm run build
+          if ! grep -rlq "ci-does-not-hit-this" build; then
+            echo "::error::The placeholder Supabase values are missing from the build output."
+            exit 1
           fi
 
-      - name: Assemble Vercel output
-        # Mirrors TrenTorch_Web/vercel.json: serve files as-is, send every
-        # other path to app.html (a copy of 404.html that boots the client
-        # router).
+      - name: Prepare the Vercel output folder
+        # Same routing as TrenTorch_Web/vercel.json: real files are served
+        # as they are, and every other path gets app.html (a copy of
+        # 404.html) so the client-side router can start.
         run: |
           set -euo pipefail
           test -f TrenTorch_Web/build/404.html
@@ -91,7 +93,7 @@ jobs:
           }
           JSON
 
-      - name: Deploy to Vercel
+      - name: Publish to Vercel
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
@@ -99,8 +101,8 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          args=(deploy --prebuilt --yes --token "$VERCEL_TOKEN")
+          flags=(--prebuilt --yes --token "$VERCEL_TOKEN")
           if [ "$REF_NAME" = "TrenTorch-Web-Dev" ]; then
-            args+=(--prod)
+            flags+=(--prod)
           fi
-          npx --yes vercel@62.2.0 "${args[@]}"
+          npx --yes vercel@62.2.0 deploy "${flags[@]}"

@@ -106,7 +106,7 @@ jobs:
               "how big it is), describe your approach and ask a maintainer whether it is correct, " +
               "and once a maintainer approves it and assigns the issue to you, open the PR " +
               "referencing it (for example `Fixes #123`). See the " +
-              "[contributing guide](https://github.com/TrenTorch/TrenTorch/blob/TrenTorch-Dev/TrenTorch_CLI/docs/CONTRIBUTING.md).";
+              "[contributing guide](https://github.com/TrenTorch/TrenTorch/blob/TrenTorch-Dev/CONTRIBUTING.md).";
 
             if (matches.length === 0) {
               await flag(

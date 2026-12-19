@@ -33,7 +33,7 @@ jobs:
             approach here and ask whether it is correct. Please wait until a
             maintainer approves it and assigns the issue to you before opening
             a PR. The steps are in the
-            [contributing guide](https://github.com/TrenTorch/TrenTorch/blob/TrenTorch-Dev/TrenTorch_CLI/docs/CONTRIBUTING.md).
+            [contributing guide](https://github.com/TrenTorch/TrenTorch/blob/TrenTorch-Dev/CONTRIBUTING.md).
           pr_message: >
             Thanks for contributing to TrenTorch! A maintainer will review this
             shortly. Once it merges, you'll be added to the
