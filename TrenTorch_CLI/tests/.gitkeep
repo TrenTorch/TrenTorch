@@ -1,3 +1,0 @@
-# This file ensures the tests/ directory is always present in git
-# The tests/ directory contains critical integration tests - DO NOT DELETE
-# Recovery: git checkout HEAD -- tests/
