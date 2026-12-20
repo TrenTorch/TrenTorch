@@ -43,7 +43,7 @@
 		"@eslint/js": "^10.0.1",
 		"@internationalized/date": "^3.12.4",
 		"@sveltejs/adapter-static": "^3.0.11",
-		"@sveltejs/kit": "^2.70.4",
+		"@sveltejs/kit": "^3.5.3",
 		"@sveltejs/vite-plugin-svelte": "^7.1.2",
 		"@tailwindcss/typography": "^0.5.19",
 		"@tailwindcss/vite": "^4.3.0",
@@ -68,7 +68,7 @@
 		"tailwindcss": "^4.3.0",
 		"typescript": "^6.0.3",
 		"typescript-eslint": "^8.71.0",
-		"vite": "^8.3.4",
+		"vite": "^8.4.4",
 		"vitest": "^5.0.5"
 	},
 	"dependencies": {
@@ -89,6 +89,6 @@
 	"overrides": {
 		"cookie": "^0.7.0",
 		"postcss-selector-parser": "^7.1.6",
-		"minimatch": "^11.0.8"
+		"minimatch": "^11.0.19"
 	}
 }
