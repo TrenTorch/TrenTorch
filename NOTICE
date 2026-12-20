@@ -1,0 +1,8 @@
+TrenTorch
+Copyright 2026 TrenTorch contributors
+
+This project is licensed under the Apache License, Version 2.0. The full text
+is in the LICENSE file. That licence covers everything in this repository.
+
+Packages installed from npm and PyPI keep the licences they were published
+under. Their licences are in the packages themselves and in the lock files.

@@ -1,8 +1,0 @@
-# Mark auto-generated files (GitHub will show "Generated" label)
-data/trentorch/core/*.py linguist-generated=true
-data/trentorch/**/*.py linguist-generated=true
-# Exclude from diff by default (reduces noise)
-data/trentorch/core/*.py -diff
-# Set default line termination behavior for all text files (cross-platform)
-# Contributed by @rnjema (PR #1105)
-* text=auto
