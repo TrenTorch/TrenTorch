@@ -162,7 +162,7 @@ The maintainers, code owners first and then most active first (PRs plus issues).
         <br />
         <sub>Catches bugs, builds solutions &amp; ships fast</sub>
         <br />
-        <sub>Issues: 14 &middot; PRs: 90</sub>
+        <sub>Issues: 14 &middot; PRs: 91</sub>
         <br />
         &nbsp;
       </td>
@@ -278,6 +278,15 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
   <tbody>
     <tr>
       <td align="center" valign="top" width="25.0%">
+        <a href="https://github.com/AYUSH-RAJ-1"><img src=".github/assets/avatars/AYUSH-RAJ-1.svg" width="96" height="96" alt="AYUSH-RAJ-1"/></a>
+        <br />
+        <b>AYUSH-RAJ-1</b>
+        <br />
+        <sub>Spots bugs, fixes them &amp; contributes</sub>
+        <br />
+        <sub>Issues: 2 &middot; PRs: 1</sub>
+      </td>
+      <td align="center" valign="top" width="25.0%">
         <a href="https://github.com/KeuqS"><img src=".github/assets/avatars/KeuqS.svg" width="96" height="96" alt="KeuqS"/></a>
         <br />
         <b>KeuqS</b>
@@ -303,15 +312,6 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <sub>Spots bugs, fixes them &amp; contributes</sub>
         <br />
         <sub>Issues: 0 &middot; PRs: 2</sub>
-      </td>
-      <td align="center" valign="top" width="25.0%">
-        <a href="https://github.com/AYUSH-RAJ-1"><img src=".github/assets/avatars/AYUSH-RAJ-1.svg" width="96" height="96" alt="AYUSH-RAJ-1"/></a>
-        <br />
-        <b>AYUSH-RAJ-1</b>
-        <br />
-        <sub>Spots bugs, fixes them &amp; contributes</sub>
-        <br />
-        <sub>Issues: 1 &middot; PRs: 1</sub>
       </td>
     </tr>
   </tbody>
