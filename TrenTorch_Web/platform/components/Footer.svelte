@@ -6,12 +6,12 @@
 	<div class="container flex flex-col gap-4">
 		<div class="flex flex-col items-center justify-between gap-3 md:flex-row">
 			<p class="text-center text-sm leading-loose text-balance text-muted-foreground md:text-left">
-				&copy; {new Date().getFullYear()} TrenTorch. Source-available, free for
+				&copy; {new Date().getFullYear()} TrenTorch. Open source under the
 				<a
 					href="https://github.com/TrenTorch/TrenTorch/blob/TrenTorch-Dev/LICENSE"
 					class="font-medium underline underline-offset-4 hover:text-foreground"
 				>
-					personal and educational use
+					Apache 2.0 License
 				</a>
 				, and follows a
 				<a
