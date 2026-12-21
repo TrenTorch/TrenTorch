@@ -227,19 +227,26 @@
 	.next-link {
 		display: inline-flex;
 		flex-shrink: 0;
+		align-self: center;
 		align-items: center;
-		gap: 6px;
+		gap: 8px;
 		border-radius: 6px;
-		background: var(--muted);
-		padding: 6px 11px;
-		color: var(--ide-ok);
-		font-size: 12px;
-		font-weight: 500;
+		background: var(--ide-cta-bg);
+		padding: 9px 15px;
+		color: var(--ide-cta-fg);
+		font-size: 13px;
+		font-weight: 600;
+		line-height: 1;
+		white-space: nowrap;
 		text-decoration: none;
 		transition: background 120ms;
 	}
 	.next-link:hover {
-		background: color-mix(in oklab, var(--foreground) 15%, transparent);
+		background: var(--ide-cta-hover);
+	}
+	.next-link:focus-visible {
+		outline: 2px solid var(--ide-accent);
+		outline-offset: 2px;
 	}
 
 	.chip {
