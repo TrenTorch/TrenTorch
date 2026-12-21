@@ -350,8 +350,18 @@ export function getTheme(id: string | null | undefined): IdeTheme | undefined {
  * component inside the shell picks the theme up without changing its classes. */
 export function themeStyle(theme: IdeTheme): string {
 	const u = theme.ui;
+	// "Next question" is the one action a student takes right after a pass, so it
+	// gets a high-contrast fill of its own instead of blending into the result
+	// chrome: white on dark themes, yellow with black type on light themes.
+	const cta =
+		theme.mode === 'dark'
+			? { bg: '#ffffff', fg: '#111111', hover: '#e6e6e6' }
+			: { bg: '#ffd43b', fg: '#000000', hover: '#fcc419' };
 	const vars: Record<string, string> = {
 		'--ide-gutter': u.gutter,
+		'--ide-cta-bg': cta.bg,
+		'--ide-cta-fg': cta.fg,
+		'--ide-cta-hover': cta.hover,
 		'--ide-panel': u.panel,
 		'--ide-head': u.head,
 		'--ide-line': u.line,
