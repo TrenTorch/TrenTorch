@@ -1181,6 +1181,9 @@
 		--ide-ok-fg: #06180d;
 		--ide-bad: #e5786f;
 		--ide-warn: #ffb04a;
+		--ide-cta-bg: #ffffff;
+		--ide-cta-fg: #111111;
+		--ide-cta-hover: #e6e6e6;
 		--ide-sans: var(--font-sans);
 		--ide-mono: var(--font-mono);
 		--background: var(--ide-panel);
