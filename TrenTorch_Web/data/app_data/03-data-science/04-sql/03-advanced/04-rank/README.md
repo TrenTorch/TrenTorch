@@ -11,6 +11,8 @@ Rank users by age **within their region**, oldest first (rank 1 is the oldest). 
 
 Write a query returning `name`, `region`, `age` and the rank as `age_rank`, using the `RANK()` window function.
 
+The data is in the `users` table (columns: `id`, `name`, `region`, `age`).
+
 ### Constraints
 
 - Columns, in order: `name`, `region`, `age`, `age_rank`
