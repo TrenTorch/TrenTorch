@@ -50,7 +50,7 @@ Many requests start the same way. A chatbot sends the same system prompt with ev
 The hard part is knowing when a saved piece really matches. Two requests can contain the same paragraph after different opening text. The saved cache for that paragraph is only valid if everything before it also matches. Think of two students who begin their essays with the same paragraph. They can share that paragraph's grading. A matching paragraph later in one essay does not help if the text before it differs.
 ### The formula
 
-Tokens are split into whole blocks of `block_size` tokens. A trailing partial block is never stored or reused. For each block, a fingerprint is computed. $H$ is a hash function, which turns its input into a short fingerprint number. Each fingerprint depends on the fingerprint before it, so the chain starts from a fixed value called $\text{SEED}$.
+Tokens are split into whole blocks of `block_size` tokens. A trailing partial block is never stored or reused. For each block, a fingerprint is computed. $H$ is a hash function, which turns its input into a short fingerprint. Each fingerprint depends on the fingerprint before it, so the chain starts from a fixed value called $\text{SEED}$.
 
 $$
 \text{hash}_i = H(\text{hash}_{i-1}, \text{block}_i), \qquad \text{hash}_{-1} = \text{SEED}
@@ -81,7 +81,7 @@ Second request: [1, 2, 9, 9]. Block [1, 2] hits, and block [9, 9] misses. Only 2
 
 This is bookkeeping on Python lists and sets, not tensor math. vLLM's automatic prefix caching uses a similar chained-block scheme.
 
-This lesson uses Python's built-in `hash`. By default, Python changes the hash of strings from one run to the next. A cache that is saved and reloaded across runs needs a hash that gives the same value every time.
+This lesson uses SHA-256 from `hashlib`, written as a hex string. It gives the same value in every run and on every machine, so a store that is saved and loaded later still matches. Python's built-in `hash` does not: it changes from one run to the next, which would make a saved store useless. The store this function returns is a list of those strings, so it can be passed straight back in as the `cache_store` of the next request.
 
 ### Common mistakes
 
@@ -89,7 +89,7 @@ This lesson uses Python's built-in `hash`. By default, Python changes the hash o
 - Continuing after the first miss. Blocks after a miss cannot be reused, even if their own tokens match.
 - Counting the trailing partial block. It has no full fingerprint and is never reused.
 - Forgetting to store the new fingerprints. Later requests then get no benefit.
-- Relying on Python's `hash` across runs. Its string values change between runs.
+- Relying on Python's `hash` across runs. Its string values change between runs, so a saved store never matches again. Use a fixed hash such as SHA-256.
 
 ### Where this shows up in real systems
 
