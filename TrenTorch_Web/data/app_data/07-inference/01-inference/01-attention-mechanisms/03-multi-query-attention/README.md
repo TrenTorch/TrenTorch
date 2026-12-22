@@ -41,9 +41,11 @@ output = concat(head_1, ..., head_H) @ W_O
 
 ### The simple version
 
-Imagine `n_heads` analysts (queries), each with their own specialty and their own way of framing questions, but all of them consulting the exact same shared reference library (one K/V) instead of each analyst keeping a private copy of the entire library. The library takes far less space to store, and each analyst can still ask their own distinct questions of it.
+Imagine `n_heads` analysts (the queries). Each has a specialty and their own way of framing questions. Instead of each analyst keeping a private copy of one big reference library (the keys and values), all of them share one library. The shared library takes far less space to store, and each analyst can still ask their own questions of it.
 
 ### The formula
+
+Here $X$ holds one row per token. $W_K$ and $W_V$ are sized for one head, so $K$ and $V$ are only $d_{\text{head}}$ numbers wide.
 
 $$
 Q_h = X W_Q^{(h)} \ \text{for } h = 1, \ldots, n_{\text{heads}}; \qquad K = X W_K, \quad V = X W_V
@@ -54,6 +56,27 @@ $$
 $$
 
 During autoregressive decoding, memory bandwidth, not compute, is usually the bottleneck, and a smaller KV cache means fewer bytes to read per generated token. `[../02-kv-cache-and-decoding/03-kv-cache-memory-footprint]` quantifies exactly how much this saves.
+
+### Worked example
+
+Take a toy model with 4 query heads, $d_{\text{head}} = 2$, and 3 tokens in the cache.
+
+- MHA stores a key and a value for every head, for every token: $2 \times 4 \times 2 = 16$ numbers per token, so $3 \times 16 = 48$ numbers in total.
+- MQA stores one key and one value for every token: $2 \times 2 = 4$ numbers per token, so $3 \times 4 = 12$ numbers in total.
+
+The saving is $48 / 12 = 4$, which equals the number of query heads.
+
+For a larger hypothetical model with 32 query heads, $d_{\text{head}} = 128$, 32 layers, and 16-bit numbers (2 bytes each):
+
+$$
+\text{MHA: } 2 \times 32 \times 128 \times 2 \times 32 = 524{,}288 \text{ bytes per token}
+$$
+
+$$
+\text{MQA: } 2 \times 1 \times 128 \times 2 \times 32 = 16{,}384 \text{ bytes per token}
+$$
+
+For 1,000 tokens, that is about 524 MB with MHA versus about 16 MB with MQA.
 
 ### How PyTorch actually implements this
 
@@ -72,7 +95,22 @@ def solve(X, W_Q, W_K, W_V, W_O, n_heads, mask=None):
     return concat @ W_O
 ```
 
-Models like PaLM and Falcon use MQA specifically for this inference-time memory saving.
+Here `K` and `V` have no head axis. The matmul `Q @ K.T` broadcasts the one key matrix across all query heads, so the shared keys are never copied.
+
+### Common mistakes
+
+- Giving $K$ and $V$ the full $d_{\text{model}}$ width. That is the MHA shape, and the memory saving disappears. Their width must be $d_{\text{head}}$.
+- Copying $K$ and $V$ once per head before the matmul. The result is the same, but it wastes the memory you wanted to save. Broadcasting avoids the copies.
+- Assuming MQA costs no quality. Sharing one key head and one value head leaves each query head with less to work with, so quality can drop. This is one reason GQA exists.
+
+### Where this shows up in real systems
+
+Some published models, including PaLM and Falcon, use multi-query attention to reduce the cache at serving time. The paper on efficient transformer inference below discusses this trade-off.
+
+### Sources
+
+- [Fast Transformer Decoding: One Write-Head is All You Need](https://arxiv.org/abs/1911.02150)
+- [Efficiently Scaling Transformer Inference](https://arxiv.org/abs/2211.05102)
 
 ## Explanation
 

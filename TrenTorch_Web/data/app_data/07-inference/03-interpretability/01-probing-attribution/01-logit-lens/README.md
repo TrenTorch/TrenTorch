@@ -42,20 +42,55 @@ Rank is `(logits > logits[:, [target]]).sum(axis=1)`.
 
 ### The simple version
 
-It is like opening a book to a middle page and asking "if the story ended here, how would you predict the last word?". Early pages give a vague guess and later pages a sharp one, and the page where the right word first becomes likely marks where the model worked it out.
+Picture a detective who reads a case file one page at a time and guesses the culprit after each page. Early pages give a weak guess. Later pages give a sharp one. The page where the right name first becomes the top guess shows where the evidence came together.
+
+The logit lens does this for a transformer. After each layer, we take the model's current internal state and ask, "if the model stopped here, which word would it guess next?" Watching the top guess change from layer to layer shows where the model first works out the answer.
 
 ### The formula
+
+Each layer adds to one shared vector called the **residual stream**. Call the stream after layer $\ell$ $h_\ell$. The real model turns only the final stream into word scores. The logit lens applies the same final steps to every layer:
 
 $$
 \text{lens}_\ell = \text{RMSNorm}(h_\ell)\, W_U, \qquad
 \text{RMSNorm}(x) = \frac{x}{\sqrt{\tfrac{1}{d}\sum_j x_j^2 + \epsilon}}\odot g
 $$
 
-$h_\ell$ is the residual stream after layer $\ell$. The rank of the true token across layers is a scale-free summary of how early the model "knows" the answer.
+Here $d$ is the length of the vector, $x_j$ is its $j$-th entry, and $\epsilon$ is a tiny number such as $10^{-6}$ that prevents dividing by zero. The gain $g$ is a learned vector of length $d$, and $\odot$ means multiply entry by entry. RMSNorm divides the vector by its root mean square, so the entries have a typical size of 1 before the gain is applied. The matrix $W_U$ has one column per vocabulary token. Multiplying by it gives one score, called a **logit**, per token. The **rank** of a token is the number of tokens with a strictly higher logit. Rank 0 means the token is the top guess.
 
+### Worked example
+
+Use a tiny model with vector length $d = 2$ and three tokens. Call them token 0 ("Paris"), token 1, and token 2. The columns of $W_U$ are token 0 = $[1, 0]$, token 1 = $[0, 1]$, and token 2 = $[1, 1]$. Set $g = [1, 1]$ and $\epsilon = 0$ so the numbers are easy to follow.
+
+Layer 1 gives $h_1 = [0.2, 0.1]$.
+
+1. Mean of squares: $(0.2^2 + 0.1^2)/2 = 0.05/2 = 0.025$. Square root: $0.1581$.
+2. Divide the stream by $0.1581$: $[1.2649, 0.6325]$.
+3. Scores: token 0 = $1.2649$, token 1 = $0.6325$, token 2 = $1.2649 + 0.6325 = 1.8974$.
+
+Token 2 has the top score, so "Paris" has rank 1.
+
+Layer 2 gives $h_2 = [2.0, -0.5]$.
+
+1. Mean of squares: $(4.0 + 0.25)/2 = 2.125$. Square root: $1.4577$.
+2. Divide: $[1.3720, -0.3430]$.
+3. Scores: token 0 = $1.3720$, token 1 = $-0.3430$, token 2 = $1.3720 - 0.3430 = 1.0290$.
+
+Token 0 is now the top score, so its rank is 0. With $\epsilon = 0$, multiplying a stream by 10 changes nothing after RMSNorm, so the ranks would not change if the stream were scaled.
+
+### Common mistakes
+
+- **Skipping the normalization.** Raw streams grow in size with depth. Without RMSNorm, the logits of early and late layers sit on different scales and cannot be compared fairly.
+- **Reading rank as confidence.** Rank 0 only says a token is first. It does not say the model is sure. Two tokens with logits 1.02 and 1.01 give ranks 0 and 1, yet the model is nearly tied.
+- **Expecting the lens to be exact early on.** Intermediate streams are not built to match the final unembedding, so early readings can be noisy. That gap is the reason the tuned lens exists.
 ### How this is done in practice
 
-The idea was introduced as the logit lens and refined by the _tuned lens_, which learns a small affine map per layer because raw intermediate streams are not perfectly aligned with the final unembedding. Libraries such as TransformerLens expose `model.run_with_cache` plus `ln_final` and `unembed` so the lens is a few lines.
+The idea was popularized as the logit lens and later refined by the _tuned lens_. The tuned lens learns a small affine map (a matrix plus a bias) for each layer, because raw intermediate streams are not perfectly aligned with the final unembedding. Libraries such as TransformerLens expose `model.run_with_cache`, which records the stream at every layer, plus `ln_final` and `unembed`, so the lens takes only a few lines of code.
+
+### Sources
+
+- [interpreting GPT: the logit lens](https://www.lesswrong.com/posts/AcKRB8wDpdaN6v6ru/interpreting-gpt-the-logit-lens)
+- [Eliciting Latent Predictions from Transformers with the Tuned Lens](https://arxiv.org/abs/2303.08112)
+- [A Mathematical Framework for Transformer Circuits](https://transformer-circuits.pub/2021/framework/index.html)
 
 ## Explanation
 

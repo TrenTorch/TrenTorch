@@ -42,9 +42,11 @@ Apply the repetition rule before the subtractive penalties, and only where the c
 
 ### The simple version
 
-A conversation partner who keeps repeating a favourite word gets a gentle nudge each time they use it: a flat nudge for ever having used it (presence), a growing nudge for each repeat (frequency) and a rule that makes the word less attractive however you score it (repetition).
+Think of a friend who keeps repeating the same favourite word. Each time they use it, you give them a small push away from it. There are three kinds of push. One is a flat push for having used the word at all, which is the presence penalty. One is a push that grows with each repeat, which is the frequency penalty. The third is a rule that makes the word less likely, whatever its score, which is the repetition penalty.
 
 ### The formula
+
+A logit $z_i$ is the raw score the model gives token $i$ before it is turned into a probability. Let $c_i$ be how many times token $i$ was generated so far. Let $\theta > 1$ be the repetition setting. Let $\alpha_f$ be the frequency setting and $\alpha_p$ the presence setting. The symbol $\mathbf{1}[c_i > 0]$ equals 1 when the token was generated at least once and 0 otherwise.
 
 $$
 z_i' = \begin{cases}
@@ -55,9 +57,37 @@ z_i & c_i = 0
 \qquad z_i'' = z_i' - \alpha_f\,c_i - \alpha_p\,\mathbf{1}[c_i > 0]
 $$
 
+For a positive logit, dividing by $\theta$ shrinks it. For a negative logit, multiplying by $\theta$ makes it more negative. Both lower the chance of the token.
+
+### Worked example
+
+Four tokens have logits $z = (2.0,\ -1.0,\ 0.5,\ 3.0)$. The generated tokens so far are $0, 0, 1$, so the counts are $c = (2, 1, 0, 0)$. The settings are $\theta = 2.0$, $\alpha_f = 0.5$ and $\alpha_p = 0.25$.
+
+- **Token 0** has a positive logit and count 2. Repetition step: $2.0 / 2.0 = 1.0$. Subtractive step: $0.5 \times 2 + 0.25 = 1.25$. Result: $1.0 - 1.25 = -0.25$.
+- **Token 1** has a negative logit and count 1. Repetition step: $-1.0 \times 2.0 = -2.0$. Subtractive step: $0.5 \times 1 + 0.25 = 0.75$. Result: $-2.0 - 0.75 = -2.75$.
+- **Tokens 2 and 3** were never generated, so they stay at $0.5$ and $3.0$.
+
+The new logits are $(-0.25,\ -2.75,\ 0.5,\ 3.0)$.
+
+### Common mistakes
+
+- **Dividing a negative logit.** Dividing $-1.0$ by 2 gives $-0.5$, which is higher and makes the token more likely. The sign check prevents this.
+- **Thinking the presence penalty grows with count.** It is a flat amount, applied once, however often the token appears.
+- **Applying the steps in the wrong order.** The repetition scaling comes first, then the subtractions.
+- **Penalizing text that must repeat.** Names, code and numbers often repeat on purpose. Large penalties break them.
+
 ### How this is done in practice
 
-Hugging Face's `RepetitionPenaltyLogitsProcessor` implements the first rule and OpenAI-style APIs expose the other two as `frequency_penalty` and `presence_penalty`. Penalizing too strongly damages legitimate repetition such as names, code and numbers, so values are kept small.
+Hugging Face's `RepetitionPenaltyLogitsProcessor` implements the repetition rule. Several chat APIs expose frequency and presence penalties under the names `frequency_penalty` and `presence_penalty`. The repetition penalty comes from the CTRL paper. Keep the values small, because large penalties damage text that must repeat.
+
+### Where this shows up in real systems
+
+Greedy decoding and low-temperature sampling are the settings most likely to fall into a loop. Penalties are a common fix in chat and code tools. Each tool chooses which tokens count as "generated" and whether the prompt counts too. This function only looks at `generated_ids`.
+
+### Sources
+
+- [CTRL (repetition penalty)](https://arxiv.org/abs/1909.05858)
+- [Hugging Face, Text generation strategies](https://huggingface.co/docs/transformers/main/en/generation_strategies)
 
 ## Explanation
 
