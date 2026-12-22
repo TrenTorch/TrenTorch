@@ -4,6 +4,7 @@
 	import { browser } from '$app/env';
 	import { withReturnTo } from '../lib/safe-return-to';
 	import { lib } from '../lib/illustrations';
+	import { pickActiveHeading } from '../lib/active-heading';
 	import { DIFFICULTY_LABEL, toDifficultyCode, type DifficultyCode } from '../lib/curriculum';
 	import { solved } from '$processes/progress-tracking/solved.svelte';
 	import { attempted } from '$processes/progress-tracking/attempted.svelte';
@@ -286,46 +287,42 @@
 		document.addEventListener('click', onDocClick);
 		document.addEventListener('keydown', onKeyDown);
 
-		// Scroll spy
-		let chObserver: IntersectionObserver | undefined;
-		let subObserver: IntersectionObserver | undefined;
-		if ('IntersectionObserver' in window) {
-			const chEls = chapters
-				.map((c) => document.getElementById(c.id))
-				.filter((el): el is HTMLElement => Boolean(el));
-			// eslint-disable-next-line svelte/prefer-svelte-reactivity
-			const seenCh = new Set<HTMLElement>();
-			chObserver = new IntersectionObserver(
-				(entries) => {
-					for (const entry of entries) {
-						if (entry.isIntersecting) seenCh.add(entry.target as HTMLElement);
-						else seenCh.delete(entry.target as HTMLElement);
-					}
-					const top = chEls.find((el) => seenCh.has(el));
-					if (top) activeChapterId = top.id;
-				},
-				{ rootMargin: '-80px 0px -65% 0px' }
-			);
-			for (const el of chEls) chObserver.observe(el);
-
-			const subEls = chapters
-				.flatMap((c) => c.subsections.map((s) => document.getElementById(s.id)))
-				.filter((el): el is HTMLElement => Boolean(el));
-			// eslint-disable-next-line svelte/prefer-svelte-reactivity
-			const seenSub = new Set<HTMLElement>();
-			subObserver = new IntersectionObserver(
-				(entries) => {
-					for (const entry of entries) {
-						if (entry.isIntersecting) seenSub.add(entry.target as HTMLElement);
-						else seenSub.delete(entry.target as HTMLElement);
-					}
-					const top = subEls.find((el) => seenSub.has(el));
-					if (top) activeSubId = top.id;
-				},
-				{ rootMargin: '-80px 0px -65% 0px' }
-			);
-			for (const el of subEls) subObserver.observe(el);
-		}
+		// Scroll spy: the chapter and subsection list on the left follows what is at the top of the screen.
+		const spyTargets = (ids: string[]) =>
+			ids
+				.map((id) => document.getElementById(id))
+				// A section the filters hide has no box; leave it out so it is never picked.
+				.filter((el): el is HTMLElement => el !== null && el.getClientRects().length > 0);
+		// Where a followed link leaves a section: the page's scroll-padding plus the section's scroll-margin.
+		const linkLine = (el: HTMLElement) =>
+			(parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0) +
+			(parseFloat(getComputedStyle(el).scrollMarginTop) || 0);
+		const activeAmong = (els: HTMLElement[]) =>
+			els.length === 0
+				? null
+				: pickActiveHeading(
+						els.map((el) => ({ id: el.id, top: el.getBoundingClientRect().top })),
+						linkLine(els[0]),
+						{
+							atEnd:
+								window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2,
+							viewportHeight: window.innerHeight
+						}
+					);
+		const updateSpy = () => {
+			const chapter = activeAmong(spyTargets(chapters.map((c) => c.id)));
+			if (chapter) activeChapterId = chapter;
+			const sub = activeAmong(spyTargets(chapters.flatMap((c) => c.subsections.map((s) => s.id))));
+			if (sub) activeSubId = sub;
+		};
+		let spyFrame = 0;
+		const scheduleSpy = () => {
+			cancelAnimationFrame(spyFrame);
+			spyFrame = requestAnimationFrame(updateSpy);
+		};
+		window.addEventListener('scroll', scheduleSpy, { passive: true });
+		window.addEventListener('resize', scheduleSpy);
+		updateSpy();
 
 		// Figure animations
 		const still =
@@ -402,8 +399,9 @@
 		return () => {
 			document.removeEventListener('click', onDocClick);
 			document.removeEventListener('keydown', onKeyDown);
-			chObserver?.disconnect();
-			subObserver?.disconnect();
+			window.removeEventListener('scroll', scheduleSpy);
+			window.removeEventListener('resize', scheduleSpy);
+			cancelAnimationFrame(spyFrame);
 			drawCleanup();
 		};
 	});
