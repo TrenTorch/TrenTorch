@@ -44,21 +44,59 @@ Track a free list (e.g. a list of unused block ids). Popping/pushing from it is 
 
 ### The simple version
 
-Like an operating system's paged virtual memory: instead of reserving one giant contiguous block of RAM per program (wasteful if the program ends up using less than reserved), memory is handed out in small fixed-size pages, on demand, as the program actually needs more. A sequence's KV cache works the same way, physical blocks are handed out lazily as tokens are generated, and returned to the pool the instant a sequence finishes.
+A language model's KV cache holds the keys and values of every token so far. The simplest server reserves one large block of GPU memory for each request, sized for the longest answer the model might write. Most answers are much shorter than that limit, so much of the reserved memory sits empty.
+
+PagedAttention fixes this with the same idea an operating system uses for RAM. An operating system gives each program small pages of memory on demand, not one large reserved region. PagedAttention cuts the KV cache into small fixed-size blocks. Each block holds `block_size` tokens. A request gets a new block only when its last block is full. It keeps a block table, which is a list saying which physical block holds each stretch of its tokens. When the request finishes, its blocks go back to a free pool.
 
 ### The formula
+
+Let `L` be the number of tokens stored so far. The symbol $\lceil x \rceil$ means x rounded up to the next whole number. So the number of blocks needed is:
 
 $$
 n_{\text{blocks\_needed}}(L) = \left\lceil \frac{L}{\text{block\_size}} \right\rceil
 $$
 
-New block allocated exactly when $\text{current\_token\_count} \bmod \text{block\_size} = 0$.
+A new block is taken from the free pool exactly when the number of tokens already stored is a multiple of the block size. The check uses the count before the new token is added. This includes the very first token, when there is no block yet (the count is 0).
 
-New physical blocks are allocated from a free list only when a sequence actually needs more room (lazily, one block at a time) and returned to the free list the moment the sequence finishes; so memory tracks ACTUAL usage instead of worst-case usage, and a free block from a finished sequence can immediately serve a new one.
+$$
+\text{current\_token\_count} \bmod \text{block\_size} = 0 \implies \text{take one new block}
+$$
+
+Blocks are taken one at a time, only when needed. So memory tracks the real length of each answer, not the longest answer the server allows. A block freed by a finished request can serve a new request at once.
+### Worked example
+
+Block size 4 tokens. The pool has 8 blocks, with ids 0 to 7. One request adds 9 tokens, one at a time.
+
+| Tokens stored before this add | Multiple of 4? | What happens | Block table |
+|---|---|---|---|
+| 0 | yes | take block 0 | [0] |
+| 1, 2, 3 | no | write into block 0 | [0] |
+| 4 | yes | take block 1 | [0, 1] |
+| 5, 6, 7 | no | write into block 1 | [0, 1] |
+| 8 | yes | take block 2 | [0, 1, 2] |
+
+After 9 tokens the request holds $\lceil 9 / 4 \rceil = \lceil 2.25 \rceil = 3$ blocks. The pool has $8 - 3 = 5$ free blocks. If the request then finishes, all three blocks return to the pool, and all 8 blocks are free again.
+
+If the pool had only 2 blocks, the 9th token would need a third block. None is free, so the lesson code reports an out-of-memory error at that event and stops.
 
 ### How PyTorch actually implements this
 
-This is a pure memory-management simulation over Python data structures; there is no tensor math to port to PyTorch. A real vLLM-style implementation applies this exact logic to index into a physical `torch.Tensor` KV cache pool instead of a Python list, but the block-table bookkeeping itself is framework-agnostic.
+This is a memory-management simulation over Python lists and dictionaries. It has no tensor math, so there is nothing to port to PyTorch. A real vLLM-style server uses the same bookkeeping to index into one large `torch.Tensor` that holds the KV cache pool, instead of a Python list. The block table logic does not depend on the framework.
+
+### Common mistakes
+
+- Allocating ahead of need. Taking a block before the last one is full wastes memory and defeats the purpose.
+- Checking after the count goes up. The test is `n % block_size == 0` on the count before the add. Testing the count after the add gives the wrong moment.
+- Forgetting to free. A finished request must return its blocks, or the pool slowly runs dry.
+
+### Where this shows up in real systems
+
+vLLM uses this paged design for its KV cache. The main gain is less wasted memory, so more requests can share one GPU at the same time.
+
+### Sources
+
+- [Efficient Memory Management for LLM Serving with PagedAttention](https://arxiv.org/abs/2309.06180)
+- [NVIDIA CUDA course chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

@@ -376,6 +376,21 @@
 			{@html bodyHtml}
 		</div>
 
+		{#if theory.sources.length > 0}
+			<section class="sources" aria-labelledby="theory-sources-h">
+				<h2 id="theory-sources-h" class="label">Sources</h2>
+				<ol>
+					{#each theory.sources as src (src.url)}
+						<li>
+							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external reference -->
+							<a href={src.url} target="_blank" rel="noopener noreferrer">{src.title}</a>
+							{#if src.note}<span class="src-note"> {src.note}</span>{/if}
+						</li>
+					{/each}
+				</ol>
+			</section>
+		{/if}
+
 		{#if prevLink || nextLink}
 			<nav class="pager" aria-label="Chapters">
 				{#if prevLink}

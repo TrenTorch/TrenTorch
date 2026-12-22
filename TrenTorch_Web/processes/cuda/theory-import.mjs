@@ -15,7 +15,7 @@ const base = readFileSync(join(SRC, 'TRENTORCH_CUDA_THEORY.md'), 'utf8');
 const addendum = readFileSync(join(SRC, 'TRENTORCH_CUDA_THEORY_ADDENDUM.md'), 'utf8');
 
 const ORDER =
-	'A1 A2 A3 A4 A5 B1 B2 B3 B4 B5 C1 C2 C3 D1 D2 D3 D4 D5 D6 E1 E2 E3 E4 E5 E6 E7 E8 E9 E10 F1 F2 F3 F4 F5 F7 F8 F9 F6 G1'.split(
+	'A1 A2 A3 A4 A5 B1 B2 B3 B4 B5 C1 C2 C3 D1 D2 D3 D4 D5 D6 E1 E2 E3 E4 E5 E6 E7 E8 E9 E10 F1 F2 F3 F4 F5 F7 F8 F9 F10 F6 G1'.split(
 		' '
 	);
 

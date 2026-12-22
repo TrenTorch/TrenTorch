@@ -11,7 +11,8 @@ function chapter(title: string, body: string): TheoryPage {
 		step: title.toLowerCase(),
 		title,
 		html: `<h2 id="h">${title}</h2>${body}`,
-		toc: [{ id: 'h', title, sections: [] }]
+		toc: [{ id: 'h', title, sections: [] }],
+		sources: []
 	} as unknown as TheoryPage;
 }
 
@@ -47,5 +48,41 @@ describe('TheoryReader figures', () => {
 		const { rerender } = render(TheoryReader, { ...baseProps, theory: first, enhance });
 		await rerender({ ...baseProps, theory: second, enhance });
 		await vi.waitFor(() => expect(cleanups).toContain('VIZ-ONE'));
+	});
+});
+
+describe('TheoryReader sources', () => {
+	afterEach(cleanup);
+
+	it('lists each source as a link that opens in a new tab', () => {
+		const theory = {
+			...chapter('Sourced', '<p>body</p>'),
+			sources: [
+				{
+					title: 'Attention Is All You Need',
+					url: 'https://arxiv.org/abs/1706.03762',
+					note: 'Section 3.2.'
+				},
+				{
+					title: 'CUDA C++ Programming Guide',
+					url: 'https://docs.nvidia.com/cuda/cuda-c-programming-guide/'
+				}
+			]
+		};
+		const { getByRole, getAllByRole } = render(TheoryReader, { ...baseProps, theory });
+		expect(getByRole('heading', { name: 'Sources' })).toBeTruthy();
+		const link = getByRole('link', { name: 'Attention Is All You Need' });
+		expect(link.getAttribute('href')).toBe('https://arxiv.org/abs/1706.03762');
+		expect(link.getAttribute('target')).toBe('_blank');
+		expect(link.getAttribute('rel')).toContain('noopener');
+		expect(getAllByRole('listitem').length).toBeGreaterThanOrEqual(2);
+	});
+
+	it('shows no Sources heading when a page has none', () => {
+		const { queryByRole } = render(TheoryReader, {
+			...baseProps,
+			theory: chapter('Plain', '<p>x</p>')
+		});
+		expect(queryByRole('heading', { name: 'Sources' })).toBeNull();
 	});
 });
