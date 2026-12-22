@@ -12,7 +12,7 @@ export interface WorkbookSection {
 }
 
 function readWorkbookSections(): WorkbookSection[] {
-	const file = join(CUDA_THEORY_DIR, '39-the-calculation-workbook', 'theory.md');
+	const file = join(CUDA_THEORY_DIR, '40-the-calculation-workbook', 'theory.md');
 	if (!existsSync(file)) return [];
 	const src = readFileSync(file, 'utf8');
 	const sections: WorkbookSection[] = [];

@@ -11,7 +11,7 @@ import { ALL_VIZ } from './viz';
 import { workbook } from './model';
 
 const READING_ORDER =
-	'A1 A2 A3 A4 A5 B1 B2 B3 B4 B5 C1 C2 C3 D1 D2 D3 D4 D5 D6 E1 E2 E3 E4 E5 E6 E7 E8 E9 E10 F1 F2 F3 F4 F5 F7 F8 F9 F6 G1'.split(
+	'A1 A2 A3 A4 A5 B1 B2 B3 B4 B5 C1 C2 C3 D1 D2 D3 D4 D5 D6 E1 E2 E3 E4 E5 E6 E7 E8 E9 E10 F1 F2 F3 F4 F5 F7 F8 F9 F10 F6 G1'.split(
 		' '
 	);
 const chapters = listCudaChapters();
@@ -242,5 +242,30 @@ describe('figures', () => {
 			)
 		);
 		expect(specs.filter((s) => !placed.has(s))).toEqual([]);
+	});
+});
+
+describe('sources', () => {
+	it('every chapter lists linked sources', () => {
+		for (const c of chapters) {
+			const page = rendered.get(c.id)!;
+			expect(page.sources.length, `${c.id} has no sources`).toBeGreaterThan(0);
+			for (const src of page.sources) expect(src.url).toMatch(/^https:\/\//);
+		}
+	});
+
+	it('the PMPP entry carries the chapter numbers the chapter cites', () => {
+		for (const c of chapters.filter((x) => x.pmpp.length > 0)) {
+			const book = rendered
+				.get(c.id)!
+				.sources.find((s) => s.title.includes('Programming Massively'));
+			expect(book?.note, c.id).toBe(`${c.pmpp.join(', ')}.`);
+		}
+	});
+
+	it('the inference chapter cites the serving papers', () => {
+		const urls = rendered.get('F10')!.sources.map((s) => s.url);
+		expect(urls).toContain('https://arxiv.org/abs/2309.06180');
+		expect(urls).toContain('https://arxiv.org/abs/2205.14135');
 	});
 });
