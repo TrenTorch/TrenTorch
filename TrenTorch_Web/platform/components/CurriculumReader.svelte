@@ -8,8 +8,6 @@
 	import { DIFFICULTY_LABEL, toDifficultyCode, type DifficultyCode } from '../lib/curriculum';
 	import { solved } from '$processes/progress-tracking/solved.svelte';
 	import { attempted } from '$processes/progress-tracking/attempted.svelte';
-	import CurriculumVisualization from './curriculum-visualizations/CurriculumVisualization.svelte';
-	import { curriculumVisualizationFor } from '../lib/curriculum-visualizations';
 	import { gateBehindSignIn } from '$processes/auth/gate-behind-sign-in';
 
 	export interface ReaderRow {
@@ -62,7 +60,6 @@
 		figureName?: string;
 		figureArgs?: Record<string, unknown>;
 		figureLive?: boolean;
-		visualizationScope?: string;
 		switcher: SwitcherConfig;
 		prevLink?: StepLink | null;
 		nextLink?: StepLink | null;
@@ -79,7 +76,6 @@
 		figureName,
 		figureArgs,
 		figureLive = false,
-		visualizationScope,
 		switcher,
 		prevLink = null,
 		nextLink = null,
@@ -324,76 +320,11 @@
 		window.addEventListener('resize', scheduleSpy);
 		updateSpy();
 
-		// Figure animations
-		const still =
-			typeof window.matchMedia === 'function' &&
-			window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		// The top figure is a still picture: freeze any SMIL animation on a representative frame.
 		const svgEl = figEl?.querySelector('svg') as SVGSVGElement | null | undefined;
-		let drawCleanup = () => {};
-		if (svgEl) {
-			if (figureLive) {
-				if (still && typeof svgEl.pauseAnimations === 'function') {
-					svgEl.setCurrentTime(2.2);
-					svgEl.pauseAnimations();
-				} else if (typeof svgEl.pauseAnimations === 'function') {
-					const pause = () => svgEl.pauseAnimations();
-					const unpause = () => svgEl.unpauseAnimations();
-					figEl?.addEventListener('pointerenter', pause);
-					figEl?.addEventListener('pointerleave', unpause);
-					figEl?.addEventListener('focusin', pause);
-					figEl?.addEventListener('focusout', unpause);
-					drawCleanup = () => {
-						figEl?.removeEventListener('pointerenter', pause);
-						figEl?.removeEventListener('pointerleave', unpause);
-						figEl?.removeEventListener('focusin', pause);
-						figEl?.removeEventListener('focusout', unpause);
-					};
-				}
-			} else if (!still) {
-				const strokes = [
-					...svgEl.querySelectorAll<SVGGeometryElement>(
-						'path, line, polyline, circle, ellipse, rect'
-					)
-				].filter((el) => {
-					const st = el.getAttribute('stroke');
-					return st && st !== 'none' && typeof el.getTotalLength === 'function';
-				});
-				const draw = () => {
-					strokes.forEach((el, i) => {
-						let len: number;
-						try {
-							len = el.getTotalLength();
-						} catch {
-							return;
-						}
-						if (!len || len > 4000) return;
-						el.style.transition = 'none';
-						el.style.strokeDasharray = String(len);
-						el.style.strokeDashoffset = String(len);
-						el.getBoundingClientRect();
-						el.style.transition = `stroke-dashoffset ${Math.min(1.6, 0.5 + len / 600)}s cubic-bezier(.2,.7,.2,1) ${Math.min(1.2, i * 0.006).toFixed(3)}s`;
-						el.style.strokeDashoffset = '0';
-					});
-					setTimeout(() => {
-						for (const el of strokes) {
-							el.style.strokeDasharray = '';
-							el.style.strokeDashoffset = '';
-							el.style.transition = '';
-						}
-					}, 3200);
-				};
-				draw();
-				let last = 0;
-				const onEnter = () => {
-					const now = Date.now();
-					if (now - last > 2500) {
-						last = now;
-						draw();
-					}
-				};
-				figEl?.addEventListener('pointerenter', onEnter);
-				drawCleanup = () => figEl?.removeEventListener('pointerenter', onEnter);
-			}
+		if (svgEl && typeof svgEl.pauseAnimations === 'function') {
+			svgEl.setCurrentTime(2.2);
+			svgEl.pauseAnimations();
 		}
 
 		return () => {
@@ -402,7 +333,6 @@
 			window.removeEventListener('scroll', scheduleSpy);
 			window.removeEventListener('resize', scheduleSpy);
 			cancelAnimationFrame(spyFrame);
-			drawCleanup();
 		};
 	});
 </script>
@@ -719,7 +649,6 @@
 
 				{#each ch.subsections as sub, subIdx (sub.id)}
 					{@const subVisState = chVisState?.subMap.get(sub.id)}
-					{@const visualization = curriculumVisualizationFor(visualizationScope, sub.title)}
 					<div class="cur-sub" id={sub.id} hidden={!(subVisState?.visible ?? true)}>
 						<h3>
 							<i>{ch.num}.{subIdx + 1}</i>
@@ -733,10 +662,6 @@
 								</a>
 							{/if}
 						</h3>
-						{#if visualization && contentFilter !== 'problems'}
-							<CurriculumVisualization id={visualization.id} style={visualization.style} />
-						{/if}
-
 						{#if sub.rows.length > 0}
 							{#if contentFilter !== 'theory'}
 								<ul class="cur-rows">

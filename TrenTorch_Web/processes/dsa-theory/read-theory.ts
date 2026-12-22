@@ -33,11 +33,40 @@ export interface TocEntry {
 	sections: { id: string; title: string }[];
 }
 
+/** One reference a theory page was written from: a paper, a book, official docs. */
+export interface TheorySource {
+	title: string;
+	url: string;
+	/** What the page took from it, one short line. */
+	note?: string;
+}
+
 export interface TheoryPage {
 	step: string;
 	title: string;
 	html: string;
 	toc: TocEntry[];
+	sources: TheorySource[];
+}
+
+/**
+ * The `sources` list in a step's meta.json. A malformed list is a content mistake that should fail the build
+ * rather than ship a page with a broken or unsafe link, so this throws and names the step.
+ */
+export function readSources(step: TheoryStep): TheorySource[] {
+	const raw = step.meta?.sources;
+	if (raw === undefined) return [];
+	if (!Array.isArray(raw)) throw new Error(`${step.step}: "sources" in meta.json must be a list`);
+	return raw.map((item, i) => {
+		const { title, url, note } = (item ?? {}) as Record<string, unknown>;
+		if (typeof title !== 'string' || !title.trim())
+			throw new Error(`${step.step}: sources[${i}] needs a title`);
+		if (typeof url !== 'string' || !/^https:\/\/[^\s]+$/.test(url))
+			throw new Error(`${step.step}: sources[${i}] needs an https url`);
+		if (note !== undefined && typeof note !== 'string')
+			throw new Error(`${step.step}: sources[${i}] note must be text`);
+		return { title: title.trim(), url, ...(note ? { note: note.trim() } : {}) };
+	});
 }
 
 const stripPrefix = (name: string) => name.replace(/^\d+-/, '');
@@ -193,5 +222,5 @@ export function renderTheory(step: TheoryStep, options: RenderOptions = {}): The
 		{ async: false }
 	) as string;
 	const html = DOMPurify.sanitize(dirty);
-	return { step: step.step, title: step.title, html, toc };
+	return { step: step.step, title: step.title, html, toc, sources: readSources(step) };
 }
