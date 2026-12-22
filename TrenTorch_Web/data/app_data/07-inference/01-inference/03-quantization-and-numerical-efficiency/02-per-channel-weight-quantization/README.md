@@ -37,15 +37,33 @@ Compute `np.max(np.abs(W), axis=1)` to get one max-abs value per row in a single
 
 ### The simple version
 
-Instead of grading an entire class on one curve set by the single hardest question on the exam (crushing everyone's other answers' apparent quality), grade each QUESTION on its own curve; every question gets scored relative to its own range of answers.
+Picture a class where one curve is set by the hardest question on the exam. Every other question then gets graded on a curve that is too loose, and the grades stop reflecting what students know. A fairer rule is to grade each question on its own range of answers.
+
+A weight matrix works the same way. Each row is one output channel. One scale for the whole matrix is set by the row with the largest values. Every other row then gets rounded much more coarsely than it needs. Per-channel quantization gives each row its own scale, so each row uses the full set of 255 INT8 levels that fit its own values.
 
 ### The formula
+
+Here $W_{o,:}$ is row $o$ of the weight matrix, which holds the weights for output channel $o$. The $\operatorname{clip}$ and $\operatorname{round}$ functions work as before: keep values in range and round to whole numbers.
 
 $$
 \text{scale}_o = \frac{\max(|W_{o,:}|)}{127} \qquad Q_{o,:} = \operatorname{clip}\big(\operatorname{round}(W_{o,:} / \text{scale}_o),\ -127,\ 127\big)
 $$
 
-A linear layer's output channels are computed independently ($y_o = W_{o,:} \cdot x$), so each row can be quantized with its own scale without any extra cost at inference time: dequantizing simply multiplies each output channel by its own scale after the INT8 matmul, exactly the per-channel scaling factor already applied elementwise.
+A linear layer computes $y_o = \sum_i W_{o,i}\, x_i$, where $x$ is the input. Each output $y_o$ uses only row $o$. If the row has its own scale, the scale can be pulled out of the sum: $y_o \approx \text{scale}_o \cdot \sum_i Q_{o,i}\, x_i$. So the only extra work at inference is one multiply per output channel after the integer matmul.
+
+### Worked example
+
+Weight matrix with two rows: $W = \begin{bmatrix} 10.0 & -10.0 \\ 0.1 & -0.15 \end{bmatrix}$.
+
+Per-tensor (one scale for the whole matrix): $\text{scale} = 10.0 / 127 = 0.078740$.
+- Row 1: $0.1 / 0.078740 = 1.27$, which rounds to $1$. $-0.15 / 0.078740 = -1.905$, which rounds to $-2$.
+- Dequantized row 1: $[0.078740, -0.157480]$. Errors: $0.021260$ and $0.007480$. The first value is off by about 21 percent.
+
+Per-channel (one scale per row): row 1 gets $\text{scale}_1 = 0.15 / 127 = 0.001181$.
+- $0.1 / 0.001181 = 84.67$, which rounds to $85$. $-0.15 / 0.001181 = -127$.
+- Dequantized row 1: $85 \times 0.001181 = 0.100394$ and $-0.15$. Errors: $0.000394$ and $0$.
+
+Row 0 keeps its own scale $10.0 / 127$, so its values are exact: $[10.0, -10.0]$. The small row is now stored accurately, and the big row is unaffected.
 
 ### How PyTorch actually implements this
 
@@ -60,7 +78,24 @@ def solve(W):
     return Q, scale, Q.float() * scale[:, None]
 ```
 
-Per-channel quantization is the standard choice for weights precisely because this "one scale per output row" granularity is free to apply at inference (a single extra elementwise multiply per output) but meaningfully reduces quantization error versus one scale for the whole matrix.
+Per-channel scales are a common choice for weights. The cost is one float per row, which is small next to the matrix itself. The gain is lower error than one scale for the whole matrix.
+
+### Common mistakes
+
+- Using one scale for the whole matrix when the rows differ a lot in size.
+- Reducing over the wrong axis. `max(abs(W), axis=0)` gives one value per column, which is not per output channel. Reduce over the columns of each row.
+- Dividing by `scale` instead of `scale[:, None]`. That divides by the wrong thing when the shapes do not line up, and it does not give each row its own scale.
+- Forgetting zero rows. A row of zeros has a scale of 0, so it needs a guard.
+
+### Where this shows up in real systems
+
+Per-channel scales are a standard choice for INT8 weight quantization of linear layers. GPTQ and AWQ use finer scales, as the next lesson covers. LLM.int8() and SmoothQuant are useful background reading on int8 inference.
+
+### Sources
+
+- [LLM.int8()](https://arxiv.org/abs/2208.07339)
+- [GPTQ](https://arxiv.org/abs/2210.17323)
+- [SmoothQuant](https://arxiv.org/abs/2211.10438)
 
 ## Explanation
 
