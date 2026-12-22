@@ -11,6 +11,8 @@ You want to highlight users who are older than average. You cannot compare again
 
 Write a query returning `id`, `name` and `age` of every user whose age is strictly greater than the average age of all users. Use a subquery for the average.
 
+The data is in the `users` table (columns: `id`, `name`, `age`).
+
 ### Constraints
 
 - Columns, in order: `id`, `name`, `age`
