@@ -38,7 +38,9 @@ Process eviction before admission WITHIN each step: a request that finishes exac
 
 ### The simple version
 
-A restaurant that seats a new party the INSTANT any table becomes free, rather than waiting until every table in the current "seating round" is empty before seating anyone new.
+A restaurant seats a new party the moment a table becomes free. It does not wait until every table in the current seating round is empty. Static batching is the second approach: it waits for the whole group to finish first.
+
+In LLM serving, one "step" is one decode step, which makes one new token for every active request. Requests need different numbers of tokens. A request that needs 500 more tokens should not hold up the slots of the requests that finished long ago.
 
 ### The formula
 
@@ -48,11 +50,46 @@ each step: remaining[r] -= 1 for r in active
            admit from queue to refill up to max_batch_size
 ```
 
-This is the single biggest throughput improvement over naive static batching for LLM serving, precisely because request generation lengths vary enormously and a straggler should never block everyone else's slot.
+Symbols: $\text{remaining}[r]$ is how many tokens request $r$ still needs. "Evict" means removing a finished request from the active batch. "Admit" means moving a waiting request into the active batch. The batch never holds more than max_batch_size requests.
+
+### Worked example
+
+Set max_batch_size = 2. Three requests all arrive at step 0: A needs 3 tokens, B needs 1 token, and C needs 2 tokens.
+
+Continuous batching:
+
+- Step 0: A and B run. B makes its only token, so B leaves at step 0. Its slot opens, and C enters at step 1.
+- Steps 1 and 2: A and C run. A and C both finish at step 2.
+- Total: 3 steps. C finishes at step 2.
+
+Static batching, where a batch runs until its longest request is done:
+
+- Steps 0, 1, and 2: A and B run as one batch. B finishes at step 0, but its slot sits idle for steps 1 and 2.
+- Steps 3 and 4: C runs alone. C finishes at step 4.
+- Total: 5 steps.
+
+The simulation code gives the continuous result: admitted at steps A 0, B 0, C 1, and finished at steps B 0, A 2, C 2, with total_steps = 3. The same workload takes 5 steps under static batching, and C waits twice as long to finish.
 
 ### How PyTorch actually implements this
 
-This is discrete-event scheduling over plain Python state (dicts/lists of integers); there is no tensor computation to port; the same scheduler sits in front of whichever framework runs the actual per-step forward pass.
+This is discrete-event scheduling over plain Python state, dicts and lists of integers. There is no tensor computation to port. The same scheduler sits in front of whichever framework runs the actual per-step forward pass.
+
+### Common mistakes
+
+- **Freeing a slot one step late.** The code evicts finished requests before it admits new ones in the same step. The freed slot is used at once.
+- **Breaking FIFO order.** When several requests wait, the one that arrived first gets the free slot first.
+- **Admitting a request before it arrives.** A request only counts once its arrival step has passed.
+- **Expecting a faster single request.** A request still needs the same number of tokens. Continuous batching shortens the waiting time for each request. It does not make the request's own steps shorter.
+- **Assuming it always helps by the same amount.** If every request needs the same number of tokens, static and continuous batching finish at the same time. The gain comes from differences in length between requests.
+
+### Where this shows up in real systems
+
+vLLM and Text Generation Inference (TGI) schedule requests this way at every decode step. The Orca paper introduced iteration-level scheduling, which is the same idea at the level of single generation steps. The PagedAttention paper describes vLLM, a system that uses this kind of scheduling together with efficient KV cache memory.
+
+### Sources
+
+- [Orca: A Distributed Serving System for Transformer-Based Generative Models](https://www.usenix.org/conference/osdi22/presentation/yu)
+- [Efficient Memory Management for LLM Serving with PagedAttention](https://arxiv.org/abs/2309.06180)
 
 ## Explanation
 

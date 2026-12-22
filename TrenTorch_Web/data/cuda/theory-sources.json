@@ -1,0 +1,673 @@
+{
+	"A1": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 1."
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		},
+		{
+			"title": "NVIDIA, Inside Volta",
+			"url": "https://developer.nvidia.com/blog/inside-volta/"
+		}
+	],
+	"A2": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 2."
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		},
+		{
+			"title": "NVIDIA, CUDA Runtime API reference",
+			"url": "https://docs.nvidia.com/cuda/cuda-runtime-api/index.html"
+		}
+	],
+	"A3": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 4."
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		},
+		{
+			"title": "NVIDIA, Ampere Architecture In-Depth",
+			"url": "https://developer.nvidia.com/blog/nvidia-ampere-architecture-in-depth/"
+		},
+		{
+			"title": "NVIDIA, Hopper Architecture In-Depth",
+			"url": "https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/"
+		}
+	],
+	"A4": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 5."
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Best Practices Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html"
+		}
+	],
+	"A5": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 4, Ch. 5, Ch. 6."
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Best Practices Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html"
+		},
+		{
+			"title": "Williams, Waterman and Patterson, Roofline: An Insightful Visual Performance Model for Floating-Point Programs and Multicore Architectures",
+			"url": "https://www2.eecs.berkeley.edu/Pubs/TechRpts/2008/EECS-2008-134.pdf"
+		}
+	],
+	"B1": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 2-3."
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		}
+	],
+	"B2": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 4."
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		},
+		{
+			"title": "NVIDIA, Ampere Architecture In-Depth",
+			"url": "https://developer.nvidia.com/blog/nvidia-ampere-architecture-in-depth/"
+		}
+	],
+	"B3": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 4."
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		},
+		{
+			"title": "NVIDIA, Using CUDA Warp-Level Primitives",
+			"url": "https://developer.nvidia.com/blog/using-cuda-warp-level-primitives/"
+		}
+	],
+	"B4": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 4, Ch. 6."
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Best Practices Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html"
+		},
+		{
+			"title": "NVIDIA, Nsight Compute Profiling Guide",
+			"url": "https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html"
+		},
+		{
+			"title": "Volkov, Better Performance at Lower Occupancy (GTC 2010)",
+			"url": "https://www.nvidia.com/content/GTC-2010/pdfs/2238_GTC2010.pdf"
+		}
+	],
+	"B5": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 2."
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		},
+		{
+			"title": "NVIDIA, CUDA Runtime API reference",
+			"url": "https://docs.nvidia.com/cuda/cuda-runtime-api/index.html"
+		}
+	],
+	"C1": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 4, Ch. 6."
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		},
+		{
+			"title": "NVIDIA, Using CUDA Warp-Level Primitives",
+			"url": "https://developer.nvidia.com/blog/using-cuda-warp-level-primitives/"
+		}
+	],
+	"C2": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 5."
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		},
+		{
+			"title": "NVIDIA, Using CUDA Warp-Level Primitives",
+			"url": "https://developer.nvidia.com/blog/using-cuda-warp-level-primitives/"
+		}
+	],
+	"C3": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 9, Ch. 11, Ch. 22."
+		},
+		{
+			"title": "NVIDIA, PTX ISA: memory consistency model",
+			"url": "https://docs.nvidia.com/cuda/parallel-thread-execution/index.html"
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		}
+	],
+	"D1": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 6."
+		},
+		{
+			"title": "NVIDIA, How to Access Global Memory Efficiently in CUDA C/C++ Kernels",
+			"url": "https://developer.nvidia.com/blog/how-access-global-memory-efficiently-cuda-c-kernels/"
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Best Practices Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html"
+		}
+	],
+	"D2": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 6."
+		},
+		{
+			"title": "Williams, Waterman and Patterson, Roofline: An Insightful Visual Performance Model for Floating-Point Programs and Multicore Architectures",
+			"url": "https://www2.eecs.berkeley.edu/Pubs/TechRpts/2008/EECS-2008-134.pdf"
+		},
+		{
+			"title": "NVIDIA, Nsight Compute Profiling Guide",
+			"url": "https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html"
+		}
+	],
+	"D3": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 6."
+		},
+		{
+			"title": "NVIDIA, Increase Performance with Vectorized Memory Access",
+			"url": "https://developer.nvidia.com/blog/cuda-pro-tip-increase-performance-with-vectorized-memory-access/"
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Best Practices Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html"
+		}
+	],
+	"D4": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 5."
+		},
+		{
+			"title": "NVIDIA, Using Shared Memory in CUDA C/C++",
+			"url": "https://developer.nvidia.com/blog/using-shared-memory-cuda-cc/"
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		}
+	],
+	"D5": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 5-6."
+		},
+		{
+			"title": "NVIDIA, Using Shared Memory in CUDA C/C++",
+			"url": "https://developer.nvidia.com/blog/using-shared-memory-cuda-cc/"
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Best Practices Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html"
+		}
+	],
+	"D6": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 5, Ch. 7."
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Best Practices Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html"
+		}
+	],
+	"E1": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 2."
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Best Practices Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html"
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		}
+	],
+	"E2": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 10."
+		},
+		{
+			"title": "Mark Harris, Optimizing Parallel Reduction in CUDA",
+			"url": "https://developer.download.nvidia.com/assets/cuda/files/reduction.pdf"
+		},
+		{
+			"title": "NVIDIA CCCL (CUB, Thrust, libcu++) documentation",
+			"url": "https://nvidia.github.io/cccl/"
+		}
+	],
+	"E3": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 10, Ch. 16."
+		},
+		{
+			"title": "Milakov and Gimelshein, Online normalizer calculation for softmax",
+			"url": "https://arxiv.org/abs/1805.02867"
+		},
+		{
+			"title": "Dao et al., FlashAttention",
+			"url": "https://arxiv.org/abs/2205.14135"
+		}
+	],
+	"E4": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 7-8."
+		},
+		{
+			"title": "NVIDIA, Using Shared Memory in CUDA C/C++",
+			"url": "https://developer.nvidia.com/blog/using-shared-memory-cuda-cc/"
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Best Practices Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html"
+		}
+	],
+	"E5": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 9."
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		},
+		{
+			"title": "NVIDIA CCCL (CUB, Thrust, libcu++) documentation",
+			"url": "https://nvidia.github.io/cccl/"
+		}
+	],
+	"E6": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 11."
+		},
+		{
+			"title": "Harris, Sengupta and Owens, Parallel Prefix Sum (Scan) with CUDA, GPU Gems 3 ch. 39",
+			"url": "https://developer.nvidia.com/gpugems/gpugems3/part-vi-gpu-computing/chapter-39-parallel-prefix-sum-scan-cuda"
+		},
+		{
+			"title": "Blelloch, Prefix Sums and Their Applications",
+			"url": "https://www.cs.cmu.edu/~guyb/papers/Ble93.pdf"
+		},
+		{
+			"title": "Merrill and Garland, Single-pass Parallel Prefix Scan with Decoupled Look-back",
+			"url": "https://research.nvidia.com/publication/2016-03_single-pass-parallel-prefix-scan-decoupled-look-back"
+		},
+		{
+			"title": "NVIDIA CCCL (CUB, Thrust, libcu++) documentation",
+			"url": "https://nvidia.github.io/cccl/"
+		}
+	],
+	"E7": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 5-6."
+		},
+		{
+			"title": "NVIDIA, CUTLASS: Fast Linear Algebra in CUDA C++",
+			"url": "https://developer.nvidia.com/blog/cutlass-linear-algebra-cuda/"
+		},
+		{
+			"title": "NVIDIA CUTLASS repository",
+			"url": "https://github.com/NVIDIA/cutlass"
+		}
+	],
+	"E8": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 12-13."
+		},
+		{
+			"title": "NVIDIA CCCL (CUB, Thrust, libcu++) documentation",
+			"url": "https://nvidia.github.io/cccl/"
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Best Practices Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html"
+		}
+	],
+	"E9": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 14."
+		},
+		{
+			"title": "Bell and Garland, Implementing Sparse Matrix-Vector Multiplication on Throughput-Oriented Processors (SC09)",
+			"url": "https://research.nvidia.com/publication/2009-11_implementing-sparse-matrix-vector-multiplication-throughput-oriented-processors"
+		},
+		{
+			"title": "NVIDIA CCCL (CUB, Thrust, libcu++) documentation",
+			"url": "https://nvidia.github.io/cccl/"
+		}
+	],
+	"E10": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 15."
+		},
+		{
+			"title": "Merrill, Garland and Grimshaw, Scalable GPU Graph Traversal",
+			"url": "https://research.nvidia.com/publication/2012-02_scalable-gpu-graph-traversal"
+		},
+		{
+			"title": "NVIDIA CCCL (CUB, Thrust, libcu++) documentation",
+			"url": "https://nvidia.github.io/cccl/"
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		}
+	],
+	"F1": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 10, Ch. 22."
+		},
+		{
+			"title": "NVIDIA, Using CUDA Warp-Level Primitives",
+			"url": "https://developer.nvidia.com/blog/using-cuda-warp-level-primitives/"
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		}
+	],
+	"F2": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 20, Ch. 22."
+		},
+		{
+			"title": "NVIDIA, How to Overlap Data Transfers in CUDA C/C++",
+			"url": "https://developer.nvidia.com/blog/how-overlap-data-transfers-cuda-cc/"
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		}
+	],
+	"F3": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 16, Ch. 22."
+		},
+		{
+			"title": "Dao et al., FlashAttention",
+			"url": "https://arxiv.org/abs/2205.14135"
+		},
+		{
+			"title": "Dao, FlashAttention-2",
+			"url": "https://arxiv.org/abs/2307.08691"
+		},
+		{
+			"title": "Milakov and Gimelshein, Online normalizer calculation for softmax",
+			"url": "https://arxiv.org/abs/1805.02867"
+		}
+	],
+	"F4": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 20."
+		},
+		{
+			"title": "NVIDIA, NCCL User Guide",
+			"url": "https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/index.html"
+		},
+		{
+			"title": "Shoeybi et al., Megatron-LM",
+			"url": "https://arxiv.org/abs/1909.08053"
+		}
+	],
+	"F5": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 6, Ch. 22."
+		},
+		{
+			"title": "NVIDIA, Nsight Compute Profiling Guide",
+			"url": "https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html"
+		},
+		{
+			"title": "NVIDIA, Nsight Systems User Guide",
+			"url": "https://docs.nvidia.com/nsight-systems/UserGuide/index.html"
+		},
+		{
+			"title": "NVIDIA, Compute Sanitizer User Manual",
+			"url": "https://docs.nvidia.com/compute-sanitizer/ComputeSanitizer/index.html"
+		}
+	],
+	"F7": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 21, Ch. 22."
+		},
+		{
+			"title": "NVIDIA, Getting Started with CUDA Graphs",
+			"url": "https://developer.nvidia.com/blog/cuda-graphs/"
+		},
+		{
+			"title": "NVIDIA, CUDA Dynamic Parallelism API and Principles",
+			"url": "https://developer.nvidia.com/blog/cuda-dynamic-parallelism-api-principles/"
+		}
+	],
+	"F8": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 6, Ch. 22 (partial)."
+		},
+		{
+			"title": "Micikevicius et al., Mixed Precision Training",
+			"url": "https://arxiv.org/abs/1710.03740"
+		},
+		{
+			"title": "Micikevicius et al., FP8 Formats for Deep Learning",
+			"url": "https://arxiv.org/abs/2209.05433"
+		},
+		{
+			"title": "NVIDIA, Mixed Precision Training guide",
+			"url": "https://docs.nvidia.com/deeplearning/performance/mixed-precision-training/index.html"
+		}
+	],
+	"F9": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 20, Ch. 22."
+		},
+		{
+			"title": "NVIDIA, NCCL User Guide",
+			"url": "https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/index.html"
+		},
+		{
+			"title": "NVIDIA, CUDA Runtime API reference",
+			"url": "https://docs.nvidia.com/cuda/cuda-runtime-api/index.html"
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Programming Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html"
+		}
+	],
+	"F10": [
+		{
+			"title": "Dao et al., FlashAttention",
+			"url": "https://arxiv.org/abs/2205.14135"
+		},
+		{
+			"title": "Dao, FlashAttention-2",
+			"url": "https://arxiv.org/abs/2307.08691"
+		},
+		{
+			"title": "Stanford CRFM, Flash-Decoding for long-context inference",
+			"url": "https://crfm.stanford.edu/2023/10/12/flashdecoding.html"
+		},
+		{
+			"title": "Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention",
+			"url": "https://arxiv.org/abs/2309.06180"
+		},
+		{
+			"title": "Yu et al., Orca: A Distributed Serving System for Transformer-Based Generative Models (OSDI 2022)",
+			"url": "https://www.usenix.org/conference/osdi22/presentation/yu"
+		},
+		{
+			"title": "Ainslie et al., GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints",
+			"url": "https://arxiv.org/abs/2305.13245"
+		},
+		{
+			"title": "Shazeer, Fast Transformer Decoding: One Write-Head is All You Need",
+			"url": "https://arxiv.org/abs/1911.02150"
+		},
+		{
+			"title": "Frantar et al., GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers",
+			"url": "https://arxiv.org/abs/2210.17323"
+		},
+		{
+			"title": "Lin et al., AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration",
+			"url": "https://arxiv.org/abs/2306.00978"
+		},
+		{
+			"title": "Leviathan et al., Fast Inference from Transformers via Speculative Decoding",
+			"url": "https://arxiv.org/abs/2211.17192"
+		},
+		{
+			"title": "Agrawal et al., SARATHI: Efficient LLM Inference by Piggybacking Decodes with Chunked Prefills",
+			"url": "https://arxiv.org/abs/2308.16369"
+		},
+		{
+			"title": "Pope et al., Efficiently Scaling Transformer Inference",
+			"url": "https://arxiv.org/abs/2211.05102"
+		}
+	],
+	"F6": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 16, Ch. 19."
+		},
+		{
+			"title": "NVIDIA, CUTLASS: Fast Linear Algebra in CUDA C++",
+			"url": "https://developer.nvidia.com/blog/cutlass-linear-algebra-cuda/"
+		},
+		{
+			"title": "Dao et al., FlashAttention",
+			"url": "https://arxiv.org/abs/2205.14135"
+		}
+	],
+	"G1": [
+		{
+			"title": "Hwu, Kirk and Hajj, Programming Massively Parallel Processors, 4th ed.",
+			"url": "https://www.elsevier.com/books/programming-massively-parallel-processors/hwu/978-0-323-91231-0",
+			"note": "Ch. 4-6, Ch. 10-11."
+		},
+		{
+			"title": "Williams, Waterman and Patterson, Roofline: An Insightful Visual Performance Model for Floating-Point Programs and Multicore Architectures",
+			"url": "https://www2.eecs.berkeley.edu/Pubs/TechRpts/2008/EECS-2008-134.pdf"
+		},
+		{
+			"title": "NVIDIA, CUDA C++ Best Practices Guide",
+			"url": "https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html"
+		}
+	]
+}

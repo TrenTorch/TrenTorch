@@ -45,27 +45,60 @@ Stop walking forward at the first block whose chained hash is not already in the
 
 ### The simple version
 
-Two students who both start their essay with the exact same opening paragraph can share that paragraph's "already graded" status, but if their second paragraphs diverge, nothing about a coincidentally similar THIRD paragraph later on should count as shared, since it wasn't reached by the same path. Prefix caching keeps track of "graded so far" checkpoints chained in order, so only genuine shared beginnings count as reusable.
+Many requests start the same way. A chatbot sends the same system prompt with every user message. Many questions are asked about the same long document. The KV cache for that shared start is the same every time, so a server can save it and reuse it. That saves compute and makes the first word of the answer appear sooner.
 
+The hard part is knowing when a saved piece really matches. Two requests can contain the same paragraph after different opening text. The saved cache for that paragraph is only valid if everything before it also matches. Think of two students who begin their essays with the same paragraph. They can share that paragraph's grading. A matching paragraph later in one essay does not help if the text before it differs.
 ### The formula
+
+Tokens are split into whole blocks of `block_size` tokens. A trailing partial block is never stored or reused. For each block, a fingerprint is computed. $H$ is a hash function, which turns its input into a short fingerprint number. Each fingerprint depends on the fingerprint before it, so the chain starts from a fixed value called $\text{SEED}$.
 
 $$
 \text{hash}_i = H(\text{hash}_{i-1}, \text{block}_i), \qquad \text{hash}_{-1} = \text{SEED}
 $$
 
-```
-walk hashes forward while each is in cache_store; matched_blocks = count before first miss
-```
+Because of the chain, a fingerprint can only match a stored one if every block before it matched too. The lookup walks forward through the blocks and counts the matches. It stops at the first block whose fingerprint is not in the store.
 
 $$
 \text{reused\_tokens} = \text{block\_size} \cdot \text{matched\_blocks}
 $$
 
-A new request walks its own token blocks, checks each chained hash against the store, and stops at the first miss: everything before that miss can reuse a previously computed cache instead of being prefilled again.
+Everything before the first miss can reuse its saved cache. Only the rest needs prefill, which is the step that computes the cache from scratch. After the request is served, its own fingerprints are added to the store for future requests.
+
+### Worked example
+
+Block size 2. The store already holds the chain for the tokens [1, 2, 3, 4]. That is two blocks, [1, 2] and [3, 4].
+
+New request: [1, 2, 3, 4, 5, 6]. It splits into three whole blocks: [1, 2], [3, 4], [5, 6].
+- Block 0, [1, 2]: its fingerprint is in the store. Hit. Matched blocks: 1.
+- Block 1, [3, 4]: its chained fingerprint matches the stored chain. Hit. Matched blocks: 2.
+- Block 2, [5, 6]: not in the store. Miss. Stop.
+
+So `matched_blocks = 2`, and `reused_tokens = 2 * 2 = 4`. The tokens still to prefill are the ones after the reused part: [5, 6]. Check: 6 total tokens minus 4 reused leaves 2 to prefill.
+
+Second request: [1, 2, 9, 9]. Block [1, 2] hits, and block [9, 9] misses. Only 2 tokens are reused, and [9, 9] is prefilled. If [9, 9] were stored elsewhere after some other prefix, it still would not count here, because its fingerprint depends on the [1, 2] before it.
 
 ### How PyTorch actually implements this
 
-This is cache/string bookkeeping, not tensor math; the same routine sits in front of whichever framework (NumPy or PyTorch) actually stores and reuses the KV tensors for the matched blocks. vLLM's "automatic prefix caching" feature implements exactly this chained-hash scheme in production.
+This is bookkeeping on Python lists and sets, not tensor math. vLLM's automatic prefix caching uses a similar chained-block scheme.
+
+This lesson uses Python's built-in `hash`. By default, Python changes the hash of strings from one run to the next. A cache that is saved and reloaded across runs needs a hash that gives the same value every time.
+
+### Common mistakes
+
+- Matching blocks on their own. A block with the same tokens deep in a prompt is not a prefix match.
+- Continuing after the first miss. Blocks after a miss cannot be reused, even if their own tokens match.
+- Counting the trailing partial block. It has no full fingerprint and is never reused.
+- Forgetting to store the new fingerprints. Later requests then get no benefit.
+- Relying on Python's `hash` across runs. Its string values change between runs.
+
+### Where this shows up in real systems
+
+Shared system prompts and long documents asked many questions are the common cases.
+
+### Sources
+
+- [SGLang: Efficient Execution of Structured Language Model Programs](https://arxiv.org/abs/2312.07104)
+- [Efficient Memory Management for LLM Serving with PagedAttention](https://arxiv.org/abs/2309.06180)
 
 ## Explanation
 
