@@ -1,8 +1,11 @@
-def solve():
+def solve(s: str) -> str:
     """
-    TODO: Implement your solution here.
+    s: any string (case matters)
 
-    Problem: Palindrome Linked List
-    Description: Check if linked list is palindrome
+    Returns:
+        The longest palindromic substring of s. If several have the same
+        length, return the one that starts earliest. "" for an empty s.
+        Aim for O(n^2) time.
     """
+    # TODO: see Theory (grow a palindrome outwards from every centre)
     pass

@@ -11,6 +11,8 @@ Finding the top spenders above the average needs the per-customer totals **twice
 
 Write a query that defines `totals` (customer_id and the sum of `total` as `spend`) as a materialized CTE, then returns `customer_id` and `spend` for the 5 highest customers whose spend is greater than the average spend of all customers. Order by `spend` descending, then `customer_id`.
 
+The data is in the `orders` table (columns: `id`, `customer_id`, `status`, `total`, `created_on`).
+
 ### Constraints
 
 - Columns, in order: `customer_id`, `spend`

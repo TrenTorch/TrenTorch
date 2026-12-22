@@ -1,8 +1,10 @@
-def solve():
+def solve(a: str, b: str) -> int:
     """
-    TODO: Implement your solution here.
+    a, b: two strings (either may be empty; case matters)
 
-    Problem: Longest Common Subsequence
-    Description: Dynamic programming
+    Returns:
+        The length of the longest common subsequence of a and b.
+        Aim for O(len(a) * len(b)) time.
     """
+    # TODO: see Theory (a table over prefixes)
     pass
