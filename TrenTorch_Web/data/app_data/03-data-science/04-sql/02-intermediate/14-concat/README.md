@@ -11,6 +11,8 @@ The profile page shows each user's full name in one column: first name, a space,
 
 Write a query returning one column, `full_name`.
 
+The data is in the `users` table (columns: `id`, `first_name`, `last_name`).
+
 ### Constraints
 
 - One column named `full_name`
