@@ -11,6 +11,8 @@ To paginate a list ("page 1 is rows 1-10") you need a stable, unique position fo
 
 Write a query returning `name`, `age` and the position as `row_num` using `ROW_NUMBER()`.
 
+The data is in the `users` table (columns: `id`, `name`, `age`).
+
 ### Constraints
 
 - Columns, in order: `name`, `age`, `row_num`

@@ -11,6 +11,8 @@ A retention analysis asks: after each event, what did the same user do next? Eac
 
 Write a query returning `user_id`, `event` and the following event of the same user as `next_event`, using `LEAD()`.
 
+The data is in the `events` table (columns: `id`, `user_id`, `event`, `ts`).
+
 ### Constraints
 
 - Columns, in order: `user_id`, `event`, `next_event`
