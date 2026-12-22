@@ -24,7 +24,7 @@ x_hat = x_fp8 * scale[block]
 
 - Rows and columns must each be evenly divisible by `block_rows`/`block_cols` respectively.
 - One independent scale per 2D block, from that block's max absolute value divided by 448 (E4M3's max magnitude).
-- Simulate 3-mantissa-bit rounding on the scaled values using frexp/ldexp (round mantissa to nearest 1/8 step).
+- Simulate 3-mantissa-bit rounding on the scaled values using frexp/ldexp (round the frexp mantissa to the nearest 1/16 step, because frexp halves the 1.fff significand).
 - Return the simulated-FP8 quantized values (still floats, since FP8 isn't a native NumPy dtype), the per-block scale matrix, and the dequantized reconstruction.
 
 ### Hints
@@ -52,7 +52,7 @@ $$
 \text{scale}_{\text{block}} = \frac{\max(|W_{\text{block}}|)}{448} \qquad x_{\text{fp8}} = \operatorname{round\_to\_3\_mantissa\_bits}\!\left(\frac{W_{\text{block}}}{\text{scale}_{\text{block}}}\right) \qquad \hat{x} = x_{\text{fp8}} \cdot \text{scale}_{\text{block}}
 $$
 
-The rounding works like this. NumPy's `frexp` splits a number into $m \cdot 2^e$, where $m$ lies in $[0.5, 1)$. The code rounds $m$ to the nearest multiple of $1/8$ and rebuilds the number with `ldexp`.
+The rounding works like this. NumPy's `frexp` splits a number into $m \cdot 2^e$, where $m$ lies in $[0.5, 1)$. The stored value of E4M3 is $1.fff \cdot 2^{e-1}$ with 3 fraction bits $fff$, so $m$ is that significand divided by 2. That means the grid for $m$ is a multiple of $1/16$ (8 levels per power of two). The code rounds $m$ to the nearest multiple of $1/16$ and rebuilds the number with `ldexp`.
 
 Scaling each small 2D block on its own keeps an outlier local. A single large value only changes the scale of its own block. One global scale would make the whole matrix coarser.
 
@@ -64,12 +64,12 @@ One block: $W = \begin{bmatrix} 100 & 1 \\ 0.01 & -50 \end{bmatrix}$, with a sin
 - Scaled values: $100 \to 448.0$, $1 \to 4.48$, $0.01 \to 0.0448$, $-50 \to -224.0$.
 
 Rounding each scaled value:
-- $448.0 = 0.875 \cdot 2^9$. The mantissa 0.875 is already a multiple of $1/8$, so the value stays $448.0$. Dequantized: $100.0$.
-- $4.48 = 0.56 \cdot 2^3$. $0.56 / 0.125 = 4.48$, which rounds to $4$. So the rounded mantissa is $0.5$, and the value is $0.5 \cdot 2^3 = 4.0$. Dequantized: $4.0 \times 0.223214 = 0.892857$. Error: $0.107143$, about 10.7 percent of $1.0$.
-- $0.0448 = 0.7168 \cdot 2^{-4}$. $0.7168 / 0.125 = 5.73$, which rounds to $6$. The rounded mantissa is $0.75$, and the value is $0.75 \cdot 2^{-4} = 0.046875$. Dequantized: $0.046875 \times 0.223214 = 0.010463$. Error: about 4.6 percent of $0.01$.
+- $448.0 = 0.875 \cdot 2^9$. The mantissa 0.875 is already a multiple of $1/16$, so the value stays $448.0$. Dequantized: $100.0$.
+- $4.48 = 0.56 \cdot 2^3$. $0.56 / 0.0625 = 8.96$, which rounds to $9$. So the rounded mantissa is $0.5625$, and the value is $0.5625 \cdot 2^3 = 4.5$. Dequantized: $4.5 \times 0.223214 = 1.004464$. Error: $0.004464$, about 0.45 percent of $1.0$.
+- $0.0448 = 0.7168 \cdot 2^{-4}$. $0.7168 / 0.0625 = 11.47$, which rounds to $11$. The rounded mantissa is $0.6875$, and the value is $0.6875 \cdot 2^{-4} = 0.04296875$. Dequantized: $0.04296875 \times 0.223214 = 0.009591$. Error: about 4.1 percent of $0.01$.
 - $-224.0 = -0.875 \cdot 2^8$, which stays exact. Dequantized: $-50.0$.
 
-For comparison, an INT8 grid with the same block maximum has a step of $100 / 127 = 0.787$. The value $0.01$ would round to $0$. The FP8 version keeps it as $0.0105$.
+For comparison, an INT8 grid with the same block maximum has a step of $100 / 127 = 0.787$. The value $0.01$ would round to $0$. The FP8 version keeps it as $0.0096$.
 
 ### How PyTorch actually implements this
 
@@ -81,7 +81,8 @@ This lesson does the rounding by hand with NumPy, so the values are only simulat
 - Scaling to 127 instead of 448. The FP8 scale must map the block maximum to 448.
 - Using a block size that does not divide the matrix. The lesson asserts this.
 - Assuming the simulated values are real FP8 storage. They are floats, so no memory is saved in this lesson.
-- Trusting the rounding grid. The code rounds the `frexp` mantissa to steps of $1/8$, which gives only 4 levels per power of two. Real E4M3 has 8, so this lesson is about twice as coarse. Use it for intuition, not exact FP8 values.
+- Rounding the `frexp` mantissa to steps of $1/8$. `frexp` returns the significand divided by 2, so 3 fraction bits need steps of $1/16$. Steps of $1/8$ give only 4 levels per power of two, half of what E4M3 has.
+- Treating this as the full format. The simulation does not model E4M3's smallest exponent, subnormal numbers or the exact top of the range, so use it to see how rounding behaves, not to reproduce exact FP8 bits.
 
 ### Where this shows up in real systems
 
