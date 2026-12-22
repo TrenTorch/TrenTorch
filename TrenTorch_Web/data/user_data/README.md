@@ -28,6 +28,23 @@ Written by `src/lib/stores/attempted.svelte.ts`. Same shape as above — a JSON 
 
 Written by `src/lib/runtime/storage.ts` (`CODE_KEY_PREFIX`). One key per question, holding the student's current editor contents as a plain string (not JSON) — whatever they last typed, restored the next time they open that question. Reset (in the IDE header) removes this key, falling back to the question's `starterCode`.
 
+### `trentorch-practice-timer:<questionId>`
+
+Written by `platform/components/ide/PracticeTimer.svelte`.
+
+Stores the practice timer state separately for each question in localStorage.
+
+The value is a JSON object containing:
+
+- `duration`: Selected timer duration in minutes.
+- `remaining`: Remaining time in seconds.
+- `running`: Whether the timer is running.
+- `started`: Whether the timer has been started.
+- `expired`: Whether the countdown has expired.
+- `deadline`: Countdown deadline as a Unix timestamp in milliseconds.
+
+The timer restores its state when the question is reopened or the page is refreshed. Missing or invalid saved data falls back to the default 20-minute timer.
+
 ### `trentorch-ide-layout`
 
 Written by `src/lib/runtime/storage.ts` (`LAYOUT_KEY`). One JSON object, shared across every question, holding the IDE's pane-split state (sizes/collapsed panes) so it doesn't reset every time a student switches questions.
