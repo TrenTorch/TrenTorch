@@ -7,52 +7,62 @@ difficulty: Advanced
 
 ## Statement
 
-Reduce precision for speed/memory. Understand the compiler techniques that make deep learning efficient.
+### The problem
 
-### Key insights
+**Affine (asymmetric) quantization** stores a real number `x` as a small integer `q`, using a **scale** and a **zero point**:
 
-- Trade-offs between speed, memory, and accuracy
-- Hardware-aware optimization
-- Compilation pipeline design
+`q = clip(round(x / scale) + zero_point, qmin, qmax)` and `x ≈ (q - zero_point) * scale`
+
+For signed 8-bit numbers `qmin = -128` and `qmax = 127`. The range of the data is stretched over all `qmax - qmin` steps. The range always includes `0`, and the zero point is chosen so that **real `0` is stored exactly**: padding and ReLU outputs are exactly zero, and they must stay so.
+
+Implement two functions. The signatures are already in the editor. `x` is a NumPy array of floats.
+
+- `quantize(x, qmin=-128, qmax=127)` returns `(q, scale, zero_point)`:
+  - `lo = min(x.min(), 0)`, `hi = max(x.max(), 0)`,
+  - `scale = (hi - lo) / (qmax - qmin)`; if `hi == lo` (all zeros) use `scale = 1.0`,
+  - `zero_point = int(clip(rint(qmin - lo / scale), qmin, qmax))`,
+  - `q = clip(rint(x / scale) + zero_point, qmin, qmax)` as an integer array (`np.rint` rounds half to even).
+- `dequantize(q, scale, zero_point)` returns `(q - zero_point) * scale` as floats.
+
+### Example
+
+For `x = [-1.0, 0.0, 3.0]` the range is `[-1, 3]`, so `scale = 4 / 255 ≈ 0.01569` and `zero_point = rint(-128 + 63.75) = -64`. The quantized values are `[-128, -64, 127]`, and dequantizing gives `[-1.004, 0.0, 2.996]`: close to `x` (within one step), and the zero is exact.
+
+### Constraints
+
+- `x` has 1 to `10**6` entries; `qmin < qmax`.
+- The input is not modified. Do not use a Python loop over the entries.
 
 ### Hints
 
 <details>
 <summary>Hint 1</summary>
 
-Consider what the compiler can control: memory layout, operation order, precision.
+Including `0` in the range (the `min(..., 0)` and `max(..., 0)`) is what makes `zero_point` land inside `[qmin, qmax]` and real zero exact.
 
 </details>
 
 <details>
 <summary>Hint 2</summary>
 
-What constraints does the hardware impose?
+The rounding error of any value inside the range is at most `scale / 2`.
 
 </details>
 
 ## Theory
 
-### Core Concept
+### The simple version
 
-ML compiler optimization combines graph-level and kernel-level transformations:
+A thermometer with only 256 tick marks. You pick where the lowest mark is (the zero point) and how far apart the marks are (the scale), so the whole range of temperatures you care about is covered, and a reading is the nearest mark.
 
-- Graph optimization (fuse ops, eliminate redundancy)
-- Memory optimization (reduce bandwidth)
-- Kernel optimization (exploit parallelism)
+### Key principles
 
-### Why it Matters
-
-- Compiler improvements compound across billions of inferences
-- Hardware is constantly evolving (new tensor ops, memory hierarchies)
-- Model efficiency is a competitive advantage
-
-### Real-world impact
-
-- TVM: open-source ML compiler, 10-100x speedups
-- TensorRT: NVIDIA optimized inference engine
-- XLA: Google's compiler for TPU/GPU/CPU
+- INT8 values take 4 times less memory than `float32`, and integer matrix multiply units are faster and use less energy.
+- **Symmetric** quantization (the previous gradient-compression idea) uses a zero point of 0 and wastes half of the range for data that is all positive (such as ReLU outputs). **Asymmetric** quantization uses the whole range.
+- The zero point must be an integer so that real zero is exactly representable; otherwise zero padding would become a small non-zero value.
+- Error per value is up to half a step: `scale / 2`. A big outlier stretches the range and makes every value coarser, which is why calibration (next questions) clips the range.
+- Frameworks store the scale and zero point per tensor, or per channel for weights.
 
 ## Explanation
 
-The solution applies the chosen optimization technique, measuring end-to-end latency and memory usage. Verification: profile before/after to confirm improvement.
+`quantize` extends the range to include 0, computes the scale, picks the zero point that maps `lo` to `qmin` (rounded and clipped), and rounds `x / scale`, shifts by the zero point and clips. `dequantize` undoes the shift and the scaling. Because `zero_point` is an integer, `x = 0` gives `q = zero_point` and dequantizes to exactly `0.0`.
