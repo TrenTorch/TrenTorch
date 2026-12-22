@@ -5217,7 +5217,7 @@ html[data-theme='dark'] .cur-next .label {
 		font-size: 22px;
 	}
 }
-/* the 3D kernel on the GPU Programming page: the block's 32 threads light up in lane order, one warp */
+/* the 3D kernel on the GPU Programming page */
 .cur-fig {
 	margin: 26px 0 0;
 }
@@ -5225,31 +5225,6 @@ html[data-theme='dark'] .cur-next .label {
 	display: block;
 	width: 100%;
 	height: auto;
-}
-@media (prefers-reduced-motion: no-preference) {
-	.k3-th .tp {
-		animation: k3Lane 4.8s linear infinite;
-		animation-delay: calc(var(--k) * 110ms);
-	}
-	.k3-hb {
-		animation: k3Hb 4.8s ease-in-out infinite;
-	}
-}
-@keyframes k3Lane {
-	0%,
-	9%,
-	100% {
-		fill: #fbf9f5;
-	}
-	2%,
-	5% {
-		fill: #d11f1f;
-	}
-}
-@keyframes k3Hb {
-	50% {
-		opacity: 0.75;
-	}
 }
 /* curriculum: toolbar, figures */
 .cur-bar {
