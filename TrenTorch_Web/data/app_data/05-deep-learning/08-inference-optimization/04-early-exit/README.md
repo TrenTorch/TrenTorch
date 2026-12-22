@@ -7,56 +7,65 @@ difficulty: Advanced
 
 ## Statement
 
-Adaptive computation for variable difficulty. Build systems that serve models efficiently at scale.
+### The problem
 
-### Key metrics
+Not every input needs the whole network. An **early-exit network** has classifier heads (exits) at several depths. An easy input can leave at the first exit when the head is confident enough, and only the hard ones go deeper. That saves compute on average.
 
-- Latency (p50, p99 tail)
-- Throughput (requests/second)
-- Cost per inference
-- GPU utilization
+For every sample you are given the **confidence** of each exit, in order from the earliest to the last. A sample leaves at the **first** exit whose confidence is `>= threshold`; if no exit is confident enough it uses the **last** exit.
+
+Implement three functions. The signatures are already in the editor.
+
+- `exit_points(confidences, threshold)` returns the exit index (starting at 0) chosen for each sample. `confidences` is a list with one list per sample.
+- `expected_cost(exits, costs)` returns the average cost per sample, where `costs[i]` is the total cost of running the network up to and including exit `i`.
+- `solve(confidences, threshold, costs)` returns a dict with `"exits"`, `"mean_cost"` and `"speedup"`: `costs[-1] / mean_cost`, how many times cheaper than always using the last exit. For no samples, `"exits"` is `[]`, `"mean_cost"` is `0.0` and `"speedup"` is `1.0`.
+
+### Example
+
+```python
+confidences = [[0.9, 0.95, 0.99], [0.4, 0.8, 0.9], [0.3, 0.4, 0.5]]
+costs = [1.0, 3.0, 10.0]
+exit_points(confidences, 0.8)          # [0, 1, 2]
+expected_cost([0, 1, 2], costs)        # (1 + 3 + 10) / 3 = 4.667
+solve(confidences, 0.8, costs)         # speedup = 10 / 4.667 = 2.143
+```
+
+The third sample is never confident enough, so it uses the last exit.
+
+### Constraints
+
+- Every sample has the same number of exits as `costs` has entries (1 to 20). Up to `10**5` samples.
+- Costs are positive and increasing.
 
 ### Hints
 
 <details>
 <summary>Hint 1</summary>
 
-What bottleneck limits your system: network, compute, memory?
+`next((i for i, c in enumerate(row) if c >= threshold), len(row) - 1)` finds the first confident exit and falls back to the last.
 
 </details>
 
 <details>
 <summary>Hint 2</summary>
 
-How do you measure and optimize each dimension independently?
+The threshold is a trade-off: a low threshold exits early more often (cheap but less accurate), a high one rarely exits early.
 
 </details>
 
 ## Theory
 
-### Core Principles
+### The simple version
 
-Inference optimization is about maximizing throughput while meeting latency SLOs:
+A pub quiz where you may answer as soon as you are sure. Easy questions are answered at once, and only the hard ones take the full time to think.
 
-- Batching increases GPU utilization
-- Caching reduces redundant computation
-- Model optimization (quantization, pruning) reduces compute
-- Hardware selection (GPU, TPU, CPU) depends on workload
+### Key principles
 
-### Why it Matters
-
-- Inference is the expensive part of production ML (training is one-time)
-- Cost scales with query volume
-- Latency SLO violations degrade user experience
-- Efficiency is a competitive moat
-
-### Production constraints
-
-- Heterogeneous queries (batch size varies)
-- Strict latency budgets (p99 < 100ms)
-- Cost optimization (minimize GPU hours)
-- Model updates without downtime
+- Inputs differ in difficulty. A fixed-depth network spends the same compute on a clear photo of a cat and on a blurred, ambiguous one.
+- The confidence is often the maximum softmax probability, or the entropy of the prediction. It must be **calibrated**, otherwise confident wrong exits hurt the accuracy.
+- The threshold sets the accuracy and cost trade-off, and can be changed at serving time without retraining, for example to shed load when the service is busy.
+- With **batching**, an early exit saves less than in theory: the batch is as slow as its slowest sample unless finished samples are removed.
+- The same idea appears as the **cascade** (small model first, big model for the hard cases) and in speculative decoding for LLMs.
 
 ## Explanation
 
-The solution measures current bottlenecks, applies the optimization, and re-measures. Key: understand the binding constraint before optimizing elsewhere.
+`exit_points` picks the first index at which the confidence reaches the threshold, falling back to the last exit. `expected_cost` averages `costs[exit]` over the samples. `solve` combines them and divides the full cost by the average to get the speed-up, handling the empty case separately.
