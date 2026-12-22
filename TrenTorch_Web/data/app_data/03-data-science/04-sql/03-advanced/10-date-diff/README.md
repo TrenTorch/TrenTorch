@@ -14,6 +14,8 @@ Reports are produced "as of" a fixed date so they are reproducible: **2024-06-30
 
 Dates are stored as `'YYYY-MM-DD'` text. Write a query returning `name`, `age_years` and `days_registered`.
 
+The data is in the `users` table (columns: `id`, `name`, `birth_date`, `registered_on`).
+
 ### Constraints
 
 - Columns, in order: `name`, `age_years`, `days_registered`

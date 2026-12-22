@@ -11,6 +11,8 @@ A quiz leaderboard awards medal levels: highest score is level 1, and people wit
 
 Write a query returning `name`, `score` and the level as `score_rank`, using `DENSE_RANK()`.
 
+The data is in the `scores` table (columns: `id`, `name`, `score`).
+
 ### Constraints
 
 - Columns, in order: `name`, `score`, `score_rank`
