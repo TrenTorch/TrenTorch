@@ -3,6 +3,7 @@
 	import { markdownMath } from '$processes/markdown/markdown-math';
 	import { tick } from 'svelte';
 	import DOMPurify from 'isomorphic-dompurify';
+	import { sanitizeMarkdownHtml } from '../../lib/sanitize-markdown-html';
 	import { resolve } from '$app/paths';
 	import { browser } from '$app/env';
 	import Button from '$components/Button.svelte';
@@ -47,7 +48,7 @@
 	}
 
 	function toSafeHtml(markdown: string): string {
-		return DOMPurify.sanitize(marked.parse(markdown, { async: false }) as string);
+		return sanitizeMarkdownHtml(marked.parse(markdown, { async: false }) as string);
 	}
 
 	let {

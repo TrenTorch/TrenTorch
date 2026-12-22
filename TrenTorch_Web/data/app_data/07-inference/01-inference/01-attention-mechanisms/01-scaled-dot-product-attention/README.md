@@ -50,9 +50,11 @@ Do the masking on the SCALED logits, before the softmax; never after. Subtract t
 
 ### The simple version
 
-Imagine a librarian (the query) looking for a book: they compare their request against every book's label (the keys), get a relevance score per book, turn those scores into a "how much time to spend on each book" split that adds up to 100%, then reads a weighted blend of each book's content (the values) according to that split.
+Imagine a librarian (the query) looking for a book. The librarian compares the request with each book's label (the key) and gives each book a relevance score. Those scores are turned into percentages that add up to 100%, which decide how much time to spend on each book. The librarian then reads a blend of the books' contents (the values), weighted by those percentages.
 
 ### The formula
+
+Here $Q$, $K$ and $V$ are matrices with one row per token. Each row of $Q$ is a query, each row of $K$ is a key, and each row of $V$ is a value. $d_k$ is the length of one key, meaning how many numbers it holds.
 
 $$
 \text{scaled} = \frac{QK^{\top}}{\sqrt{d_k}} \qquad \text{scaled}[\text{mask} = 0] = -\infty \ \ \text{(optional)}
@@ -62,7 +64,23 @@ $$
 \text{weights} = \operatorname{softmax}(\text{scaled}, \text{axis}=-1) \qquad \text{output} = \text{weights}\, V
 $$
 
-Causal (autoregressive) decoding must never let position `i` attend to a future position `j > i`. This is enforced by adding `-inf` to the disallowed logits before the softmax, so `exp(-inf) = 0` after normalization; the model literally cannot mix in information from the future.
+Softmax turns each row of scores into positive numbers that add up to 1. Dividing by $\sqrt{d_k}$ keeps the scores from growing as the vectors get longer, so softmax does not become too sharp.
+
+Causal (autoregressive) decoding must never let position $i$ attend to a future position $j > i$. Adding $-\infty$ to those scores before the softmax makes $e^{-\infty} = 0$, so the future positions get exactly zero weight.
+
+### Worked example
+
+Use one query $Q = [1, 0]$, two keys $K = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix}$ and two values $V = \begin{bmatrix} 10 & 0 \\ 0 & 10 \end{bmatrix}$. Here $d_k = 2$.
+
+$$
+QK^{\top} = [1, \ 0] \qquad \frac{[1, \ 0]}{\sqrt{2}} = [0.7071, \ 0]
+$$
+
+For softmax, $e^{0.7071} = 2.0281$ and $e^{0} = 1$, which sum to $3.0281$. The weights are $[2.0281 / 3.0281, \ 1 / 3.0281] = [0.6698, \ 0.3302]$.
+
+The output is $0.6698 \cdot [10, \ 0] + 0.3302 \cdot [0, \ 10] = [6.698, \ 3.302]$.
+
+The query matches the first key better, so the first value gets more weight. The second value still counts.
 
 ### How PyTorch actually implements this
 
@@ -78,7 +96,24 @@ def solve(Q, K, V, mask=None):
     return weights @ V, weights
 ```
 
-`torch.nn.functional.scaled_dot_product_attention` fuses this entire operation (including the numerically-stable softmax and, on supported hardware, a FlashAttention-style memory-efficient kernel) into a single call; the formula above is exactly what it computes.
+`torch.nn.functional.scaled_dot_product_attention` computes this same formula in one call. Depending on your hardware, it can use a faster fused kernel, and its results follow the formula above.
+
+### Common mistakes
+
+- Skipping the $1/\sqrt{d_k}$ scale. Large scores push softmax close to a one-hot choice, which is fragile.
+- Masking after the softmax. Zeroing weights afterwards leaves rows that no longer add up to 1. Mask the scores before the softmax.
+- Softmax over the wrong axis. Each query's weights run across the keys, so use `axis=-1`.
+- Skipping the row-max subtraction. For large scores, `exp` can overflow and produce `inf` or `nan`.
+
+### Where this shows up in real systems
+
+Every attention layer in a transformer runs this operation, once per head. FlashAttention computes the same result in tiles, so it never stores the full score matrix in slow GPU memory.
+
+### Sources
+
+- [Attention Is All You Need](https://arxiv.org/abs/1706.03762)
+- [FlashAttention](https://arxiv.org/abs/2205.14135)
+- [PyTorch scaled_dot_product_attention](https://pytorch.org/docs/stable/generated/torch.nn.functional.scaled_dot_product_attention.html)
 
 ## Explanation
 

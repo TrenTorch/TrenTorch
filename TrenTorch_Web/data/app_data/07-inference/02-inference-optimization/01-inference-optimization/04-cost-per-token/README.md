@@ -52,14 +52,63 @@ Decode dominates the cost of a request: 500 output tokens at 50 tokens/s take 10
 
 ### The simple version
 
-A taxi: the fare depends on the hourly cost of the car and driver, divided by the passengers actually carried. An empty car still costs money, so the price per passenger doubles if the car is half empty.
+Think of a taxi. The fare is the hourly cost of the car and driver, shared among the passengers actually carried. An empty seat still costs money, so a car that is half empty doubles the price per passenger. A GPU works the same way. You pay for every hour, whether the GPU is busy or idle.
 
 ### Key principles
 
-- Output tokens are more expensive than input tokens, because decode is memory bound and slow, while prefill is compute bound and fast. That is why API prices list input and output separately.
-- **Batching** many requests in decode is the main lever: the GPU time is shared, so the cost per token falls by almost the batch size.
-- Utilization matters as much as speed: a GPU that is half idle doubles the price per token.
-- Other levers: quantization, speculative decoding, prefix caching (skip repeated prompts), and cheaper hardware for small models.
+Three quantities set the price of a token:
+
+- `gpu_hourly` is the price of the GPU in dollars per hour.
+- `tokens_per_sec` is how many tokens the GPU produces each second.
+- `utilization` is the fraction of time the GPU is busy, a number between 0 and 1.
+
+The tokens made in an hour, and the cost of a million of them, are
+
+$$\text{tokens per hour} = \text{tokens per sec} \cdot 3600 \cdot \text{utilization}$$
+
+$$\text{cost per million tokens} = \frac{\text{gpu hourly}}{\text{tokens per hour}} \cdot 10^{6}$$
+
+Idle time still costs money, so utilization divides the speed.
+
+A request has two phases with different speeds. Prefill reads the input at `prefill_tps` tokens per second. Decode writes the output at `decode_tps` tokens per second. The GPU time for one request is
+
+$$t = \frac{\text{input tokens}}{\text{prefill\_tps}} + \frac{\text{output tokens}}{\text{decode\_tps}}$$
+
+Its cost is $t / \text{utilization}$ seconds at the price of $\text{gpu hourly} / 3600$ dollars per second.
+
+Practical rules:
+
+- Output tokens usually cost more than input tokens. Decode is slow and memory bound, while prefill is fast. That is why many API price lists show input and output prices separately.
+- Batching many requests during decode is the main lever. The GPU time is shared, so the cost per token falls roughly with the batch size.
+- Utilization matters as much as speed. A GPU that is half idle doubles the price per token.
+- Other levers include quantization, speculative decoding, prefix caching (skipping repeated prompts), and cheaper hardware for small models.
+
+### Worked example
+
+Take a GPU that costs 3.60 dollars per hour, which is 0.001 dollars per second. It runs prefill at 10,000 tokens per second and decode at 50 tokens per second. One request has 1000 input tokens and 500 output tokens.
+
+- Prefill time: $1000 / 10000 = 0.1$ s.
+- Decode time: $500 / 50 = 10$ s.
+- Total GPU time: $0.1 + 10 = 10.1$ s.
+- Cost at full utilization: $10.1 \cdot 3.60 / 3600 = 0.0101$ dollars.
+- Decode is 10 of the 10.1 seconds, about 99% of the time.
+- Cost at utilization 0.5: $10.1 / 0.5 \cdot 3.60 / 3600 = 0.0202$ dollars.
+- Cost per million tokens for a GPU making 1000 tokens per second with no idle time: $3.60 / (1000 \cdot 3600) \cdot 10^{6} = 1.00$ dollar.
+
+### Common mistakes
+
+- Multiplying by utilization instead of dividing. Idle time is paid for, so the cost goes up when utilization goes down.
+- Using one average speed for the whole request. Prefill and decode run at very different speeds, and the two phases must be timed separately.
+- Judging the price of a request run alone on the GPU. Batching changes the tokens per second, and so the price.
+
+### Where this shows up in real systems
+
+Serving providers set their prices from the cost per token of their own hardware. Any saving on tokens per second, such as batching or a smaller model, lowers that cost directly.
+
+### Sources
+
+- [Efficiently Scaling Transformer Inference](https://arxiv.org/abs/2211.05102)
+- [NVIDIA CUDA course chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

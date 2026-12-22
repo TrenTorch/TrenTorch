@@ -41,9 +41,11 @@ x'_2i+1 = x_2i * sin(m*theta_i) + x_2i+1 * cos(m*theta_i)
 
 ### The simple version
 
-Think of each 2D pair of the vector as a tiny clock hand. RoPE spins that hand by an angle proportional to the token's position, token 5's hand is rotated further than token 2's. Two vectors' dot product then naturally depends on the ANGLE BETWEEN their hands, which is exactly their positions' difference, not their absolute positions.
+Think of each 2D pair of numbers in the vector as a tiny clock hand. RoPE turns that hand by an angle that depends on the token's position. Token 5's hand is turned further than token 2's. When two vectors are compared with a dot product, the result depends on the angle between their hands. That angle is the difference in their positions, not their absolute positions.
 
 ### The formula
+
+Here $m$ is the token's position, and $x_{2i}$ and $x_{2i+1}$ are the two numbers in pair $i$. The vector length $d$ must be even.
 
 $$
 \theta_i = \text{base}^{-2i/d}, \quad i = 0, \ldots, d/2-1
@@ -53,7 +55,27 @@ $$
 x'_{2i} = x_{2i}\cos(m\theta_i) - x_{2i+1}\sin(m\theta_i) \qquad x'_{2i+1} = x_{2i}\sin(m\theta_i) + x_{2i+1}\cos(m\theta_i)
 $$
 
-Writing each pair as a complex number $z = x_{2i} + i x_{2i+1}$, the update is exactly $z' = z \cdot e^{i m \theta_i}$, a rotation by angle $m\theta_i$. The dot product of two rotated vectors depends only on their RELATIVE position `m - n`, not on `m` and `n` individually, attention naturally becomes position-relative without a separate relative-position lookup table.
+Writing each pair as a complex number $z = x_{2i} + i x_{2i+1}$, the update is exactly $z' = z \cdot e^{i m \theta_i}$, a rotation by angle $m\theta_i$. The dot product of two rotated vectors depends only on their relative position $m - n$, not on $m$ and $n$ separately. So attention becomes position-relative without a separate lookup table of relative positions.
+
+### Worked example
+
+Take the smallest case, a vector $x = [1, 0]$ with one pair, so $d = 2$. With base $10000$ and $i = 0$, we get $\theta_0 = 10000^{0} = 1$. At position $m = 1$, the rotation angle is 1 radian:
+
+$$
+x' = [\cos 1, \ \sin 1] = [0.5403, \ 0.8415]
+$$
+
+Now the relative-position check. Take $q = [1, 0]$ and $k = [1, 0]$. Rotate $q$ to position 5 and $k$ to position 2. Then rotate them to positions 9 and 6. In both cases the difference is 3:
+
+$$
+q_{5} \cdot k_{2} = \cos 5 \cos 2 + \sin 5 \sin 2 = \cos 3 = -0.9900
+$$
+
+$$
+q_{9} \cdot k_{6} = \cos 9 \cos 6 + \sin 9 \sin 6 = \cos 3 = -0.9900
+$$
+
+Both dot products match, as the rule predicts.
 
 ### How PyTorch actually implements this
 
@@ -76,7 +98,23 @@ def apply_rope(x, position, base=10000.0):
     return out.squeeze(0) if single else out
 ```
 
-At inference, RoPE is applied per-token during decoding: each new token comes in at one absolute position `m` (the current cache length), and only that one query/key vector needs to be rotated, much cheaper than recomputing a whole sequence's rotations, and it's why RoPE composes cleanly with a growing KV cache (`[02-autoregressive-decoding-kv-cache]`).
+During decoding, each new token arrives at one absolute position $m$, which is the current cache length. Only that one query or key vector needs rotating. This is cheap, and it fits a growing KV cache (`[02-autoregressive-decoding-kv-cache]`).
+
+### Common mistakes
+
+- Rotating the wrong pairs. The pairs are consecutive numbers: $(x_0, x_1)$, $(x_2, x_3)$, and so on, which is what the even and odd slicing in the code does.
+- Using an odd vector length. Each pair needs two numbers, so $d$ must be even.
+- Rotating the values. RoPE rotates queries and keys only. Values stay unchanged.
+- Using position 0 for every new decoded token. Each new token needs its own absolute position, which is the number of tokens before it.
+
+### Where this shows up in real systems
+
+Many recent open language models use RoPE, including the Llama family. The original transformer added position signals to its inputs. RoPE instead rotates the queries and keys inside attention.
+
+### Sources
+
+- [RoFormer: Enhanced Transformer with Rotary Position Embedding](https://arxiv.org/abs/2104.09864)
+- [Attention Is All You Need](https://arxiv.org/abs/1706.03762)
 
 ## Explanation
 

@@ -1,0 +1,17 @@
+{
+	"id": "F10",
+	"title": "LLM inference on the GPU",
+	"part": "F",
+	"estMinutes": 45,
+	"prereqs": [
+		"D2",
+		"E3",
+		"F3",
+		"F8"
+	],
+	"prereqNote": "",
+	"problems": [],
+	"proposedProblems": [],
+	"problemsNote": "theory + calculation quiz",
+	"pmpp": []
+}
