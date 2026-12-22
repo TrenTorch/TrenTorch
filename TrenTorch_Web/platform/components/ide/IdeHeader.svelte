@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PracticeTimer from './PracticeTimer.svelte';
 	import { ideOrigin } from './ide-origin';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -386,6 +387,9 @@
 
 	<!-- Right: ModeToggle / ThemePicker / More / Account -->
 	<div class="ide-header-tools flex items-center gap-1.5 justify-self-end">
+		{#key content.id}
+			<PracticeTimer questionId={content.id} />
+		{/key}
 		<ModeToggle />
 		<ThemePicker {fontSize} {onFontSize} />
 		<div class="relative" bind:this={menuRoot}>
