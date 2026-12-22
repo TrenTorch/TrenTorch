@@ -5,8 +5,10 @@ MANTISSA_BITS = 3
 
 
 def _round_to_mantissa_bits(x, bits=MANTISSA_BITS):
+    # np.frexp returns a mantissa in [0.5, 1), which is the stored 1.fff value divided by 2, so
+    # `bits` fraction bits give steps of 2 ** -(bits + 1) here (8 levels per power of two for E4M3).
     mantissa, exponent = np.frexp(x)
-    step = 2.0 ** (-bits)
+    step = 2.0 ** (-(bits + 1))
     rounded_mantissa = np.round(mantissa / step) * step
     return np.ldexp(rounded_mantissa, exponent)
 

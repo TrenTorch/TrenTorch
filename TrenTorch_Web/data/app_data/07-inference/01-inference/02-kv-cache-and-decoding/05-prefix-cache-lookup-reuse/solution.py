@@ -1,9 +1,17 @@
+import hashlib
+
+
+def _block_hash(prev, block):
+    # Not Python's hash(): that changes in every process, so a saved store would never match again.
+    payload = prev + "|" + ",".join(str(t) for t in block)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
 def _chained_hashes(tokens, block_size):
     hashes = []
     prev = "SEED"
     for start in range(0, len(tokens) - len(tokens) % block_size, block_size):
-        block = tuple(tokens[start : start + block_size])
-        prev = hash((prev, block))
+        prev = _block_hash(prev, tokens[start : start + block_size])
         hashes.append(prev)
     return hashes
 

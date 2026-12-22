@@ -46,3 +46,19 @@ def test_relative_error_stays_bounded_across_magnitudes():
     result = quantize_fp8_blockwise(W, block_rows=1, block_cols=4)
     rel_errors = np.abs(W - result["dequantized"]) / np.abs(W)
     assert np.max(rel_errors) < 0.15
+
+
+def test_three_fraction_bits_gives_eight_levels_per_power_of_two():
+    # E4M3 has 3 stored fraction bits, so between 1 and 2 the representable values are
+    # 1, 1.125, 1.25, ... 1.875 (steps of 1/8). With a block max of 448 the scale is exactly 1,
+    # so the simulated value is the rounded input itself.
+    row = [448.0, 1.0, 1.125, 1.25, 1.375, 1.5, 1.625, 1.75, 1.875]
+    result = quantize_fp8_blockwise(np.array([row]), block_rows=1, block_cols=len(row))
+    assert result["scale"][0, 0] == 1.0
+    assert np.array_equal(result["dequantized"][0], row)
+
+
+def test_a_value_between_two_levels_rounds_to_the_nearer_one():
+    # 1.1 lies between 1.0 and 1.125; 1.125 is nearer (distance 0.025 against 0.1).
+    result = quantize_fp8_blockwise(np.array([[448.0, 1.1]]), block_rows=1, block_cols=2)
+    assert result["dequantized"][0, 1] == 1.125
