@@ -11,6 +11,8 @@ HR wants to see who is paid above their own team's norm. Engineering earns more 
 
 Write a query returning `name`, `department` and `salary` of every employee whose salary is greater than the average salary **of their own department**. Use a correlated subquery.
 
+The data is in the `employees` table (columns: `id`, `name`, `department`, `salary`).
+
 ### Constraints
 
 - Columns, in order: `name`, `department`, `salary`

@@ -11,6 +11,8 @@ A finance report compares each month's revenue with the month before. The first 
 
 Write a query returning `month`, `revenue` and the previous month's revenue as `prev_revenue`, using `LAG()`, with the rows ordered by `month`.
 
+The data is in the `monthly_sales` table (columns: `month`, `revenue`).
+
 ### Constraints
 
 - Columns, in order: `month`, `revenue`, `prev_revenue`

@@ -11,6 +11,8 @@ difficulty: Advanced
 
 Write a recursive CTE that returns `id`, `name` and `depth` of everyone below Alice: her direct reports have depth 1, their reports depth 2, and so on. Do not include Alice herself or anyone from Gina's tree.
 
+The data is in the `employees` table (columns: `id`, `name`, `manager_id`).
+
 ### Constraints
 
 - Columns, in order: `id`, `name`, `depth`

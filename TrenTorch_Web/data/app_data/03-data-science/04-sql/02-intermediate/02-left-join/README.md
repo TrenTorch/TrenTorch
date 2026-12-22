@@ -11,6 +11,8 @@ The analytics page lists every user with the number of orders they have placed. 
 
 Write a query returning `users.id`, `users.name` and the number of their orders as `order_count`, using a `LEFT JOIN` and `GROUP BY`.
 
+The data is in two tables: `users` (columns: `id`, `name`) and `orders` (columns: `id`, `user_id`, `product`).
+
 ### Constraints
 
 - Columns, in order: `id`, `name`, `order_count`
