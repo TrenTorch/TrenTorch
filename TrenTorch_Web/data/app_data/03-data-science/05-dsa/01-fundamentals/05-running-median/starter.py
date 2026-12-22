@@ -1,8 +1,11 @@
-def solve():
+def solve(nums: list[int]) -> list[float]:
     """
-    TODO: Implement your solution here.
+    nums: integers in the order they arrive
 
-    Problem: Running Median from Stream
-    Description: Find median of sliding window
+    Returns:
+        A list with the median of nums[:1], nums[:2], ..., nums[:n], in order.
+        The median of an even count is the average of the two middle values.
+        Aim for O(log n) per number.
     """
+    # TODO: see Theory (two heaps)
     pass

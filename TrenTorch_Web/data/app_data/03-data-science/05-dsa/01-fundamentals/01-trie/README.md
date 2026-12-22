@@ -7,44 +7,65 @@ difficulty: Intermediate
 
 ## Statement
 
-Build a data structure for fast word lookups and autocomplete. A Trie stores words as nested nodes, where each path from root to a node represents a prefix. Implement insert(word), search(word), and startsWith(prefix) in O(m) time, where m is word length.
+### The problem
+
+A search box wants to answer two questions fast: "is this exact word in the dictionary?" and "does any word start with what the user has typed so far?". Build a **trie** (prefix tree) that answers both in time proportional to the length of the word, not to the number of words stored.
+
+Implement the class `Trie` with these methods. The class and signatures are already in the editor.
+
+- `insert(word)`: add `word` to the trie.
+- `search(word)`: return `True` only if `word` was inserted as a complete word.
+- `startsWith(prefix)`: return `True` if any inserted word begins with `prefix`.
+
+### Examples
+
+```python
+t = Trie()
+t.insert("apple")
+t.search("apple")      # True
+t.search("app")        # False  ("app" is only a prefix so far)
+t.startsWith("app")    # True
+t.insert("app")
+t.search("app")        # True
+```
+
+### Constraints
+
+- Words and prefixes contain only lowercase letters `a-z` and have length 1 to 2000.
+- Up to 100 000 calls in total.
+- Every operation must take O(m) time, where `m` is the length of the word or prefix.
+- Each `Trie()` instance is independent: two tries must not share any state.
+
+### Hints
+
+<details>
+<summary>Hint 1</summary>
+
+Give every node a dictionary from a letter to the child node. The root stands for the empty prefix, and each step down the tree adds one letter.
+
+</details>
+
+<details>
+<summary>Hint 2</summary>
+
+A path from the root to a node spells a prefix, but that does not mean the prefix is a word. Mark the node where an inserted word ends, and let `search` check that mark while `startsWith` ignores it.
+
+</details>
 
 ## Theory
 
-### Tries enable prefix-based operations
+### The simple version
 
-A Trie (prefix tree) is a tree where each node represents a character. Words are stored as paths from root to leaf.
+Think of the index at the back of a book, but organised letter by letter. All words starting with "ap" share the same first two steps, so you store "ap" once. Looking up a word means walking one step per letter.
 
-`Example: Insert 'cat', 'car', 'card'
-    root
-     |
-     c
-     |
-     a
-    / \
-   t   r
-      /
-     d`
+### Key principles
 
-### Operations
-
-- Insert: traverse/create nodes for each character, mark end-of-word
-- Search: traverse path; if all characters exist and node is marked, word exists
-- StartsWith: traverse path; if all characters exist, prefix exists
-
-Both are O(m) where m is the word length.
-
-### Why Tries matter
-
-- Autocomplete: prefix matching in O(m)
-- Spell-checkers: word existence in O(m)
-- IP routing: efficient longest-prefix matching
-- Better than HashSet for prefix queries
-
-### Space-time trade-off
-
-Tries use more space (one node per character) but enable prefix operations HashSets can't.
+- Each node holds `children` (letter to node) and a flag `is_word`.
+- `insert` walks down, creating missing children, then sets `is_word` on the last node.
+- `search` walks down and also requires `is_word`. `startsWith` only requires that the walk does not fall off the tree.
+- Cost is O(m) per operation, independent of how many words are stored. Space is O(total letters) in the worst case, and less when words share prefixes.
+- A set of words answers `search` in O(m) too, but cannot answer `startsWith` without scanning every word.
 
 ## Explanation
 
-The solution implements a TrieNode class where each node has a map of children and an is_end_of_word flag. Insert, search, and startsWith traverse the tree character-by-character.
+The solution keeps a small `_Node` class with a `children` dict and an `is_word` flag. `_walk(text)` follows the letters of `text` from the root and returns the node it ends on, or `None` if some letter is missing. `search` returns `True` only when that node exists and `is_word` is set, while `startsWith` only needs the node to exist. Because the node is created per instance in `__init__`, two tries never share state.

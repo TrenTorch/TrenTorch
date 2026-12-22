@@ -11,6 +11,8 @@ Analytics needs the **second-highest age** among users. Two users are tied for t
 
 Write a query that returns a single value: the second-highest distinct `age`.
 
+The data is in the `users` table (columns: `id`, `name`, `age`).
+
 ### Constraints
 
 - Return a single row with a single column

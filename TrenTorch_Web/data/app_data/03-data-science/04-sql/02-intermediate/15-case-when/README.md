@@ -11,6 +11,8 @@ The reporting layer groups users into age bands: `minor` (under 18), `adult` (18
 
 Write a query returning each user's `name` and their band as `age_group`.
 
+The data is in the `users` table (columns: `id`, `name`, `age`).
+
 ### Constraints
 
 - Columns, in order: `name`, `age_group`
