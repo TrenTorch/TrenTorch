@@ -394,17 +394,19 @@
 
 		{#if practiceLinks.length > 0}
 			<section class="tprac" aria-labelledby="theory-practice-h">
-				<h2 id="theory-practice-h" class="label">
-					Now practise · {practiceLinks.length}
-					{practiceLinks.length === 1 ? 'problem' : 'problems'}
+				<h2 id="theory-practice-h">
+					Practice
+					<small>
+						{practiceLinks.length}
+						{practiceLinks.length === 1 ? 'problem' : 'problems'}
+					</small>
 				</h2>
 				<ul>
 					{#each practiceLinks as link (link.href)}
 						<li>
 							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- ide link from the chapter text -->
 							<a href={link.href}>
-								<span class="t">{link.title}</span>
-								<span aria-hidden="true">→</span>
+								{link.title}
 							</a>
 						</li>
 					{/each}
@@ -432,7 +434,7 @@
 				{#if prevLink}
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by caller -->
 					<a href={prevLink.href}>
-						<span class="label">← Previous · {prevLink.code}</span>
+						<small>Previous · {prevLink.code}</small>
 						<b>{prevLink.title}</b>
 					</a>
 				{:else}
@@ -441,7 +443,7 @@
 				{#if nextLink}
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by caller -->
 					<a href={nextLink.href}>
-						<span class="label">Next · {nextLink.code} →</span>
+						<small>Next · {nextLink.code}</small>
 						<b>{nextLink.title}</b>
 					</a>
 				{/if}

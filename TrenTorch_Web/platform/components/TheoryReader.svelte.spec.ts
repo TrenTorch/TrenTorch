@@ -97,10 +97,10 @@ describe('TheoryReader practice list and pager', () => {
 		const body =
 			practice('q-one', 'First') + practice('q-two', 'Second') + practice('q-one', 'First again');
 		const { getByRole } = render(TheoryReader, { ...baseProps, theory: chapter('Linked', body) });
-		const heading = getByRole('heading', { name: /Now practise · 2 problems/ });
+		const heading = getByRole('heading', { name: /Practice\s*2 problems/ });
 		const links = [...(heading.closest('section')?.querySelectorAll('a') ?? [])];
 		expect(links.map((a) => a.getAttribute('href'))).toEqual(['/ide/q-one', '/ide/q-two']);
-		expect(links.map((a) => a.textContent?.replace('→', '').trim())).toEqual(['First', 'Second']);
+		expect(links.map((a) => a.textContent?.trim())).toEqual(['First', 'Second']);
 	});
 
 	it('adds no list when the chapter links no questions', () => {
@@ -108,13 +108,13 @@ describe('TheoryReader practice list and pager', () => {
 			...baseProps,
 			theory: chapter('Plain', '<p>x</p>')
 		});
-		expect(queryByRole('heading', { name: /Now practise/ })).toBeNull();
+		expect(queryByRole('heading', { name: /Practice\s*\d+ problem/ })).toBeNull();
 	});
 
 	it('adds no second list when the chapter has its own Practice section', () => {
 		const body = '<h2 id="practice">Practice</h2>' + practice('q-one', 'First');
 		const { queryByRole } = render(TheoryReader, { ...baseProps, theory: chapter('Own', body) });
-		expect(queryByRole('heading', { name: /Now practise/ })).toBeNull();
+		expect(queryByRole('heading', { name: /Practice\s*\d+ problem/ })).toBeNull();
 	});
 
 	it('labels the previous and next chapter links', () => {

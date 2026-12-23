@@ -1059,34 +1059,25 @@ table.t tr.hi td {
 .th-pager {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 14px;
-	margin-top: 40px;
+	gap: 24px;
+	margin-top: 48px;
+	padding-top: 20px;
+	border-top: 1px solid var(--rule);
 }
 .th-pager a {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
+	display: grid;
+	gap: 4px;
 	min-width: 0;
-	padding: 14px 16px;
-	border: 1px solid var(--rule-2);
-	border-radius: 12px;
 	color: var(--ink);
 	text-decoration: none;
-	transition:
-		border-color 0.2s,
-		background-color 0.2s;
 }
-.th-pager a:hover {
-	border-color: var(--ink-3);
-	background: var(--paper);
-}
-.th-pager a:focus-visible {
-	outline: 2px solid var(--ultra);
-	outline-offset: 2px;
-}
-.th-pager a:last-child:not(:first-child),
-.th-pager span + a {
+.th-pager span + a,
+.th-pager a:last-child:not(:first-child) {
 	text-align: right;
+}
+.th-pager small {
+	font-size: 13px;
+	color: var(--ink-3);
 }
 .th-pager b {
 	font-size: 16px;
@@ -1094,36 +1085,54 @@ table.t tr.hi td {
 	letter-spacing: -0.01em;
 	overflow-wrap: anywhere;
 }
+.th-pager a:hover b {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+.th-pager a:focus-visible {
+	outline: 2px solid var(--ultra);
+	outline-offset: 4px;
+}
 @media (max-width: 560px) {
 	.th-pager {
 		grid-template-columns: 1fr;
 	}
-	.th-pager a,
-	.th-pager span + a {
+	.th-pager span + a,
+	.th-pager a:last-child:not(:first-child) {
 		text-align: left;
 	}
 }
 /* The questions a chapter links to, listed once at the end so reading leads into practice. */
 .tprac {
-	margin-top: 40px;
+	margin-top: 48px;
+}
+.tprac h2 {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	margin: 0;
+	font-size: 17px;
+	font-weight: 500;
+	letter-spacing: -0.01em;
+}
+.tprac h2 small {
+	font-size: 13px;
+	font-weight: 400;
+	color: var(--ink-3);
 }
 .tprac ul {
 	list-style: none;
-	margin: 10px 0 0;
+	margin: 12px 0 0;
 	padding: 0;
 	border-top: 1px solid var(--rule);
 }
 .tprac a {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-	align-items: center;
-	gap: 12px;
-	min-height: 46px;
-	padding: 8px 8px;
+	display: block;
+	padding: 12px 8px;
 	border-bottom: 1px solid var(--rule);
 	color: var(--ink);
 	text-decoration: none;
-	font-size: 14.5px;
+	font-size: 15px;
 	transition: background-color 0.2s;
 }
 .tprac a:hover {
@@ -1133,28 +1142,21 @@ table.t tr.hi td {
 	outline: 2px solid var(--ultra);
 	outline-offset: -2px;
 }
-.tprac a > span:last-child {
-	color: var(--ultra-ink);
-}
-/* The "Practice:" line inside a chapter reads as a small call-out, not a stray italic. */
+/* The "Practice:" line inside a chapter: a quiet label and a link, ruled off from the text around it. */
 .prose p:has(> em:first-child + a[href^='/ide/']) {
 	display: flex;
 	align-items: baseline;
-	flex-wrap: wrap;
-	gap: 4px 8px;
-	margin: 18px 0;
-	padding: 9px 14px;
-	border-left: 2px solid var(--ultra);
-	border-radius: 0 8px 8px 0;
-	background: color-mix(in srgb, var(--ultra) 6%, transparent);
-	font-size: 14.5px;
+	gap: 12px;
+	margin: 20px 0;
+	padding: 10px 0;
+	border-top: 1px solid var(--rule);
+	border-bottom: 1px solid var(--rule);
+	font-size: 15px;
 }
 .prose p:has(> em:first-child + a[href^='/ide/']) em {
-	font: 500 11.5px/1 var(--mono);
 	font-style: normal;
-	letter-spacing: 0.04em;
-	text-transform: uppercase;
-	color: var(--ultra-ink);
+	font-size: 13px;
+	color: var(--ink-3);
 }
 
 /* ---------- closing plate (motivational) ---------- */
@@ -5024,7 +5026,7 @@ a.dd-row:hover {
 	letter-spacing: -0.005em;
 }
 .cur-sec .cnt {
-	font: 400 12px/1 var(--mono);
+	font: 400 13px/1 var(--sans);
 	color: var(--ink-3);
 	white-space: nowrap;
 }
@@ -5055,7 +5057,7 @@ a.dd-row:hover {
 }
 .cur-sub h3 .cur-meta {
 	margin-left: auto;
-	font: 400 12px/1 var(--mono);
+	font: 400 13px/1 var(--sans);
 	color: var(--ink-3);
 	white-space: nowrap;
 }
@@ -5507,34 +5509,23 @@ html[data-theme='dark'] .cur-next .label {
 		display: flex;
 	}
 }
-/* A section's theory is the first row of its list: a lesson row, a little taller than a question row. */
+/* A section's theory is the first row of its list: same row as a question, with a book where the status dot is. */
 .cur-row-read {
-	grid-template-columns: 34px minmax(0, 1fr) auto 16px;
-	gap: 14px;
-	min-height: 64px;
-	padding: 12px 10px;
-	background: color-mix(in srgb, var(--ultra) 5%, transparent);
-	box-shadow: inset 2px 0 0 var(--ultra);
-}
-.cur-row-read:hover {
-	background: color-mix(in srgb, var(--ultra) 9%, transparent);
+	min-height: 56px;
+	padding-top: 12px;
+	padding-bottom: 12px;
 }
 .cur-row-read .rd {
 	display: grid;
-	place-items: center;
-	width: 34px;
-	height: 34px;
-	border-radius: 9px;
-	background: color-mix(in srgb, var(--ultra) 14%, transparent);
-	color: var(--ultra-ink);
+	color: var(--ink-3);
 }
 .cur-row-read .rd svg {
-	width: 17px;
-	height: 17px;
+	width: 16px;
+	height: 16px;
 }
 .cur-row-read .t {
 	display: grid;
-	gap: 3px;
+	gap: 2px;
 	min-width: 0;
 }
 .cur-row-read .t b {
@@ -5544,29 +5535,14 @@ html[data-theme='dark'] .cur-next .label {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-size: 12.5px;
+	font-size: 13px;
 	color: var(--ink-3);
 }
-.cur-row-read .lv-read {
-	font: 400 12px/1 var(--mono);
-	color: var(--ink-2);
+.cur-row-read .min {
+	font-size: 13px;
+	color: var(--ink-3);
 	white-space: nowrap;
-}
-.cur-row-read .lv-read::before {
-	display: none;
-}
-.cur-row-read .go {
-	opacity: 0.55;
-}
-.cur-row-read:hover .go {
-	opacity: 1;
 }
 .cur-chread {
 	margin-bottom: 10px;
-}
-@media (max-width: 640px) {
-	.cur-row-read {
-		grid-template-columns: 34px minmax(0, 1fr) auto;
-		padding: 12px 8px;
-	}
 }

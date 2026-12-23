@@ -410,10 +410,10 @@
 			<span class="t">
 				<b>{title ?? 'Read the theory'}</b>
 				{#if topics?.length}
-					<small>{topics.join(' · ')}</small>
+					<small>{topics.join(', ')}</small>
 				{/if}
 			</span>
-			<span class="lv lv-read">{minutes ? `${minutes} min read` : 'Theory'}</span>
+			<span class="min">{minutes ? `${minutes} min` : 'Theory'}</span>
 			<span class="go" aria-hidden="true">
 				<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
 				{@html ARROW_SVG}
