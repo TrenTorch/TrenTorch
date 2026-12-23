@@ -275,6 +275,12 @@
 		return `${n.toLocaleString('en-US')} ${n === 1 ? 'problem' : 'problems'}`;
 	}
 
+	// A chapter's topics as one line of prose: "A, B, C."
+	function topicSentence(topics: string[]): string {
+		const text = topics.join(', ');
+		return /[.?!]$/.test(text) ? text : `${text}.`;
+	}
+
 	function clearAllFilters() {
 		searchInput = '';
 		diffFilter = '';
@@ -399,27 +405,9 @@
 	});
 </script>
 
-{#snippet readRow(href: string, minutes: number | undefined, title?: string, topics?: string[])}
-	<li>
-		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
-		<a class="cur-row cur-row-read" {href} onclick={gateBehindSignIn}>
-			<span class="rd" aria-hidden="true">
-				<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
-				{@html BOOK_SVG}
-			</span>
-			<span class="t">
-				<b>{title ?? 'Read the theory'}</b>
-				{#if topics?.length}
-					<small>{topics.join(', ')}</small>
-				{/if}
-			</span>
-			<span class="min">{minutes ? `${minutes} min` : 'Theory'}</span>
-			<span class="go" aria-hidden="true">
-				<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
-				{@html ARROW_SVG}
-			</span>
-		</a>
-	</li>
+{#snippet practiceCount(rows: ReaderRow[])}
+	{@const n = rows.filter((r) => solved.isSolved(r.id)).length}
+	{countUnit(rows.length)}{n > 0 ? `, ${n} solved` : ''}
 {/snippet}
 
 <main id="main" class="reader cur">
@@ -749,33 +737,78 @@
 				{#if ch.description}
 					<p class="cur-d">{ch.description}</p>
 				{/if}
-				{#if ch.theory?.length && contentFilter !== 'problems'}
-					<ul class="cur-rows cur-chread">
-						{#each ch.theory as t (t.href)}
-							{@render readRow(t.href, t.minutes, t.title, t.topics)}
-						{/each}
-					</ul>
+				{#if ch.theory?.length && contentFilter !== 'problems' && !ch.theory.some((t) => t.title)}
+					<!-- One untitled theory page for the whole part (DSA): it leads the part, like a section's lesson. -->
+					{#each ch.theory as t (t.href)}
+						<div class="cur-lesson cur-lead">
+							{#if t.topics?.length}<p>{topicSentence(t.topics)}</p>{/if}
+							<p class="cur-go">
+								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
+								<a class="cur-read" href={t.href} onclick={gateBehindSignIn}>
+									Read the theory<span class="sr-only">: {ch.title}</span>
+								</a>
+								{#if t.minutes}<span class="cur-min">{t.minutes} min</span>{/if}
+							</p>
+						</div>
+					{/each}
+				{:else if ch.theory?.length && contentFilter !== 'problems'}
+					<!-- Chapter-level theory: titled lessons set as prose, so they never read as question rows. -->
+					<div class="cur-lessons">
+						<h3 class="cur-zone">
+							Theory
+							<small>{ch.theory.length} {ch.theory.length === 1 ? 'chapter' : 'chapters'}</small>
+						</h3>
+						<ul>
+							{#each ch.theory as t (t.href)}
+								<li>
+									<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
+									<a class="cur-read" href={t.href} onclick={gateBehindSignIn}>
+										{t.title ?? 'Read the theory'}
+									</a>
+									{#if t.minutes}<span class="cur-min">{t.minutes} min</span>{/if}
+									{#if t.topics?.length}<p>{topicSentence(t.topics)}</p>{/if}
+								</li>
+							{/each}
+						</ul>
+					</div>
 				{/if}
 
 				{#each ch.subsections as sub, subIdx (sub.id)}
 					{@const subVisState = chVisState?.subMap.get(sub.id)}
-					{@const subSolved = sub.rows.filter((r) => solved.isSolved(r.id)).length}
-					<div class="cur-sub" id={sub.id} hidden={!(subVisState?.visible ?? true)}>
+					{@const showLesson = Boolean(sub.theoryHref) && contentFilter !== 'problems'}
+					{@const showRows = sub.rows.length > 0 && contentFilter !== 'theory'}
+					<div
+						class="cur-sub"
+						class:has-lesson={showLesson}
+						id={sub.id}
+						hidden={!(subVisState?.visible ?? true)}
+					>
 						<h3>
 							<i>{ch.num}.{subIdx + 1}</i>
 							<span>{sub.title}</span>
-							{#if sub.rows.length > 0}
-								<small class="cur-meta">
-									{countUnit(sub.rows.length)}{subSolved > 0 ? ` · ${subSolved} solved` : ''}
-								</small>
+							{#if showRows && !showLesson}
+								<small class="cur-meta">{@render practiceCount(sub.rows)}</small>
 							{/if}
 						</h3>
-						{#if (sub.theoryHref && contentFilter !== 'problems') || (sub.rows.length > 0 && contentFilter !== 'theory')}
+						{#if showLesson && sub.theoryHref}
+							<!-- The lesson leads the section as prose and a text link; the questions follow under "Practice". -->
+							<div class="cur-lesson">
+								{#if sub.theoryTopics?.length}<p>{topicSentence(sub.theoryTopics)}</p>{/if}
+								<p class="cur-go">
+									<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
+									<a class="cur-read" href={sub.theoryHref} onclick={gateBehindSignIn}>
+										Read the theory<span class="sr-only">: {sub.title}</span>
+									</a>
+									{#if sub.theoryMinutes}<span class="cur-min">{sub.theoryMinutes} min</span>{/if}
+								</p>
+							</div>
+						{/if}
+						{#if showRows}
+							{#if showLesson}
+								<h4 class="cur-zone">Practice <small>{@render practiceCount(sub.rows)}</small></h4>
+							{/if}
 							<ul class="cur-rows">
-								{#if sub.theoryHref && contentFilter !== 'problems'}
-									{@render readRow(sub.theoryHref, sub.theoryMinutes, undefined, sub.theoryTopics)}
-								{/if}
-								{#each contentFilter === 'theory' ? [] : sub.rows as row (row.id)}
+								{#each sub.rows as row (row.id)}
 									{@const st = rowStatus(row.id)}
 									{@const code = toDifficultyCode(row.difficulty)}
 									{@const isShown = subVisState?.rowIds.has(row.id) ?? true}

@@ -64,7 +64,7 @@ describe('Inference curriculum page', () => {
 		expect(
 			screen.getByRole('heading', { name: 'Advanced Serving & Optimization' })
 		).toBeInTheDocument();
-		// Every chapter lists a Read row first, linking to its theory page, so theory is not hidden behind a label.
+		// Every chapter leads with a "Read the theory" link to its theory page, ahead of its practice questions.
 		const readLinks = screen.getAllByRole('link', { name: /Read the theory/ });
 		expect(readLinks).toHaveLength(3);
 		expect(readLinks[0]).toHaveAttribute('href', '/modules/inference/theory/from-text-to-tokens');
@@ -76,7 +76,7 @@ describe('Inference curriculum page', () => {
 			'href',
 			'/ide/inf-attn-scaled-dot-product?returnTo=%2Fmodules%2Finference%23ch-2-1'
 		);
-		expect(screen.getByRole('link', { name: /PagedAttention/ })).toHaveAttribute(
+		expect(screen.getByRole('link', { name: /^PagedAttention/ })).toHaveAttribute(
 			'href',
 			'/ide/inf-kv-paged-attention?returnTo=%2Fmodules%2Finference%23ch-3-1'
 		);

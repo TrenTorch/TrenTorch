@@ -5037,7 +5037,7 @@ a.dd-row:hover {
 	line-height: 1.55;
 }
 .cur-sub {
-	margin-top: 22px;
+	margin-top: 32px;
 	scroll-margin-top: 72px;
 }
 .cur-sub h3 {
@@ -5046,7 +5046,7 @@ a.dd-row:hover {
 	flex-wrap: wrap;
 	gap: 6px 10px;
 	margin: 0 0 8px;
-	font-size: 15px;
+	font-size: 16px;
 	font-weight: 600;
 	letter-spacing: -0.01em;
 }
@@ -5509,40 +5509,128 @@ html[data-theme='dark'] .cur-next .label {
 		display: flex;
 	}
 }
-/* A section's theory is the first row of its list: same row as a question, with a book where the status dot is. */
-.cur-row-read {
-	min-height: 56px;
-	padding-top: 12px;
-	padding-bottom: 12px;
+/*
+ * Read, then practise. A section's lesson is its lead: the topics as a line of prose and a
+ * "Read the theory" text link, with no rules or status dots. The questions follow as a ruled
+ * list under a quiet "Practice" heading, so the two never look alike.
+ */
+.cur-sub {
+	--hang: 44px;
 }
-.cur-row-read .rd {
-	display: grid;
-	color: var(--ink-3);
+.cur-sub h3 i {
+	flex: none;
+	width: calc(var(--hang) - 10px);
 }
-.cur-row-read .rd svg {
-	width: 16px;
-	height: 16px;
+.cur-sub > .cur-lesson,
+.cur-sub > .cur-zone,
+.cur-sub > .cur-rows {
+	margin-left: var(--hang);
 }
-.cur-row-read .t {
-	display: grid;
-	gap: 2px;
-	min-width: 0;
+.cur-sub.has-lesson h3 {
+	margin-bottom: 4px;
 }
-.cur-row-read .t b {
+.cur-lesson p {
+	margin: 0;
+	max-width: 68ch;
+	font-size: 14.5px;
+	line-height: 1.55;
+	color: var(--ink-2);
+}
+.cur-lesson .cur-go {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 12px;
+	margin-top: 8px;
+}
+.cur-read {
+	font-size: 14.5px;
 	font-weight: 500;
+	color: var(--ultra-ink);
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+	text-underline-offset: 4px;
+	transition: text-decoration-color 0.2s;
 }
-.cur-row-read .t small {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+.cur-read:hover {
+	text-decoration-color: currentColor;
+}
+.cur-read:focus-visible {
+	outline: 2px solid var(--ultra);
+	outline-offset: 3px;
+	border-radius: 2px;
+}
+.cur-min {
 	font-size: 13px;
 	color: var(--ink-3);
-}
-.cur-row-read .min {
-	font-size: 13px;
-	color: var(--ink-3);
 	white-space: nowrap;
 }
-.cur-chread {
-	margin-bottom: 10px;
+.cur-zone {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	margin: 22px 0 8px;
+	font-size: 13.5px;
+	font-weight: 500;
+	letter-spacing: 0;
+	color: var(--ink-2);
+}
+.cur-zone small {
+	font-size: 13px;
+	font-weight: 400;
+	color: var(--ink-3);
+}
+.cur-lead {
+	margin-top: 12px;
+}
+/* Chapter-level theory (ML subjects): the part's lessons, listed as titles with a line of prose. */
+.cur-lessons {
+	margin-top: 18px;
+}
+.cur-lessons .cur-zone {
+	margin-top: 0;
+}
+.cur-lessons ul {
+	display: grid;
+	gap: 14px;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.cur-lessons li {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: baseline;
+	column-gap: 16px;
+}
+.cur-lessons .cur-read {
+	justify-self: start;
+	font-size: 15.5px;
+	color: var(--ink);
+	text-decoration-color: var(--rule-2);
+}
+.cur-lessons .cur-read:hover {
+	text-decoration-color: currentColor;
+}
+.cur-lessons p {
+	grid-column: 1 / -1;
+	margin: 2px 0 0;
+	max-width: 68ch;
+	font-size: 14px;
+	line-height: 1.5;
+	color: var(--ink-3);
+}
+@media (prefers-reduced-motion: reduce) {
+	.cur-read {
+		transition: none;
+	}
+}
+@media (max-width: 640px) {
+	.cur-sub {
+		--hang: 0px;
+	}
+	.cur-sub h3 i {
+		width: auto;
+	}
 }
