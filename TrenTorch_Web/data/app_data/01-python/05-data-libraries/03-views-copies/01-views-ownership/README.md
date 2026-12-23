@@ -38,17 +38,17 @@ view = arr[2:5]
 view.base is arr   # True
 ```
 
-**For a chain of views, `.base` does not necessarily point all the way back to the ultimate original**, it points only to whatever it was most directly created from, which might itself be a view.
+**For a chain of views, `.base` points straight at the array that owns the data.** NumPy skips the middle views, so a view of a view still has the original array as its `.base`.
 
 ```python
 view1 = arr[1:8]
 view2 = view1[2:5]
 
-view2.base is view1     # True, immediate base
-view2.base is arr        # False, not directly
+view2.base is arr        # True, NumPy skips the middle view
+view2.base is view1      # False
 ```
 
-To find the true root, follow `.base` repeatedly until reaching an array whose `.base` is `None`.
+To find the true root, follow `.base` until you reach an array whose `.base` is `None`. With current NumPy that takes one step, but the loop is still correct and also works on array subclasses and arrays built from other buffers.
 
 ## Explanation
 
