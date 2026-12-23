@@ -40,10 +40,22 @@ Security problems do **not** go through a public issue. Follow [SECURITY.md](SEC
 | Minor | Something is wrong or confusing, but there is a workaround |
 | Cosmetic | Typos, wording, layout, or docs that do not change behaviour |
 
+## Branches
+
+Clone and branch from the right one. A plain `git clone` gives you `TrenTorch-Dev`, which does **not** carry the full website, so the website changes you expect to see are missing there.
+
+| Branch | What it is for | Open PRs against it? |
+|---|---|---|
+| `TrenTorch-Web-Dev` | **All website work**: the app, questions, theory, the curriculum. Merges here are published to the Vercel site. | **Yes. This is the default for any website change.** |
+| `TrenTorch-Dev` | The command-line tool, repository docs and CI that do not touch the website. | Only for those changes. |
+| `TrenTorch-Main`, `TrenTorch-Web-Main` | Maintainer use only. | No. |
+
+The live site at trentorch.com is built from a separate repository. After a change is merged into `TrenTorch-Web-Dev`, a maintainer carries it across by hand, because that repository's layout and question set are not identical to this one.
+
 ## Getting started
 
 ```bash
-git clone https://github.com/TrenTorch/TrenTorch.git
+git clone -b TrenTorch-Web-Dev https://github.com/TrenTorch/TrenTorch.git
 cd TrenTorch/TrenTorch_Web
 npm install
 npm run dev
