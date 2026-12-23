@@ -95,6 +95,9 @@
 	const ARROW_SVG =
 		'<svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
+	const BOOK_SVG =
+		'<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 4.5c2.2-.8 4.6-.6 6.5.9 1.9-1.5 4.3-1.7 6.5-.9v10.6c-2.2-.8-4.6-.6-6.5.9-1.9-1.5-4.3-1.7-6.5-.9z M10 5.4v10.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+
 	const figureSvg = $derived.by(() => {
 		if (!figureName) return '';
 		const fn = lib[figureName];
@@ -114,6 +117,34 @@
 	const progressPct = $derived(
 		totalItems > 0 ? Math.max(solvedItems > 0 ? 2 : 0, (solvedItems / totalItems) * 100) : 0
 	);
+
+	// Reading time and the first thing to open, for the header of a track that has theory chapters.
+	const theorySubs = $derived(chapters.flatMap((c) => c.subsections).filter((s) => s.theoryHref));
+	const readingMinutes = $derived(theorySubs.reduce((sum, s) => sum + (s.theoryMinutes ?? 0), 0));
+	const readingLabel = $derived(
+		readingMinutes >= 60
+			? `${Math.floor(readingMinutes / 60)} h${readingMinutes % 60 ? ` ${readingMinutes % 60} min` : ''}`
+			: `${readingMinutes} min`
+	);
+	// Where "Continue" goes: the first problem that is not solved yet, or the first chapter on a fresh start.
+	const startLink = $derived.by(() => {
+		if (isPaper) return null;
+		if (solvedItems === 0 && theorySubs.length > 0) {
+			return {
+				label: `Start with ${theorySubs[0].title}`,
+				href: theorySubs[0].theoryHref!,
+				theory: true
+			};
+		}
+		for (const ch of chapters) {
+			for (const sub of ch.subsections) {
+				const row = sub.rows.find((r) => !solved.isSolved(r.id));
+				if (row)
+					return { label: `Continue with ${row.title}`, href: rowHref(row, sub.id), theory: false };
+			}
+		}
+		return null;
+	});
 
 	const DIFF_ORDER: DifficultyCode[] = ['b', 'i', 'a', 'm'];
 	const diffMix = $derived.by(() => {
@@ -452,7 +483,25 @@
 						<dd>{solvedItems.toLocaleString('en-US')}</dd>
 					</div>
 				{/if}
+				{#if readingMinutes > 0}
+					<div>
+						<dt>Reading</dt>
+						<dd>{readingLabel}</dd>
+					</div>
+				{/if}
 			</dl>
+			{#if startLink}
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
+				<a class="cur-start" href={startLink.href} onclick={gateBehindSignIn}>
+					<span class="ico">
+						<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
+						{@html startLink.theory ? BOOK_SVG : ARROW_SVG}
+					</span>
+					<span class="txt">{startLink.label}</span>
+					<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
+					{@html ARROW_SVG}
+				</a>
+			{/if}
 			{#if figureSvg}
 				<figure class="cur-fig" class:live={figureLive} class:pen={!figureLive} bind:this={figEl}>
 					<!-- eslint-disable-next-line svelte/no-at-html-tags -- static SVG from our own library -->
@@ -649,60 +698,74 @@
 
 				{#each ch.subsections as sub, subIdx (sub.id)}
 					{@const subVisState = chVisState?.subMap.get(sub.id)}
+					{@const subSolved = sub.rows.filter((r) => solved.isSolved(r.id)).length}
 					<div class="cur-sub" id={sub.id} hidden={!(subVisState?.visible ?? true)}>
 						<h3>
 							<i>{ch.num}.{subIdx + 1}</i>
 							<span>{sub.title}</span>
-							{#if sub.theoryHref}
-								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
-								<a class="cur-th" href={sub.theoryHref} onclick={gateBehindSignIn}>
-									{sub.theoryMinutes ? `${sub.theoryMinutes} min · Theory` : 'Theory'}
-									<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
-									{@html ARROW_SVG}
-								</a>
+							{#if sub.rows.length > 0}
+								<small class="cur-meta">
+									{countUnit(sub.rows.length)}{subSolved > 0 ? ` · ${subSolved} solved` : ''}
+								</small>
 							{/if}
 						</h3>
-						{#if sub.rows.length > 0}
-							{#if contentFilter !== 'theory'}
-								<ul class="cur-rows">
-									{#each sub.rows as row (row.id)}
-										{@const st = rowStatus(row.id)}
-										{@const code = toDifficultyCode(row.difficulty)}
-										{@const isShown = subVisState?.rowIds.has(row.id) ?? true}
-										<li hidden={!isShown}>
-											<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
-											<a class="cur-row" href={rowHref(row, sub.id)} onclick={gateBehindSignIn}>
-												<span
-													class="st"
-													class:st-solved={st === 'solved'}
-													class:st-attempted={st === 'attempted'}
-													title={st === 'solved'
-														? 'Solved'
-														: st === 'attempted'
-															? 'Attempted'
-															: 'Not started'}
-												></span>
-												<span class="t">{row.title}</span>
-												{#if isPaper && row.year}
-													<span class="yr">{row.year}</span>
-												{:else if code}
-													<span class="lv lv-{code}">{DIFFICULTY_LABEL[code]}</span>
-												{:else}
-													<span></span>
-												{/if}
-												<span class="go" aria-hidden="true">
-													<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
-													{@html ARROW_SVG}
-												</span>
-											</a>
-										</li>
-									{/each}
-								</ul>
+						{#if sub.theoryHref && contentFilter !== 'problems'}
+							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
+							<a class="cur-read" href={sub.theoryHref} onclick={gateBehindSignIn}>
+								<span class="ico">
+									<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
+									{@html BOOK_SVG}
+								</span>
+								<span class="txt">
+									<b>Read the chapter</b>
+									<small>
+										{sub.theoryMinutes ? `${sub.theoryMinutes} min` : 'Theory'}{sub.rows.length > 0
+											? ' · then practise below'
+											: ''}
+									</small>
+								</span>
+								<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
+								{@html ARROW_SVG}
+							</a>
+						{/if}
+						{#if sub.rows.length > 0 && contentFilter !== 'theory'}
+							{#if sub.theoryHref}
+								<p class="cur-lab">Practice</p>
 							{/if}
-						{:else}
-							<p class="cur-none">
-								Theory only. Read it, then the problems in the next sections use it.
-							</p>
+							<ul class="cur-rows">
+								{#each sub.rows as row (row.id)}
+									{@const st = rowStatus(row.id)}
+									{@const code = toDifficultyCode(row.difficulty)}
+									{@const isShown = subVisState?.rowIds.has(row.id) ?? true}
+									<li hidden={!isShown}>
+										<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+										<a class="cur-row" href={rowHref(row, sub.id)} onclick={gateBehindSignIn}>
+											<span
+												class="st"
+												class:st-solved={st === 'solved'}
+												class:st-attempted={st === 'attempted'}
+												title={st === 'solved'
+													? 'Solved'
+													: st === 'attempted'
+														? 'Attempted'
+														: 'Not started'}
+											></span>
+											<span class="t">{row.title}</span>
+											{#if isPaper && row.year}
+												<span class="yr">{row.year}</span>
+											{:else if code}
+												<span class="lv lv-{code}">{DIFFICULTY_LABEL[code]}</span>
+											{:else}
+												<span></span>
+											{/if}
+											<span class="go" aria-hidden="true">
+												<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
+												{@html ARROW_SVG}
+											</span>
+										</a>
+									</li>
+								{/each}
+							</ul>
 						{/if}
 					</div>
 				{/each}

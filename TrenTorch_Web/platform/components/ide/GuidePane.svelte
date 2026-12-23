@@ -546,7 +546,9 @@
 								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 								<a
 									class="underline decoration-border underline-offset-2 hover:decoration-foreground/50"
-									href="{resolve('/modules/gpu/theory/[chapter]', { chapter: l.step })}{l.anchor
+									href="{l.course === 'inference'
+										? resolve('/modules/inference/theory/[chapter]', { chapter: l.step })
+										: resolve('/modules/gpu/theory/[chapter]', { chapter: l.step })}{l.anchor
 										? `#${l.anchor}`
 										: ''}"
 								>

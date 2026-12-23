@@ -1,0 +1,35 @@
+{
+	"id": "C1",
+	"title": "MLA, PagedAttention & Speculative Decoding",
+	"part": "C",
+	"estMinutes": 15,
+	"prereqs": ["B2", "B3"],
+	"problems": ["inf-attn-multi-head-latent", "inf-kv-paged-attention"],
+	"sources": [
+		{
+			"title": "DeepSeek-AI, DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model (2024)",
+			"url": "https://arxiv.org/abs/2405.04434",
+			"note": "Multi-head latent attention."
+		},
+		{
+			"title": "Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention (2023)",
+			"url": "https://arxiv.org/abs/2309.06180"
+		},
+		{
+			"title": "Leviathan, Kalman and Matias, Fast Inference from Transformers via Speculative Decoding (2022)",
+			"url": "https://arxiv.org/abs/2211.17192"
+		},
+		{
+			"title": "Chen et al., Accelerating Large Language Model Decoding with Speculative Sampling (2023)",
+			"url": "https://arxiv.org/abs/2302.01318"
+		},
+		{
+			"title": "Li et al., EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty (2024)",
+			"url": "https://arxiv.org/abs/2401.15077"
+		},
+		{
+			"title": "Cai et al., Medusa (2024)",
+			"url": "https://arxiv.org/abs/2401.10774"
+		}
+	]
+}
