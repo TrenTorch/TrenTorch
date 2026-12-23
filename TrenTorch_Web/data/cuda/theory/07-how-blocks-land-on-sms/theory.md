@@ -22,6 +22,13 @@ Suppose a GPU can hold 864 blocks at once (108 SMs × 8 blocks each, hypothetica
 
 <div class="cuda-viz" data-viz="VIZ-BLOCK-SCHEDULER" data-title="Blocks find a home" data-spec="VIZ-BLOCK-SCHEDULER"></div>
 
+## Pitfalls
+
+- **Assuming block 0 runs first.** Block 7 may run before block 0 or at the same time. Write code that gives the right answer in any block order.
+- **Having one block wait for another.** Blocks cannot wait for each other inside a kernel. Combine results with atomics or with a second kernel.
+- **Launching a grid that leaves the last wave mostly idle.** 1,000 blocks on 864 slots averages about 58% utilization. Use a grid-stride loop, or pick a grid size that fills whole waves.
+- **Hardcoding the number of SMs.** The same program runs on a 20-SM laptop GPU and a 132-SM data-center GPU. Write kernels that are correct for any grid size, and if you size a grid-stride launch by the machine, read the SM count at run time (for example `multiProcessorCount` from `cudaGetDeviceProperties`).
+
 ## Check yourself
 
 1. Can block 3 read a value block 2 wrote earlier in the same kernel? Why not?

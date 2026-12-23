@@ -49,6 +49,14 @@ Run the same input 10 times: results must be bitwise-identical unless you intent
 
 Use CUDA events (`cudaEventRecord` before/after, `cudaEventElapsedTime`), **warm up** (first launch includes context/JIT costs), run ≥ 10 iterations, report the **median**, and synchronize before stopping the clock (A2/B5). Compare against the copy-kernel bandwidth (A4) for memory-bound kernels.
 
+## Pitfalls
+
+- **Optimizing a kernel before it is correct at edge sizes.** Bugs often hide when N is not a multiple of the block size or N is smaller than blockDim. Test those sizes first, then tune.
+- **Timing a kernel with host wall-clock and no synchronize.** Launches return immediately, so the clock stops too early. Use CUDA events and synchronize before stopping the clock.
+- **Reporting a single run as the result.** One run can be noise, and the first launch includes setup costs. Warm up, run at least 10 iterations, and report the median.
+- **Calling a kernel race-free because one run looked right.** A race can give the right answer many times and a wrong one later. Run the same input 10 times and require bitwise-identical results (unless you use float atomics on purpose), and run compute-sanitizer's `racecheck`.
+- **Changing three things at once and keeping whatever got faster.** You cannot tell which change helped. Change one thing, then measure again.
+
 ## Check yourself
 
 1. A kernel gives different results on repeated runs. Name two likely causes.

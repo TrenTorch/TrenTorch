@@ -40,6 +40,14 @@ Tensor sizes: x = 2,048·1,024·4 = **8.4 MB**; W1 = 1,024·4,096·4 = **16.8 MB
 3. Zero bank conflicts, zero divergent barriers, zero races.
 4. A written bound analysis: which kernels are memory- or compute-bound and why (D2).
 
+## Pitfalls
+
+- **Blaming the fusion when the GEMM is slow.** If your tiled GEMM takes far longer than the roughly 0.10 ms of elementwise traffic, the GEMM is the bottleneck. Profile the GEMM first.
+- **Testing only the fused block against NumPy.** When it fails you cannot tell which kernel is wrong. Verify the tiled matmul and the activation on their own, then add each fusion.
+- **Dropping the residual from the second matmul's epilogue.** The block is y = h·W2 + b2 + x, so leaving out + x gives output that is wrong but may look plausible. Add x in the GEMM2 epilogue.
+- **Using a tolerance loose enough to pass a wrong kernel.** The suggested grading bar for the FP32 check is a max relative error below 1e-4 against the NumPy result. Set your test to that bound and let it fail when exceeded.
+- **Reporting only total time instead of bytes per kernel.** The suggested grading asks for bytes moved within 1.5× of the ideal ledger of about 126 MB. Give a bytes-moved table for each kernel.
+
 ## Interactive: How much does fusion actually save?
 
 <div class="cuda-viz" data-viz="VIZ-FUSION-BREAKEVEN" data-title="How much does fusion actually save?" data-spec="VIZ-FUSION-BREAKEVEN"></div>

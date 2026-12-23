@@ -52,6 +52,14 @@ Padding wastes `1/32` of the memory and breaks 16-byte alignment for vector load
 
 Blelloch's strides double each level (E6): level *d* accesses `index·2^d`, giving up to 2^d-way conflicts. The standard fix: add `index >> 5` to every shared index (one pad word per 32).
 
+## Pitfalls
+
+- **Reading a column of a 32x32 float tile.** All 32 lanes hit the same bank, a 32-way conflict that runs 32 times slower. Declare the tile as [32][33] so the column lands in different banks.
+- **Using power-of-two strides.** Stride s causes a gcd(s, 32)-way conflict, so stride 8 runs 8 times slower. Use odd strides, or pad the row.
+- **Padding a row when vector loads need alignment.** Padding wastes 1/32 of the memory and breaks 16-byte alignment for vector loads. XOR swizzling avoids this and keeps the power-of-two pitch.
+- **Ignoring the doubling strides in a scan.** Blelloch's strides double each level, causing up to 2^d-way conflicts. Add index >> 5 to every shared index.
+- **Guessing whether a layout is conflict-free.** Reasoning can miss cases, especially for 64-bit types. Check the Memory banks panel or profiler counters, and aim for zero conflicts.
+
 ## Interactive: Bank Stride Sweep
 
 <div class="cuda-viz" data-viz="VIZ-BANK-GRID" data-mode="bank-stride-sweep" data-title="Bank Stride Sweep" data-spec="VIZ-BANK-STRIDE-SWEEP"></div>

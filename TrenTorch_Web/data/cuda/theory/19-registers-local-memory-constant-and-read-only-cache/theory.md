@@ -32,6 +32,14 @@ Report fields to check: registers per thread, spill stores/loads (bytes), shared
 
 Constant cache serves **one address per cycle** per SM *(approx.)*. If all 32 lanes read the same address: 1 cycle. If lanes read *d* distinct addresses: *d* cycles. A 5×5 filter (25 weights, same for all threads, read in the same order) is 25 broadcast reads ≈ 25 cycles per output, with no global traffic. Putting the same filter in global memory costs 25 cached loads per thread.
 
+## Pitfalls
+
+- **Putting a big per-thread array in registers.** Arrays indexed with values known only at runtime go to local memory, which is as slow as global memory. Keep per-thread arrays small, or use indexes the compiler can resolve at compile time.
+- **Forcing a tight register cap without checking the result.** A kernel that needs 48 registers capped at 32 spills 16 values per thread into local memory. Read the spill counts in the `-Xptxas -v` output and confirm the cap really fits.
+- **Keeping a filter every thread reads in global memory.** That costs 25 cached loads per thread for a 5x5 filter. Put the weights in constant memory, where a warp reading one address gets a single broadcast.
+- **Indexing constant memory with a per-thread index.** When lanes read 32 different constant addresses, the reads serialize into 32 cycles. Use global or shared memory for per-thread table lookups.
+- **Leaving read-only input pointers without `__restrict__`.** The compiler must then assume the pointers may alias, which blocks the read-only path. Mark read-only inputs `const float* __restrict__`.
+
 ## Check yourself
 
 1. Where does a spilled register live?

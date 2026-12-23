@@ -55,6 +55,14 @@ Example: a copy kernel moves 1 GiB in and 1 GiB out in 1.30 ms: 2 × 1.0737 × 1
 
 `cudaMallocManaged` gives one pointer valid on host and device; the driver migrates pages on demand. First touch on the "wrong" side triggers a page fault and a migration (microseconds each), so the performance rules of A2 (PCIe) still apply, hidden. Use `cudaMemPrefetchAsync` or explicit copies in performance-critical code. *(Not in the simulator.)*
 
+## Pitfalls
+
+- **Treating local memory as cheap.** The name suggests on-chip storage, but local memory is physically in global memory, so it costs like global. Keep per-thread arrays small and indexed with compile-time constants so they can stay in registers.
+- **Assuming blocks can share data through shared memory.** Shared memory is visible only inside its own block. Global memory is the only place blocks exchange data during a kernel, and only through atomics or by ending the kernel.
+- **Reloading the same value from global memory for every use.** A global load costs hundreds of cycles and a float add a handful. Load once into shared memory or registers and reuse it.
+- **Judging a kernel against the datasheet bandwidth.** The course compares against measured achievable bandwidth, 1.65 TB/s or 81% of the A100's 2,039 GB/s. Measure bytes read plus bytes written divided by time, and use that as the ceiling.
+- **Relying on cudaMallocManaged for speed.** Touching a page on the wrong side causes a page fault and migration, costing microseconds each. In performance-critical code, use cudaMemPrefetchAsync or explicit copies.
+
 ## Check yourself
 
 1. Which memory can two different blocks both write to during a kernel?

@@ -56,6 +56,14 @@ ReduceScatter + AllGather = AllReduce. Sharded optimizers (ZeRO / FSDP) keep gra
 | Pipeline parallel | layers into stages | point-to-point activations between stages; bubbles |
 | Sharded data parallel (FSDP/ZeRO) | params/grads/optimizer state | AllGather + ReduceScatter |
 
+## Pitfalls
+
+- **Letting one rank skip a collective or pass a different count.** The other ranks wait forever. Every rank must call the same collectives in the same order with matching sizes.
+- **Estimating multi-GPU time with NVLink speed on a PCIe box.** The 1 GB gradient example takes about 5.9 ms over NVLink but about 70 ms over PCIe 4.0, which is 12× slower. Check the topology and use its bandwidth.
+- **Expecting ring AllReduce to slow down a lot as you add GPUs.** The data sent per GPU stays near 2D; only the latency term 2(p-1)α grows. For small messages, where latency dominates, a tree is the better choice.
+- **Waiting for the whole backward pass before starting the gradient AllReduce.** That leaves the communication unhidden. Reduce each gradient bucket as soon as it is ready, while earlier layers are still computing.
+- **Assuming FSDP or ZeRO is free.** It shards parameters, gradients and optimizer state to save memory, but it needs a ReduceScatter of gradients and an AllGather of parameters, so it trades extra communication steps for memory. Count the communication before choosing it.
+
 ## Interactive: Ring or tree?
 
 <div class="cuda-viz" data-viz="VIZ-ALPHA-BETA" data-title="Ring or tree?" data-spec="VIZ-ALPHA-BETA"></div>

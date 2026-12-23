@@ -47,6 +47,14 @@ Reducing 256 values with shared memory only: log₂256 = 8 levels, **8 barriers*
 
 For `__shfl_down_sync(mask, v, delta)`, lane *i* with `i + delta ≥ 32` receives **its own** `v` (not zero). Reductions must be written so those lanes' results are ignored or harmless (they only matter for lane 0's final answer, which is unaffected).
 
+## Pitfalls
+
+- **Calling a shuffle inside an `if` that only some lanes take, with a full mask.** The mask names lanes that must take part, so the lanes that skipped the branch make the behaviour undefined. Make the call outside the branch so all 32 lanes execute it, and branch on the result.
+- **Reading the total from lane 5 after a `__shfl_down_sync` reduction.** Only lane 0 holds the full sum after the five steps. Read the result from lane 0.
+- **Running all 8 levels of a 256-thread reduction through shared memory.** That costs 8 barriers. Reduce each warp with shuffles, then do one shared-memory exchange, which needs only 1 barrier.
+- **Leaving the lanes past the warp count unset in warp 0's final reduction.** Those lanes add garbage to the sum. Load the identity element (0 for a sum) into lanes at or above the number of warps.
+- **Computing a warp-aggregated append's position as `__popc(ballot)`.** That is the total count, not this lane's position. Use `__popc(ballot & ((1u << lane) - 1))`.
+
 ## Check yourself
 
 1. What does lane 29 receive from `__shfl_down_sync(mask, v, 4)`?

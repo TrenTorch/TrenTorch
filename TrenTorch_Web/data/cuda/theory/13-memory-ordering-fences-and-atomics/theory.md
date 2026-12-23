@@ -41,6 +41,14 @@ Without the fence, the last block can read a stale `partial[]` entry. The classi
 
 <div class="cuda-viz" data-viz="VIZ-LAST-BLOCK" data-title="Who finishes last?" data-spec="VIZ-LAST-BLOCK"></div>
 
+## Pitfalls
+
+- **Expecting __threadfence() to make other threads wait.** It only orders this thread's own memory operations. Use a barrier, a flag, or an atomic when another thread must wait for you.
+- **Skipping the fence in the last-block pattern.** Without __threadfence() before the atomicAdd, the last block can read a stale partial result. Write the partial, fence, then take the ticket.
+- **Spin-waiting on another block's flag.** If that block is not resident it never runs, and the kernel deadlocks. Use the last-block pattern or a second kernel instead.
+- **Funneling all updates into one address.** When 90% of 2^26 updates hit one bin, the chapter estimates about 60 ms of serialization, versus about 0.3 ms when spread across bins. Spread the updates across bins or accumulate privately first.
+- **Expecting bit-identical float sums from atomics.** Float atomics do not fix the order of additions, so results differ in the last digits from run to run. Accept that, or use a fixed-order reduction when exact repeatability matters.
+
 ## Check yourself
 
 *PMPP reference:* Ch. 9 (atomic operations, throughput and contention, privatization), Ch. 11 (single-pass scan and inter-block coordination), Ch. 22 (advanced practices).

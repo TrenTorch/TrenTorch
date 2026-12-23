@@ -33,7 +33,7 @@ Memory footprint is O(N²): doubling N quadruples it (N = 16,384 ⇒ 1.07 GB per
 ## FlashAttention-style tiling accounting
 
 Block of Q rows (B_r) stays in shared/registers; K, V stream in tiles of B_c rows. On-chip need: Q_i, O_i (B_r × d each), K_j, V_j (B_c × d each) + score tile (B_r × B_c). With B_r = B_c = 64, d = 64, FP32: 4 × 64 × 64 × 4 B = 64 KB + 16 KB = **80 KB**, which fits in 164 KB.
-Global traffic: Q, O once (2.1 MB); K, V are re-read once per Q-block: N/B_r = 64 times × 2.1 MB = 134 MB ⇒ about **138 MB** if every re-read misses L2 (about 2× less than standard); at B_r = 128 it is ≈ 70 MB. In practice K, V (2.1 MB per head) are **L2-resident** across Q-blocks, so DRAM traffic approaches ≈ 4.2 MB. The *definite* win is the O(N) rather than O(N²) memory footprint, which makes long sequences possible.
+Global traffic: Q, O once (2.1 MB); K, V are re-read once per Q-block: N/B_r = 64 times × 2.1 MB = 134 MB ⇒ about **136 MB** if every re-read misses L2 (about 2× less than standard); at B_r = 128 it is ≈ 70 MB. In practice K, V (2.1 MB per head) are **L2-resident** across Q-blocks, so DRAM traffic approaches ≈ 4.2 MB. The *definite* win is the O(N) rather than O(N²) memory footprint, which makes long sequences possible.
 Each tile update merges online-softmax state exactly as in E3:
 $$m' = \max(m, \text{rowmax}(S_{ij})),\quad d' = d\,e^{m-m'} + \text{rowsum}(e^{S_{ij}-m'}),\quad O' = O\,\frac{d\,e^{m-m'}}{d'} + \frac{e^{S_{ij}-m'}V_j}{d'}$$
 (implementations usually defer the division by *d′* to the very end and track the un-normalized output).
@@ -45,6 +45,13 @@ A concrete case: the MLP block of F6 (M = 2,048 tokens, d = 1,024, hidden h = 4,
 - Separate elementwise kernels (bias+GELU on h = 33.5 MB; bias+residual on y = 8.4 MB) add ≈ **176 MB** of traffic ⇒ **≈ 0.10 ms** at η = 0.85, about 5% of the matmul time on FP32 cores. *Fusion is a small win here.*
 - With TF32 tensor cores (156 TFLOPS peak ⇒ ≈ 0.28 ms at 80%), the same 0.10 ms is **≈ 36%**. *Fusion is a big win.*
 Moral: fusion's value scales with how fast the neighbouring compute is and how memory-bound the elementwise part is. Always put numbers on it (A5).
+
+## Pitfalls
+
+- **Fusing an elementwise chain when the neighbouring matmul takes most of the time.** For the FP32 MLP block the saving is only about 0.10 ms, around 5% of runtime. Put numbers on the bytes saved and the total time before you fuse.
+- **Sizing the score matrix as N × d.** The score matrix is N × N. For N = 4,096 and d = 64 that is 67.1 MB, which is 64 times the 1.05 MB of N × d. Compute the size as N × N × 4 B.
+- **Updating only the output when a tile's scores have a new row max.** The running max m, the running sum d, and the output must all be rescaled, or the softmax is wrong. Use the online softmax merge with m' and d'.
+- **Assuming K and V re-reads always go to DRAM.** The naive count is about 136 MB per head, but K and V (2.1 MB) stay in L2 across Q-blocks, so DRAM traffic is near 4.2 MB. Check the report rather than assuming either number.
 
 ## Interactive: How much does fusion actually save?
 

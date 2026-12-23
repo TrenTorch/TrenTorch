@@ -21,6 +21,13 @@ A running kernel can launch **child grids** without returning to the host (devic
 
 <div class="cuda-viz" data-viz="VIZ-LAUNCH-OVERHEAD" data-title="Gaps between kernels" data-spec="VIZ-LAUNCH-OVERHEAD"></div>
 
+## Pitfalls
+
+- **Changing the shape or arguments of a captured CUDA graph.** Shapes and arguments are fixed at capture. Capture one graph per shape, or use the graph-update APIs.
+- **Launching a chain of 1,000 tiny kernels one at a time for small-batch inference.** Launch overhead can take half or more of the time. Capture the sequence as a graph, which cuts the overhead from about 5-10 ms to about 1 ms.
+- **Using dynamic parallelism to launch many tiny child grids.** Each child launch has overhead, so many tiny children are slower than a flat version. Flatten the work with a frontier queue instead.
+- **Reading only the kernel times and ignoring the gaps between them.** The gaps are where launch overhead hides. Look at the timeline for idle time between kernels.
+
 ## Check yourself
 
 *PMPP reference:* Ch. 21 (CUDA dynamic parallelism: motivation, overhead, nested kernels, memory visibility between parent and child, streams), Ch. 22 (advanced practices: asynchronous execution and graphs context).

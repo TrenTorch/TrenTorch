@@ -73,6 +73,13 @@ G = 2,000, C = 864 → waves = 3, efficiency = 2,000 ÷ 2,592 = **77%**. If the 
 
 <div class="cuda-viz" data-viz="VIZ-OCCUPANCY-CALC" data-mode="occupancy-staircase" data-title="Occupancy Staircase" data-spec="VIZ-OCCUPANCY-STAIRCASE"></div>
 
+## Pitfalls
+
+- **Treating high occupancy as the goal.** Occupancy only hides latency, so extra warps do nothing if the kernel is not latency-bound. Use it as a diagnostic: raise it when a memory-bound kernel runs low, and look elsewhere when it is already high.
+- **Copying occupancy numbers between GPUs.** A kernel with 256-thread blocks and 64 registers per thread gets 50% on an A100 and 100% on a T4 because the limits differ. Work out the limits for the GPU you are actually running on.
+- **Predicting block counts without register rounding.** Registers are allocated in fixed units, so with 128-thread blocks 37 registers behave like 40 and give 12 blocks, not 13. Ask cudaOccupancyMaxActiveBlocksPerMultiprocessor for the real number.
+- **Ignoring the register count when choosing block size.** On an A100 with 256-thread blocks, 100% occupancy needs 32 or fewer registers per thread. Check the register count, and use __launch_bounds__ to ask the compiler for a limit.
+
 ## Check yourself
 
 1. 128 threads/block, 32 regs/thread, 16 KB shared per block, A100 profile. Which limit binds?

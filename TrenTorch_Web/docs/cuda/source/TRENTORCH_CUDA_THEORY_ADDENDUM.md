@@ -205,6 +205,13 @@ Example: a copy kernel moves 1 GiB in and 1 GiB out in 1.30 ms: 2 × 1.0737 × 1
 ## Unified memory and page faults (context only)
 `cudaMallocManaged` gives one pointer valid on host and device; the driver migrates pages on demand. First touch on the "wrong" side triggers a page fault and a migration (microseconds each), so the performance rules of A2 (PCIe) still apply, hidden. Use `cudaMemPrefetchAsync` or explicit copies in performance-critical code. *(Not in the simulator.)*
 
+## Pitfalls
+- **Treating local memory as cheap.** The name suggests on-chip storage, but local memory is physically in global memory, so it costs like global. Keep per-thread arrays small and indexed with compile-time constants so they can stay in registers.
+- **Assuming blocks can share data through shared memory.** Shared memory is visible only inside its own block. Global memory is the only place blocks exchange data during a kernel, and only through atomics or by ending the kernel.
+- **Reloading the same value from global memory for every use.** A global load costs hundreds of cycles and a float add a handful. Load once into shared memory or registers and reuse it.
+- **Judging a kernel against the datasheet bandwidth.** The course compares against measured achievable bandwidth, 1.65 TB/s or 81% of the A100's 2,039 GB/s. Measure bytes read plus bytes written divided by time, and use that as the ceiling.
+- **Relying on cudaMallocManaged for speed.** Touching a page on the wrong side causes a page fault and migration, costing microseconds each. In performance-critical code, use cudaMemPrefetchAsync or explicit copies.
+
 ## Check yourself (additional)
 4. Why does effective bandwidth sometimes exceed DRAM bandwidth in a microbenchmark?
 5. A copy kernel reaches 1.4 TB/s on a GPU rated 2.0 TB/s. Is that suspicious?
@@ -304,6 +311,12 @@ G = 2,000, C = 864 → waves = 3, efficiency = 2,000 ÷ 2,592 = **77%**. If the 
 - *Canvas:* x: registers/thread (16 → 255); y: occupancy %. A staircase curve for the chosen block size; marker for the user's current setting; second curve for the other GPU profile.
 - *Controls:* **Block size**, **Shared memory/block**, **Show granularity rounding** toggle.
 - *Aha moment:* between two stair edges, adding registers is *free*; one register past an edge costs a whole block.
+
+## Pitfalls
+- **Treating high occupancy as the goal.** Occupancy only hides latency, so extra warps do nothing if the kernel is not latency-bound. Use it as a diagnostic: raise it when a memory-bound kernel runs low, and look elsewhere when it is already high.
+- **Copying occupancy numbers between GPUs.** A kernel with 256-thread blocks and 64 registers per thread gets 50% on an A100 and 100% on a T4 because the limits differ. Work out the limits for the GPU you are actually running on.
+- **Predicting block counts without register rounding.** Registers are allocated in fixed units, so with 128-thread blocks 37 registers behave like 40 and give 12 blocks, not 13. Ask cudaOccupancyMaxActiveBlocksPerMultiprocessor for the real number.
+- **Ignoring the register count when choosing block size.** On an A100 with 256-thread blocks, 100% occupancy needs 32 or fewer registers per thread. Check the register count, and use __launch_bounds__ to ask the compiler for a limit.
 
 ## Check yourself (additional)
 4. A100, block 512 threads, 40 regs/thread, no shared memory: which limit binds and what is the occupancy?
@@ -478,6 +491,13 @@ For N = 2²⁶ elements: scalar needs N/32 = 2,097,152 warp-level load instructi
 ## Tails with alignment
 For N not divisible by 4: `N4 = N / 4` vector elements and `rem = N % 4` tail elements (0-3). N = 10,000,001 → 2,500,000 float4 + 1 tail. Use `(N4 + B - 1) / B` blocks for the vector part, and let the last few threads (or one extra thread) handle the tail with scalar code.
 
+## Pitfalls
+- **Expecting float4 to speed up every kernel.** It helps memory-bound maps that are already coalesced, and does nothing for compute-bound kernels. Measure on your own GPU and array size.
+- **Assuming any pointer works with float4.** A pointer offset by 4 bytes faults on a 16-byte vector access. Start from a cudaMalloc pointer, which is well aligned, and offset it only by multiples of 4 floats.
+- **Dropping the leftover elements.** When N is not a multiple of 4, the last 1-3 elements are missed unless you handle them. Process the tail with scalar code.
+- **Keeping the scalar thread count after switching to float4.** Each thread handles 4 elements, so you need N/4 threads. Compute the grid from the vector count.
+- **Expecting a gain when occupancy is already high.** With 32 resident warps, plain float often has enough loads in flight. float4 helps most at low occupancy or when each warp runs load, use, load in sequence.
+
 ## Check yourself (additional)
 4. N = 10,000,001, block 256: blocks for the float4 part?
 5. Why can `float4` give *no* speed-up if the scalar kernel already reaches 85% of peak bandwidth?
@@ -543,6 +563,13 @@ Padding wastes `1/32` of the memory and breaks 16-byte alignment for vector load
 ## Scan's bank problem
 Blelloch's strides double each level (E6): level *d* accesses `index·2^d`, giving up to 2^d-way conflicts. The standard fix: add `index >> 5` to every shared index (one pad word per 32).
 
+## Pitfalls
+- **Reading a column of a 32x32 float tile.** All 32 lanes hit the same bank, a 32-way conflict that runs 32 times slower. Declare the tile as [32][33] so the column lands in different banks.
+- **Using power-of-two strides.** Stride s causes a gcd(s, 32)-way conflict, so stride 8 runs 8 times slower. Use odd strides, or pad the row.
+- **Padding a row when vector loads need alignment.** Padding wastes 1/32 of the memory and breaks 16-byte alignment for vector loads. XOR swizzling avoids this and keeps the power-of-two pitch.
+- **Ignoring the doubling strides in a scan.** Blelloch's strides double each level, causing up to 2^d-way conflicts. Add index >> 5 to every shared index.
+- **Guessing whether a layout is conflict-free.** Reasoning can miss cases, especially for 64-bit types. Check the Memory banks panel or profiler counters, and aim for zero conflicts.
+
 ## Check yourself (additional)
 4. Conflict degree of `s[8*lane]`?
 5. Why does an odd stride never conflict?
@@ -562,6 +589,13 @@ Report fields to check: registers per thread, spill stores/loads (bytes), shared
 
 ## Constant memory broadcast arithmetic
 Constant cache serves **one address per cycle** per SM *(approx.)*. If all 32 lanes read the same address: 1 cycle. If lanes read *d* distinct addresses: *d* cycles. A 5×5 filter (25 weights, same for all threads, read in the same order) is 25 broadcast reads ≈ 25 cycles per output, with no global traffic. Putting the same filter in global memory costs 25 cached loads per thread.
+
+## Pitfalls
+- **Putting a big per-thread array in registers.** Arrays indexed with values known only at runtime go to local memory, which is as slow as global memory. Keep per-thread arrays small, or use indexes the compiler can resolve at compile time.
+- **Forcing a tight register cap without checking the result.** A kernel that needs 48 registers capped at 32 spills 16 values per thread into local memory. Read the spill counts in the `-Xptxas -v` output and confirm the cap really fits.
+- **Keeping a filter every thread reads in global memory.** That costs 25 cached loads per thread for a 5x5 filter. Put the weights in constant memory, where a warp reading one address gets a single broadcast.
+- **Indexing constant memory with a per-thread index.** When lanes read 32 different constant addresses, the reads serialize into 32 cycles. Use global or shared memory for per-thread table lookups.
+- **Leaving read-only input pointers without `__restrict__`.** The compiler must then assume the pointers may alias, which blocks the read-only path. Mark read-only inputs `const float* __restrict__`.
 
 ## Check yourself (additional)
 4. A100: block 256, `__launch_bounds__(256, 6)`. Register cap per thread?
@@ -587,6 +621,13 @@ Sigmoid's `expf` is ~20-40 instructions but still ≪ memory time: 2²⁶ × 40 
 
 ## Counter-based RNG (Dropout) in detail
 Philox/SplitMix-style: `r = hash(seed, i)` produces 32 random bits per element with no state. Keep if `r < p_keep × 2³²`; scale by `1/p_keep`. Deterministic for a given (seed, i) regardless of how threads are scheduled, which is what makes tests reproducible and backward passes able to regenerate the mask instead of storing it (saves 1 B/elt of traffic).
+
+## Pitfalls
+- **Adding shared memory to a map kernel.** A map has no reuse, so shared memory only adds work. Read and write global memory directly, with consecutive lanes touching consecutive elements.
+- **Forgetting the `if (i < n)` guard.** The extra threads in the last block write past the end of the array. Guard every element access with the bound check.
+- **Using a shared RNG state for Dropout.** Threads then fight over one state and the results depend on scheduling. Hash the seed and element index into a random value with a counter-based generator.
+- **Using `__expf` for every activation by default.** The fast version is less accurate, and in a memory-bound map the speed gain barely shows. Use `expf` unless the problem allows the loss of accuracy.
+- **Sizing the grid as ceil(N/B) for every N, one element per thread.** The last wave is left partly empty and each thread does very little work. Use a grid-stride loop with a fixed grid sized for the GPU, for example min(C, ceil(N/B)) blocks, so one launch handles any n.
 
 ## Check yourself (additional)
 4. A100, block 256, 8 blocks/SM, N = 2²⁸: elements per thread in a grid-stride launch?
@@ -639,6 +680,13 @@ Variance = M₂/n (or n−1). No catastrophic cancellation, and the same merge w
 ## Cross-entropy fused with softmax
 Never materialize probabilities when you only need the loss: `loss = (m + log d) − z_t` from the online state. For a batch of 4,096 rows × 50,257 classes, skipping the probability matrix saves 823 MB of writes and reads per pass (4,096 × 50,257 × 4 B ≈ 823 MB).
 
+## Pitfalls
+- **Computing softmax with `exp(x)` directly.** In FP32, inputs above about 88 overflow to infinity. Subtract the row max first; the result is identical and the exponent is never positive.
+- **Using E[x^2] minus E[x]^2 for variance when the mean is large.** With values near 10^8 plus 1, 2, 3, the result in FP32 is garbage (often 0 or negative) while the true variance is 2/3. Use Welford's update or Chan's merge.
+- **Merging two online-softmax states by adding their sums.** The two sums have different maxes, so each must be rescaled: d = d1 times e^(m1 - M) plus d2 times e^(m2 - M). Using (2,3) and (5,1), the answer is 1.149, not 4.
+- **Assuming a whole row fits on chip.** A 50,257-token vocabulary row is 201 KB, which is more than the 164 KB shared memory on an A100. Use the online streaming form for rows that do not fit.
+- **Writing the probability matrix to memory before computing cross-entropy.** For 4,096 rows of 50,257 classes that matrix is about 823 MB, written and then read back for nothing. Compute the loss from the online state (m + log d) minus the target logit.
+
 ## Check yourself (additional)
 4. Bytes moved by a row-resident softmax of C = 4,096 floats (per row)?
 5. Chan-merge two groups: (n=2, μ=1, M₂=2) and (n=2, μ=5, M₂=2). Result?
@@ -664,6 +712,13 @@ A K × K filter that factors as an outer product `a bᵀ` can be applied as two 
 ## Halo overhead formula
 2D tile T_x × T_y with an (K−1)/2 halo: loads per output = (T_x+K−1)(T_y+K−1)/(T_x·T_y). 16×16 with K = 3: 324/256 = 1.27; K = 5: 400/256 = 1.56; K = 7: 484/256 = 1.89. 3D tile 8×8×8 with K = 3: 10³/8³ = **1.95**; K = 5: 12³/512 = 3.4 (why 3D tiles suffer).
 
+## Pitfalls
+- **Forgetting the halo when loading a tile.** A 16 by 16 output tile with a 3x3 filter needs 18 by 18 = 324 inputs, not 256. Load the tile plus its halo into shared memory before the barrier.
+- **Reading past the array edges.** Neighbours outside the array are invalid reads. Pick a boundary rule (zero padding, clamp, or valid-only) and guard every read.
+- **Tiling a stride-2, 2x2 max pool.** Its windows do not overlap, so there is no reuse and tiling adds only overhead. Focus on coalesced reads instead.
+- **Using 3D tiles without checking the halo cost.** An 8 by 8 by 8 tile with a 5x5x5 filter loads 12^3 = 1,728 values for 512 outputs, 3.4 per output, and shared-memory tiles grow cubically so they cannot be made large. Compute (T+K-1)^3 / T^3 before choosing the tile, and consider thread coarsening or register tiling along one axis.
+- **Assuming im2col is free.** For the example layer the im2col matrix is 231 MB, which is 9 times the input. Use implicit GEMM, which builds the tiles inside the kernel, to avoid that buffer.
+
 ## Check yourself (additional)
 4. FLOPs of a 1×1 convolution with C_in = C_out = 256 on a 14 × 14 map, batch 1?
 5. Halo overhead (loads per output) for K = 5, tile 16 × 16?
@@ -688,6 +743,13 @@ When many lanes in a warp hit the *same* bin, combine them first: `mask = __matc
 
 ## Interleaved vs contiguous coarsening
 When each thread handles several inputs, assign them with **stride = total threads** (interleaved), not contiguous chunks, so a warp's loads at each step are coalesced (D1).
+
+## Pitfalls
+- **Using a plain `bins[b]++` from many threads.** The read-modify-write can overlap and lose counts. Use `atomicAdd` so each update is indivisible.
+- **Sending every input straight to a global atomic when data is skewed.** If 90% of inputs hit one bin, same-address atomics queue up and, at roughly 1 ns each (the chapter's illustrative model), take about 60 ms for 2^26 inputs. Privatize the histogram into shared memory per block.
+- **Privatizing a histogram with too many bins.** Shared memory holds at most about 41,000 4-byte bins on an A100, and less if other shared data is in use. Use per-block copies in global memory or multi-pass binning for larger counts.
+- **Skipping a barrier around the private histogram.** One `__syncthreads()` is needed after zeroing the shared array and before any atomics, and a second after all shared atomics and before the merge into global memory. Put both.
+- **Giving each thread a contiguous chunk of elements.** A warp then reads scattered addresses at each step. Use stride equal to the total thread count so the loads stay coalesced.
 
 ## Check yourself (additional)
 4. 128 blocks, 1,024 bins: global atomics for the merge?
@@ -718,6 +780,13 @@ Input `[5, 0, 7, 0, 0, 3]`, predicate `x != 0` ⇒ flags `[1,0,1,0,0,1]`; exclus
 
 ## Bank-conflict-free indexing
 `#define OFFSET(i) ((i) + ((i) >> 5))` on every shared-memory index in the up-/down-sweep, with the array sized `N + N/32`.
+
+## Pitfalls
+- **Updating a Hillis-Steele scan in place.** Lanes then read positions another lane is writing in the same step. Use a second buffer and swap between them each step.
+- **Mixing up inclusive and exclusive scan.** For [3, 1, 7, 0], the inclusive result is [3, 4, 11, 11] and the exclusive result is [0, 3, 4, 11]. Compaction needs the exclusive scan, because it gives each survivor its own slot.
+- **Using Hillis-Steele for large N.** For N = 256 it does 1,793 additions, while Blelloch does 510. Use the work-efficient Blelloch scan for big inputs.
+- **Expecting one block to scan a whole array.** Each block scans its own part, then block totals are scanned, then each block adds its offset. Use the three-phase form or two kernels.
+- **Leaving shared-memory indexes unpadded in Blelloch.** Power-of-two strides cause bank conflicts. Wrap each shared index in OFFSET(i) = i + (i >> 5) and size the array N + N/32.
 
 ## Check yourself (additional)
 4. Hillis-Steele additions for N = 16?
@@ -751,6 +820,13 @@ v1 with `x → row`: a warp's 32 lanes read `B[k][col]` at 32 different rows →
 ## Tensor cores in numbers *(spec; context)*
 A100 TF32: 156 TFLOPS dense; FP16/BF16: 312 TFLOPS: roughly 8× and 16× the FP32 roof. At that speed even 128×128 tiles sit left of the ridge: with 2-byte FP16 operands the AI is `B_M·B_N / (B_M+B_N)` = 64 FLOP/B, versus a ridge of about 153 FLOP/B, so real kernels use bigger tiles (128×256), deep pipelines, and rely on L2 reuse. The simulator does not model tensor cores.
 
+## Pitfalls
+- **Mapping `threadIdx.x` to the row axis.** Then a warp reads B at 32 different rows, which costs 32 sectors per load and uses only 12.5% of each. Map `threadIdx.x` to the column axis so the reads hit one 128 B line.
+- **Expecting tiled T = 32 to be compute-bound.** On an A100 it is still memory-bound, at about 9.9 ms. Only the 64 by 64 register tile crosses the ridge.
+- **Forgetting the barriers in the tile loop.** A tiled kernel needs two barriers per tile, one after loading and one before the next tile overwrites shared memory. Place both.
+- **Growing the register tile until registers spill.** Each thread's register use lowers occupancy, and spills add memory traffic. Check the register budget and stop before the spills begin.
+- **Expecting a hand-written kernel to match a vendor library.** Libraries add tensor cores, deep pipelines and per-shape tuning that the ladder does not cover. Use cuBLAS for production work and treat the ladder as a way to learn which bottleneck each rung removes.
+
 ## Check yourself (additional)
 4. AI of a 64 × 128 block tile?
 5. Memory time (η = 0.85) of v3 with T = 16 at N = 4096 on A100?
@@ -774,6 +850,13 @@ To merge sorted arrays A and B with *p* workers, find for each worker the split 
 
 ## Zero-one principle
 A comparator network sorts all inputs iff it sorts all 0/1 inputs. That is the proof behind "the same wiring sorts any input" (check yourself #1 of E8).
+
+## Pitfalls
+- **Writing a GPU quicksort as the first sort to try.** The per-element if branch splits warps, and the recursion gets irregular and unbalanced. Use a data-independent method such as radix or bitonic sort.
+- **Running bitonic sort on an N that is not a power of two.** The network is defined for powers of two. Pad the input up to the next power of two with the largest possible key, sort, and drop the padding.
+- **Making a radix pass unstable.** Later digit passes must keep the order from earlier passes, or the final result is not sorted. Place each element at offset[digit] plus its rank among same-digit elements in the block, counted in input order.
+- **Computing radix offsets without scanning across blocks.** Each (block, digit) pair needs a global offset from an exclusive scan over the digit-by-block matrix. Scan that matrix before the scatter.
+- **Assuming bitonic sort does less work than it does.** For N = 1,024 it does 28,160 compare-exchanges, about 2.75 times the N log2 N count of 10,240. Choose it for regularity and simplicity, not for fewer operations.
 
 ## Check yourself (additional)
 4. Compare-exchange count of bitonic sort for N = 64?
@@ -897,6 +980,13 @@ Reducing 256 values with shared memory only: log₂256 = 8 levels, **8 barriers*
 ## What `shfl_down` returns at the edge
 For `__shfl_down_sync(mask, v, delta)`, lane *i* with `i + delta ≥ 32` receives **its own** `v` (not zero). Reductions must be written so those lanes' results are ignored or harmless (they only matter for lane 0's final answer, which is unaffected).
 
+## Pitfalls
+- **Calling a shuffle inside an `if` that only some lanes take, with a full mask.** The mask names lanes that must take part, so the lanes that skipped the branch make the behaviour undefined. Make the call outside the branch so all 32 lanes execute it, and branch on the result.
+- **Reading the total from lane 5 after a `__shfl_down_sync` reduction.** Only lane 0 holds the full sum after the five steps. Read the result from lane 0.
+- **Running all 8 levels of a 256-thread reduction through shared memory.** That costs 8 barriers. Reduce each warp with shuffles, then do one shared-memory exchange, which needs only 1 barrier.
+- **Leaving the lanes past the warp count unset in warp 0's final reduction.** Those lanes add garbage to the sum. Load the identity element (0 for a sum) into lanes at or above the number of warps.
+- **Computing a warp-aggregated append's position as `__popc(ballot)`.** That is the total count, not this lane's position. Use `__popc(ballot & ((1u << lane) - 1))`.
+
 ## Check yourself (additional)
 4. Barriers per block for a shuffle-based reduction of 256 threads?
 5. Given `ballot = 0b1011_0100` and lane = 5, what is `rank`?
@@ -919,6 +1009,12 @@ Note: H2D and D2H use separate copy engines on most data-center GPUs, but both s
 - The default stream has legacy synchronizing behaviour unless you use per-thread default streams.
 - Pageable memory is staged through a pinned buffer by the driver, so the copy cannot be fully asynchronous.
 
+## Pitfalls
+- **Putting all the work in the default stream and expecting overlap.** The legacy default stream synchronizes with the other streams, so nothing overlaps. Create explicit streams and pass one to every copy and every launch.
+- **Assuming work in different streams runs in order.** Different streams have no order unless you add events. When stream B needs a result from stream A, call `cudaEventRecord` in A and `cudaStreamWaitEvent` in B, and keep one chunk's copy-in, kernel and copy-out in the same stream, where order is automatic.
+- **Calling the synchronous `cudaMemcpy` inside the chunk loop.** It blocks the host until the copy finishes, so the next chunk cannot start. Use `cudaMemcpyAsync` on the chunk's stream.
+- **Splitting the work into many tiny chunks to get more overlap.** Each extra chunk adds about 10-20 µs of launch and sync overhead, so too many chunks cost more than they save. Start with 4-16 chunks and measure.
+
 ## Check yourself (additional)
 3. H = D = 60 ms, K = 20 ms, S = 6: T(S)?
 4. What changes if the GPU has one copy engine?
@@ -936,7 +1032,7 @@ Memory footprint is O(N²): doubling N quadruples it (N = 16,384 ⇒ 1.07 GB per
 
 ## FlashAttention-style tiling accounting
 Block of Q rows (B_r) stays in shared/registers; K, V stream in tiles of B_c rows. On-chip need: Q_i, O_i (B_r × d each), K_j, V_j (B_c × d each) + score tile (B_r × B_c). With B_r = B_c = 64, d = 64, FP32: 4 × 64 × 64 × 4 B = 64 KB + 16 KB = **80 KB**, which fits in 164 KB.
-Global traffic: Q, O once (2.1 MB); K, V are re-read once per Q-block: N/B_r = 64 times × 2.1 MB = 134 MB ⇒ about **138 MB** if every re-read misses L2 (about 2× less than standard); at B_r = 128 it is ≈ 70 MB. In practice K, V (2.1 MB per head) are **L2-resident** across Q-blocks, so DRAM traffic approaches ≈ 4.2 MB. The *definite* win is the O(N) rather than O(N²) memory footprint, which makes long sequences possible.
+Global traffic: Q, O once (2.1 MB); K, V are re-read once per Q-block: N/B_r = 64 times × 2.1 MB = 134 MB ⇒ about **136 MB** if every re-read misses L2 (about 2× less than standard); at B_r = 128 it is ≈ 70 MB. In practice K, V (2.1 MB per head) are **L2-resident** across Q-blocks, so DRAM traffic approaches ≈ 4.2 MB. The *definite* win is the O(N) rather than O(N²) memory footprint, which makes long sequences possible.
 Each tile update merges online-softmax state exactly as in E3:
 $$m' = \max(m, \text{rowmax}(S_{ij})),\quad d' = d\,e^{m-m'} + \text{rowsum}(e^{S_{ij}-m'}),\quad O' = O\,\frac{d\,e^{m-m'}}{d'} + \frac{e^{S_{ij}-m'}V_j}{d'}$$
 (implementations usually defer the division by *d′* to the very end and track the un-normalized output).
@@ -947,6 +1043,12 @@ A concrete case: the MLP block of F6 (M = 2,048 tokens, d = 1,024, hidden h = 4,
 - Separate elementwise kernels (bias+GELU on h = 33.5 MB; bias+residual on y = 8.4 MB) add ≈ **176 MB** of traffic ⇒ **≈ 0.10 ms** at η = 0.85, about 5% of the matmul time on FP32 cores. *Fusion is a small win here.*
 - With TF32 tensor cores (156 TFLOPS peak ⇒ ≈ 0.28 ms at 80%), the same 0.10 ms is **≈ 36%**. *Fusion is a big win.*
 Moral: fusion's value scales with how fast the neighbouring compute is and how memory-bound the elementwise part is. Always put numbers on it (A5).
+
+## Pitfalls
+- **Fusing an elementwise chain when the neighbouring matmul takes most of the time.** For the FP32 MLP block the saving is only about 0.10 ms, around 5% of runtime. Put numbers on the bytes saved and the total time before you fuse.
+- **Sizing the score matrix as N × d.** The score matrix is N × N. For N = 4,096 and d = 64 that is 67.1 MB, which is 64 times the 1.05 MB of N × d. Compute the size as N × N × 4 B.
+- **Updating only the output when a tile's scores have a new row max.** The running max m, the running sum d, and the output must all be rescaled, or the softmax is wrong. Use the online softmax merge with m' and d'.
+- **Assuming K and V re-reads always go to DRAM.** The naive count is about 136 MB per head, but K and V (2.1 MB) stay in L2 across Q-blocks, so DRAM traffic is near 4.2 MB. Check the report rather than assuming either number.
 
 ## Check yourself (additional)
 4. S-matrix size (FP32) for N = 8,192?
@@ -984,6 +1086,13 @@ ReduceScatter + AllGather = AllReduce. Sharded optimizers (ZeRO / FSDP) keep gra
 | Pipeline parallel | layers into stages | point-to-point activations between stages; bubbles |
 | Sharded data parallel (FSDP/ZeRO) | params/grads/optimizer state | AllGather + ReduceScatter |
 
+## Pitfalls
+- **Letting one rank skip a collective or pass a different count.** The other ranks wait forever. Every rank must call the same collectives in the same order with matching sizes.
+- **Estimating multi-GPU time with NVLink speed on a PCIe box.** The 1 GB gradient example takes about 5.9 ms over NVLink but about 70 ms over PCIe 4.0, which is 12× slower. Check the topology and use its bandwidth.
+- **Expecting ring AllReduce to slow down a lot as you add GPUs.** The data sent per GPU stays near 2D; only the latency term 2(p-1)α grows. For small messages, where latency dominates, a tree is the better choice.
+- **Waiting for the whole backward pass before starting the gradient AllReduce.** That leaves the communication unhidden. Reduce each gradient bucket as soon as it is ready, while earlier layers are still computing.
+- **Assuming FSDP or ZeRO is free.** It shards parameters, gradients and optimizer state to save memory, but it needs a ReduceScatter of gradients and an AllGather of parameters, so it trades extra communication steps for memory. Count the communication before choosing it.
+
 ## Check yourself (additional)
 4. Ring AllReduce time for D = 400 MB, p = 4, β = 50 GB/s (ignore latency)?
 5. Why do tensor-parallel layers need faster links than data-parallel gradient sync?
@@ -1014,6 +1123,13 @@ Run the same input 10 times: results must be bitwise-identical unless you intent
 
 ## Timing correctly
 Use CUDA events (`cudaEventRecord` before/after, `cudaEventElapsedTime`), **warm up** (first launch includes context/JIT costs), run ≥ 10 iterations, report the **median**, and synchronize before stopping the clock (A2/B5). Compare against the copy-kernel bandwidth (A4) for memory-bound kernels.
+
+## Pitfalls
+- **Optimizing a kernel before it is correct at edge sizes.** Bugs often hide when N is not a multiple of the block size or N is smaller than blockDim. Test those sizes first, then tune.
+- **Timing a kernel with host wall-clock and no synchronize.** Launches return immediately, so the clock stops too early. Use CUDA events and synchronize before stopping the clock.
+- **Reporting a single run as the result.** One run can be noise, and the first launch includes setup costs. Warm up, run at least 10 iterations, and report the median.
+- **Calling a kernel race-free because one run looked right.** A race can give the right answer many times and a wrong one later. Run the same input 10 times and require bitwise-identical results (unless you use float atomics on purpose), and run compute-sanitizer's `racecheck`.
+- **Changing three things at once and keeping whatever got faster.** You cannot tell which change helped. Change one thing, then measure again.
 
 ## Check yourself (additional)
 3. A kernel's global load efficiency is 25% and its bank conflicts are zero. Which chapter do you open first?
@@ -1360,11 +1476,89 @@ Tensor sizes: x = 2,048·1,024·4 = **8.4 MB**; W1 = 1,024·4,096·4 = **16.8 MB
 3. Zero bank conflicts, zero divergent barriers, zero races.
 4. A written bound analysis: which kernels are memory- or compute-bound and why (D2).
 
+## Pitfalls
+- **Blaming the fusion when the GEMM is slow.** If your tiled GEMM takes far longer than the roughly 0.10 ms of elementwise traffic, the GEMM is the bottleneck. Profile the GEMM first.
+- **Testing only the fused block against NumPy.** When it fails you cannot tell which kernel is wrong. Verify the tiled matmul and the activation on their own, then add each fusion.
+- **Dropping the residual from the second matmul's epilogue.** The block is y = h·W2 + b2 + x, so leaving out + x gives output that is wrong but may look plausible. Add x in the GEMM2 epilogue.
+- **Using a tolerance loose enough to pass a wrong kernel.** The suggested grading bar for the FP32 check is a max relative error below 1e-4 against the NumPy result. Set your test to that bound and let it fail when exceeded.
+- **Reporting only total time instead of bytes per kernel.** The suggested grading asks for bytes moved within 1.5× of the ideal ledger of about 126 MB. Give a bytes-moved table for each kernel.
+
 ## Check yourself (additional)
 3. Total FLOPs if d = 2,048 and h = 8,192 with the same M?
 4. Why is the fusion benefit only ~5% in this FP32 setting?
 
 *PMPP reference:* Ch. 16 (deep learning: GEMM-based layers, fused operations), Ch. 19 (computational thinking applied to a whole pipeline).
+
+---
+
+# APPEND TO B2: Pitfalls
+
+## Pitfalls
+- **Assuming block 0 runs first.** Block 7 may run before block 0 or at the same time. Write code that gives the right answer in any block order.
+- **Having one block wait for another.** Blocks cannot wait for each other inside a kernel. Combine results with atomics or with a second kernel.
+- **Launching a grid that leaves the last wave mostly idle.** 1,000 blocks on 864 slots averages about 58% utilization. Use a grid-stride loop, or pick a grid size that fills whole waves.
+- **Hardcoding the number of SMs.** The same program runs on a 20-SM laptop GPU and a 132-SM data-center GPU. Write kernels that are correct for any grid size, and if you size a grid-stride launch by the machine, read the SM count at run time (for example `multiProcessorCount` from `cudaGetDeviceProperties`).
+
+---
+
+# APPEND TO B5: Pitfalls
+
+## Pitfalls
+- **Reading output right after a launch.** Kernel launches are asynchronous, so the output buffer may not be ready yet. Use cudaMemcpy, which waits, or cudaDeviceSynchronize() before reading results.
+- **Ignoring launch errors.** A launch does not return an error directly. Call cudaGetLastError() after the launch, and check the return codes after synchronizing.
+- **Leaking device memory inside a loop.** Forgetting cudaFree in a 1,000-iteration loop leads to an out-of-memory error eventually. Pair every cudaMalloc with a cudaFree, or allocate once outside the loop.
+- **Mixing up cudaMemcpy's argument order or direction flag.** The call is `cudaMemcpy(dst, src, bytes, kind)`, and swapping the pointers or using the wrong `kind` copies the wrong way or fails. Check that dst, src and `cudaMemcpyHostToDevice` or `cudaMemcpyDeviceToHost` agree.
+
+---
+
+# APPEND TO C2: Pitfalls
+
+## Pitfalls
+- **Putting __syncthreads() inside an if.** Threads that skip the branch never arrive, which is undefined behaviour and can hang the kernel on hardware. Guard the loads and stores, and keep the barrier outside the condition.
+- **Returning early before a barrier.** Out-of-range threads that return before the barrier cause the same divergent-barrier bug. Let every thread reach the barrier and pad the out-of-range values instead.
+- **Overwriting a tile while others still read the old one.** Without a barrier before the overwrite, a fast thread can clobber a slot a slow thread has not read yet. Put a barrier before loading the next tile.
+- **Two threads writing one shared slot.** Two writes with no order (WAW) leave an unpredictable value. Give each thread its own slot, or combine the writes with an atomic.
+
+---
+
+# APPEND TO C3: Pitfalls
+
+## Pitfalls
+- **Expecting __threadfence() to make other threads wait.** It only orders this thread's own memory operations. Use a barrier, a flag, or an atomic when another thread must wait for you.
+- **Skipping the fence in the last-block pattern.** Without __threadfence() before the atomicAdd, the last block can read a stale partial result. Write the partial, fence, then take the ticket.
+- **Spin-waiting on another block's flag.** If that block is not resident it never runs, and the kernel deadlocks. Use the last-block pattern or a second kernel instead.
+- **Funneling all updates into one address.** When 90% of 2^26 updates hit one bin, the chapter estimates about 60 ms of serialization, versus about 0.3 ms when spread across bins. Spread the updates across bins or accumulate privately first.
+- **Expecting bit-identical float sums from atomics.** Float atomics do not fix the order of additions, so results differ in the last digits from run to run. Accept that, or use a fixed-order reduction when exact repeatability matters.
+
+---
+
+# APPEND TO E10: Pitfalls
+
+## Pitfalls
+- **Appending every discovered vertex to one global queue tail with `atomicAdd`.** All threads hit the same counter, which becomes a hotspot. Use block-local queues in shared memory merged once per block, or warp-aggregated appends.
+- **Running pull (bottom-up) on every level.** It scans every unvisited vertex each level, which is wasteful while the frontier is small. Push while the frontier is small, and switch to pull when it is large (direction-optimizing).
+- **Giving a hub vertex with millions of edges to one thread.** That thread runs long while the rest of its warp waits for it. Assign a warp or a block to heavy vertices, and bucket vertices by degree.
+- **Judging BFS by arithmetic throughput such as GFLOPS.** BFS is almost pure memory traffic, about 36 B per edge. Report bytes per edge and TEPS (traversed edges per second).
+
+---
+
+# APPEND TO F7: Pitfalls
+
+## Pitfalls
+- **Changing the shape or arguments of a captured CUDA graph.** Shapes and arguments are fixed at capture. Capture one graph per shape, or use the graph-update APIs.
+- **Launching a chain of 1,000 tiny kernels one at a time for small-batch inference.** Launch overhead can take half or more of the time. Capture the sequence as a graph, which cuts the overhead from about 5-10 ms to about 1 ms.
+- **Using dynamic parallelism to launch many tiny child grids.** Each child launch has overhead, so many tiny children are slower than a flat version. Flatten the work with a frontier queue instead.
+- **Reading only the kernel times and ignoring the gaps between them.** The gaps are where launch overhead hides. Look at the timeline for idle time between kernels.
+
+---
+
+# APPEND TO F8: Pitfalls
+
+## Pitfalls
+- **Accumulating a 1,024-term sum in an FP16 accumulator.** The worst-case error is about K·u, roughly 0.5, which is useless. Accumulate in FP32, where the error is about 6×10⁻⁵ for K = 1,024.
+- **Keeping the master weights in FP16 during training.** Updates about 10⁻⁵ in relative size vanish against FP16's u = 4.9×10⁻⁴. Keep FP32 master weights and cast to FP16 only for the matmul.
+- **Training in FP16 without loss scaling.** Small gradients fall below FP16's smallest normal value, about 6.1×10⁻⁵, and the smallest ones (below about 6×10⁻⁸) become zero. Multiply the loss by a scale such as 1,024 before backward, divide the gradients afterwards, and lower the scale when overflow occurs.
+- **Adding loss scaling to BF16 training because it is also 16-bit.** BF16 has FP32's range, so it generally needs no scaling. Its precision is coarser, with u ≈ 3.9×10⁻³, so expect more rounding error.
 
 ---
 

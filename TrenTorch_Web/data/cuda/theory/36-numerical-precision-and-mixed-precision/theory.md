@@ -39,6 +39,13 @@ Single FP16 rounding: relative error ≤ u = 4.9×10⁻⁴; product of two FP16 
 
 <div class="cuda-viz" data-viz="VIZ-PRECISION-LADDER" data-title="Same sum, four formats" data-spec="VIZ-PRECISION-LADDER"></div>
 
+## Pitfalls
+
+- **Accumulating a 1,024-term sum in an FP16 accumulator.** The worst-case error is about K·u, roughly 0.5, which is useless. Accumulate in FP32, where the error is about 6×10⁻⁵ for K = 1,024.
+- **Keeping the master weights in FP16 during training.** Updates about 10⁻⁵ in relative size vanish against FP16's u = 4.9×10⁻⁴. Keep FP32 master weights and cast to FP16 only for the matmul.
+- **Training in FP16 without loss scaling.** Small gradients fall below FP16's smallest normal value, about 6.1×10⁻⁵, and the smallest ones (below about 6×10⁻⁸) become zero. Multiply the loss by a scale such as 1,024 before backward, divide the gradients afterwards, and lower the scale when overflow occurs.
+- **Adding loss scaling to BF16 training because it is also 16-bit.** BF16 has FP32's range, so it generally needs no scaling. Its precision is coarser, with u ≈ 3.9×10⁻³, so expect more rounding error.
+
 ## Check yourself
 
 1. Why does an FP16 running sum of ones stop at 2,048?

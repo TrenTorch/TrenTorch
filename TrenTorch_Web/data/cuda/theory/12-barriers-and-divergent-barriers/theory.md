@@ -38,6 +38,13 @@ An early `return` for out-of-range threads before a barrier is the same bug in d
 
 <div class="cuda-viz" data-viz="VIZ-BARRIER-EPOCHS" data-title="Who is waiting at the fence?" data-spec="VIZ-BARRIER-EPOCHS"></div>
 
+## Pitfalls
+
+- **Putting __syncthreads() inside an if.** Threads that skip the branch never arrive, which is undefined behaviour and can hang the kernel on hardware. Guard the loads and stores, and keep the barrier outside the condition.
+- **Returning early before a barrier.** Out-of-range threads that return before the barrier cause the same divergent-barrier bug. Let every thread reach the barrier and pad the out-of-range values instead.
+- **Overwriting a tile while others still read the old one.** Without a barrier before the overwrite, a fast thread can clobber a slot a slow thread has not read yet. Put a barrier before loading the next tile.
+- **Two threads writing one shared slot.** Two writes with no order (WAW) leave an unpredictable value. Give each thread its own slot, or combine the writes with an atomic.
+
 ## Check yourself
 
 1. Why does the tiled matmul loop need a barrier both after loading *and* before loading the next tile?

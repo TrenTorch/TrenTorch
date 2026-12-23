@@ -57,6 +57,14 @@ Sigmoid's `expf` is ~20-40 instructions but still ≪ memory time: 2²⁶ × 40 
 
 Philox/SplitMix-style: `r = hash(seed, i)` produces 32 random bits per element with no state. Keep if `r < p_keep × 2³²`; scale by `1/p_keep`. Deterministic for a given (seed, i) regardless of how threads are scheduled, which is what makes tests reproducible and backward passes able to regenerate the mask instead of storing it (saves 1 B/elt of traffic).
 
+## Pitfalls
+
+- **Adding shared memory to a map kernel.** A map has no reuse, so shared memory only adds work. Read and write global memory directly, with consecutive lanes touching consecutive elements.
+- **Forgetting the `if (i < n)` guard.** The extra threads in the last block write past the end of the array. Guard every element access with the bound check.
+- **Using a shared RNG state for Dropout.** Threads then fight over one state and the results depend on scheduling. Hash the seed and element index into a random value with a counter-based generator.
+- **Using `__expf` for every activation by default.** The fast version is less accurate, and in a memory-bound map the speed gain barely shows. Use `expf` unless the problem allows the loss of accuracy.
+- **Sizing the grid as ceil(N/B) for every N, one element per thread.** The last wave is left partly empty and each thread does very little work. Use a grid-stride loop with a fixed grid sized for the GPU, for example min(C, ceil(N/B)) blocks, so one launch handles any n.
+
 ## Check yourself
 
 1. Why does a map kernel not need shared memory?

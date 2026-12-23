@@ -45,6 +45,14 @@ When many lanes in a warp hit the *same* bin, combine them first: `mask = __matc
 
 When each thread handles several inputs, assign them with **stride = total threads** (interleaved), not contiguous chunks, so a warp's loads at each step are coalesced (D1).
 
+## Pitfalls
+
+- **Using a plain `bins[b]++` from many threads.** The read-modify-write can overlap and lose counts. Use `atomicAdd` so each update is indivisible.
+- **Sending every input straight to a global atomic when data is skewed.** If 90% of inputs hit one bin, same-address atomics queue up and, at roughly 1 ns each (the chapter's illustrative model), take about 60 ms for 2^26 inputs. Privatize the histogram into shared memory per block.
+- **Privatizing a histogram with too many bins.** Shared memory holds at most about 41,000 4-byte bins on an A100, and less if other shared data is in use. Use per-block copies in global memory or multi-pass binning for larger counts.
+- **Skipping a barrier around the private histogram.** One `__syncthreads()` is needed after zeroing the shared array and before any atomics, and a second after all shared atomics and before the merge into global memory. Put both.
+- **Giving each thread a contiguous chunk of elements.** A warp then reads scattered addresses at each step. Use stride equal to the total thread count so the loads stay coalesced.
+
 ## Check yourself
 
 1. Why can a non-atomic `bins[b]++` lose counts?

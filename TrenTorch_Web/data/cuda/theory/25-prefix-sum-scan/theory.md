@@ -50,6 +50,14 @@ Input `[5, 0, 7, 0, 0, 3]`, predicate `x != 0` ⇒ flags `[1,0,1,0,0,1]`; exclus
 
 `#define OFFSET(i) ((i) + ((i) >> 5))` on every shared-memory index in the up-/down-sweep, with the array sized `N + N/32`.
 
+## Pitfalls
+
+- **Updating a Hillis-Steele scan in place.** Lanes then read positions another lane is writing in the same step. Use a second buffer and swap between them each step.
+- **Mixing up inclusive and exclusive scan.** For [3, 1, 7, 0], the inclusive result is [3, 4, 11, 11] and the exclusive result is [0, 3, 4, 11]. Compaction needs the exclusive scan, because it gives each survivor its own slot.
+- **Using Hillis-Steele for large N.** For N = 256 it does 1,793 additions, while Blelloch does 510. Use the work-efficient Blelloch scan for big inputs.
+- **Expecting one block to scan a whole array.** Each block scans its own part, then block totals are scanned, then each block adds its offset. Use the three-phase form or two kernels.
+- **Leaving shared-memory indexes unpadded in Blelloch.** Power-of-two strides cause bank conflicts. Wrap each shared index in OFFSET(i) = i + (i >> 5) and size the array N + N/32.
+
 ## Interactive: Single-pass scan
 
 <div class="cuda-viz" data-viz="VIZ-SCAN-LOOKBACK" data-title="Single-pass scan" data-spec="VIZ-SCAN-LOOKBACK"></div>

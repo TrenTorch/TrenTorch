@@ -36,6 +36,13 @@ Note: H2D and D2H use separate copy engines on most data-center GPUs, but both s
 - The default stream has legacy synchronizing behaviour unless you use per-thread default streams.
 - Pageable memory is staged through a pinned buffer by the driver, so the copy cannot be fully asynchronous.
 
+## Pitfalls
+
+- **Putting all the work in the default stream and expecting overlap.** The legacy default stream synchronizes with the other streams, so nothing overlaps. Create explicit streams and pass one to every copy and every launch.
+- **Assuming work in different streams runs in order.** Different streams have no order unless you add events. When stream B needs a result from stream A, call `cudaEventRecord` in A and `cudaStreamWaitEvent` in B, and keep one chunk's copy-in, kernel and copy-out in the same stream, where order is automatic.
+- **Calling the synchronous `cudaMemcpy` inside the chunk loop.** It blocks the host until the copy finishes, so the next chunk cannot start. Use `cudaMemcpyAsync` on the chunk's stream.
+- **Splitting the work into many tiny chunks to get more overlap.** Each extra chunk adds about 10-20 µs of launch and sync overhead, so too many chunks cost more than they save. Start with 4-16 chunks and measure.
+
 ## Check yourself
 
 1. Why must host memory be pinned for async copies to overlap?

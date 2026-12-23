@@ -52,6 +52,14 @@ Variance = M₂/n (or n−1). No catastrophic cancellation, and the same merge w
 
 Never materialize probabilities when you only need the loss: `loss = (m + log d) − z_t` from the online state. For a batch of 4,096 rows × 50,257 classes, skipping the probability matrix saves 823 MB of writes and reads per pass (4,096 × 50,257 × 4 B ≈ 823 MB).
 
+## Pitfalls
+
+- **Computing softmax with `exp(x)` directly.** In FP32, inputs above about 88 overflow to infinity. Subtract the row max first; the result is identical and the exponent is never positive.
+- **Using E[x^2] minus E[x]^2 for variance when the mean is large.** With values near 10^8 plus 1, 2, 3, the result in FP32 is garbage (often 0 or negative) while the true variance is 2/3. Use Welford's update or Chan's merge.
+- **Merging two online-softmax states by adding their sums.** The two sums have different maxes, so each must be rescaled: d = d1 times e^(m1 - M) plus d2 times e^(m2 - M). Using (2,3) and (5,1), the answer is 1.149, not 4.
+- **Assuming a whole row fits on chip.** A 50,257-token vocabulary row is 201 KB, which is more than the 164 KB shared memory on an A100. Use the online streaming form for rows that do not fit.
+- **Writing the probability matrix to memory before computing cross-entropy.** For 4,096 rows of 50,257 classes that matrix is about 823 MB, written and then read back for nothing. Compute the loss from the online state (m + log d) minus the target logit.
+
 ## Check yourself
 
 1. Why does subtracting the max not change the softmax result?

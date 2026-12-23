@@ -31,6 +31,13 @@ Power-law degree distributions (a few vertices with millions of edges), random m
 
 <div class="cuda-viz" data-viz="VIZ-BFS-FRONTIER" data-title="Level by level" data-spec="VIZ-BFS-FRONTIER"></div>
 
+## Pitfalls
+
+- **Appending every discovered vertex to one global queue tail with `atomicAdd`.** All threads hit the same counter, which becomes a hotspot. Use block-local queues in shared memory merged once per block, or warp-aggregated appends.
+- **Running pull (bottom-up) on every level.** It scans every unvisited vertex each level, which is wasteful while the frontier is small. Push while the frontier is small, and switch to pull when it is large (direction-optimizing).
+- **Giving a hub vertex with millions of edges to one thread.** That thread runs long while the rest of its warp waits for it. Assign a warp or a block to heavy vertices, and bucket vertices by degree.
+- **Judging BFS by arithmetic throughput such as GFLOPS.** BFS is almost pure memory traffic, about 36 B per edge. Report bytes per edge and TEPS (traversed edges per second).
+
 ## Check yourself
 
 1. Why must `dist[v]` be claimed atomically in push-style BFS?

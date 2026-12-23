@@ -48,6 +48,14 @@ A K × K filter that factors as an outer product `a bᵀ` can be applied as two 
 
 2D tile T_x × T_y with an (K−1)/2 halo: loads per output = (T_x+K−1)(T_y+K−1)/(T_x·T_y). 16×16 with K = 3: 324/256 = 1.27; K = 5: 400/256 = 1.56; K = 7: 484/256 = 1.89. 3D tile 8×8×8 with K = 3: 10³/8³ = **1.95**; K = 5: 12³/512 = 3.4 (why 3D tiles suffer).
 
+## Pitfalls
+
+- **Forgetting the halo when loading a tile.** A 16 by 16 output tile with a 3x3 filter needs 18 by 18 = 324 inputs, not 256. Load the tile plus its halo into shared memory before the barrier.
+- **Reading past the array edges.** Neighbours outside the array are invalid reads. Pick a boundary rule (zero padding, clamp, or valid-only) and guard every read.
+- **Tiling a stride-2, 2x2 max pool.** Its windows do not overlap, so there is no reuse and tiling adds only overhead. Focus on coalesced reads instead.
+- **Using 3D tiles without checking the halo cost.** An 8 by 8 by 8 tile with a 5x5x5 filter loads 12^3 = 1,728 values for 512 outputs, 3.4 per output, and shared-memory tiles grow cubically so they cannot be made large. Compute (T+K-1)^3 / T^3 before choosing the tile, and consider thread coarsening or register tiling along one axis.
+- **Assuming im2col is free.** For the example layer the im2col matrix is 231 MB, which is 9 times the input. Use implicit GEMM, which builds the tiles inside the kernel, to avoid that buffer.
+
 ## Interactive: Convolution as a big matrix
 
 <div class="cuda-viz" data-viz="VIZ-IM2COL" data-title="Convolution as a big matrix" data-spec="VIZ-IM2COL"></div>

@@ -60,6 +60,14 @@ To merge sorted arrays A and B with *p* workers, find for each worker the split 
 
 A comparator network sorts all inputs iff it sorts all 0/1 inputs. That is the proof behind "the same wiring sorts any input" (check yourself #1 of E8).
 
+## Pitfalls
+
+- **Writing a GPU quicksort as the first sort to try.** The per-element if branch splits warps, and the recursion gets irregular and unbalanced. Use a data-independent method such as radix or bitonic sort.
+- **Running bitonic sort on an N that is not a power of two.** The network is defined for powers of two. Pad the input up to the next power of two with the largest possible key, sort, and drop the padding.
+- **Making a radix pass unstable.** Later digit passes must keep the order from earlier passes, or the final result is not sorted. Place each element at offset[digit] plus its rank among same-digit elements in the block, counted in input order.
+- **Computing radix offsets without scanning across blocks.** Each (block, digit) pair needs a global offset from an exclusive scan over the digit-by-block matrix. Scan that matrix before the scatter.
+- **Assuming bitonic sort does less work than it does.** For N = 1,024 it does 28,160 compare-exchanges, about 2.75 times the N log2 N count of 10,240. Choose it for regularity and simplicity, not for fewer operations.
+
 ## Interactive: One digit at a time
 
 <div class="cuda-viz" data-viz="VIZ-RADIX-PASS" data-title="One digit at a time" data-spec="VIZ-RADIX-PASS"></div>
