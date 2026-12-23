@@ -64,7 +64,7 @@ for step in range(num_new_tokens):
 
 Runs the ENTIRE forward pass again at every single step (recomputing every earlier position's attention too, not just the new one), a real, known inefficiency of naive autoregressive generation that production inference systems address with a "KV cache" (caching earlier positions' key/value vectors instead of recomputing them from scratch every step), a technique outside this question's scope but directly motivated by exactly this repeated-recomputation pattern.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 `model.generate(input_ids, do_sample=False)` in Hugging Face `transformers` implements exactly this greedy strategy by default (`do_sample=False` disables `[08-temperature-topk-sampling]`'s randomness entirely), internally using a KV cache for efficiency rather than this question's naive "recompute everything every step" approach, but computing the identical SEQUENCE of chosen tokens either way. `[08-temperature-topk-sampling]`, immediately following this question, replaces the deterministic `argmax` with a genuinely RANDOM choice, weighted by probability, when some variety in the output is actually desired instead of always the single most likely continuation.
 

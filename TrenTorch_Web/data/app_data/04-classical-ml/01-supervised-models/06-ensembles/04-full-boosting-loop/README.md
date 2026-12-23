@@ -57,7 +57,7 @@ for each tree:
 
 Inference repeats the final accumulation from `initial` over stored trees.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: gradient boosting is normally a tree-library algorithm. The tests contain an offline-generated scikit-learn `GradientBoostingRegressor` oracle for the specified fixed dataset and hyperparameters.
 

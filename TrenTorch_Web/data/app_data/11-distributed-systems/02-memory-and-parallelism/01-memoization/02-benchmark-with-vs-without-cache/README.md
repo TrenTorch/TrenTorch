@@ -58,7 +58,7 @@ $$
 
 The naive approach's work grows _quadratically_ in `N` (the `N*(N+1)/2` term), while the cached approach's work grows only _linearly_ in `N`, for a long enough generation, the naive approach's redundant work dominates completely, which is exactly why KV-caching matters more and more as sequences get longer, not less.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is the exact, standard justification cited for KV-caching in real LLM serving literature and framework documentation, without a cache, generating `N` tokens autoregressively costs `O(N^2)` total attention-related work (as this accounting shows), while a KV-cache reduces it to `O(N)`, the difference this exercise's `cache_work_reduction_factor` measures directly.
 

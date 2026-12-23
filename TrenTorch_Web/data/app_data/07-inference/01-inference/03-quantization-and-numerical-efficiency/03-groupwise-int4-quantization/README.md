@@ -9,7 +9,7 @@ difficulty: Advanced
 
 ### The problem, from first principles
 
-INT4 has only 16 representable levels (`-7..7` signed, using symmetric quantization), so a single scale per row (`[02-per-channel-weight-quantization]`'s approach) is often too coarse: any local variation in magnitude within a row gets quantized very lossily. Implement group-wise ("group quantization") INT4 weight quantization: split each row of a weight matrix into fixed-size contiguous groups along the input dimension, and quantize each group with its own independent scale; the scheme used by popular INT4 weight-only quantization methods (GPTQ, AWQ) in production LLM serving.
+INT4 has only 16 codes, and symmetric quantization uses 15 of them (`-7..7`), so a single scale per row (`[02-per-channel-weight-quantization]`'s approach) is often too coarse: any local variation in magnitude within a row gets quantized very lossily. Implement group-wise ("group quantization") INT4 weight quantization: split each row of a weight matrix into fixed-size contiguous groups along the input dimension, and quantize each group with its own independent scale; the scheme used by popular INT4 weight-only quantization methods (GPTQ, AWQ) in production LLM serving.
 
 ### From theory to code
 
@@ -98,7 +98,7 @@ The reshape to `(out_features, n_groups, group_size)` lets one call compute ever
 
 - [GPTQ](https://arxiv.org/abs/2210.17323)
 - [AWQ](https://arxiv.org/abs/2306.00978)
-- [NVIDIA CUDA course chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

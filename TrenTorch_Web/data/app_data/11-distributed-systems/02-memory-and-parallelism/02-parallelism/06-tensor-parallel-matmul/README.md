@@ -61,7 +61,7 @@ where each $W_i$ is a COLUMN-slice of $W$ and $x_i$ the matching INPUT slice, pa
 
 Both schemes reconstruct the exact same full matmul; they just move the "seam" to a different place. Real transformer implementations chain them deliberately: Megatron-LM uses column-parallelism for a feed-forward block's first linear layer (whose output needs no cross-GPU communication going into the activation function) and row-parallelism for its second (whose output needs to be summed before it can be added back into the residual stream), minimizing the number of all-reduces needed per block.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is the exact strategy from "Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism" (Shoeybi et al., 2019). Frameworks like Megatron-LM and DeepSpeed's tensor-parallel modules implement `ColumnParallelLinear`/`RowParallelLinear` layers directly on top of this same column/row splitting logic, letting a single `Linear` layer's weight matrix span many GPUs' memory at once.
 

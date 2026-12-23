@@ -60,7 +60,7 @@ $$
 
 Because prefix tuning needs its own prefix at EVERY layer, its parameter count scales with `num_layers`; prompt tuning's doesn't scale with depth at all, making it (for the same prefix length) always strictly cheaper: this exercise's `tests.py` confirms this ordering directly across realistic model sizes.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: prefix tuning comes from "Prefix-Tuning: Optimizing Continuous Prompts for Generation" (Li & Liang, 2021), and prompt tuning from "The Power of Scale for Parameter-Efficient Prompt Tuning" (Lester et al., 2021): both papers found that, especially at very large model scale, these lightweight methods can approach full fine-tuning's performance while training orders of magnitude fewer parameters, forming (alongside LoRA/QLoRA) the broader family of "parameter-efficient fine-tuning" (PEFT) techniques implemented in libraries like Hugging Face's `peft`.
 

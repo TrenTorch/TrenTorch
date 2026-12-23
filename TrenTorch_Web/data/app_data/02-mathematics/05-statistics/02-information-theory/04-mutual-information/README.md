@@ -59,7 +59,7 @@ $$
 
 This gives mutual information two properties correlation lacks: it's `>= 0` always (KL divergence's own guarantee), exactly `0` if and only if X and Y are TRULY independent (not just linearly uncorrelated), and it can detect ANY kind of dependence, linear or not, since it's built from the full joint distribution rather than a single linear-fit statistic.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Mutual information (or differentiable approximations of it, like InfoNCE, seen later in this curriculum's contrastive-learning content) is the training objective behind self-supervised representation learning: a model learns representations by maximizing the mutual information between two augmented "views" of the same input, forcing it to capture information that's genuinely shared between them (the underlying content) rather than incidental noise specific to one view. Feature selection pipelines (`scikit-learn`'s `mutual_info_classif`/`mutual_info_regression`) use exactly this quantity to rank which input features carry the most information about a target variable, without assuming any particular (e.g. linear) relationship shape, a real, practical alternative to correlation-based feature selection when the relationship might be nonlinear.
 

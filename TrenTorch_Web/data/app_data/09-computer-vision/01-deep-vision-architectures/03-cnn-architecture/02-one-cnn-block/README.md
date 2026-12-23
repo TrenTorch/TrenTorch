@@ -60,7 +60,7 @@ output    = max_pool2d(activated, kernel_size=pool_size)
 
 Without the ReLU in between, stacking two convolutional blocks would be mathematically equivalent to one larger convolution, nonlinearity between layers is what actually lets a deep network represent more than a single linear layer could.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 A real `nn.Module` writes this exact sequence, `nn.Conv2d` → `nn.ReLU()` → `nn.MaxPool2d(pool_size)`, inside its `forward` method, or bundles all three into one `nn.Sequential`. Every classic CNN classifier is built from repeating exactly this three-operation pattern, varying only the number of filters and how many blocks are stacked (`03-stack-multiple-blocks`).
 

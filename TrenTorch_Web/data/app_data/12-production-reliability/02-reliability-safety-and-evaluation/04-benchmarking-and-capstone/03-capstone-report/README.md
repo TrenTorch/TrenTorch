@@ -63,7 +63,7 @@ compare_capstone_reports(reports):
 
 This is the same "correctness gates speed" theme that's run throughout this curriculum's optimization-focused questions (`02-apply-optimization-measure-improvement`'s `verify_optimization_correctness`, the Systems Performance section's quantization/pruning tradeoffs): a fast wrong answer is never actually an improvement, no matter how impressive the raw number looks in isolation.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this mirrors how real ML systems benchmarking suites and CI pipelines are structured in practice: a performance regression test typically has to pass a correctness check FIRST, and only compares timing numbers among implementations that already produced the right answer, exactly to avoid the failure mode of accidentally celebrating a "fast" but silently broken change.
 

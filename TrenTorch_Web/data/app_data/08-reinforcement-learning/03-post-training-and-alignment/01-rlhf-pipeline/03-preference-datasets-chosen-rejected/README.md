@@ -60,7 +60,7 @@ response_lengths(pair) = (len(pair.chosen) - prompt_len, len(pair.rejected) - pr
 
 The prompt-prefix check isn't just a formality: it's the property that makes a preference COMPARISON meaningful at all: `04-reward-modeling-bradley-terry`'s Bradley-Terry loss, `07-dpo-direct-preference-optimization`'s DPO loss, and every RLHF-family technique in this track implicitly assume both responses are answers to the exact same question.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is exactly the structure of real preference datasets like Anthropic's HH-RLHF or OpenAI's summarization-comparison dataset used in the original InstructGPT paper (Ouyang et al., 2022): each record is a `(prompt, chosen, rejected)` triple, collected from human annotators comparing two model outputs for the same prompt, forming the training data for `04-reward-modeling-bradley-terry`'s reward model.
 

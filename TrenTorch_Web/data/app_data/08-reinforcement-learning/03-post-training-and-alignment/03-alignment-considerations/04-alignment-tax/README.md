@@ -58,7 +58,7 @@ has_net_alignment_tax(...) = alignment_tax(...) > 0
 
 A tax of exactly `0` doesn't necessarily mean NOTHING changed: it can mean gains on some benchmarks exactly offset losses on others, which is why `per_benchmark_regression`'s full, unaveraged view matters alongside the single summary number.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: the InstructGPT paper (Ouyang et al., 2022) explicitly measured and reported exactly this: evaluating their RLHF-aligned model against the base pretrained model on a suite of public NLP benchmarks, finding a small but real capability regression on some of them (which they called the "alignment tax"), and treating minimizing that tax (e.g. by mixing pretraining data back into the RLHF fine-tuning phase) as an explicit design goal.
 

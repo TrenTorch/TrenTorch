@@ -65,7 +65,7 @@ The contrast with Softmax + Categorical Cross-Entropy is the real point of this 
 
 One-vs-Rest's real practical advantage: it's trivially parallelizable (every classifier trains completely independently, no coordination needed) and lets you reuse ANY binary classifier as a building block, not just logistic regression, `07-lda`'s Linear Discriminant Analysis, `01-classical-ml/05-instance-based-probabilistic`'s Naive Bayes and k-NN, or even a Support Vector Machine, none of which have a native multiclass formulation the way softmax does, can all be turned multiclass via exactly this same One-vs-Rest wrapper.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 `sklearn.multiclass.OneVsRestClassifier` is a real, general-purpose wrapper implementing exactly this pattern around ANY binary classifier, used specifically for algorithms (SVMs being the classic example) that don't have a natural multiclass extension the way softmax-based neural networks do. Deep learning code almost always reaches for softmax + cross-entropy instead (`02-cross-entropy`, Deep Learning Core), precisely because joint training is both more parameter-efficient (one shared representation instead of `num_classes` entirely separate models) and produces genuinely calibrated, properly-normalized class probabilities, exactly the property One-vs-Rest's independent classifiers don't guarantee.
 

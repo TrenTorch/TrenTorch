@@ -60,7 +60,7 @@ build_instruction_example(prompt, response, eos):
 
 The longer the prompt relative to the response, the SMALLER the fraction of tokens that actually contribute to training: this exercise's `tests.py` confirms this directly, and it's exactly why instruction-tuning datasets with very long, detailed system prompts but short responses can end up training on surprisingly few "real" tokens per example, relative to their total length.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: real instruction-tuning frameworks build precisely this `input_ids`/`loss_mask` (or `labels`, with masked positions set to `-100`) structure at dataset-preprocessing time: Hugging Face's chat-template tooling, for instance, explicitly tracks which tokens came from the "user" turn (masked) versus the "assistant" turn (supervised), which is the real-world version of the prompt/response split this exercise builds from scratch.
 
