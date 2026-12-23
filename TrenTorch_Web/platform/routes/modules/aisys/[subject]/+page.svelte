@@ -22,7 +22,8 @@
 						chapter: t.step
 					}),
 					title: t.title,
-					minutes: t.estMinutes
+					minutes: t.estMinutes,
+					topics: t.topics
 				}));
 			return theory.length > 0 ? { ...chapter, theory } : chapter;
 		})

@@ -68,6 +68,7 @@
 					title: c.title,
 					theoryHref: resolve('/modules/inference/theory/[chapter]', { chapter: c.step }),
 					theoryMinutes: c.estMinutes,
+					theoryTopics: c.topics,
 					rows
 				};
 			});

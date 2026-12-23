@@ -5431,20 +5431,45 @@ html[data-theme='dark'] .cur-next .label {
 		display: flex;
 	}
 }
-/* A section's theory is the first row of its list, ahead of the practice problems. */
+/* A section's theory is the first row of its list: a lesson row, a little taller than a question row. */
 .cur-row-read {
-	background: var(--paper);
+	grid-template-columns: 34px minmax(0, 1fr) auto 16px;
+	gap: 14px;
+	min-height: 64px;
+	padding: 12px 10px;
+	background: color-mix(in srgb, var(--ultra) 5%, transparent);
+	box-shadow: inset 2px 0 0 var(--ultra);
+}
+.cur-row-read:hover {
+	background: color-mix(in srgb, var(--ultra) 9%, transparent);
 }
 .cur-row-read .rd {
 	display: grid;
+	place-items: center;
+	width: 34px;
+	height: 34px;
+	border-radius: 9px;
+	background: color-mix(in srgb, var(--ultra) 14%, transparent);
 	color: var(--ultra-ink);
 }
 .cur-row-read .rd svg {
-	width: 16px;
-	height: 16px;
+	width: 17px;
+	height: 17px;
 }
 .cur-row-read .t {
+	display: grid;
+	gap: 3px;
+	min-width: 0;
+}
+.cur-row-read .t b {
 	font-weight: 500;
+}
+.cur-row-read .t small {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12.5px;
+	color: var(--ink-3);
 }
 .cur-row-read .lv-read {
 	font: 400 12px/1 var(--mono);
@@ -5454,6 +5479,18 @@ html[data-theme='dark'] .cur-next .label {
 .cur-row-read .lv-read::before {
 	display: none;
 }
+.cur-row-read .go {
+	opacity: 0.55;
+}
+.cur-row-read:hover .go {
+	opacity: 1;
+}
 .cur-chread {
-	margin-bottom: 8px;
+	margin-bottom: 10px;
+}
+@media (max-width: 640px) {
+	.cur-row-read {
+		grid-template-columns: 34px minmax(0, 1fr) auto;
+		padding: 12px 8px;
+	}
 }

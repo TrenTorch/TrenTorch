@@ -23,6 +23,8 @@
 		title: string;
 		theoryHref?: string;
 		theoryMinutes?: number;
+		/** What the chapter covers, as short phrases shown under the Read row. */
+		theoryTopics?: string[];
 		rows: ReaderRow[];
 	}
 
@@ -32,7 +34,7 @@
 		title: string;
 		description?: string;
 		/** A theory chapter for the whole section, for tracks that teach per section rather than per topic. */
-		theory?: { href: string; title?: string; minutes?: number }[];
+		theory?: { href: string; title?: string; minutes?: number; topics?: string[] }[];
 		subsections: ReaderSubsection[];
 	}
 
@@ -397,7 +399,7 @@
 	});
 </script>
 
-{#snippet readRow(href: string, minutes: number | undefined, title?: string)}
+{#snippet readRow(href: string, minutes: number | undefined, title?: string, topics?: string[])}
 	<li>
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
 		<a class="cur-row cur-row-read" {href} onclick={gateBehindSignIn}>
@@ -405,7 +407,12 @@
 				<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
 				{@html BOOK_SVG}
 			</span>
-			<span class="t">{title ?? 'Read the theory'}</span>
+			<span class="t">
+				<b>{title ?? 'Read the theory'}</b>
+				{#if topics?.length}
+					<small>{topics.join(' · ')}</small>
+				{/if}
+			</span>
 			<span class="lv lv-read">{minutes ? `${minutes} min read` : 'Theory'}</span>
 			<span class="go" aria-hidden="true">
 				<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
@@ -745,7 +752,7 @@
 				{#if ch.theory?.length && contentFilter !== 'problems'}
 					<ul class="cur-rows cur-chread">
 						{#each ch.theory as t (t.href)}
-							{@render readRow(t.href, t.minutes, t.title)}
+							{@render readRow(t.href, t.minutes, t.title, t.topics)}
 						{/each}
 					</ul>
 				{/if}
@@ -766,7 +773,7 @@
 						{#if (sub.theoryHref && contentFilter !== 'problems') || (sub.rows.length > 0 && contentFilter !== 'theory')}
 							<ul class="cur-rows">
 								{#if sub.theoryHref && contentFilter !== 'problems'}
-									{@render readRow(sub.theoryHref, sub.theoryMinutes)}
+									{@render readRow(sub.theoryHref, sub.theoryMinutes, undefined, sub.theoryTopics)}
 								{/if}
 								{#each contentFilter === 'theory' ? [] : sub.rows as row (row.id)}
 									{@const st = rowStatus(row.id)}
