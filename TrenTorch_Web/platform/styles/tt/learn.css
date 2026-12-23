@@ -4983,73 +4983,6 @@ a.dd-row:hover {
 	color: var(--ink-3);
 	white-space: nowrap;
 }
-/* The theory chapter of a section: a card of its own that sits above the practice problems. */
-.cur-read {
-	display: grid;
-	grid-template-columns: 36px minmax(0, 1fr) auto;
-	align-items: center;
-	gap: 14px;
-	padding: 12px 16px;
-	margin: 0 0 14px;
-	border: 1px solid var(--rule-2);
-	border-radius: 12px;
-	background: var(--paper);
-	color: var(--ink);
-	text-decoration: none;
-	transition:
-		border-color 0.2s,
-		background-color 0.2s;
-}
-.cur-read:hover {
-	border-color: var(--ultra);
-}
-.cur-read:focus-visible {
-	outline: 2px solid var(--ultra);
-	outline-offset: 2px;
-}
-.cur-read .ico {
-	display: grid;
-	place-items: center;
-	width: 36px;
-	height: 36px;
-	border-radius: 10px;
-	background: color-mix(in srgb, var(--ultra) 10%, transparent);
-	color: var(--ultra-ink);
-}
-.cur-read .ico svg {
-	width: 19px;
-	height: 19px;
-}
-.cur-read .txt {
-	display: grid;
-	gap: 3px;
-	min-width: 0;
-}
-.cur-read .txt b {
-	font-size: 14.5px;
-	font-weight: 600;
-	letter-spacing: -0.01em;
-}
-.cur-read .txt small {
-	font: 400 12px/1.2 var(--mono);
-	color: var(--ink-3);
-}
-.cur-read > svg {
-	width: 15px;
-	height: 15px;
-	color: var(--ultra-ink);
-	transition: transform 0.25s var(--ease);
-}
-.cur-read:hover > svg {
-	transform: translateX(3px);
-}
-.cur-lab {
-	margin: 0 0 6px;
-	font: 500 11px/1 var(--mono);
-	letter-spacing: 0.08em;
-	text-transform: uppercase;
-	color: var(--ink-3);
-}
 /* "Start with ..." / "Continue with ..." under the track stats. */
 .cur-start {
 	display: inline-grid;
@@ -5498,7 +5431,29 @@ html[data-theme='dark'] .cur-next .label {
 		display: flex;
 	}
 }
-/* A chapter-level Read card sits between the chapter blurb and its first section. */
+/* A section's theory is the first row of its list, ahead of the practice problems. */
+.cur-row-read {
+	background: var(--paper);
+}
+.cur-row-read .rd {
+	display: grid;
+	color: var(--ultra-ink);
+}
+.cur-row-read .rd svg {
+	width: 16px;
+	height: 16px;
+}
+.cur-row-read .t {
+	font-weight: 500;
+}
+.cur-row-read .lv-read {
+	font: 400 12px/1 var(--mono);
+	color: var(--ink-2);
+	white-space: nowrap;
+}
+.cur-row-read .lv-read::before {
+	display: none;
+}
 .cur-chread {
-	margin-top: 14px;
+	margin-bottom: 8px;
 }

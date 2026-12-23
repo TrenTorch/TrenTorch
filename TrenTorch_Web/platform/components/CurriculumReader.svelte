@@ -397,28 +397,22 @@
 	});
 </script>
 
-{#snippet readCard(
-	href: string,
-	minutes: number | undefined,
-	thenPractise: boolean,
-	title?: string
-)}
-	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
-	<a class="cur-read" {href} onclick={gateBehindSignIn}>
-		<span class="ico">
-			<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
-			{@html BOOK_SVG}
-		</span>
-		<span class="txt">
-			<b>{title ?? 'Read the chapter'}</b>
-			<small>
-				{title ? 'Chapter · ' : ''}
-				{minutes ? `${minutes} min` : 'Theory'}{thenPractise ? ' · then practise below' : ''}
-			</small>
-		</span>
-		<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
-		{@html ARROW_SVG}
-	</a>
+{#snippet readRow(href: string, minutes: number | undefined, title?: string)}
+	<li>
+		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
+		<a class="cur-row cur-row-read" {href} onclick={gateBehindSignIn}>
+			<span class="rd" aria-hidden="true">
+				<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
+				{@html BOOK_SVG}
+			</span>
+			<span class="t">{title ?? 'Read the theory'}</span>
+			<span class="lv lv-read">{minutes ? `${minutes} min read` : 'Theory'}</span>
+			<span class="go" aria-hidden="true">
+				<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
+				{@html ARROW_SVG}
+			</span>
+		</a>
+	</li>
 {/snippet}
 
 <main id="main" class="reader cur">
@@ -749,11 +743,11 @@
 					<p class="cur-d">{ch.description}</p>
 				{/if}
 				{#if ch.theory?.length && contentFilter !== 'problems'}
-					<div class="cur-chread">
+					<ul class="cur-rows cur-chread">
 						{#each ch.theory as t (t.href)}
-							{@render readCard(t.href, t.minutes, chRowTotal > 0, t.title)}
+							{@render readRow(t.href, t.minutes, t.title)}
 						{/each}
-					</div>
+					</ul>
 				{/if}
 
 				{#each ch.subsections as sub, subIdx (sub.id)}
@@ -769,15 +763,12 @@
 								</small>
 							{/if}
 						</h3>
-						{#if sub.theoryHref && contentFilter !== 'problems'}
-							{@render readCard(sub.theoryHref, sub.theoryMinutes, sub.rows.length > 0)}
-						{/if}
-						{#if sub.rows.length > 0 && contentFilter !== 'theory'}
-							{#if sub.theoryHref}
-								<p class="cur-lab">Practice</p>
-							{/if}
+						{#if (sub.theoryHref && contentFilter !== 'problems') || (sub.rows.length > 0 && contentFilter !== 'theory')}
 							<ul class="cur-rows">
-								{#each sub.rows as row (row.id)}
+								{#if sub.theoryHref && contentFilter !== 'problems'}
+									{@render readRow(sub.theoryHref, sub.theoryMinutes)}
+								{/if}
+								{#each contentFilter === 'theory' ? [] : sub.rows as row (row.id)}
 									{@const st = rowStatus(row.id)}
 									{@const code = toDifficultyCode(row.difficulty)}
 									{@const isShown = subVisState?.rowIds.has(row.id) ?? true}

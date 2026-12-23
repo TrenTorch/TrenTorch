@@ -64,8 +64,8 @@ describe('Inference curriculum page', () => {
 		expect(
 			screen.getByRole('heading', { name: 'Advanced Serving & Optimization' })
 		).toBeInTheDocument();
-		// Every chapter has a Read card that links to its theory page, so theory is not hidden behind a label.
-		const readLinks = screen.getAllByRole('link', { name: /Read the chapter/ });
+		// Every chapter lists a Read row first, linking to its theory page, so theory is not hidden behind a label.
+		const readLinks = screen.getAllByRole('link', { name: /Read the theory/ });
 		expect(readLinks).toHaveLength(3);
 		expect(readLinks[0]).toHaveAttribute('href', '/modules/inference/theory/from-text-to-tokens');
 		expect(screen.getByRole('link', { name: /Start with From Text to Tokens/ })).toHaveAttribute(
