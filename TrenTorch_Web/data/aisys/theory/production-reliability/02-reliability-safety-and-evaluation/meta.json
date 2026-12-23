@@ -1,0 +1,48 @@
+{
+	"id": "PR2",
+	"title": "Reliability, Safety and Evaluation",
+	"section": "Reliability, Safety & Evaluation",
+	"estMinutes": 10,
+	"prereqs": ["PR1"],
+	"problems": [
+		"agentic-guardrails-enforce-format-retry",
+		"agentic-guardrails-detect-hallucination",
+		"agentic-guardrails-llm-judge-harness",
+		"agentic-security-sanitize-tool-output",
+		"agentic-security-audit-log",
+		"agentic-observability-build-trace",
+		"agentic-observability-compute-run-cost",
+		"agentic-observability-latency-breakdown",
+		"agentic-observability-classify-failures",
+		"agentic-observability-replay-until-failure",
+		"rl-alignment-benchmark-harness",
+		"rl-alignment-apply-optimization-measure-improvement",
+		"rl-alignment-capstone-report"
+	],
+	"sources": [
+		{
+			"title": "Zheng et al., Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena (2023)",
+			"url": "https://arxiv.org/abs/2306.05685",
+			"note": "Using a language model as a grader."
+		},
+		{
+			"title": "Ji et al., Survey of Hallucination in Natural Language Generation (2022)",
+			"url": "https://arxiv.org/abs/2202.03629",
+			"note": "What hallucination is and how it is measured."
+		},
+		{
+			"title": "Yao et al., ReAct: Synergizing Reasoning and Acting in Language Models (2022)",
+			"url": "https://arxiv.org/abs/2210.03629",
+			"note": "Agent steps that call tools."
+		},
+		{
+			"title": "Amodei et al., Concrete Problems in AI Safety (2016)",
+			"url": "https://arxiv.org/abs/1606.06565",
+			"note": "Safety failures in deployed systems."
+		},
+		{
+			"title": "Python documentation, re (regular expressions)",
+			"url": "https://docs.python.org/3/library/re.html"
+		}
+	]
+}

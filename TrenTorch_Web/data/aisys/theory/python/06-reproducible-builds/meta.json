@@ -1,0 +1,54 @@
+{
+	"id": "PY6",
+	"title": "Reproducible Builds",
+	"section": "Packaging & Delivery",
+	"estMinutes": 10,
+	"prereqs": ["PY2", "PY3"],
+	"problems": [
+		"python-find-unpinned-requirements",
+		"python-verify-artifact-hash",
+		"python-hash-checking-mode-gate",
+		"python-lockfile-staleness",
+		"python-lock-sync-plan",
+		"python-content-hash-and-cache-path",
+		"python-directory-manifest",
+		"python-diff-manifests",
+		"python-content-addressed-store",
+		"python-verified-checkout",
+		"python-layer-cache-cascade",
+		"python-dockerfile-rebuild-cost",
+		"python-parse-image-reference"
+	],
+	"sources": [
+		{
+			"title": "pip, Secure installs (hash-checking mode)",
+			"url": "https://pip.pypa.io/en/stable/topics/secure-installs/",
+			"note": "Hash checking is all or nothing."
+		},
+		{
+			"title": "Python Packaging, pylock.toml specification",
+			"url": "https://packaging.python.org/en/latest/specifications/pylock-toml/",
+			"note": "Hashes and lock files."
+		},
+		{
+			"title": "uv, Locking and syncing projects",
+			"url": "https://docs.astral.sh/uv/concepts/projects/sync/",
+			"note": "Lock staleness and sync modes."
+		},
+		{
+			"title": "Docker, Build cache",
+			"url": "https://docs.docker.com/build/cache/",
+			"note": "Layer cache invalidation."
+		},
+		{
+			"title": "DVC, DVC-files",
+			"url": "https://doc.dvc.org/user-guide/project-structure/dvc-files",
+			"note": "Content-addressed data."
+		},
+		{
+			"title": "Python hashlib module",
+			"url": "https://docs.python.org/3/library/hashlib.html",
+			"note": "Chunked hashing."
+		}
+	]
+}

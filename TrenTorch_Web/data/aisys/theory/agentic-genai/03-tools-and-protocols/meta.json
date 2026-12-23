@@ -1,0 +1,36 @@
+{
+	"id": "AG3",
+	"title": "Tool Calling, Validation and Retrieval",
+	"section": "Tools & Protocols",
+	"estMinutes": 10,
+	"prereqs": ["AG1"],
+	"problems": [
+		"agentic-parse-tool-call",
+		"agentic-validate-tool-arguments",
+		"agentic-argument-coercion",
+		"agentic-tool-registry-dispatch",
+		"agentic-truncate-tool-output",
+		"agentic-tool-selection"
+	],
+	"sources": [
+		{
+			"title": "Model Context Protocol, documentation and specification",
+			"url": "https://modelcontextprotocol.io",
+			"note": "Listing tools and calling them by name."
+		},
+		{
+			"title": "JSON Schema, specification and guides",
+			"url": "https://json-schema.org",
+			"note": "Types, required keys, enum and numeric limits."
+		},
+		{
+			"title": "Manning, Raghavan and Schutze, Introduction to Information Retrieval (2008)",
+			"url": "https://www.cambridge.org/core/books/introduction-to-information-retrieval/669D108D20F556C5C30957D63B5AB65C",
+			"note": "TF-IDF and cosine similarity."
+		},
+		{
+			"title": "Schick et al., Toolformer: Language Models Can Teach Themselves to Use Tools (2023)",
+			"url": "https://arxiv.org/abs/2302.04761"
+		}
+	]
+}

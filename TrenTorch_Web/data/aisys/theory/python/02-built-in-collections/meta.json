@@ -1,0 +1,46 @@
+{
+	"id": "PY2",
+	"title": "Built-in Collections",
+	"section": "Semantics",
+	"estMinutes": 10,
+	"prereqs": ["PY1"],
+	"problems": [
+		"python-lists-indexing-slicing",
+		"python-lists-comprehensions",
+		"python-lists-copying-nesting",
+		"python-lists-adding-removing",
+		"python-lists-searching-sorting",
+		"python-tuples-immutability",
+		"python-tuples-dict-keys",
+		"python-tuples-packing-unpacking",
+		"python-dicts-key-lookup",
+		"python-dicts-iterating-views",
+		"python-dicts-reading-updating",
+		"python-dicts-comprehensions-nesting",
+		"python-sets-operations",
+		"python-sets-comprehensions-use-cases",
+		"python-sets-basics"
+	],
+	"sources": [
+		{
+			"title": "Python Tutorial, Data Structures",
+			"url": "https://docs.python.org/3/tutorial/datastructures.html",
+			"note": "Lists, tuples, dicts and sets."
+		},
+		{
+			"title": "Python Sorting HOW TO",
+			"url": "https://docs.python.org/3/howto/sorting.html",
+			"note": "Key functions and stability."
+		},
+		{
+			"title": "Python Data Model, Hashable objects",
+			"url": "https://docs.python.org/3/reference/datamodel.html",
+			"note": "Hashability and __eq__."
+		},
+		{
+			"title": "Python Wiki, TimeComplexity",
+			"url": "https://wiki.python.org/moin/TimeComplexity",
+			"note": "Operation costs."
+		}
+	]
+}

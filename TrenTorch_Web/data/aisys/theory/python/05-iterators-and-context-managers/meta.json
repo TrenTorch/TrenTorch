@@ -1,0 +1,38 @@
+{
+	"id": "PY5",
+	"title": "Iterators and Context Managers",
+	"section": "Resource Management",
+	"estMinutes": 10,
+	"prereqs": ["PY3", "PY4"],
+	"problems": [
+		"python-iteration-iterables-vs-iterators",
+		"python-iteration-iter-next-stopiteration",
+		"python-iteration-generators-yield",
+		"python-iteration-map-filter",
+		"python-iteration-generator-expressions-vs-comprehensions",
+		"python-errors-with-context-managers",
+		"python-errors-assemble-job-runner"
+	],
+	"sources": [
+		{
+			"title": "PEP 255, Simple Generators",
+			"url": "https://peps.python.org/pep-0255/",
+			"note": "Generators and yield."
+		},
+		{
+			"title": "PEP 343, The with Statement",
+			"url": "https://peps.python.org/pep-0343/",
+			"note": "Context managers."
+		},
+		{
+			"title": "Python contextlib module",
+			"url": "https://docs.python.org/3/library/contextlib.html",
+			"note": "contextmanager decorator."
+		},
+		{
+			"title": "Python Functional Programming HOWTO, Iterators and Generators",
+			"url": "https://docs.python.org/3/howto/functional.html",
+			"note": "Iterators and lazy evaluation."
+		}
+	]
+}

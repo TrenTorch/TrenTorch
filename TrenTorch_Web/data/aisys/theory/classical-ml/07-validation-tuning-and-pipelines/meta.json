@@ -1,0 +1,53 @@
+{
+	"id": "CM7",
+	"title": "Validation, Tuning and Pipelines",
+	"section": "Evaluation & Model Selection",
+	"estMinutes": 10,
+	"prereqs": ["CM1", "CM2"],
+	"problems": [
+		"evaluation-splitting-and-resampling",
+		"evaluation-stratified-train-test-split",
+		"evaluation-bias-variance-tradeoff",
+		"evaluation-learning-curves",
+		"evaluation-validation-curves",
+		"evaluation-grid-search",
+		"evaluation-random-search",
+		"evaluation-bayesian-optimization",
+		"evaluation-early-stopping",
+		"evaluation-nested-cross-validation",
+		"evaluation-model-selection-class-imbalance",
+		"evaluation-classification-metrics",
+		"evaluation-calibration",
+		"evaluation-threshold-optimization",
+		"evaluation-cost-sensitive-error",
+		"evaluation-precision-recall-at-k",
+		"evaluation-mcnemar-test",
+		"evaluation-majority-class-baseline",
+		"evaluation-mean-regressor-baseline",
+		"evaluation-standard-scaler-no-leakage",
+		"evaluation-transformer-pipeline",
+		"evaluation-one-hot-encoder"
+	],
+	"sources": [
+		{
+			"title": "scikit-learn User Guide: Cross-validation",
+			"url": "https://scikit-learn.org/stable/modules/cross_validation.html",
+			"note": "K-fold, stratified splits, nested cross-validation and leakage."
+		},
+		{
+			"title": "scikit-learn User Guide: Grid search and randomized search",
+			"url": "https://scikit-learn.org/stable/modules/grid_search.html",
+			"note": "Grid search, random search and tuning."
+		},
+		{
+			"title": "scikit-learn User Guide: Common pitfalls and recommended practices",
+			"url": "https://scikit-learn.org/stable/common_pitfalls.html",
+			"note": "Data leakage, scaling inside folds and pipelines."
+		},
+		{
+			"title": "Bergstra and Bengio, Random Search for Hyper-Parameter Optimization (2012)",
+			"url": "https://jmlr.org/papers/v13/bergstra12a.html",
+			"note": "Why random search can beat grid search."
+		}
+	]
+}

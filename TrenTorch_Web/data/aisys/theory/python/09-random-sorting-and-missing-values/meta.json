@@ -1,0 +1,42 @@
+{
+	"id": "PY9",
+	"title": "Random, Sorting and Missing Values",
+	"section": "Data Libraries",
+	"estMinutes": 10,
+	"prereqs": ["PY7", "PY8"],
+	"problems": [
+		"numpy-generators-seeding",
+		"numpy-uniform-and-integer-arrays",
+		"numpy-normal-distribution-and-weight-init",
+		"numpy-sort-argsort",
+		"numpy-unique-counting",
+		"numpy-binary-search-bins",
+		"numpy-assemble-leaderboard",
+		"numpy-nan-aware-reductions",
+		"numpy-conditional-replacement",
+		"numpy-descriptive-statistics",
+		"numpy-cumulative-windows"
+	],
+	"sources": [
+		{
+			"title": "NumPy, Random Generator",
+			"url": "https://numpy.org/doc/stable/reference/random/generator.html",
+			"note": "default_rng and draws."
+		},
+		{
+			"title": "NumPy, numpy.searchsorted",
+			"url": "https://numpy.org/doc/stable/reference/generated/numpy.searchsorted.html",
+			"note": "Binary search."
+		},
+		{
+			"title": "NumPy, numpy.percentile",
+			"url": "https://numpy.org/doc/stable/reference/generated/numpy.percentile.html",
+			"note": "Percentiles and interpolation."
+		},
+		{
+			"title": "He et al., Delving Deep into Rectifiers (2015)",
+			"url": "https://arxiv.org/abs/1502.01852",
+			"note": "He initialization."
+		}
+	]
+}

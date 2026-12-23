@@ -5498,3 +5498,7 @@ html[data-theme='dark'] .cur-next .label {
 		display: flex;
 	}
 }
+/* A chapter-level Read card sits between the chapter blurb and its first section. */
+.cur-chread {
+	margin-top: 14px;
+}

@@ -1,0 +1,56 @@
+{
+	"id": "DS7",
+	"title": "Data Structures and Algorithms",
+	"section": "Data Structures & Algorithms",
+	"estMinutes": 10,
+	"prereqs": ["DS1", "DS4"],
+	"problems": [
+		"dsa-trie",
+		"dsa-hashtable",
+		"dsa-two-sum",
+		"dsa-binary-search",
+		"dsa-running-median",
+		"dsa-kth-largest",
+		"dsa-merge-intervals",
+		"dsa-linked-list-sum",
+		"dsa-lru-cache",
+		"dsa-binary-tree",
+		"dsa-sparse-vector",
+		"dsa-graph-cycles",
+		"dsa-topological-sort",
+		"dsa-graph-shortest-path",
+		"dsa-order-book",
+		"dsa-lcs",
+		"dsa-knapsack",
+		"dsa-palindrome",
+		"dsa-rate-limiter",
+		"dsa-kv-store"
+	],
+	"sources": [
+		{
+			"title": "Python documentation, heapq",
+			"url": "https://docs.python.org/3/library/heapq.html",
+			"note": "Heaps for top-k and running median."
+		},
+		{
+			"title": "Python documentation, bisect",
+			"url": "https://docs.python.org/3/library/bisect.html",
+			"note": "Binary search on sorted sequences."
+		},
+		{
+			"title": "Python documentation, Built-in types (dict)",
+			"url": "https://docs.python.org/3/library/stdtypes.html",
+			"note": "Hash tables behind dict and set."
+		},
+		{
+			"title": "Python documentation, collections",
+			"url": "https://docs.python.org/3/library/collections.html",
+			"note": "OrderedDict for the LRU cache pattern."
+		},
+		{
+			"title": "Apache Cassandra documentation",
+			"url": "https://cassandra.apache.org/doc/latest/",
+			"note": "Token ring partitioning."
+		}
+	]
+}

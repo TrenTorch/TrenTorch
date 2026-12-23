@@ -1,0 +1,44 @@
+{
+	"id": "DL3",
+	"title": "Optimizers and Learning Rate",
+	"section": "Training & Sequence Models",
+	"estMinutes": 10,
+	"prereqs": ["DL2"],
+	"problems": [
+		"dl-training-sgd",
+		"dl-training-sgd-momentum",
+		"dl-training-nesterov-momentum",
+		"dl-training-adagrad",
+		"dl-training-adadelta",
+		"dl-training-adamax",
+		"dl-training-adam-bias-correction",
+		"dl-training-adam-full-update",
+		"dl-training-adamw-decoupled-weight-decay",
+		"dl-training-muon",
+		"dl-training-lr-warmup-cosine-decay",
+		"dl-training-onecyclelr",
+		"dl-training-gradient-clipping"
+	],
+	"sources": [
+		{
+			"title": "Kingma and Ba, Adam (2014)",
+			"url": "https://arxiv.org/abs/1412.6980",
+			"note": "Adam and bias correction."
+		},
+		{
+			"title": "Loshchilov and Hutter, Decoupled Weight Decay Regularization (2017)",
+			"url": "https://arxiv.org/abs/1711.05101",
+			"note": "AdamW."
+		},
+		{
+			"title": "Smith, Super-Convergence: Very Fast Training of Neural Networks Using Large Learning Rates (2017)",
+			"url": "https://arxiv.org/abs/1708.07120",
+			"note": "One-cycle learning rate policy."
+		},
+		{
+			"title": "Pascanu, Mikolov and Bengio, On the difficulty of training recurrent neural networks (2013)",
+			"url": "https://arxiv.org/abs/1211.5063",
+			"note": "Gradient norm clipping."
+		}
+	]
+}

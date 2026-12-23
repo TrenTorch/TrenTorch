@@ -1,0 +1,43 @@
+{
+	"id": "PY8",
+	"title": "Broadcasting and Vectorization",
+	"section": "Data Libraries",
+	"estMinutes": 10,
+	"prereqs": ["PY7"],
+	"problems": [
+		"numpy-the-broadcasting-problem",
+		"numpy-broadcasting-rule",
+		"numpy-incompatible-shapes-and-errors",
+		"numpy-practical-broadcasting-patterns",
+		"numpy-elementwise-operations",
+		"numpy-boolean-comparisons",
+		"numpy-aggregation-axes",
+		"python-numpy-bridge-interpreter-mechanics",
+		"numpy-vectorized-vs-loop-speed",
+		"numpy-measuring-vectorized-vs-loop-performance",
+		"numpy-strides-contiguity",
+		"numpy-silent-copies-from-non-contiguous-layouts"
+	],
+	"sources": [
+		{
+			"title": "NumPy, Broadcasting",
+			"url": "https://numpy.org/doc/stable/user/basics.broadcasting.html",
+			"note": "The broadcasting rule."
+		},
+		{
+			"title": "NumPy, Universal functions (ufunc)",
+			"url": "https://numpy.org/doc/stable/reference/ufuncs.html",
+			"note": "Element-wise operations."
+		},
+		{
+			"title": "NumPy, numpy.ascontiguousarray",
+			"url": "https://numpy.org/doc/stable/reference/generated/numpy.ascontiguousarray.html",
+			"note": "Contiguous layouts."
+		},
+		{
+			"title": "NumPy, The N-dimensional array (ndarray)",
+			"url": "https://numpy.org/doc/stable/reference/arrays.ndarray.html",
+			"note": "Strides and memory layout."
+		}
+	]
+}

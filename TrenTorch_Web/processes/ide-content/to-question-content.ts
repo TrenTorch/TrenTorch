@@ -1,5 +1,6 @@
 import type { QuestionContent } from '$data/curriculum/types';
 import type { GeneratedQuestion } from './curriculum-index';
+import { aisysProblemTheoryRefs, listAllAisysChapters } from '../aisys-theory/read-theory';
 import { listInferenceChapters } from '../inference/read-theory';
 import { inferenceProblemTheoryRefs } from '../inference/theory-links';
 import { extractStarterCode } from './extract-starter-code';
@@ -46,6 +47,22 @@ function buildInferenceTheoryLinks(questionId: string) {
 	};
 }
 
+// ML questions get the same card, pointing at the subject's chapters that cover them.
+function buildAisysTheoryLinks(questionId: string) {
+	const refs = aisysProblemTheoryRefs().get(questionId) ?? [];
+	if (refs.length === 0) return {};
+	const titles = new Map(listAllAisysChapters().map((c) => [`${c.subject}/${c.id}`, c.title]));
+	return {
+		theoryLinks: refs.slice(0, 3).map((r) => ({
+			step: r.chapter,
+			anchor: r.anchor,
+			course: 'aisys' as const,
+			subject: r.subject,
+			label: `Chapter ${r.chapterId}: ${titles.get(`${r.subject}/${r.chapterId}`) ?? ''} (${r.heading})`
+		}))
+	};
+}
+
 export function toQuestionContent(question: GeneratedQuestion): QuestionContent {
 	if (isSqlQuestion(question.tags, question.id)) return toSqlQuestionContent(question);
 	return {
@@ -63,6 +80,7 @@ export function toQuestionContent(question: GeneratedQuestion): QuestionContent 
 			references: question.references,
 			theory: question.theory,
 			...buildInferenceTheoryLinks(question.id),
+			...buildAisysTheoryLinks(question.id),
 			tools: question.tools
 		},
 		descriptionMarkdown: question.statementMarkdown,

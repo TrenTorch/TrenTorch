@@ -31,6 +31,8 @@
 		num: string;
 		title: string;
 		description?: string;
+		/** A theory chapter for the whole section, for tracks that teach per section rather than per topic. */
+		theory?: { href: string; title?: string; minutes?: number }[];
 		subsections: ReaderSubsection[];
 	}
 
@@ -119,8 +121,19 @@
 	);
 
 	// Reading time and the first thing to open, for the header of a track that has theory chapters.
-	const theorySubs = $derived(chapters.flatMap((c) => c.subsections).filter((s) => s.theoryHref));
-	const readingMinutes = $derived(theorySubs.reduce((sum, s) => sum + (s.theoryMinutes ?? 0), 0));
+	const theoryItems = $derived(
+		chapters.flatMap((c) => [
+			...(c.theory ?? []).map((t) => ({
+				title: t.title ?? c.title,
+				href: t.href,
+				minutes: t.minutes
+			})),
+			...c.subsections
+				.filter((s) => s.theoryHref)
+				.map((s) => ({ title: s.title, href: s.theoryHref!, minutes: s.theoryMinutes }))
+		])
+	);
+	const readingMinutes = $derived(theoryItems.reduce((sum, t) => sum + (t.minutes ?? 0), 0));
 	const readingLabel = $derived(
 		readingMinutes >= 60
 			? `${Math.floor(readingMinutes / 60)} h${readingMinutes % 60 ? ` ${readingMinutes % 60} min` : ''}`
@@ -129,10 +142,10 @@
 	// Where "Continue" goes: the first problem that is not solved yet, or the first chapter on a fresh start.
 	const startLink = $derived.by(() => {
 		if (isPaper) return null;
-		if (solvedItems === 0 && theorySubs.length > 0) {
+		if (solvedItems === 0 && theoryItems.length > 0) {
 			return {
-				label: `Start with ${theorySubs[0].title}`,
-				href: theorySubs[0].theoryHref!,
+				label: `Start with ${theoryItems[0].title}`,
+				href: theoryItems[0].href,
 				theory: true
 			};
 		}
@@ -173,7 +186,11 @@
 
 	const hasTheory = $derived(
 		!isPaper &&
-			chapters.some((c) => c.subsections.some((s) => Boolean(s.theoryHref) || s.rows.length === 0))
+			chapters.some(
+				(c) =>
+					Boolean(c.theory?.length) ||
+					c.subsections.some((s) => Boolean(s.theoryHref) || s.rows.length === 0)
+			)
 	);
 
 	const normalizedQuery = $derived(searchInput.trim().toLowerCase());
@@ -233,6 +250,18 @@
 				if (subVisible) chHasVisible = true;
 				totalShown += contentFilter === 'theory' ? (showAsTheory ? 1 : 0) : rowIds.size;
 				subMap.set(sub.id, { visible: subVisible, rowIds });
+			}
+			// A chapter's own theory card counts as content in the "Theory" view and in the unfiltered view.
+			const chQueryMatches = !normalizedQuery || ch.title.toLowerCase().includes(normalizedQuery);
+			if (
+				ch.theory?.length &&
+				chQueryMatches &&
+				!diffFilter &&
+				!statusFilter &&
+				(contentFilter === 'theory' || (contentFilter === '' && normalizedQuery))
+			) {
+				chHasVisible = true;
+				if (contentFilter === 'theory') totalShown += 1;
 			}
 			chMap.set(ch.id, { visible: chHasVisible, subMap });
 		}
@@ -367,6 +396,30 @@
 		};
 	});
 </script>
+
+{#snippet readCard(
+	href: string,
+	minutes: number | undefined,
+	thenPractise: boolean,
+	title?: string
+)}
+	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
+	<a class="cur-read" {href} onclick={gateBehindSignIn}>
+		<span class="ico">
+			<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
+			{@html BOOK_SVG}
+		</span>
+		<span class="txt">
+			<b>{title ?? 'Read the chapter'}</b>
+			<small>
+				{title ? 'Chapter · ' : ''}
+				{minutes ? `${minutes} min` : 'Theory'}{thenPractise ? ' · then practise below' : ''}
+			</small>
+		</span>
+		<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
+		{@html ARROW_SVG}
+	</a>
+{/snippet}
 
 <main id="main" class="reader cur">
 	<aside class="side mini cur-side" aria-label="Subject and chapters">
@@ -695,6 +748,13 @@
 				{#if ch.description}
 					<p class="cur-d">{ch.description}</p>
 				{/if}
+				{#if ch.theory?.length && contentFilter !== 'problems'}
+					<div class="cur-chread">
+						{#each ch.theory as t (t.href)}
+							{@render readCard(t.href, t.minutes, chRowTotal > 0, t.title)}
+						{/each}
+					</div>
+				{/if}
 
 				{#each ch.subsections as sub, subIdx (sub.id)}
 					{@const subVisState = chVisState?.subMap.get(sub.id)}
@@ -710,23 +770,7 @@
 							{/if}
 						</h3>
 						{#if sub.theoryHref && contentFilter !== 'problems'}
-							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes resolved href -->
-							<a class="cur-read" href={sub.theoryHref} onclick={gateBehindSignIn}>
-								<span class="ico">
-									<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
-									{@html BOOK_SVG}
-								</span>
-								<span class="txt">
-									<b>Read the chapter</b>
-									<small>
-										{sub.theoryMinutes ? `${sub.theoryMinutes} min` : 'Theory'}{sub.rows.length > 0
-											? ' · then practise below'
-											: ''}
-									</small>
-								</span>
-								<!-- eslint-disable-next-line svelte/no-at-html-tags -- static icon -->
-								{@html ARROW_SVG}
-							</a>
+							{@render readCard(sub.theoryHref, sub.theoryMinutes, sub.rows.length > 0)}
 						{/if}
 						{#if sub.rows.length > 0 && contentFilter !== 'theory'}
 							{#if sub.theoryHref}

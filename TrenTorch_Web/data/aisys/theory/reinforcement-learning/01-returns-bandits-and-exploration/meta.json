@@ -1,0 +1,36 @@
+{
+	"id": "RL1",
+	"title": "Returns, Bandits and Exploration",
+	"section": "Tabular Methods",
+	"estMinutes": 10,
+	"prereqs": [],
+	"problems": [
+		"rl-compute-discounted-return",
+		"rl-incremental-mean-estimation",
+		"k-armed-bandits-incremental-value-update",
+		"rl-epsilon-greedy-exploration",
+		"k-armed-bandits-epsilon-greedy-action",
+		"rl-ucb-action-selection",
+		"k-armed-bandits-softmax-exploration",
+		"rl-bandit-testbed",
+		"rl-alignment-value-iteration-mdp",
+		"rl-expected-value-mdp"
+	],
+	"sources": [
+		{
+			"title": "Sutton and Barto, Reinforcement Learning: An Introduction, 2nd edition (2018)",
+			"url": "https://web.stanford.edu/class/psych209/Readings/SuttonBartoIPRLBook2ndEd.pdf",
+			"note": "Chapter 2 covers bandits, incremental means and epsilon-greedy."
+		},
+		{
+			"title": "Mnih et al., Playing Atari with Deep Reinforcement Learning (2013)",
+			"url": "https://arxiv.org/abs/1312.5602",
+			"note": "Epsilon-greedy exploration in deep Q-learning."
+		},
+		{
+			"title": "PyTorch, torch.nn.functional.softmax documentation",
+			"url": "https://pytorch.org/docs/stable/generated/torch.nn.functional.softmax.html",
+			"note": "Library softmax used for action probabilities."
+		}
+	]
+}

@@ -1,0 +1,47 @@
+{
+	"id": "PY7",
+	"title": "Arrays and Views",
+	"section": "Data Libraries",
+	"estMinutes": 10,
+	"prereqs": ["PY2", "PY4"],
+	"problems": [
+		"numpy-what-an-ndarray-is",
+		"numpy-dtype",
+		"numpy-shape-ndim-size",
+		"numpy-array-creation",
+		"numpy-arange-and-linspace",
+		"numpy-basic-indexing",
+		"numpy-conditional-selection",
+		"numpy-fancy-indexing",
+		"numpy-slicing-and-views",
+		"numpy-views-ownership",
+		"numpy-view-vs-copy-classification",
+		"numpy-shared-memory-copies",
+		"numpy-reshaping",
+		"numpy-transpose",
+		"numpy-joining-splitting",
+		"numpy-adding-removing-dimensions"
+	],
+	"sources": [
+		{
+			"title": "NumPy, The N-dimensional array (ndarray)",
+			"url": "https://numpy.org/doc/stable/reference/arrays.ndarray.html",
+			"note": "Buffer, dtype and shape."
+		},
+		{
+			"title": "NumPy, Copies and Views",
+			"url": "https://numpy.org/doc/stable/user/basics.copies.html",
+			"note": "When a result is a view."
+		},
+		{
+			"title": "NumPy, Indexing on ndarrays",
+			"url": "https://numpy.org/doc/stable/user/basics.indexing.html",
+			"note": "Basic, boolean and fancy indexing."
+		},
+		{
+			"title": "NumPy, numpy.shares_memory",
+			"url": "https://numpy.org/doc/stable/reference/generated/numpy.shares_memory.html",
+			"note": "Checking shared memory."
+		}
+	]
+}

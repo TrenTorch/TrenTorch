@@ -1,0 +1,34 @@
+{
+	"id": "MA1",
+	"title": "Mathematical Notations",
+	"section": "Mathematical Notations",
+	"estMinutes": 10,
+	"prereqs": [],
+	"problems": [
+		"math-summation-notation",
+		"math-product-notation",
+		"math-factorial-and-binomial-coefficient",
+		"math-set-and-function-notation",
+		"math-big-o-notation"
+	],
+	"sources": [
+		{
+			"title": "Goodfellow, Bengio and Courville, Deep Learning (2016), Chapter 2",
+			"url": "https://www.deeplearningbook.org/",
+			"note": "Notation and the basic math the rest of ML uses."
+		},
+		{
+			"title": "Python documentation, math module (math.comb, math.prod)",
+			"url": "https://docs.python.org/3/library/math.html"
+		},
+		{
+			"title": "NumPy documentation, sum, prod and argmax",
+			"url": "https://numpy.org/doc/stable/"
+		},
+		{
+			"title": "Vaswani et al., Attention Is All You Need (2017)",
+			"url": "https://arxiv.org/abs/1706.03762",
+			"note": "Why attention cost grows with the square of sequence length."
+		}
+	]
+}
