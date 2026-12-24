@@ -62,7 +62,7 @@ $$
 
 This is a deliberately simple version of a real technique, production drift detectors (like DDM, the Drift Detection Method) use more sophisticated statistical tests involving the error rate's variance, not just a fixed drop threshold, but the underlying principle (window the stream, compare against a baseline, flag a meaningful drop) is exactly the same shape this exercise implements from scratch.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: concept drift is a well-documented, real phenomenon in production ML systems that data drift monitoring alone cannot catch, since it's specifically about `P(target | input)` changing while `P(input)` itself stays put: real ML monitoring platforms track exactly this kind of windowed performance metric over time, often alongside `01-data-drift-psi`'s input-distribution check, since the two failure modes are genuinely independent and neither one implies the other.
 

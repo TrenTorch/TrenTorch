@@ -68,7 +68,7 @@ $$
 
 Online learning is the most responsive of the three (the model adapts continuously, with no "stale" period at all), but it's also the riskiest: a single unusual or mislabeled example nudges the model immediately, with no batch-level averaging to smooth out noise: a real, genuine tradeoff, not a strictly-better replacement for the other two strategies.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: all three strategies are standard, real practices in production ML: scheduled retraining (a nightly or weekly pipeline run) is the simplest to operate; triggered retraining (based on exactly the kind of drift/degradation signals `01`-`03` in this track compute) is more efficient but requires reliable monitoring; and online learning (used in systems like ad-click prediction, where feedback arrives continuously and in huge volume) trades batch-level stability for maximal responsiveness to a constantly-shifting environment.
 

@@ -58,7 +58,7 @@ $$
 
 For realistic transformer layer sizes (`in`/`out` in the thousands, `rank` in the single or low double digits), `lora_parameter_count` ends up a tiny fraction of `full_finetune_parameter_count`, but this isn't automatic for ANY rank: once `rank` gets large enough relative to `in`/`out` (specifically once `rank > in*out / (in+out)`), the low-rank factorization can actually need MORE parameters than the full matrix, which is exactly why real LoRA setups always keep `rank` small relative to the layer's dimensions.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this exact tradeoff, dramatically fewer trainable parameters, and correspondingly less optimizer state memory, is the headline practical justification given in the LoRA paper (Hu et al., 2021) for why it makes fine-tuning very large models tractable on modest hardware, and it's the same underlying idea `rl-alignment-qlora-quantized-lora` builds further on top of by also compressing the frozen base weight itself.
 

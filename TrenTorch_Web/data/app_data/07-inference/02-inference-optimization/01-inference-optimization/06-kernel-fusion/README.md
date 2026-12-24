@@ -102,7 +102,7 @@ Attention is the best-known case. FlashAttention computes attention in blocks, s
 ### Sources
 
 - [FlashAttention](https://arxiv.org/abs/2205.14135)
-- [NVIDIA CUDA course chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

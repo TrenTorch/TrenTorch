@@ -63,7 +63,7 @@ route_request(request_id, canary_percentage, canary_fn, stable_fn):
 
 `canary_percentage=100` should route everything to the canary and `canary_percentage=0` should route nothing there: this exercise's `tests.py` confirms both boundary cases directly, alongside confirming that across MANY different request IDs, roughly the requested percentage actually lands in the canary bucket (a real statistical property of hashing, not a fabricated guarantee).
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this hash-based, sticky routing scheme is exactly what real service meshes and load balancers (Istio, Envoy) implement for canary rollouts: deterministic hashing on a stable request attribute (a user ID, a session cookie) ensures the same user consistently sees the same version of a service across their whole session, rather than potentially bouncing between old and new behavior mid-session.
 

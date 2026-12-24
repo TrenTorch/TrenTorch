@@ -58,7 +58,7 @@ reward_hacking_gap(true_rewards, proxy_rewards):
 
 The gap is always non-negative (an oracle with access to the true reward can never do WORSE than a proxy-based selector, by definition of "oracle"), and it's exactly `0` only when the proxy happens to rank the true-best candidate as its own favorite too: any actual disagreement between the two rankings shows up directly as wasted true quality.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: reward hacking is a widely documented, real failure mode in RLHF systems: reward models have been observed to be exploitable via response length (longer responses often score higher regardless of quality), sycophancy (agreeing with the user regardless of correctness), or formatting tricks, all cases where `10-best-of-n-sampling`-style hard optimization against the proxy actively degrades what human evaluators actually prefer, which is exactly why real deployments monitor the gap between proxy reward and independent human evaluation over time, watching for exactly this kind of divergence.
 

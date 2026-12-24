@@ -58,7 +58,7 @@ $$
 
 For a POSITIVE advantage (the action was better than expected), clipping caps how much the ratio can inflate the objective: the policy can only take so much "credit" for a good outcome in one step. For a NEGATIVE advantage (the action was worse than expected), clipping deliberately does nothing to help: the objective is allowed to get arbitrarily bad, since there's no risk of the policy over-committing to something it's already being told to move away from.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is the exact clipped surrogate objective from "Proximal Policy Optimization Algorithms" (Schulman et al., 2017), the algorithm the original RLHF pipeline (InstructGPT, ChatGPT) used to optimize a language model policy against a learned reward model (`04-reward-modeling-bradley-terry`). Real implementations (TRL's `PPOTrainer`) log `fraction_of_ratios_clipped`-style statistics during training specifically to monitor whether the policy is trying to change too aggressively relative to its trust region.
 

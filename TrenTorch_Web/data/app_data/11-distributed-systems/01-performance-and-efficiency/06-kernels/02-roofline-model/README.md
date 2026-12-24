@@ -62,7 +62,7 @@ $$
 
 This is exactly why `01-kernel-fusion` "helps one but not the other": fusion reduces `bytes_moved` for the same `flops`, which _increases_ `arithmetic_intensity`. For a memory-bound computation (low intensity, below the ridge point), that increase directly raises the achievable throughput; the delivery trucks are now carrying more useful cargo per trip. For an already compute-bound computation (intensity already above the ridge point), throughput is already capped at `peak_flops_per_sec` regardless of intensity; the assembly line was already the bottleneck, so faster delivery changes nothing.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is the exact roofline model published in Williams, Waterman & Patterson's "Roofline: An Insightful Visual Performance Model for Multicore Architectures" (2009), verified directly in this exercise's own `tests.py` against that published formula. Real GPU profiling tools (NVIDIA's Nsight Compute among them) plot exactly this roofline chart for real kernels, which is how engineers decide whether a given operation is even worth trying to fuse or optimize further, an operation that's already compute-bound gains nothing from memory-traffic optimizations like fusion, and effort is better spent elsewhere.
 

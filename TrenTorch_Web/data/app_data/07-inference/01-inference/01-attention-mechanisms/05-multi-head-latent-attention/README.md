@@ -90,12 +90,12 @@ def solve(X, W_Q, W_DKV, W_UK, W_UV, W_O, n_heads, mask=None):
     return concat @ W_O, c
 ```
 
-The attention math is the same as MHA. The only change is that the cache stores $c$ instead of $K$ and $V$. DeepSeek-V2 uses a design in this family to shrink its KV cache. The real model has extra details, such as how it handles position information, that this simplified version leaves out.
+The attention math is the same as MHA. The only change is that the cache stores $c$ instead of $K$ and $V$. DeepSeek-V2 uses a design in this family to shrink its KV cache. The real model has two extra details that this simplified version leaves out. First, it handles position information (RoPE) on a separate small part of the key, because rotating the key would otherwise stop the up-projection from being merged into the query projection. Second, at decode time it folds `W_UK` into the query side (called absorption), so it never has to rebuild the full keys from the latent.
 
 ### Common mistakes
 
 - Caching $K$ and $V$ after expanding them. That removes the saving. Only $c$ should be stored.
-- Choosing $d_{\text{latent}}$ at least as large as $n_{\text{heads}} \cdot d_{\text{head}}$. Then nothing is compressed, which is why the constraint asks for a smaller latent.
+- Choosing $d_{\text{latent}}$ at least as large as $2 \cdot n_{\text{heads}} \cdot d_{\text{head}}$. MHA caches a key and a value for every head, which is $2 \cdot n_{\text{heads}} \cdot d_{\text{head}}$ numbers per token, and MLA caches one latent of width $d_{\text{latent}}$. So the saving only exists when the latent is narrower than that. In the worked example the break-even is $2 \times 4 \times 2 = 16$, and $3$ is well below it.
 - Thinking the heads disappear. Each head still gets its own keys and values after expansion. The saving comes from the narrow latent, not from sharing across heads.
 
 ### Where this shows up in real systems

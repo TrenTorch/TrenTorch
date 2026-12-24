@@ -67,7 +67,7 @@ constitutional_ai_pipeline(response, principles, critique_fn, revise_fn):
 
 The critical design detail is that each principle's check happens against the CURRENT (cumulatively revised) response, not the original: a response that violates several principles at once gets fixed one at a time, in sequence, with each fix potentially changing whether a LATER principle's check even finds a problem.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is the exact two-phase structure from "Constitutional AI: Harmlessness from AI Feedback" (Bai et al., 2022): in the paper, `critique_fn` and `revise_fn` are both calls to the SAME language model being trained, prompted to critique and then revise its own output against a written constitution, and the resulting (revised) responses are used to build preference data (`03-preference-datasets-chosen-rejected`) for further training, entirely without human-written labels for the harmful/harmless comparison itself.
 
