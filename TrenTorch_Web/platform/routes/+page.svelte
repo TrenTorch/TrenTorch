@@ -2497,8 +2497,14 @@
 	.btn-ink:hover {
 		background: #2a2b36;
 	}
+	:global(html[data-theme='dark']) .btn-ink {
+		background: var(--ink);
+		color: var(--ivory);
+		box-shadow: none;
+	}
 	:global(html[data-theme='dark']) .btn-ink:hover {
-		background: transparent;
+		background: #fff;
+		color: var(--ivory);
 	}
 	.tlink {
 		display: inline-flex;
