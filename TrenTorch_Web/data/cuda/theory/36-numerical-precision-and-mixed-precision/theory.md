@@ -16,6 +16,8 @@ Halving the bytes per element **doubles** memory-bound throughput; tensor cores 
 | FP8 E5M2 | 1 / 5 / 2 | 2⁻³ = 0.125 | 57,344 | gradients |
 Rule: **range** (exponent bits) decides overflow/underflow; **precision** (mantissa bits) decides rounding error.
 
+::figure fp-formats-and-fma | IEEE-754 and ML reduced-precision bit fields alongside FMA single rounding versus separate mul+add double rounding (CUDA Guide §5.5).
+
 ## Mixed precision: what to keep in FP32
 
 - **Accumulators.** A dot product of K terms in FP16 accumulating in FP16 has error growing ~K·u; tensor cores accumulate in FP32 (or higher) so error depends on the *input* rounding only.
@@ -35,9 +37,14 @@ Switching a memory-bound elementwise kernel from FP32 to FP16 halves bytes ⇒ ~
 
 Single FP16 rounding: relative error ≤ u = 4.9×10⁻⁴; product of two FP16 numbers computed exactly then rounded: ≤ u; sum of K FP16 terms accumulated in FP16: worst case ≈ K·u (with K = 1,024 that is ~0.5, so useless), accumulated in FP32: ≈ u + K·6×10⁻⁸ (6×10⁻⁵ for K = 1,024).
 
-## Interactive: Same sum, four formats
+Notice also how hardware **Fused Multiply-Add (`fmaf(a, b, c)`)** affects accuracy (CUDA Programming Guide §5.5): by default `nvcc` contracts `a * b + c` into a single `FFMA` instruction that retains full unrounded intermediate product precision and rounds **once** at the end, avoiding both double-rounding error and catastrophic cancellation in inner products (`a*b - c*d`). Compiler fast-math flags control IEEE-754 trade-offs directly: `-fmad=false` disables FMA contraction when strict separate rounding is required, while `-use_fast_math` enables `--ftz=true` (flushing FP32 subnormals to zero), `--prec-div=false`, and `--prec-sqrt=false` (trading ~1-2 ULPs for SFU speed).
 
-<div class="cuda-viz" data-viz="VIZ-PRECISION-LADDER" data-title="Same sum, four formats" data-spec="VIZ-PRECISION-LADDER"></div>
+## Pitfalls
+
+- **Accumulating a 1,024-term sum in an FP16 accumulator.** The worst-case error is about K·u, roughly 0.5, which is useless. Accumulate in FP32, where the error is about 6×10⁻⁵ for K = 1,024.
+- **Keeping the master weights in FP16 during training.** Updates about 10⁻⁵ in relative size vanish against FP16's u = 4.9×10⁻⁴. Keep FP32 master weights and cast to FP16 only for the matmul.
+- **Training in FP16 without loss scaling.** Small gradients fall below FP16's smallest normal value, about 6.1×10⁻⁵, and the smallest ones (below about 6×10⁻⁸) become zero. Multiply the loss by a scale such as 1,024 before backward, divide the gradients afterwards, and lower the scale when overflow occurs.
+- **Adding loss scaling to BF16 training because it is also 16-bit.** BF16 has FP32's range, so it generally needs no scaling. Its precision is coarser, with u ≈ 3.9×10⁻³, so expect more rounding error.
 
 ## Check yourself
 

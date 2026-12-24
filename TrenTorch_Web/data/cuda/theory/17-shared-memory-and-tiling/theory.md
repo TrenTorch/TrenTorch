@@ -23,6 +23,12 @@ for (int t = 0; t < numTiles; ++t) {
 /* write acc to C (guarded) */
 ```
 
+::figure shared-tiling-and-tma | Two-stage double-buffered cuda::pipeline overlaps tile k+1 async copy with tile k math, while Hopper+ TMA (CC 9.0+) offloads 2D-5D CUtensorMap transfers to one elected thread.
+
+## Double buffering, `cuda::pipeline`, and TMA
+
+A single shared buffer forces every warp to finish computing tile *t* before loading tile *t+1* (requiring two `__syncthreads()` barriers and exposing global memory latency on every loop step). **Multi-stage pipelining (`cuda::pipeline`, CC 8.0+)** allocates 2 or more buffers in shared memory, issues `cuda::memcpy_async` for stage *k+1* while the SM computes stage *k* (`producer_acquire` / `producer_commit` -> `consumer_wait` / `consumer_release`), and eliminates the register staging round-trip. On Hopper (CC 9.0+) and Blackwell, the **Tensor Memory Accelerator (TMA)** goes one step further: a **single elected thread** per warp (`ptx::elect_sync`) passes a `CUtensorMap` descriptor (`cp.async.bulk.tensor`), and hardware generates all 2D-5D boundary-clamped shared-memory addresses and updates a shared-memory barrier arrival byte count automatically.
+
 ## What you save
 
 Each element of A and B is loaded from global memory once per tile instead of once per output. Global traffic drops by a factor of **T** (T = 16: 16× fewer loads). Shared memory use is 2·T²·4 bytes: 2 KB for T = 16, 8 KB for T = 32. Bigger tiles save more but consume more shared memory (lowering occupancy, B4) and registers.
@@ -30,10 +36,6 @@ Each element of A and B is loaded from global memory once per tile instead of on
 ## Edge tiles
 
 When the matrix size is not a multiple of T, the last tiles hang over the edge. Load zeros for out-of-range elements and still reach both barriers (C2).
-
-## Interactive: Load once, use many times
-
-<div class="cuda-viz" data-viz="VIZ-TILING-STEPPER" data-title="Load once, use many times" data-spec="VIZ-TILING-STEPPER"></div>
 
 ## Why the naive tiled matmul is shared-memory-bound
 
@@ -58,10 +60,6 @@ M, N, K arbitrary, tile T. Tiles along K: `⌈K/T⌉`. Each block loads one A-ti
 ## Shared-memory capacity vs tile size
 
 Bytes = 2·T²·4 (A and B tiles). T = 16 → 2 KB; T = 32 → 8 KB; 64×64 block tile with K-tile 16 → (64×16 + 16×64) × 4 = 8 KB. A100 allows up to 164 KB per SM, so shared memory is rarely the limiter for single-buffered tiles; double buffering doubles it.
-
-## Interactive: The hidden bottleneck in tiling
-
-<div class="cuda-viz" data-viz="VIZ-SHARED-BOUND" data-title="The hidden bottleneck in tiling" data-spec="VIZ-SHARED-BOUND"></div>
 
 ## Check yourself
 

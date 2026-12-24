@@ -14,6 +14,8 @@ A block that computes a `T`-wide output tile needs `T + K − 1` inputs: the til
 
 Loads per output: without tiling = K; with tiling ≈ (T + K − 1) / T. For a 2D 3×3 filter with a 16×16 output tile the block loads 18 × 18 = 324 inputs for 256 outputs: 1.27 per output instead of 9, about **7× fewer** global loads.
 
+::figure halo-tile-stencils | Shared memory caches the output tile plus its surrounding halo apron so neighboring outputs reuse global loads (B+2R)^2 while filter weights broadcast from constant cache.
+
 ## Constant memory for the filter
 
 Every thread reads the same filter weights in the same order: a perfect fit for constant memory (D6), which broadcasts them.
@@ -26,10 +28,6 @@ Max pooling reduces each window to one value. When the stride equals the window 
 
 3D convolution has the same structure; shared-memory tiles grow cubically, so tile sizes are small and the halo overhead is a larger fraction.
 
-## Interactive: Tile plus a halo
-
-<div class="cuda-viz" data-viz="VIZ-HALO-TILE" data-title="Tile plus a halo" data-spec="VIZ-HALO-TILE"></div>
-
 ## FLOP and byte counting for direct convolution
 
 For a conv layer with batch N, input channels C_in, output channels C_out, output size H × W, kernel K × K:
@@ -40,6 +38,8 @@ Example: N = 32, C_in = 64, C_out = 128, H = W = 56, K = 3 → 2 · 32 · 128 ·
 
 Build a matrix of shape (N·H·W) × (C_in·K²) = 100,352 × 576 (4 B each = **231 MB**, i.e. 9× the input) and multiply by a (C_in·K²) × C_out filter matrix. The GEMM then reaches high AI but the im2col buffer costs memory traffic. **Implicit GEMM** forms the tiles on the fly inside the kernel from the original tensor, avoiding the 231 MB buffer (the basis of cuDNN-style kernels). Winograd and FFT trade multiplications for additions/transforms for small/large K respectively *(context only)*.
 
+::figure im2col-conv-gemm | Lowering 2D convolution via im2col materializes a K^2x larger patch matrix for one dense GEMM, whereas implicit GEMM computes input indices on-the-fly inside shared/register tiles.
+
 ## Separable filters
 
 A K × K filter that factors as an outer product `a bᵀ` can be applied as two 1D passes: MACs per output **2K instead of K²** (3×3: 6 vs 9; 7×7: 14 vs 49). Gaussian blur and many classical filters are separable; learned conv filters generally are not.
@@ -48,9 +48,13 @@ A K × K filter that factors as an outer product `a bᵀ` can be applied as two 
 
 2D tile T_x × T_y with an (K−1)/2 halo: loads per output = (T_x+K−1)(T_y+K−1)/(T_x·T_y). 16×16 with K = 3: 324/256 = 1.27; K = 5: 400/256 = 1.56; K = 7: 484/256 = 1.89. 3D tile 8×8×8 with K = 3: 10³/8³ = **1.95**; K = 5: 12³/512 = 3.4 (why 3D tiles suffer).
 
-## Interactive: Convolution as a big matrix
+## Pitfalls
 
-<div class="cuda-viz" data-viz="VIZ-IM2COL" data-title="Convolution as a big matrix" data-spec="VIZ-IM2COL"></div>
+- **Forgetting the halo when loading a tile.** A 16 by 16 output tile with a 3x3 filter needs 18 by 18 = 324 inputs, not 256. Load the tile plus its halo into shared memory before the barrier.
+- **Reading past the array edges.** Neighbours outside the array are invalid reads. Pick a boundary rule (zero padding, clamp, or valid-only) and guard every read.
+- **Tiling a stride-2, 2x2 max pool.** Its windows do not overlap, so there is no reuse and tiling adds only overhead. Focus on coalesced reads instead.
+- **Using 3D tiles without checking the halo cost.** An 8 by 8 by 8 tile with a 5x5x5 filter loads 12^3 = 1,728 values for 512 outputs, 3.4 per output, and shared-memory tiles grow cubically so they cannot be made large. Compute (T+K-1)^3 / T^3 before choosing the tile, and consider thread coarsening or register tiling along one axis.
+- **Assuming im2col is free.** For the example layer the im2col matrix is 231 MB, which is 9 times the input. Use implicit GEMM, which builds the tiles inside the kernel, to avoid that buffer.
 
 ## Check yourself
 
