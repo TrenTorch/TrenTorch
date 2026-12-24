@@ -1,0 +1,61 @@
+{
+	"id": "AG1",
+	"title": "Agent Orchestration",
+	"section": "Orchestration",
+	"estMinutes": 10,
+	"prereqs": [],
+	"problems": [
+		"agentic-loop-minimal-react",
+		"agentic-loop-stop-step-time-budget",
+		"agentic-loop-self-reflection-abandon",
+		"agentic-loop-detect-repeating-action",
+		"agentic-orchestration-message-passing-shared-state",
+		"agentic-orchestration-handoff-route",
+		"agentic-state-idempotent-execution",
+		"agentic-retry-with-backoff",
+		"agentic-state-pause-resume-run",
+		"agentic-state-recover-from-checkpoint",
+		"agentic-learning-store-trajectories",
+		"agentic-learning-retrieve-similar-trajectories",
+		"agentic-learning-experience-based-planning",
+		"agentic-learning-extract-lesson-from-failure",
+		"agentic-learning-compare-with-without-experience",
+		"agentic-loop-decompose-goal-subtasks",
+		"agentic-dag-execution-order",
+		"agentic-parallel-stages",
+		"agentic-plan-validation",
+		"agentic-replan-after-failure",
+		"agentic-plan-selection-expected-utility"
+	],
+	"sources": [
+		{
+			"title": "Yao et al., ReAct: Synergizing Reasoning and Acting in Language Models (2022)",
+			"url": "https://arxiv.org/abs/2210.03629",
+			"note": "The thought, action, observation loop."
+		},
+		{
+			"title": "Shinn et al., Reflexion: Language Agents with Verbal Reinforcement Learning (2023)",
+			"url": "https://arxiv.org/abs/2303.11366",
+			"note": "Self-reflection on failed attempts."
+		},
+		{
+			"title": "Kim et al., An LLM Compiler for Parallel Function Calling (2023)",
+			"url": "https://arxiv.org/abs/2312.04511",
+			"note": "Running independent tool calls in parallel."
+		},
+		{
+			"title": "Wang et al., Voyager: An Open-Ended Embodied Agent with Large Language Models (2023)",
+			"url": "https://arxiv.org/abs/2305.16291",
+			"note": "Storing and reusing past experience as a skill library."
+		},
+		{
+			"title": "Anthropic, Building effective agents",
+			"url": "https://www.anthropic.com/engineering/building-effective-agents"
+		},
+		{
+			"title": "AWS Architecture Blog, Exponential Backoff And Jitter",
+			"url": "https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/",
+			"note": "Full jitter."
+		}
+	]
+}

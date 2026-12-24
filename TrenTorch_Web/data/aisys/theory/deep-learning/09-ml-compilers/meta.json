@@ -1,0 +1,60 @@
+{
+	"id": "DL9",
+	"title": "ML Compilers",
+	"section": "ML Compilers",
+	"estMinutes": 10,
+	"prereqs": ["DL1", "DL2"],
+	"problems": [
+		"mlc-numpy-interpreter-tensor-ir",
+		"mlc-uop-graph-toposort",
+		"mlc-algebraic-simplification",
+		"mlc-kernel-cache-hashing",
+		"mlc-view-shape-strides",
+		"mlc-loop-tiling-interchange",
+		"mlc-register-blocking-intensity",
+		"mlc-map-cuda-grid-dimensions",
+		"mlc-kernel-splitting-reduce",
+		"compiler-kernel-fusion",
+		"compiler-memory-bandwidth",
+		"compiler-cache-oblivious",
+		"compiler-nvfuser",
+		"compiler-int8-quantization",
+		"compiler-mixed-precision",
+		"compiler-activation-quantization",
+		"compiler-post-training-quantization",
+		"compiler-structured-sparsity",
+		"compiler-unstructured-sparsity",
+		"compiler-pruning",
+		"compiler-sparse-kernels",
+		"compiler-symbolic-diff",
+		"compiler-checkpointing",
+		"mlc-reverse-autodiff-graph-ir"
+	],
+	"sources": [
+		{
+			"title": "Chen et al., TVM: An Automated End-to-End Optimizing Compiler for Deep Learning (2018)",
+			"url": "https://arxiv.org/abs/1802.04799",
+			"note": "Tensor compiler design."
+		},
+		{
+			"title": "Chen et al., Training Deep Nets with Sublinear Memory Cost (2016)",
+			"url": "https://arxiv.org/abs/1604.06174",
+			"note": "Gradient checkpointing."
+		},
+		{
+			"title": "Jacob et al., Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference (2017)",
+			"url": "https://arxiv.org/abs/1712.05877",
+			"note": "Affine INT8 quantization."
+		},
+		{
+			"title": "Micikevicius et al., Mixed Precision Training (2017)",
+			"url": "https://arxiv.org/abs/1710.03740",
+			"note": "Mixed precision."
+		},
+		{
+			"title": "Han et al., Deep Compression (2015)",
+			"url": "https://arxiv.org/abs/1510.00149",
+			"note": "Pruning and sparsity."
+		}
+	]
+}

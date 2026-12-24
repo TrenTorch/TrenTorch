@@ -1,0 +1,60 @@
+{
+	"id": "C5",
+	"title": "Probing & Attribution",
+	"part": "C",
+	"estMinutes": 15,
+	"prereqs": ["B2"],
+	"problems": [
+		"lm-logit-lens",
+		"lm-linear-probe",
+		"lm-steering-vectors",
+		"lm-direct-logit-attribution",
+		"lm-activation-patching",
+		"lm-sparse-autoencoder"
+	],
+	"sources": [
+		{
+			"title": "Elhage et al., A Mathematical Framework for Transformer Circuits (2021)",
+			"url": "https://transformer-circuits.pub/2021/framework/index.html",
+			"note": "The residual stream view."
+		},
+		{
+			"title": "nostalgebraist, Interpreting GPT: the logit lens (2020)",
+			"url": "https://www.lesswrong.com/posts/AcKRB8wDpdaN6v6ru/interpreting-gpt-the-logit-lens"
+		},
+		{
+			"title": "Belrose et al., Eliciting Latent Predictions from Transformers with the Tuned Lens (2023)",
+			"url": "https://arxiv.org/abs/2303.08112"
+		},
+		{
+			"title": "Hewitt and Liang, Designing and Interpreting Probes with Control Tasks (2019)",
+			"url": "https://arxiv.org/abs/1909.03368"
+		},
+		{
+			"title": "Meng et al., Locating and Editing Factual Associations in GPT (2022)",
+			"url": "https://arxiv.org/abs/2202.05262",
+			"note": "Causal tracing, the origin of activation patching."
+		},
+		{
+			"title": "Turner et al., Activation Addition: Steering Language Models Without Optimization (2023)",
+			"url": "https://arxiv.org/abs/2308.10248"
+		},
+		{
+			"title": "Elhage et al., Toy Models of Superposition (2022)",
+			"url": "https://transformer-circuits.pub/2022/toy_model/index.html"
+		},
+		{
+			"title": "Bricken et al., Towards Monosemanticity (2023)",
+			"url": "https://transformer-circuits.pub/2023/monosemantic-features/index.html"
+		},
+		{
+			"title": "Gao et al., Scaling and Evaluating Sparse Autoencoders (2024)",
+			"url": "https://arxiv.org/abs/2406.04093",
+			"note": "TopK autoencoders and evaluation."
+		},
+		{
+			"title": "Nanda, Attribution Patching",
+			"url": "https://www.neelnanda.io/mechanistic-interpretability/attribution-patching"
+		}
+	]
+}

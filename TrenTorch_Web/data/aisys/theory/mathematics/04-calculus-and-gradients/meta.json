@@ -1,0 +1,48 @@
+{
+	"id": "MA4",
+	"title": "Calculus and Gradients",
+	"section": "Calculus",
+	"estMinutes": 10,
+	"prereqs": ["MA2", "MA3"],
+	"problems": [
+		"math-geometric-series",
+		"math-taylor-series",
+		"math-telescoping-series",
+		"math-fourier-series-transforms",
+		"math-generating-functions",
+		"math-derivatives-first-principles",
+		"math-chain-rule",
+		"math-partial-derivatives",
+		"math-jacobian",
+		"math-hessian",
+		"math-directional-derivatives",
+		"math-gradient-descent",
+		"math-mini-batch-gradient-descent",
+		"math-stochastic-gradient-descent"
+	],
+	"sources": [
+		{
+			"title": "Goodfellow, Bengio and Courville, Deep Learning (2016), Chapter 4: Numerical Computation",
+			"url": "https://www.deeplearningbook.org/",
+			"note": "Gradients, Jacobians, Hessians and saddle points."
+		},
+		{
+			"title": "Ruder, An overview of gradient descent optimization algorithms (2016)",
+			"url": "https://arxiv.org/abs/1609.04747",
+			"note": "Batch, mini-batch and stochastic gradient descent."
+		},
+		{
+			"title": "Kingma and Ba, Adam: A Method for Stochastic Optimization (2014)",
+			"url": "https://arxiv.org/abs/1412.6980"
+		},
+		{
+			"title": "PyTorch documentation, Autograd mechanics",
+			"url": "https://pytorch.org/docs/stable/notes/autograd.html",
+			"note": "The chain rule applied to a computation graph."
+		},
+		{
+			"title": "NumPy documentation, numpy.fft",
+			"url": "https://numpy.org/doc/stable/reference/routines.fft.html"
+		}
+	]
+}

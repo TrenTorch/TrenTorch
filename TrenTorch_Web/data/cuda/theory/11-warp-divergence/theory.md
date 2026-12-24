@@ -4,6 +4,8 @@
 
 All 32 lanes of a warp share one instruction stream. What if the code says "if this lane's value is positive do A, otherwise do B" and the lanes disagree? The hardware cannot run A and B at the same time for different lanes. It runs **both paths one after the other**, with the lanes that do not belong to a path **masked off** (they sit idle), then the warp **reconverges** and continues together. That serialization is **warp divergence**.
 
+::figure warp-divergence-its | Conditional execution serializes divergent paths via active lane masks, while Volta+ (CC 7.0+) Independent Thread Scheduling tracks a program counter and stack per thread (CUDA Programming Guide Fig. 7).
+
 ```
 warp:  lanes 0-31 reach  if (x > 0)  A  else  B
 pass 1: run A   active mask = lanes where x > 0
@@ -46,7 +48,7 @@ Even for a **memory-bound** kernel such as ReLU, the branch-free form is the rig
 
 ## Volta and later: independent thread scheduling
 
-Since Volta, each thread has its own program counter, so lanes can interleave in more ways and the hardware does not *promise* implicit reconvergence at a fixed point. When you need lanes to be in sync (before a warp shuffle, for example) say so explicitly with `__syncwarp()` or the `_sync` intrinsics (chapter F1).
+Prior to Volta (CC < 7.0), all 32 lanes in a warp shared a **single program counter and a single call stack**, managed by an active-mask stack: if lanes diverged, one path had to finish completely before the other path could resume, making intra-warp producer-consumer locks deadlock. Starting with Volta (CC 7.0+), **Independent Thread Scheduling** maintains a separate program counter and call stack for *every* thread inside the warp. The hardware scheduler can interleave execution at sub-warp granularity and even suspend one branch to make forward progress on another. Because the hardware no longer promises lockstep reconvergence at every source line, legacy code that relied on implicit warp synchronicity (reading a neighbor's shared write without a barrier or calling deprecated unmasked `__shfl` / `__ballot`) is unsafe; always synchronize participating lanes explicitly via `__syncwarp(mask)` or the `_sync` warp primitives (chapter F1).
 
 ## Interactive: Both roads, one after the other
 
@@ -77,10 +79,6 @@ Each lane loops `n_lane` times with trip counts uniform on {0..7}. The warp loop
 - **Warp-uniform branches**: branch on `warp_id`, not `lane_id`.
 - **Split the kernel** by case, launch each on its subset.
 - **Predication/select** for short bodies (≲ 4-10 instructions).
-
-## Interactive: How often does a warp split?
-
-<div class="cuda-viz" data-viz="VIZ-DIVERGENCE-PROBABILITY" data-title="How often does a warp split?" data-spec="VIZ-DIVERGENCE-PROBABILITY"></div>
 
 ## Check yourself
 

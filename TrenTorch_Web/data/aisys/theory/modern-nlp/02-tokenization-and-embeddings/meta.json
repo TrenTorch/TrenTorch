@@ -1,0 +1,53 @@
+{
+	"id": "NL2",
+	"title": "Tokenization and Embeddings",
+	"section": "Tokens, Embeddings & Attention",
+	"estMinutes": 10,
+	"prereqs": ["NL1"],
+	"problems": [
+		"seq-tokenization-whitespace-char",
+		"seq-tokenization-vocabulary-building",
+		"seq-tokenization-bpe-single-merge",
+		"seq-tokenization-bpe-full-training-loop",
+		"seq-tokenization-encode-decode-roundtrip",
+		"lm-special-tokens-chat-template",
+		"lm-padding-attention-mask",
+		"lm-next-token-batches",
+		"seq-embeddings-token-embedding-lookup",
+		"seq-embeddings-embedding-backward",
+		"seq-embeddings-sinusoidal-positional-encoding",
+		"seq-embeddings-learned-positional-embedding",
+		"seq-embeddings-combine-token-positional",
+		"seq-embeddings-rope",
+		"lm-skip-gram-negative-sampling",
+		"lm-glove-weighted-loss",
+		"lm-subword-embeddings",
+		"lm-embedding-analogies"
+	],
+	"sources": [
+		{
+			"title": "Sennrich, Haddow and Birch, Neural Machine Translation of Rare Words with Subword Units (2016)",
+			"url": "https://arxiv.org/abs/1508.07909",
+			"note": "Byte-pair encoding for subword units."
+		},
+		{
+			"title": "Vaswani et al., Attention Is All You Need (2017)",
+			"url": "https://arxiv.org/abs/1706.03762",
+			"note": "Sinusoidal positional encoding."
+		},
+		{
+			"title": "Su et al., RoFormer: Enhanced Transformer with Rotary Position Embedding (2021)",
+			"url": "https://arxiv.org/abs/2104.09864",
+			"note": "RoPE."
+		},
+		{
+			"title": "Mikolov et al., Efficient Estimation of Word Representations in Vector Space (2013)",
+			"url": "https://arxiv.org/abs/1301.3781",
+			"note": "Word2vec, skip-gram and analogies."
+		},
+		{
+			"title": "Pennington, Socher and Manning, GloVe: Global Vectors for Word Representation (2014)",
+			"url": "https://aclanthology.org/D14-1162/"
+		}
+	]
+}

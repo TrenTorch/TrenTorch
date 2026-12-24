@@ -73,7 +73,7 @@ describe('GPU Programming page', () => {
 		expect(screen.getByRole('heading', { name: 'GPU Programming' })).toBeInTheDocument();
 		expect(screen.getByRole('heading', { name: 'GPU Foundations' })).toBeInTheDocument();
 		expect(screen.getByRole('heading', { name: 'The Programming Model' })).toBeInTheDocument();
-		expect(screen.getByRole('heading', { name: /A1 · Chapter A1/ })).toBeInTheDocument();
+		expect(screen.getByRole('heading', { name: /Chapter A1/ })).toBeInTheDocument();
 		expect(screen.getByRole('link', { name: /Vector add/ })).toHaveAttribute(
 			'href',
 			'/ide/cuda-vector-add?returnTo=%2Fmodules%2Fgpu%23ch-1-1'

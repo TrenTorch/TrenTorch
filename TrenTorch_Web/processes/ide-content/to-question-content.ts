@@ -1,5 +1,8 @@
 import type { QuestionContent } from '$data/curriculum/types';
 import type { GeneratedQuestion } from './curriculum-index';
+import { aisysProblemTheoryRefs, listAllAisysChapters } from '../aisys-theory/read-theory';
+import { listInferenceChapters } from '../inference/read-theory';
+import { inferenceProblemTheoryRefs } from '../inference/theory-links';
 import { extractStarterCode } from './extract-starter-code';
 import { buildLanguageStarters } from './build-language-starters';
 import { buildTestHarness } from './build-test-harness';
@@ -28,6 +31,38 @@ function toSqlQuestionContent(question: GeneratedQuestion): QuestionContent {
 	};
 }
 
+// Inference questions get a "Theory for this problem" card that points at the track chapters covering them.
+// The question's own Theory tab stays as it is, so `theory` is left unset.
+function buildInferenceTheoryLinks(questionId: string) {
+	const refs = inferenceProblemTheoryRefs().get(questionId) ?? [];
+	if (refs.length === 0) return {};
+	const titles = new Map(listInferenceChapters().map((c) => [c.id, c.title]));
+	return {
+		theoryLinks: refs.slice(0, 3).map((r) => ({
+			step: r.chapter,
+			anchor: r.anchor,
+			course: 'inference' as const,
+			label: `Chapter ${r.chapterId}: ${titles.get(r.chapterId) ?? ''} (${r.heading})`
+		}))
+	};
+}
+
+// ML questions get the same card, pointing at the subject's chapters that cover them.
+function buildAisysTheoryLinks(questionId: string) {
+	const refs = aisysProblemTheoryRefs().get(questionId) ?? [];
+	if (refs.length === 0) return {};
+	const titles = new Map(listAllAisysChapters().map((c) => [`${c.subject}/${c.id}`, c.title]));
+	return {
+		theoryLinks: refs.slice(0, 3).map((r) => ({
+			step: r.chapter,
+			anchor: r.anchor,
+			course: 'aisys' as const,
+			subject: r.subject,
+			label: `Chapter ${r.chapterId}: ${titles.get(`${r.subject}/${r.chapterId}`) ?? ''} (${r.heading})`
+		}))
+	};
+}
+
 export function toQuestionContent(question: GeneratedQuestion): QuestionContent {
 	if (isSqlQuestion(question.tags, question.id)) return toSqlQuestionContent(question);
 	return {
@@ -44,6 +79,8 @@ export function toQuestionContent(question: GeneratedQuestion): QuestionContent 
 			hints: question.hints ?? (question.hint ? [question.hint] : undefined),
 			references: question.references,
 			theory: question.theory,
+			...buildInferenceTheoryLinks(question.id),
+			...buildAisysTheoryLinks(question.id),
 			tools: question.tools
 		},
 		descriptionMarkdown: question.statementMarkdown,

@@ -1,0 +1,43 @@
+{
+	"id": "AG5",
+	"title": "Safety and Evaluation",
+	"section": "Safety & Evaluation",
+	"estMinutes": 10,
+	"prereqs": ["AG1", "AG3"],
+	"problems": [
+		"agentic-tool-permission-policy",
+		"agentic-prompt-injection-screening",
+		"agentic-pii-redaction",
+		"agentic-repair-malformed-json",
+		"agentic-circuit-breaker",
+		"agentic-token-bucket-rate-limit",
+		"agentic-success-rate-confidence-interval",
+		"agentic-pass-hat-k-reliability",
+		"agentic-tool-call-accuracy",
+		"agentic-trajectory-match",
+		"agentic-step-efficiency-redundancy",
+		"agentic-cost-per-success-pareto"
+	],
+	"sources": [
+		{
+			"title": "Yao et al., tau-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains (2024)",
+			"url": "https://arxiv.org/abs/2406.12045",
+			"note": "Introduced pass^k for agents that must succeed every time."
+		},
+		{
+			"title": "Chen et al., Evaluating Large Language Models Trained on Code (2021)",
+			"url": "https://arxiv.org/abs/2107.03374",
+			"note": "The pass@k estimator."
+		},
+		{
+			"title": "Greshake et al., Not what you've signed up for: Compromising Real-World LLM-Integrated Applications with Indirect Prompt Injection (2023)",
+			"url": "https://arxiv.org/abs/2302.12173",
+			"note": "Injected instructions in retrieved content."
+		},
+		{
+			"title": "Fowler, CircuitBreaker",
+			"url": "https://martinfowler.com/bliki/CircuitBreaker.html",
+			"note": "Closed, open and half-open states."
+		}
+	]
+}

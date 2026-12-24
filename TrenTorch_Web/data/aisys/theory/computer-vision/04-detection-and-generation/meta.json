@@ -1,0 +1,48 @@
+{
+	"id": "CV4",
+	"title": "Detection and Generation",
+	"section": "Detection & Generation",
+	"estMinutes": 10,
+	"prereqs": ["CV1", "CV2"],
+	"problems": [
+		"vision-box-iou",
+		"vision-non-maximum-suppression",
+		"vision-anchor-generation",
+		"vision-box-encode-decode",
+		"vision-anchor-matching",
+		"vision-average-precision",
+		"vision-noise-schedules",
+		"vision-forward-diffusion",
+		"vision-noise-prediction-loss",
+		"vision-ddpm-sampling-step",
+		"vision-ddim-sampling-step",
+		"vision-classifier-free-guidance"
+	],
+	"sources": [
+		{
+			"title": "Ren et al., Faster R-CNN: Towards Real-Time Object Detection with Region Proposal Networks (2015)",
+			"url": "https://arxiv.org/abs/1506.01497",
+			"note": "Anchor boxes with scales and aspect ratios, and box regression."
+		},
+		{
+			"title": "Ho et al., Denoising Diffusion Probabilistic Models (2020)",
+			"url": "https://arxiv.org/abs/2006.11239",
+			"note": "Forward noising, the noise prediction loss and DDPM sampling."
+		},
+		{
+			"title": "Song et al., Denoising Diffusion Implicit Models (2020)",
+			"url": "https://arxiv.org/abs/2010.02502",
+			"note": "Deterministic sampling with fewer steps."
+		},
+		{
+			"title": "Ho and Salimans, Classifier-Free Diffusion Guidance (2022)",
+			"url": "https://arxiv.org/abs/2207.12598",
+			"note": "Guidance by extrapolating from the unconditional prediction."
+		},
+		{
+			"title": "Lin et al., Focal Loss for Dense Object Detection (2017)",
+			"url": "https://arxiv.org/abs/1708.02002",
+			"note": "Dense anchor-based detection and anchor matching thresholds."
+		}
+	]
+}

@@ -1,0 +1,46 @@
+{
+	"id": "MA3",
+	"title": "Linear Systems and Matrix Structure",
+	"section": "Linear Algebra",
+	"estMinutes": 10,
+	"prereqs": ["MA2"],
+	"problems": [
+		"math-matrix-inverse",
+		"numpy-inverse-and-determinant",
+		"math-gaussian-elimination",
+		"numpy-solving-linear-systems",
+		"math-lu-decomposition",
+		"math-gram-schmidt",
+		"math-householder-reflections",
+		"math-householder-qr",
+		"math-qr-decomposition",
+		"math-rank-and-nullity",
+		"math-eigenvalues-eigenvectors",
+		"math-svd",
+		"math-positive-definite-matrices",
+		"math-positive-semidefinite-matrices",
+		"math-negative-definite-matrices",
+		"math-definiteness-classification",
+		"numpy-assemble-solve-a-linear-system"
+	],
+	"sources": [
+		{
+			"title": "Goodfellow, Bengio and Courville, Deep Learning (2016), Chapters 2 and 4",
+			"url": "https://www.deeplearningbook.org/",
+			"note": "Linear algebra, eigendecomposition, SVD and the Hessian."
+		},
+		{
+			"title": "NumPy documentation, numpy.linalg (solve, qr, svd, eigh)",
+			"url": "https://numpy.org/doc/stable/reference/routines.linalg.html"
+		},
+		{
+			"title": "MIT OpenCourseWare 18.06, Linear Algebra (Gilbert Strang)",
+			"url": "https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/"
+		},
+		{
+			"title": "Halko, Martinsson and Tropp, Finding Structure with Randomness (2009)",
+			"url": "https://arxiv.org/abs/0909.4061",
+			"note": "Low-rank approximation with the SVD."
+		}
+	]
+}

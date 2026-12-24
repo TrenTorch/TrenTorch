@@ -1,0 +1,54 @@
+{
+	"id": "NL4",
+	"title": "Transformer Blocks and Model Assembly",
+	"section": "Transformers & LLM Engineering",
+	"estMinutes": 10,
+	"prereqs": ["NL3"],
+	"problems": [
+		"txf-block-layer-norm-forward",
+		"txf-block-rmsnorm",
+		"txf-block-residual-connection",
+		"txf-block-feedforward-sublayer",
+		"txf-block-swiglu-ffn",
+		"txf-block-assemble-full-block",
+		"txf-block-stack-blocks",
+		"txf-modern-pre-norm-vs-post-norm",
+		"txf-modern-encoder-decoder-arrangements",
+		"txf-modern-attention-quadratic-complexity",
+		"txf-modern-flash-attention",
+		"txf-modern-sliding-window-attention",
+		"txf-modern-alibi",
+		"txf-modern-attention-sinks",
+		"txf-modern-rope-scaling",
+		"txf-modern-untied-embeddings",
+		"txf-modern-logit-scaling",
+		"txf-lm-output-projection",
+		"txf-lm-weight-tying",
+		"txf-lm-next-token-cross-entropy",
+		"txf-lm-full-forward-pass"
+	],
+	"sources": [
+		{
+			"title": "Ba, Kiros and Hinton, Layer Normalization (2016)",
+			"url": "https://arxiv.org/abs/1607.06450"
+		},
+		{
+			"title": "Zhang and Sennrich, Root Mean Square Layer Normalization (2019)",
+			"url": "https://arxiv.org/abs/1910.07467"
+		},
+		{
+			"title": "Dao et al., FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness (2022)",
+			"url": "https://arxiv.org/abs/2205.14135"
+		},
+		{
+			"title": "Press, Smith and Lewis, Train Short, Test Long: Attention with Linear Biases (2021)",
+			"url": "https://arxiv.org/abs/2108.12409",
+			"note": "ALiBi."
+		},
+		{
+			"title": "Press and Wolf, Using the Output Embedding to Improve Language Models (2016)",
+			"url": "https://arxiv.org/abs/1608.05859",
+			"note": "Weight tying."
+		}
+	]
+}

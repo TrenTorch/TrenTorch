@@ -6,7 +6,12 @@ The fastest storage. Each thread can use up to 255 registers, but every register
 
 ## Local memory
 
-Per-thread arrays with dynamic indexing, and spilled registers, live here. It is private, but it is as slow as global memory (aside from caching), so avoid big per-thread arrays.
+Despite the word *local*, local memory lives physically in **global DRAM** (cached in L1/L2, max 512 KB per thread) and has the same 400+ cycle off-chip latency on a cache miss. Two constructs place variables here:
+1. Per-thread local arrays indexed by runtime expressions (because registers are not dynamically addressable).
+2. **Spilled registers**, when live state exceeds the per-thread limit or `__launch_bounds__` cap.
+Because consecutive threads often spill the same stack frame offset simultaneously, CUDA **interleaves local-memory words by thread ID** (`thread 0 word 0, thread 1 word 0, ...`), so a warp's spills still coalesce cleanly into 32-byte L2/DRAM sectors. Inspect real spill stores/loads with `nvcc --resource-usage` or `-Xptxas -v`.
+
+::figure sm-caches-spill-constant | Register spills and dynamic local arrays interleave words by thread ID in global DRAM for warp coalescing, while 64 KB constant memory broadcasts uniform reads in 1 cycle.
 
 ## Constant memory
 
@@ -15,10 +20,6 @@ A 64 KB read-only region with a dedicated cache. It is ideal for small data that
 ## The read-only path
 
 Marking inputs `const float* __restrict__` tells the compiler the data is not written through other pointers and aliasing is absent, so it can use the read-only cache path and schedule loads more aggressively.
-
-## Interactive: The register budget
-
-<div class="cuda-viz" data-viz="VIZ-REGISTER-PRESSURE" data-title="The register budget" data-spec="VIZ-REGISTER-PRESSURE"></div>
 
 ## Register budget arithmetic
 
@@ -31,6 +32,14 @@ Report fields to check: registers per thread, spill stores/loads (bytes), shared
 ## Constant memory broadcast arithmetic
 
 Constant cache serves **one address per cycle** per SM *(approx.)*. If all 32 lanes read the same address: 1 cycle. If lanes read *d* distinct addresses: *d* cycles. A 5×5 filter (25 weights, same for all threads, read in the same order) is 25 broadcast reads ≈ 25 cycles per output, with no global traffic. Putting the same filter in global memory costs 25 cached loads per thread.
+
+## Pitfalls
+
+- **Putting a big per-thread array in registers.** Arrays indexed with values known only at runtime go to local memory, which is as slow as global memory. Keep per-thread arrays small, or use indexes the compiler can resolve at compile time.
+- **Forcing a tight register cap without checking the result.** A kernel that needs 48 registers capped at 32 spills 16 values per thread into local memory. Read the spill counts in the `-Xptxas -v` output and confirm the cap really fits.
+- **Keeping a filter every thread reads in global memory.** That costs 25 cached loads per thread for a 5x5 filter. Put the weights in constant memory, where a warp reading one address gets a single broadcast.
+- **Indexing constant memory with a per-thread index.** When lanes read 32 different constant addresses, the reads serialize into 32 cycles. Use global or shared memory for per-thread table lookups.
+- **Leaving read-only input pointers without `__restrict__`.** The compiler must then assume the pointers may alias, which blocks the read-only path. Mark read-only inputs `const float* __restrict__`.
 
 ## Check yourself
 

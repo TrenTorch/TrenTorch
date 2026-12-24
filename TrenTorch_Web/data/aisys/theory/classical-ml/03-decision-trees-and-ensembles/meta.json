@@ -1,0 +1,57 @@
+{
+	"id": "CM3",
+	"title": "Decision Trees and Ensembles",
+	"section": "Supervised Models",
+	"estMinutes": 10,
+	"prereqs": ["CM1"],
+	"problems": [
+		"decision-trees-gini-impurity",
+		"decision-trees-information-gain",
+		"decision-trees-best-split-minimal-tree",
+		"decision-trees-best-threshold-continuous-feature",
+		"decision-trees-gain-ratio",
+		"decision-tree-missing-value-split",
+		"decision-tree-oblique-split",
+		"decision-trees-regression-trees",
+		"decision-trees-pruning",
+		"decision-trees-feature-importance",
+		"ensembles-random-forest-majority-vote",
+		"ensembles-bagging",
+		"ensembles-random-forest-regression-oob",
+		"ensembles-extra-trees-random-split",
+		"ensembles-gradient-boosting-negative-gradient",
+		"ensembles-full-boosting-loop",
+		"ensembles-adaboost",
+		"ensembles-regularized-boosting",
+		"ensembles-newton-leaf-weights",
+		"ensembles-histogram-boosting",
+		"ensembles-hard-and-soft-voting",
+		"ensembles-weighted-majority-vote",
+		"ensembles-stacking-oof",
+		"ensembles-error-ambiguity-decomposition",
+		"ensemble-pairwise-disagreement",
+		"ensemble-q-statistic"
+	],
+	"sources": [
+		{
+			"title": "scikit-learn User Guide: Decision Trees",
+			"url": "https://scikit-learn.org/stable/modules/tree.html",
+			"note": "Gini, entropy, pruning and feature importance for trees."
+		},
+		{
+			"title": "scikit-learn User Guide: Ensemble methods",
+			"url": "https://scikit-learn.org/stable/modules/ensemble.html",
+			"note": "Bagging, random forests, extra-trees, gradient boosting and voting."
+		},
+		{
+			"title": "Chen and Guestrin, XGBoost: A Scalable Tree Boosting System (2016)",
+			"url": "https://arxiv.org/abs/1603.02754",
+			"note": "Second-order boosting with regularized leaf weights."
+		},
+		{
+			"title": "Hastie, Tibshirani and Friedman, The Elements of Statistical Learning (2nd ed.)",
+			"url": "https://hastie.su.domains/ElemStatLearn/",
+			"note": "Trees, bagging, random forests and boosting."
+		}
+	]
+}

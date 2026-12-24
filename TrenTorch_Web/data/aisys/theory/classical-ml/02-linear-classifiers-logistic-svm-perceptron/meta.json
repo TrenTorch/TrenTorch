@@ -1,0 +1,55 @@
+{
+	"id": "CM2",
+	"title": "Linear Classifiers: Logistic, SVM and Perceptron",
+	"section": "Supervised Models",
+	"estMinutes": 10,
+	"prereqs": ["CM1"],
+	"problems": [
+		"classification-sigmoid",
+		"classification-decision-boundary",
+		"classification-bce-loss",
+		"classification-bce-gradient",
+		"classification-weighted-bce",
+		"classification-production-bce-with-logits",
+		"classification-training-loop",
+		"classification-distribution-shift-detection",
+		"classification-softmax-cce",
+		"classification-logsoftmax-nllloss",
+		"classification-one-vs-rest",
+		"classification-lda",
+		"perceptron-perceptron-learning-rule",
+		"support-vector-machines-hinge-loss",
+		"support-vector-machines-margin-maximization",
+		"support-vector-machines-linear-svm-gradient-descent",
+		"svm-dual-objective",
+		"support-vector-machines-linear-kernel",
+		"support-vector-machines-polynomial-kernel",
+		"support-vector-machines-rbf-kernel",
+		"support-vector-machines-sigmoid-kernel",
+		"support-vector-machines-kernel-pegasos",
+		"support-vector-machines-epsilon-insensitive-loss",
+		"support-vector-machines-svr-gradient-descent"
+	],
+	"sources": [
+		{
+			"title": "scikit-learn User Guide: Linear Models (logistic regression, perceptron)",
+			"url": "https://scikit-learn.org/stable/modules/linear_model.html",
+			"note": "Logistic regression and the perceptron as linear classifiers."
+		},
+		{
+			"title": "scikit-learn User Guide: Support Vector Machines",
+			"url": "https://scikit-learn.org/stable/modules/svm.html",
+			"note": "Hinge loss, margins, kernels and support vector regression."
+		},
+		{
+			"title": "PyTorch: torch.nn.BCEWithLogitsLoss",
+			"url": "https://pytorch.org/docs/stable/generated/torch.nn.BCEWithLogitsLoss.html",
+			"note": "Numerically stable binary cross-entropy on logits."
+		},
+		{
+			"title": "Hastie, Tibshirani and Friedman, The Elements of Statistical Learning (2nd ed.)",
+			"url": "https://hastie.su.domains/ElemStatLearn/",
+			"note": "Logistic regression, separating hyperplanes and support vector machines."
+		}
+	]
+}

@@ -21,11 +21,9 @@ About 2(N−1) additions: **O(N) work** instead of O(N log N), but 2 log₂ N st
 
 ## Beyond one block
 
-Scan each block, write each block's total, scan the block totals, then add each block's offset to its elements (three phases, or two kernels).
+Scan each block, write each block's total, scan the block totals, then add each block's offset to its elements (three phases, or two kernels — or **single-pass decoupled lookback**, which cuts global traffic to 2N words by publishing block states `X -> A -> P` in order).
 
-## Interactive: Two ways to prefix-sum
-
-<div class="cuda-viz" data-viz="VIZ-SCAN-NETWORK" data-title="Two ways to prefix-sum" data-spec="VIZ-SCAN-NETWORK"></div>
+::figure scan-blelloch-lookback | Blelloch O(N) up-sweep/down-sweep with bank-conflict offset idx + (idx >> 5), paired with single-pass decoupled lookback for full grids.
 
 ## Work and depth: exact counts
 
@@ -50,9 +48,13 @@ Input `[5, 0, 7, 0, 0, 3]`, predicate `x != 0` ⇒ flags `[1,0,1,0,0,1]`; exclus
 
 `#define OFFSET(i) ((i) + ((i) >> 5))` on every shared-memory index in the up-/down-sweep, with the array sized `N + N/32`.
 
-## Interactive: Single-pass scan
+## Pitfalls
 
-<div class="cuda-viz" data-viz="VIZ-SCAN-LOOKBACK" data-title="Single-pass scan" data-spec="VIZ-SCAN-LOOKBACK"></div>
+- **Updating a Hillis-Steele scan in place.** Lanes then read positions another lane is writing in the same step. Use a second buffer and swap between them each step.
+- **Mixing up inclusive and exclusive scan.** For [3, 1, 7, 0], the inclusive result is [3, 4, 11, 11] and the exclusive result is [0, 3, 4, 11]. Compaction needs the exclusive scan, because it gives each survivor its own slot.
+- **Using Hillis-Steele for large N.** For N = 256 it does 1,793 additions, while Blelloch does 510. Use the work-efficient Blelloch scan for big inputs.
+- **Expecting one block to scan a whole array.** Each block scans its own part, then block totals are scanned, then each block adds its offset. Use the three-phase form or two kernels.
+- **Leaving shared-memory indexes unpadded in Blelloch.** Power-of-two strides cause bank conflicts. Wrap each shared index in OFFSET(i) = i + (i >> 5) and size the array N + N/32.
 
 ## Check yourself
 

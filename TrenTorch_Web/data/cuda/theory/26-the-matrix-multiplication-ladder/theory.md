@@ -16,6 +16,8 @@ Linear layers, attention and convolutions (via im2col) all reduce to matrix mult
 | v6 Register tiling + padding | each thread holds a small 2D block of C in registers; pad shared tiles | much lower | bank-conflict-free, high AI, register pressure matters |
 | v7 Double buffering *(concept)* | load the next tile while computing the current | same | hides load latency; asynchronous copy instructions on newer GPUs; **not simulated here** |
 
+::figure matmul-tile-hierarchy | Three-level GEMM blocking moves data from Global HBM into Shared block tiles and per-thread Register outer-product accumulators (or Tensor Core MMA units).
+
 Tensor cores can deliver far more throughput still; they are out of scope for the simulator but you should know they exist.
 
 ## Reading the ladder on the roofline
@@ -54,6 +56,14 @@ v1 with `x → row`: a warp's 32 lanes read `B[k][col]` at 32 different rows →
 ## Tensor cores in numbers *(spec; context)*
 
 A100 TF32: 156 TFLOPS dense; FP16/BF16: 312 TFLOPS: roughly 8× and 16× the FP32 roof. At that speed even 128×128 tiles sit left of the ridge: with 2-byte FP16 operands the AI is `B_M·B_N / (B_M+B_N)` = 64 FLOP/B, versus a ridge of about 153 FLOP/B, so real kernels use bigger tiles (128×256), deep pipelines, and rely on L2 reuse. The simulator does not model tensor cores.
+
+## Pitfalls
+
+- **Mapping `threadIdx.x` to the row axis.** Then a warp reads B at 32 different rows, which costs 32 sectors per load and uses only 12.5% of each. Map `threadIdx.x` to the column axis so the reads hit one 128 B line.
+- **Expecting tiled T = 32 to be compute-bound.** On an A100 it is still memory-bound, at about 9.9 ms. Only the 64 by 64 register tile crosses the ridge.
+- **Forgetting the barriers in the tile loop.** A tiled kernel needs two barriers per tile, one after loading and one before the next tile overwrites shared memory. Place both.
+- **Growing the register tile until registers spill.** Each thread's register use lowers occupancy, and spills add memory traffic. Check the register budget and stop before the spills begin.
+- **Expecting a hand-written kernel to match a vendor library.** Libraries add tensor cores, deep pipelines and per-shape tuning that the ladder does not cover. Use cuBLAS for production work and treat the ladder as a way to learn which bottleneck each rung removes.
 
 ## Check yourself
 

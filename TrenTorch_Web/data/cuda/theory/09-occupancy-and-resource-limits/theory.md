@@ -6,23 +6,25 @@
 
 ## Four limits; the smallest wins
 
-Per SM *(approx., differs by architecture)*:
+Per SM *(hardware caps from the CUDA Programming Guide)*:
 
-| Limit | T4 (Turing) | A100 (Ampere) |
-|---|---|---|
-| Max threads per SM | 1,024 | 2,048 |
-| Max blocks per SM | 16 | 32 |
-| Registers per SM | 65,536 | 65,536 |
-| Shared memory per SM | up to 64 KB | up to 164 KB |
+| Limit | T4 (CC 7.5) | GA10x (CC 8.6/8.9) | A100 / H100 (CC 8.0 / 9.0) |
+|---|---|---|---|
+| Max threads per SM | 1,024 (32 warps) | 1,536 (48 warps) | 2,048 (64 warps) |
+| Max blocks per SM | 16 | 16 (24 on CC 8.9) | 32 |
+| 32-bit Registers per SM | 65,536 | 65,536 | 65,536 |
+| Max shared memory per SM | 64 KB | 100 KB | 164 KB / 228 KB |
 
-For your kernel, compute how many blocks fit under each limit; the minimum is the answer.
+::figure sm-occupancy-limits | Discrete occupancy steps: 256-register per-warp allocation granularity rounds 37 registers up to 40, dropping an entire block off the SM budget.
 
-**Worked example.** Block = 256 threads, kernel uses 64 registers/thread, no shared memory.
+For your kernel, compute how many blocks fit under each limit; the minimum is the answer. Note that registers are allocated **per warp in fixed granularity chunks** (256 registers per warp on Ampere/Hopper), not individually per thread, and shared memory is allocated in 128-256 byte blocks.
+
+**Worked example.** Block = 256 threads (8 warps), kernel uses 64 registers/thread, no shared memory.
 - Registers per block = 256 × 64 = 16,384 → 65,536 / 16,384 = **4 blocks**.
-- Thread limit: A100 2,048 / 256 = 8; T4 1,024 / 256 = 4.
-- So A100: 4 blocks = 1,024 threads = 50% occupancy (**registers** are the limiter). T4: 4 blocks = 1,024 threads = 100% occupancy.
+- Thread limit: A100/H100 2,048 / 256 = 8; T4 1,024 / 256 = 4.
+- So A100/H100: 4 blocks = 1,024 threads = 50% occupancy (**registers** are the limiter). T4: 4 blocks = 1,024 threads = 100% occupancy.
 
-Same kernel, different occupancy on different chips.
+Same kernel, different occupancy on different chips. Inspect real compiler usage with `nvcc --resource-usage` (or `-Xptxas -v`), cap register demand with `-maxrregcount` or per-kernel `__launch_bounds__(maxThreadsPerBlock, minBlocksPerMultiprocessor)` (which hints the compiler to keep registers below the budget needed for `minBlocksPerMultiprocessor`), and query runtime occupancy with `cudaOccupancyMaxActiveBlocksPerMultiprocessor`.
 
 ## More is not always better
 
@@ -69,9 +71,12 @@ Given capacity C = SMs × blocksPerSM, a grid of G blocks:
 $$\text{efficiency} = \frac{G}{C \cdot \lceil G / C \rceil}$$
 G = 2,000, C = 864 → waves = 3, efficiency = 2,000 ÷ 2,592 = **77%**. If the blocks run for similar durations you lose 23% of throughput. Mitigations: grid-stride loops with G = C; change block size to change C; or split the work into more, smaller blocks so the tail wave is short.
 
-## Interactive: Occupancy Staircase
+## Pitfalls
 
-<div class="cuda-viz" data-viz="VIZ-OCCUPANCY-CALC" data-mode="occupancy-staircase" data-title="Occupancy Staircase" data-spec="VIZ-OCCUPANCY-STAIRCASE"></div>
+- **Treating high occupancy as the goal.** Occupancy only hides latency, so extra warps do nothing if the kernel is not latency-bound. Use it as a diagnostic: raise it when a memory-bound kernel runs low, and look elsewhere when it is already high.
+- **Copying occupancy numbers between GPUs.** A kernel with 256-thread blocks and 64 registers per thread gets 50% on an A100 and 100% on a T4 because the limits differ. Work out the limits for the GPU you are actually running on.
+- **Predicting block counts without register rounding.** Registers are allocated in fixed units, so with 128-thread blocks 37 registers behave like 40 and give 12 blocks, not 13. Ask cudaOccupancyMaxActiveBlocksPerMultiprocessor for the real number.
+- **Ignoring the register count when choosing block size.** On an A100 with 256-thread blocks, 100% occupancy needs 32 or fewer registers per thread. Check the register count, and use __launch_bounds__ to ask the compiler for a limit.
 
 ## Check yourself
 

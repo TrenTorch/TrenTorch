@@ -1,0 +1,30 @@
+{
+	"id": "DL6",
+	"title": "Tabular Foundation Models",
+	"section": "Architectures",
+	"estMinutes": 10,
+	"prereqs": ["DL1", "DL4"],
+	"problems": [
+		"tabular-foundation-models-row-wise-attention",
+		"tabular-foundation-models-column-wise-attention",
+		"tabular-foundation-models-two-way-attention-block",
+		"tabular-foundation-models-in-context-prediction"
+	],
+	"sources": [
+		{
+			"title": "Hollmann et al., TabPFN (2022)",
+			"url": "https://arxiv.org/abs/2207.01848",
+			"note": "In-context learning for tabular data."
+		},
+		{
+			"title": "Somepalli et al., SAINT (2021)",
+			"url": "https://arxiv.org/abs/2106.01342",
+			"note": "Row and column attention for tables."
+		},
+		{
+			"title": "Vaswani et al., Attention Is All You Need (2017)",
+			"url": "https://arxiv.org/abs/1706.03762",
+			"note": "Scaled dot-product attention and residuals."
+		}
+	]
+}

@@ -1,0 +1,44 @@
+{
+	"id": "CM4",
+	"title": "Instance-Based, Bayes and Feature Selection",
+	"section": "Supervised Models",
+	"estMinutes": 10,
+	"prereqs": ["CM2"],
+	"problems": [
+		"instance-based-probabilistic-knn",
+		"instance-based-probabilistic-nearest-centroid",
+		"instance-based-probabilistic-gaussian-processes",
+		"instance-based-probabilistic-naive-bayes-bernoulli",
+		"instance-based-probabilistic-gaussian-naive-bayes",
+		"instance-based-probabilistic-bayes-minimum-risk-decision",
+		"bayes-network-joint-probability",
+		"bayes-chow-liu-tree",
+		"feature-selection-chi-square-statistic",
+		"feature-selection-relief-weights",
+		"feature-selection-forward-selection",
+		"feature-selection-orthogonal-matching-pursuit",
+		"feature-selection-ista-sparse-coding"
+	],
+	"sources": [
+		{
+			"title": "scikit-learn User Guide: Nearest Neighbors",
+			"url": "https://scikit-learn.org/stable/modules/neighbors.html",
+			"note": "KNN and nearest centroid classifiers."
+		},
+		{
+			"title": "scikit-learn User Guide: Naive Bayes",
+			"url": "https://scikit-learn.org/stable/modules/naive_bayes.html",
+			"note": "Bernoulli and Gaussian naive Bayes."
+		},
+		{
+			"title": "scikit-learn User Guide: Feature selection",
+			"url": "https://scikit-learn.org/stable/modules/feature_selection.html",
+			"note": "Filter, wrapper and embedded feature selection."
+		},
+		{
+			"title": "scikit-learn User Guide: Linear Models (Lasso and L1 penalties)",
+			"url": "https://scikit-learn.org/stable/modules/linear_model.html",
+			"note": "The L1 penalty that sparse methods use to set coefficients to exactly zero."
+		}
+	]
+}

@@ -1,0 +1,54 @@
+{
+	"id": "CV1",
+	"title": "CNN Building Blocks",
+	"section": "Deep Vision Architectures",
+	"estMinutes": 10,
+	"prereqs": [],
+	"problems": [
+		"vision-conv-single-filter",
+		"vision-conv-padding",
+		"vision-conv-stride",
+		"vision-conv-multi-channel",
+		"vision-conv-multi-filter",
+		"vision-conv-im2col",
+		"vision-pool-max",
+		"vision-pool-average",
+		"vision-pool-adaptive-average",
+		"vision-cnn-flatten",
+		"vision-cnn-one-block",
+		"vision-cnn-stack-blocks",
+		"vision-cnn-full-classifier",
+		"vision-modern-batchnorm",
+		"vision-modern-residual-block",
+		"vision-modern-pointwise-conv",
+		"vision-modern-transposed-conv",
+		"vision-modern-depthwise-separable"
+	],
+	"sources": [
+		{
+			"title": "Dumoulin and Visin, A guide to convolution arithmetic for deep learning (2016)",
+			"url": "https://arxiv.org/abs/1603.07285",
+			"note": "Output size formulas for padding, stride and transposed convolution."
+		},
+		{
+			"title": "He et al., Deep Residual Learning for Image Recognition (2015)",
+			"url": "https://arxiv.org/abs/1512.03385",
+			"note": "Residual connections."
+		},
+		{
+			"title": "Ioffe and Szegedy, Batch Normalization (2015)",
+			"url": "https://arxiv.org/abs/1502.03167",
+			"note": "Batch normalization and its training-versus-inference behavior."
+		},
+		{
+			"title": "Howard et al., MobileNets (2017)",
+			"url": "https://arxiv.org/abs/1704.04861",
+			"note": "Depthwise-separable convolutions."
+		},
+		{
+			"title": "PyTorch, torch.nn.Conv2d documentation",
+			"url": "https://pytorch.org/docs/stable/generated/torch.nn.Conv2d.html",
+			"note": "Cross-correlation convention and the weight shape."
+		}
+	]
+}

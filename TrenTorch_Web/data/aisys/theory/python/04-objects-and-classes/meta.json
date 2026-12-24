@@ -1,0 +1,40 @@
+{
+	"id": "PY4",
+	"title": "Objects and Classes",
+	"section": "Object Mechanics",
+	"estMinutes": 10,
+	"prereqs": ["PY1", "PY2", "PY3"],
+	"problems": [
+		"python-names-objects-names",
+		"python-names-identity",
+		"python-names-mutation",
+		"python-names-arguments-defaults",
+		"python-names-views-copies",
+		"python-oop-classes-instances",
+		"python-oop-methods-attributes",
+		"python-oop-dunder-methods",
+		"python-oop-inheritance-duck-typing"
+	],
+	"sources": [
+		{
+			"title": "Python Data Model",
+			"url": "https://docs.python.org/3/reference/datamodel.html",
+			"note": "Special methods and object model."
+		},
+		{
+			"title": "Python Tutorial, Classes",
+			"url": "https://docs.python.org/3/tutorial/classes.html",
+			"note": "Classes, instances and inheritance."
+		},
+		{
+			"title": "Python copy module",
+			"url": "https://docs.python.org/3/library/copy.html",
+			"note": "Shallow and deep copies."
+		},
+		{
+			"title": "NumPy, Copies and Views",
+			"url": "https://numpy.org/doc/stable/user/basics.copies.html",
+			"note": "Views share memory."
+		}
+	]
+}

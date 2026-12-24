@@ -1,0 +1,39 @@
+{
+	"id": "PY3",
+	"title": "Functions and Errors",
+	"section": "Semantics",
+	"estMinutes": 10,
+	"prereqs": ["PY1", "PY2"],
+	"problems": [
+		"python-functions-scope",
+		"python-functions-defining-calling",
+		"python-functions-arguments",
+		"python-functions-closures-decorators",
+		"python-functions-as-objects",
+		"python-errors-exceptions-and-flow",
+		"python-errors-try-except-else-finally",
+		"python-errors-raising-custom-exceptions"
+	],
+	"sources": [
+		{
+			"title": "Python Tutorial, Defining Functions",
+			"url": "https://docs.python.org/3/tutorial/controlflow.html#defining-functions",
+			"note": "Defaults and arguments."
+		},
+		{
+			"title": "Python Tutorial, Python Scopes and Namespaces",
+			"url": "https://docs.python.org/3/tutorial/classes.html#python-scopes-and-namespaces",
+			"note": "Scope and nonlocal."
+		},
+		{
+			"title": "Python Tutorial, Errors and Exceptions",
+			"url": "https://docs.python.org/3/tutorial/errors.html",
+			"note": "try, except, else, finally."
+		},
+		{
+			"title": "PEP 318, Decorators for Functions and Methods",
+			"url": "https://peps.python.org/pep-0318/",
+			"note": "Decorator syntax."
+		}
+	]
+}

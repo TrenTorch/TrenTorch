@@ -1,0 +1,53 @@
+{
+	"id": "DS2",
+	"title": "Data Visualization",
+	"section": "Data Visualization",
+	"estMinutes": 10,
+	"prereqs": ["DS1"],
+	"problems": [
+		"data-science-histogram-bins",
+		"data-science-matplotlib-histograms",
+		"data-science-box-plot-statistics",
+		"data-science-ecdf",
+		"data-science-quantile-plots",
+		"data-science-kernel-density",
+		"data-science-seaborn-distribution-plots",
+		"data-science-matplotlib-subplots-shared-axes",
+		"data-science-seaborn-heatmaps-correlation",
+		"data-science-plotly-heatmaps-colorscales",
+		"data-science-matplotlib-figure-axes-lines",
+		"data-science-matplotlib-scatter-colour-size",
+		"data-science-matplotlib-bar-charts",
+		"data-science-matplotlib-annotations-legends",
+		"data-science-matplotlib-assemble-dashboard",
+		"data-science-seaborn-categorical-plots",
+		"data-science-seaborn-relational-plots",
+		"data-science-seaborn-facet-grids",
+		"data-science-plotly-figure-traces-layout",
+		"data-science-plotly-express-basics",
+		"data-science-plotly-subplots-facets",
+		"data-science-plotly-animation-frames"
+	],
+	"sources": [
+		{
+			"title": "matplotlib User Guide",
+			"url": "https://matplotlib.org/stable/users/index.html",
+			"note": "Figures, Axes and artists."
+		},
+		{
+			"title": "seaborn documentation",
+			"url": "https://seaborn.pydata.org/",
+			"note": "Statistical plots and figure-level functions."
+		},
+		{
+			"title": "Plotly Python documentation",
+			"url": "https://plotly.com/python/",
+			"note": "Figures as data, traces and layout."
+		},
+		{
+			"title": "NumPy, numpy.histogram reference",
+			"url": "https://numpy.org/doc/stable/reference/generated/numpy.histogram.html",
+			"note": "Bin edges and counts."
+		}
+	]
+}

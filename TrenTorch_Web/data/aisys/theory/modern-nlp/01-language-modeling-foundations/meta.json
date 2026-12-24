@@ -1,0 +1,31 @@
+{
+	"id": "NL1",
+	"title": "Language Modeling Foundations",
+	"section": "Language Modeling Foundations",
+	"estMinutes": 10,
+	"prereqs": [],
+	"problems": [
+		"lm-bigram-counts",
+		"lm-laplace-smoothing",
+		"lm-average-nll",
+		"lm-sampling-words",
+		"lm-trigram-next-word",
+		"lm-bigram-neural-net"
+	],
+	"sources": [
+		{
+			"title": "Bengio, Ducharme, Vincent and Jauvin, A Neural Probabilistic Language Model (2003)",
+			"url": "https://www.jmlr.org/papers/v3/bengio03a.html",
+			"note": "A neural language model that learns word vectors."
+		},
+		{
+			"title": "Jurafsky and Martin, Speech and Language Processing, N-gram Language Models",
+			"url": "https://web.stanford.edu/~jurafsky/slp3/",
+			"note": "Chapter on n-grams, smoothing and perplexity."
+		},
+		{
+			"title": "PyTorch, torch.nn.functional.cross_entropy",
+			"url": "https://pytorch.org/docs/stable/generated/torch.nn.functional.cross_entropy.html"
+		}
+	]
+}

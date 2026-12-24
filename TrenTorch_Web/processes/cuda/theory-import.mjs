@@ -134,24 +134,12 @@ for (const line of furtherLines) {
 	for (const id of m[1].split(/,\s*/)) chapters.get(id)?.furtherReading.push(bullet);
 }
 
-// gap-fill specs go to the named chapters
-const GAP_TARGETS = {
-	'VIZ-WORK-SPAN': ['A1'],
-	'VIZ-ISSUE-SLOTS': ['A3', 'B3'],
-	'VIZ-DIVERGENCE-PROBABILITY': ['C1'],
-	'VIZ-BANK-STRIDE-SWEEP': ['D5'],
-	'VIZ-SHARED-BOUND': ['D4'],
-	'VIZ-FLOAT-ACCUMULATION': ['E2'],
-	'VIZ-SCAN-LOOKBACK': ['E6'],
-	'VIZ-RADIX-PASS': ['E8'],
-	'VIZ-IM2COL': ['E4'],
-	'VIZ-FUSION-BREAKEVEN': ['F3', 'F6'],
-	'VIZ-ALPHA-BETA': ['F4']
-};
+// Gap-fill interactive specs removed so only 1 interactive remains per Part (A-F).
+const GAP_TARGETS = {};
 for (const s of gapfill) {
 	const id = /VIZ-[A-Z0-9-]+/.exec(s.heading)[0];
 	const targets = GAP_TARGETS[id];
-	if (!targets) throw new Error('no chapter for ' + id);
+	if (!targets) continue;
 	for (const t of targets) chapters.get(t).gapfill.push(s);
 }
 
@@ -208,7 +196,6 @@ function inlineProposed(text) {
 // Placeholders mounted by the chapter page (platform/components/cuda/diagrams). They sit before a section heading, so
 // no heading is renamed and no authored sentence changes.
 const DIAGRAMS = {
-	A1: [['Check yourself', 'gpu-data-flow', 'Follow one launch from host to thread']],
 	A2: [
 		['SIMT in one paragraph', 'cpu-gpu-system', 'The host, the device and the road between them']
 	],

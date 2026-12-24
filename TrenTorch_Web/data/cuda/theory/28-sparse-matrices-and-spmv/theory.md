@@ -15,6 +15,8 @@ Take the 4×4 matrix with rows `[5 0 0 1]`, `[0 2 0 0]`, `[0 0 0 0]`, `[3 0 4 6]
 | **HYB / hybrid** | ELL for the regular part + COO for overflow | balances regularity and waste | more complex |
 CSR here: `val=[5,1,2,3,4,6]`, `col=[0,3,1,0,2,3]`, `rowptr=[0,2,3,3,6]`. Row *r* occupies `val[rowptr[r] .. rowptr[r+1]−1]`.
 
+::figure sparse-csr-vs-ell | CSR packs nonzeros compactly (creating warp imbalance), whereas ELL pads rows to uniform width for coalesced column access (wasting memory when row lengths skew).
+
 ## SpMV (y = A x) mappings
 
 1. **One thread per row (CSR scalar):** simple; adjacent threads read `val` at addresses separated by their row lengths ⇒ **uncoalesced**, and a warp runs as long as its **longest** row (loop divergence, C1).
@@ -29,10 +31,6 @@ Per nonzero: 2 FLOPs (multiply + add); bytes ≈ 4 (val) + 4 (col) + 4 (gather o
 ## Padding cost in ELL
 
 Waste = (rows × max_len − nnz) / (rows × max_len). If 1,000 rows have lengths with mean 8 but one row has 500, ELL stores 500,000 slots for 8,492 nonzeros: **98% waste**, which is why HYB exists.
-
-## Interactive: Same matrix, four layouts
-
-<div class="cuda-viz" data-viz="VIZ-SPMV-FORMATS" data-title="Same matrix, four layouts" data-spec="VIZ-SPMV-FORMATS"></div>
 
 ## Check yourself
 

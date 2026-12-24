@@ -1,0 +1,47 @@
+{
+	"id": "MA5",
+	"title": "Probability and Statistics",
+	"section": "Statistics",
+	"estMinutes": 10,
+	"prereqs": ["MA1", "MA4"],
+	"problems": [
+		"math-random-variables-distributions",
+		"math-combinatorics",
+		"math-joint-distributions-independence",
+		"math-conditional-probability-bayes",
+		"math-expectation-variance-covariance",
+		"math-probability-gaussian-distribution",
+		"math-sampling-estimating-distribution",
+		"math-likelihood-estimation",
+		"math-entropy",
+		"math-cross-entropy",
+		"math-kl-divergence",
+		"math-mutual-information",
+		"math-confidence-interval",
+		"math-bootstrap-confidence-intervals",
+		"math-hypothesis-testing-t-test",
+		"math-ab-testing",
+		"math-statistical-significance-p-values"
+	],
+	"sources": [
+		{
+			"title": "Goodfellow, Bengio and Courville, Deep Learning (2016), Chapter 3: Probability and Information Theory",
+			"url": "https://www.deeplearningbook.org/",
+			"note": "Random variables, entropy, cross-entropy and KL divergence."
+		},
+		{
+			"title": "NumPy documentation, numpy.random (Generator.choice for bootstrap resampling)",
+			"url": "https://numpy.org/doc/stable/reference/random/index.html"
+		},
+		{
+			"title": "SciPy documentation, scipy.stats",
+			"url": "https://docs.scipy.org/doc/scipy/reference/stats.html",
+			"note": "Welch's t-test and related tests."
+		},
+		{
+			"title": "Guo et al., On Calibration of Modern Neural Networks (2017)",
+			"url": "https://arxiv.org/abs/1706.04599",
+			"note": "Why cross-entropy and predicted probabilities need checking."
+		}
+	]
+}

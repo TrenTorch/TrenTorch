@@ -14,6 +14,8 @@ Keep a running max $m$ and running sum $d$. When a new value $x$ arrives:
 $$m' = \max(m, x), \qquad d' = d \cdot e^{m - m'} + e^{x - m'}$$
 Two partial states $(m_1, d_1)$ and $(m_2, d_2)$ merge with the same rule, so each thread keeps its own state and the block combines them with a reduction. This is the core trick behind fused attention (F3).
 
+::figure online-softmax-flow | Standard 3-pass softmax reads HBM three times, whereas online softmax maintains running (max, rescaled sum) pairs in registers to finish normalization in a single row sweep.
+
 ## LayerNorm and RMSNorm
 
 - **LayerNorm:** subtract the row mean, divide by $\sqrt{\text{var} + \epsilon}$, then scale and shift.
@@ -27,10 +29,6 @@ For logits $z$ and target class $t$: loss $= \log\sum_k e^{z_k} - z_t$. The log-
 ## Memory view
 
 These kernels are memory-bound. The goal is to touch each row's data as few times as possible: three reads is the baseline, one (online) is the target. The optimality certificate counts bytes against that lower bound.
-
-## Interactive: One block per row
-
-<div class="cuda-viz" data-viz="VIZ-ROWWISE-SOFTMAX" data-title="One block per row" data-spec="VIZ-ROWWISE-SOFTMAX"></div>
 
 ## Does the row fit on-chip?
 
@@ -51,6 +49,14 @@ Variance = M₂/n (or n−1). No catastrophic cancellation, and the same merge w
 ## Cross-entropy fused with softmax
 
 Never materialize probabilities when you only need the loss: `loss = (m + log d) − z_t` from the online state. For a batch of 4,096 rows × 50,257 classes, skipping the probability matrix saves 823 MB of writes and reads per pass (4,096 × 50,257 × 4 B ≈ 823 MB).
+
+## Pitfalls
+
+- **Computing softmax with `exp(x)` directly.** In FP32, inputs above about 88 overflow to infinity. Subtract the row max first; the result is identical and the exponent is never positive.
+- **Using E[x^2] minus E[x]^2 for variance when the mean is large.** With values near 10^8 plus 1, 2, 3, the result in FP32 is garbage (often 0 or negative) while the true variance is 2/3. Use Welford's update or Chan's merge.
+- **Merging two online-softmax states by adding their sums.** The two sums have different maxes, so each must be rescaled: d = d1 times e^(m1 - M) plus d2 times e^(m2 - M). Using (2,3) and (5,1), the answer is 1.149, not 4.
+- **Assuming a whole row fits on chip.** A 50,257-token vocabulary row is 201 KB, which is more than the 164 KB shared memory on an A100. Use the online streaming form for rows that do not fit.
+- **Writing the probability matrix to memory before computing cross-entropy.** For 4,096 rows of 50,257 classes that matrix is about 823 MB, written and then read back for nothing. Compute the loss from the online state (m + log d) minus the target logit.
 
 ## Check yourself
 

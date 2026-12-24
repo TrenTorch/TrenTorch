@@ -1,0 +1,33 @@
+{
+	"id": "A1",
+	"title": "From Text to Tokens: Encode & Decode",
+	"part": "A",
+	"estMinutes": 10,
+	"prereqs": [],
+	"problems": [],
+	"sources": [
+		{
+			"title": "Sennrich, Haddow and Birch, Neural Machine Translation of Rare Words with Subword Units (2016)",
+			"url": "https://arxiv.org/abs/1508.07909",
+			"note": "The paper that brought byte-pair encoding to language models."
+		},
+		{
+			"title": "Radford et al., Language Models are Unsupervised Multitask Learners (GPT-2, 2019)",
+			"url": "https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf",
+			"note": "Byte-level BPE, section 2.2."
+		},
+		{
+			"title": "Kudo and Richardson, SentencePiece (2018)",
+			"url": "https://arxiv.org/abs/1808.06226"
+		},
+		{
+			"title": "Llama Team, The Llama 3 Herd of Models (2024)",
+			"url": "https://arxiv.org/abs/2407.21783",
+			"note": "Tokenizer and vocabulary size."
+		},
+		{
+			"title": "Hugging Face, Chat templates",
+			"url": "https://huggingface.co/docs/transformers/chat_templating"
+		}
+	]
+}

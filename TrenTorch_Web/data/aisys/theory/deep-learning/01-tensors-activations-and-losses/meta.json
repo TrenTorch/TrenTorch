@@ -1,0 +1,61 @@
+{
+	"id": "DL1",
+	"title": "Tensors, Activations and Losses",
+	"section": "Core Mechanics",
+	"estMinutes": 10,
+	"prereqs": [],
+	"problems": [
+		"dl-tensor-tensor-creation-dtype",
+		"dl-tensor-tensor-shape-dtype-device",
+		"dl-tensor-reshape-transpose",
+		"dl-tensor-indexing-slicing",
+		"dl-tensor-views-broadcasting-vectorization",
+		"dl-tensor-elementwise-ops",
+		"dl-tensor-broadcasting-rules",
+		"dl-tensor-matmul",
+		"dl-tensor-assemble-linear-layer-and-attention",
+		"dl-tensor-reduction-ops",
+		"dl-activation-relu",
+		"dl-activation-sigmoid",
+		"dl-activation-tanh",
+		"dl-activation-softmax",
+		"dl-activation-gelu",
+		"dl-activation-swish",
+		"dl-activation-leaky-relu",
+		"dl-activation-elu",
+		"dl-activation-prelu",
+		"dl-activation-hard-sigmoid",
+		"dl-activation-hardtanh",
+		"dl-activation-mish",
+		"dl-activation-selu",
+		"dl-activation-softplus",
+		"dl-activation-softsign",
+		"dl-core-mse-loss",
+		"dl-core-cross-entropy-loss",
+		"dl-core-binary-cross-entropy-loss",
+		"dl-losses-focal-loss",
+		"dl-losses-mixture-density-network"
+	],
+	"sources": [
+		{
+			"title": "NumPy documentation: Broadcasting",
+			"url": "https://numpy.org/doc/stable/user/basics.broadcasting.html",
+			"note": "Broadcasting rules for shapes."
+		},
+		{
+			"title": "Hendrycks and Gimpel, Gaussian Error Linear Units (2016)",
+			"url": "https://arxiv.org/abs/1606.08415",
+			"note": "GELU."
+		},
+		{
+			"title": "Ramachandran, Zoph and Le, Searching for Activation Functions (2017)",
+			"url": "https://arxiv.org/abs/1710.05941",
+			"note": "Swish."
+		},
+		{
+			"title": "Lin et al., Focal Loss for Dense Object Detection (2017)",
+			"url": "https://arxiv.org/abs/1708.02002",
+			"note": "Focal loss."
+		}
+	]
+}

@@ -1,0 +1,51 @@
+{
+	"id": "CM6",
+	"title": "Clustering Algorithms, Manifolds and Distances",
+	"section": "Unsupervised Learning",
+	"estMinutes": 10,
+	"prereqs": ["CM5"],
+	"problems": [
+		"unsupervised-kmeans-plus-plus-init",
+		"unsupervised-k-medoids",
+		"unsupervised-fuzzy-c-means",
+		"unsupervised-mean-shift",
+		"unsupervised-spectral-clustering",
+		"unsupervised-affinity-propagation",
+		"unsupervised-optics",
+		"unsupervised-birch-clustering-feature",
+		"lvq1-prototype-update",
+		"manifold-pca-explained-variance-ratio",
+		"manifold-truncated-svd",
+		"manifold-zca-whitening",
+		"manifold-random-projection",
+		"manifold-kernel-pca",
+		"manifold-classical-mds",
+		"manifold-isomap",
+		"lle-weights-and-embedding",
+		"distance-minkowski",
+		"distance-mahalanobis",
+		"metric-contrastive-loss"
+	],
+	"sources": [
+		{
+			"title": "scikit-learn User Guide: Clustering",
+			"url": "https://scikit-learn.org/stable/modules/clustering.html",
+			"note": "Mean shift, spectral, affinity propagation, OPTICS and BIRCH."
+		},
+		{
+			"title": "scikit-learn User Guide: Manifold learning",
+			"url": "https://scikit-learn.org/stable/modules/manifold.html",
+			"note": "Isomap, locally linear embedding, MDS and spectral embedding."
+		},
+		{
+			"title": "scikit-learn User Guide: Random Projection",
+			"url": "https://scikit-learn.org/stable/modules/random_projection.html",
+			"note": "Gaussian random projection and the Johnson-Lindenstrauss lemma."
+		},
+		{
+			"title": "scikit-learn: KMeans",
+			"url": "https://scikit-learn.org/stable/modules/generated/sklearn.cluster.KMeans.html",
+			"note": "K-Means with init set to k-means++ for spread-out starting centers."
+		}
+	]
+}

@@ -1,0 +1,61 @@
+{
+	"id": "DS5",
+	"title": "SQL: Querying and Joins",
+	"section": "SQL & Databases",
+	"estMinutes": 10,
+	"prereqs": ["DS4"],
+	"problems": [
+		"db-sql-select-all",
+		"db-sql-select-columns",
+		"db-sql-where-filter",
+		"db-sql-order-by",
+		"db-sql-distinct",
+		"db-sql-limit",
+		"db-sql-is-null",
+		"db-sql-and-filter",
+		"db-sql-or-filter",
+		"db-sql-not",
+		"db-sql-like",
+		"db-sql-in-list",
+		"db-sql-between",
+		"db-sql-count",
+		"db-sql-avg",
+		"db-sql-group-by",
+		"db-sql-having",
+		"db-sql-sum-group",
+		"db-sql-max-min",
+		"db-sql-distinct-count",
+		"db-sql-join",
+		"db-sql-left-join",
+		"db-sql-right-join",
+		"db-sql-cross-join",
+		"db-sql-self-join",
+		"db-sql-multiple-join",
+		"db-sql-union",
+		"db-sql-case-when",
+		"db-sql-concat",
+		"db-sql-nth-highest"
+	],
+	"sources": [
+		{
+			"title": "SQLite, SELECT statement",
+			"url": "https://www.sqlite.org/lang_select.html",
+			"note": "FROM, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and joins."
+		},
+		{
+			"title": "SQLite, Aggregate functions",
+			"url": "https://www.sqlite.org/lang_aggfunc.html",
+			"note": "COUNT, AVG, SUM, MIN and MAX."
+		},
+		{
+			"title": "SQLite, NULL handling",
+			"url": "https://www.sqlite.org/nulls.html",
+			"note": "Three-valued logic and NULL in comparisons."
+		},
+		{
+			"title": "Python documentation, sqlite3",
+			"url": "https://docs.python.org/3/library/sqlite3.html",
+			"note": "Running the examples in Python."
+		}
+	]
+}

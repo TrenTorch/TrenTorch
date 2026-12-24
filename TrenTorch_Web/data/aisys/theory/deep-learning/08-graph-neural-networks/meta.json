@@ -1,0 +1,55 @@
+{
+	"id": "DL8",
+	"title": "Graph Neural Networks",
+	"section": "Graph Neural Networks",
+	"estMinutes": 10,
+	"prereqs": ["DL1", "DL2"],
+	"problems": [
+		"dl-graph-gcn",
+		"dl-graph-chebyshev",
+		"dl-graph-laplacian-pe",
+		"dl-graph-message-passing",
+		"dl-graph-gin",
+		"dl-graph-readout",
+		"dl-graph-weisfeiler-lehman",
+		"dl-graph-graphsage",
+		"dl-graph-deepwalk",
+		"dl-graph-node2vec",
+		"dl-graph-gat",
+		"dl-graph-transe",
+		"dl-graph-link-prediction",
+		"dl-graph-over-smoothing"
+	],
+	"sources": [
+		{
+			"title": "Kipf and Welling, Semi-Supervised Classification with Graph Convolutional Networks (2016)",
+			"url": "https://arxiv.org/abs/1609.02907",
+			"note": "GCN layer."
+		},
+		{
+			"title": "Xu et al., How Powerful are Graph Neural Networks? (2018)",
+			"url": "https://arxiv.org/abs/1810.00826",
+			"note": "GIN and the WL test."
+		},
+		{
+			"title": "Hamilton, Ying and Leskovec, Inductive Representation Learning on Large Graphs (2017)",
+			"url": "https://arxiv.org/abs/1706.02216",
+			"note": "GraphSAGE sampling."
+		},
+		{
+			"title": "Velickovic et al., Graph Attention Networks (2017)",
+			"url": "https://arxiv.org/abs/1710.10903",
+			"note": "GAT."
+		},
+		{
+			"title": "Li, Han and Wu, Deeper Insights into Graph Convolutional Networks (2018)",
+			"url": "https://arxiv.org/abs/1801.07606",
+			"note": "Over-smoothing."
+		},
+		{
+			"title": "Perozzi, Al-Rfou and Skiena, DeepWalk (2014)",
+			"url": "https://arxiv.org/abs/1403.6652",
+			"note": "Random walk embeddings."
+		}
+	]
+}
