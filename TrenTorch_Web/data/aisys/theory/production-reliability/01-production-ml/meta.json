@@ -1,0 +1,52 @@
+{
+	"id": "PR1",
+	"title": "Production ML",
+	"section": "Production ML",
+	"estMinutes": 10,
+	"prereqs": [],
+	"problems": [
+		"production-ml-experiment-tracking",
+		"production-ml-dataset-versioning-hashing",
+		"production-ml-model-registry-versioning",
+		"production-ml-reproducibility-seeding",
+		"production-ml-online-vs-batch-inference",
+		"production-ml-training-pipelines-dag",
+		"production-ml-ci-cd-for-ml",
+		"production-ml-canary-deployment",
+		"production-ml-shadow-deployment",
+		"production-ml-ab-testing-rollback",
+		"production-ml-data-drift-psi",
+		"production-ml-concept-drift-sliding-window",
+		"production-ml-model-degradation-retrain-trigger",
+		"production-ml-retraining-strategies",
+		"production-inference-simulate-prefix-cache-lru",
+		"production-inference-dynamic-windowed-batching",
+		"production-inference-simulate-speculative-decoding",
+		"production-inference-compare-batching-strategies",
+		"production-inference-pick-model-under-budget"
+	],
+	"sources": [
+		{
+			"title": "Leviathan, Kalman and Matias, Fast Inference from Transformers via Speculative Decoding (2022)",
+			"url": "https://arxiv.org/abs/2211.17192",
+			"note": "Draft and verify, and the expected tokens per pass."
+		},
+		{
+			"title": "Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention (2023)",
+			"url": "https://arxiv.org/abs/2309.06180",
+			"note": "Prefix caching and serving memory."
+		},
+		{
+			"title": "Python documentation, graphlib (TopologicalSorter)",
+			"url": "https://docs.python.org/3/library/graphlib.html"
+		},
+		{
+			"title": "Python documentation, hashlib (SHA-256)",
+			"url": "https://docs.python.org/3/library/hashlib.html"
+		},
+		{
+			"title": "MLflow documentation, tracking and model registry",
+			"url": "https://mlflow.org/docs/latest/index.html"
+		}
+	]
+}

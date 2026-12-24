@@ -1,0 +1,57 @@
+{
+	"id": "DS6",
+	"title": "SQL: Windows and Performance",
+	"section": "SQL & Databases",
+	"estMinutes": 10,
+	"prereqs": ["DS5"],
+	"problems": [
+		"db-sql-subquery",
+		"db-sql-correlated",
+		"db-sql-cte",
+		"db-sql-rank",
+		"db-sql-dense-rank",
+		"db-sql-row-number",
+		"db-sql-lag",
+		"db-sql-lead",
+		"db-sql-recursive-cte",
+		"db-sql-date-diff",
+		"db-sql-perf-indexing-basics",
+		"db-sql-perf-explain-plan",
+		"db-sql-perf-query-hints",
+		"db-sql-perf-join-order",
+		"db-sql-perf-partition-pruning",
+		"db-sql-perf-statistics",
+		"db-sql-perf-execution-context",
+		"db-sql-perf-histogram-stats",
+		"db-sql-perf-cost-model",
+		"db-sql-perf-materialized-view",
+		"db-sql-perf-query-cache"
+	],
+	"sources": [
+		{
+			"title": "SQLite, Window functions",
+			"url": "https://www.sqlite.org/windowfunctions.html",
+			"note": "RANK, DENSE_RANK, ROW_NUMBER, LAG and LEAD."
+		},
+		{
+			"title": "SQLite, The query planner",
+			"url": "https://www.sqlite.org/queryplanner.html",
+			"note": "Indexes, selectivity and ANALYZE."
+		},
+		{
+			"title": "SQLite, EXPLAIN QUERY PLAN",
+			"url": "https://www.sqlite.org/eqp.html",
+			"note": "Reading SCAN and SEARCH."
+		},
+		{
+			"title": "SQLite, WITH clause (CTEs)",
+			"url": "https://www.sqlite.org/lang_with.html",
+			"note": "Recursive and materialized CTEs."
+		},
+		{
+			"title": "SQLite, Date and time functions",
+			"url": "https://www.sqlite.org/lang_datefunc.html",
+			"note": "julianday and date arithmetic."
+		}
+	]
+}

@@ -1,0 +1,42 @@
+{
+	"id": "PY1",
+	"title": "Basics and Strings",
+	"section": "Semantics",
+	"estMinutes": 10,
+	"prereqs": [],
+	"problems": [
+		"python-what-a-variable-is",
+		"python-what-a-function-is",
+		"python-if-elif-else",
+		"python-truthy-falsy",
+		"python-looping-statements",
+		"python-strings-indexing-slicing",
+		"python-strings-immutability",
+		"python-strings-searching-cleanup",
+		"python-strings-splitting-joining",
+		"python-strings-formatting",
+		"python-strings-comparison-bytes"
+	],
+	"sources": [
+		{
+			"title": "Python Tutorial, More on Control Flow",
+			"url": "https://docs.python.org/3/tutorial/controlflow.html",
+			"note": "Conditions, loops, else on loops."
+		},
+		{
+			"title": "Python Standard Library, Text Sequence Type (str)",
+			"url": "https://docs.python.org/3/library/stdtypes.html#text-sequence-type-str",
+			"note": "String methods."
+		},
+		{
+			"title": "Python Standard Library, Format String Syntax",
+			"url": "https://docs.python.org/3/library/string.html#format-string-syntax",
+			"note": "Format specs."
+		},
+		{
+			"title": "Python Unicode HOWTO",
+			"url": "https://docs.python.org/3/howto/unicode.html",
+			"note": "Characters, bytes and encodings."
+		}
+	]
+}

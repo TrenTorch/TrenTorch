@@ -68,9 +68,10 @@
 					});
 				return {
 					id: `ch-${idx + 1}-${si + 1}`,
-					title: `${c.id} · ${c.title}`,
+					title: c.title,
 					theoryHref: resolve('/modules/gpu/theory/[chapter]', { chapter: c.step }),
 					theoryMinutes: c.estMinutes,
+					theoryTopics: c.topics,
 					rows
 				};
 			});

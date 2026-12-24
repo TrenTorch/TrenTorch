@@ -1,0 +1,46 @@
+{
+	"id": "CM5",
+	"title": "Clustering, Mixtures and Evaluation",
+	"section": "Unsupervised Learning",
+	"estMinutes": 10,
+	"prereqs": [],
+	"problems": [
+		"unsupervised-kmeans-assignment",
+		"unsupervised-kmeans-centroid-update",
+		"unsupervised-gaussian-mixture",
+		"unsupervised-em-algorithm",
+		"unsupervised-dbscan",
+		"unsupervised-hierarchical-clustering",
+		"unsupervised-isolation-forest",
+		"unsupervised-pca-projection",
+		"unsupervised-tsne-umap",
+		"unsupervised-silhouette-score",
+		"unsupervised-clustering-davies-bouldin",
+		"unsupervised-clustering-calinski-harabasz",
+		"unsupervised-rand-index",
+		"unsupervised-clustering-adjusted-rand",
+		"unsupervised-clustering-normalized-mutual-information"
+	],
+	"sources": [
+		{
+			"title": "scikit-learn User Guide: Clustering",
+			"url": "https://scikit-learn.org/stable/modules/clustering.html",
+			"note": "K-Means, Gaussian mixtures, DBSCAN, hierarchical clustering and their metrics."
+		},
+		{
+			"title": "scikit-learn User Guide: Outlier detection (Isolation Forest)",
+			"url": "https://scikit-learn.org/stable/modules/outlier_detection.html",
+			"note": "Isolation forest and other anomaly detectors."
+		},
+		{
+			"title": "McInnes, Healy and Melville, UMAP: Uniform Manifold Approximation and Projection (2018)",
+			"url": "https://arxiv.org/abs/1802.03426",
+			"note": "The UMAP method for nonlinear dimensionality reduction."
+		},
+		{
+			"title": "scikit-learn User Guide: Decomposition (PCA)",
+			"url": "https://scikit-learn.org/stable/modules/decomposition.html",
+			"note": "Principal component analysis and explained variance."
+		}
+	]
+}

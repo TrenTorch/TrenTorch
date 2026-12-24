@@ -7,12 +7,13 @@ export const prerender = true;
 
 export const entries: EntryGenerator = () => AI_SYSTEMS_META.map(({ slug }) => ({ subject: slug }));
 
-export const load: PageLoad = ({ params }) => {
+export const load: PageLoad = ({ params, data }) => {
 	const meta = SUBJECT_BY_SLUG.get(params.subject);
 	const part = meta ? aiSystemsParts.find((p) => p.id === meta.partId) : undefined;
 	if (!meta || !part) error(404, 'Subject not found');
 
 	return {
+		...data,
 		slug: meta.slug,
 		crumbs: [
 			{ label: 'TrenTorch', href: '/' },

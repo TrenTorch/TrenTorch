@@ -1,0 +1,57 @@
+{
+	"id": "CV2",
+	"title": "Architecture History and Transformers",
+	"section": "Deep Vision Architectures",
+	"estMinutes": 10,
+	"prereqs": ["CV1"],
+	"problems": [
+		"vision-history-alexnet-dropout",
+		"vision-history-vgg-stack",
+		"vision-history-densenet-block",
+		"vision-history-efficientnet-compound-scaling",
+		"vision-history-dilated-conv",
+		"vision-history-feature-pyramid-merge",
+		"vision-inception-module",
+		"vision-network-in-network",
+		"vision-vit-patchify",
+		"vision-vit-patch-embedding",
+		"vision-vit-cls-position-embedding",
+		"vision-vit-encoder-block",
+		"vision-vit-classification-head",
+		"vision-vit-triplet-loss",
+		"vision-vit-info-nce",
+		"vision-gram-matrix",
+		"vision-content-style-loss",
+		"vision-total-variation",
+		"vision-layerwise-lr-decay",
+		"vision-freeze-by-depth",
+		"vision-transfer-weights"
+	],
+	"sources": [
+		{
+			"title": "Dosovitskiy et al., An Image Is Worth 16x16 Words: Transformers for Image Recognition at Scale (2020)",
+			"url": "https://arxiv.org/abs/2010.11929",
+			"note": "Patch embedding, class token and position embeddings."
+		},
+		{
+			"title": "Huang et al., Densely Connected Convolutional Networks (2016)",
+			"url": "https://arxiv.org/abs/1608.06993",
+			"note": "Concatenating every earlier layer's output."
+		},
+		{
+			"title": "Tan and Le, EfficientNet: Rethinking Model Scaling for Convolutional Neural Networks (2019)",
+			"url": "https://arxiv.org/abs/1905.11946",
+			"note": "Compound scaling of depth, width and resolution."
+		},
+		{
+			"title": "Gatys et al., A Neural Algorithm of Artistic Style (2015)",
+			"url": "https://arxiv.org/abs/1508.06576",
+			"note": "Gram matrix style loss and content loss."
+		},
+		{
+			"title": "Yosinski et al., How transferable are features in deep neural networks? (2014)",
+			"url": "https://arxiv.org/abs/1411.1792",
+			"note": "Early layers transfer more than later layers."
+		}
+	]
+}

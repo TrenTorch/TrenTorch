@@ -1056,29 +1056,107 @@ table.t tr.hi td {
 .sources .src-note {
 	color: var(--ink-3);
 }
-.pager {
+.th-pager {
 	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 14px;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 24px;
 	margin-top: 48px;
-	padding-top: 24px;
-	border-top: 1px solid var(--ink);
+	padding-top: 20px;
+	border-top: 1px solid var(--rule);
 }
-.pager a {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	padding: 14px 0;
+.th-pager a {
+	display: grid;
+	gap: 4px;
+	min-width: 0;
+	color: var(--ink);
 	text-decoration: none;
 }
-.pager a:last-child {
+.th-pager span + a,
+.th-pager a:last-child:not(:first-child) {
 	text-align: right;
-	align-items: flex-end;
 }
-.pager b {
-	font-size: 17px;
-	font-weight: 600;
+.th-pager small {
+	font-size: 13px;
+	color: var(--ink-3);
+}
+.th-pager b {
+	font-size: 16px;
+	font-weight: 500;
 	letter-spacing: -0.01em;
+	overflow-wrap: anywhere;
+}
+.th-pager a:hover b {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+.th-pager a:focus-visible {
+	outline: 2px solid var(--ultra);
+	outline-offset: 4px;
+}
+@media (max-width: 560px) {
+	.th-pager {
+		grid-template-columns: 1fr;
+	}
+	.th-pager span + a,
+	.th-pager a:last-child:not(:first-child) {
+		text-align: left;
+	}
+}
+/* The questions a chapter links to, listed once at the end so reading leads into practice. */
+.tprac {
+	margin-top: 48px;
+}
+.tprac h2 {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	margin: 0;
+	font-size: 17px;
+	font-weight: 500;
+	letter-spacing: -0.01em;
+}
+.tprac h2 small {
+	font-size: 13px;
+	font-weight: 400;
+	color: var(--ink-3);
+}
+.tprac ul {
+	list-style: none;
+	margin: 12px 0 0;
+	padding: 0;
+	border-top: 1px solid var(--rule);
+}
+.tprac a {
+	display: block;
+	padding: 12px 8px;
+	border-bottom: 1px solid var(--rule);
+	color: var(--ink);
+	text-decoration: none;
+	font-size: 15px;
+	transition: background-color 0.2s;
+}
+.tprac a:hover {
+	background: var(--paper);
+}
+.tprac a:focus-visible {
+	outline: 2px solid var(--ultra);
+	outline-offset: -2px;
+}
+/* The "Practice:" line inside a chapter: a quiet label and a link, ruled off from the text around it. */
+.prose p:has(> em:first-child + a[href^='/ide/']) {
+	display: flex;
+	align-items: baseline;
+	gap: 12px;
+	margin: 20px 0;
+	padding: 10px 0;
+	border-top: 1px solid var(--rule);
+	border-bottom: 1px solid var(--rule);
+	font-size: 15px;
+}
+.prose p:has(> em:first-child + a[href^='/ide/']) em {
+	font-style: normal;
+	font-size: 13px;
+	color: var(--ink-3);
 }
 
 /* ---------- closing plate (motivational) ---------- */
@@ -4948,7 +5026,7 @@ a.dd-row:hover {
 	letter-spacing: -0.005em;
 }
 .cur-sec .cnt {
-	font: 400 12px/1 var(--mono);
+	font: 400 13px/1 var(--sans);
 	color: var(--ink-3);
 	white-space: nowrap;
 }
@@ -4959,7 +5037,7 @@ a.dd-row:hover {
 	line-height: 1.55;
 }
 .cur-sub {
-	margin-top: 22px;
+	margin-top: 32px;
 	scroll-margin-top: 72px;
 }
 .cur-sub h3 {
@@ -4968,7 +5046,7 @@ a.dd-row:hover {
 	flex-wrap: wrap;
 	gap: 6px 10px;
 	margin: 0 0 8px;
-	font-size: 15px;
+	font-size: 16px;
 	font-weight: 600;
 	letter-spacing: -0.01em;
 }
@@ -4977,22 +5055,47 @@ a.dd-row:hover {
 	font-style: normal;
 	color: var(--ink-3);
 }
-.cur-th {
+.cur-sub h3 .cur-meta {
 	margin-left: auto;
-	display: inline-flex;
+	font: 400 13px/1 var(--sans);
+	color: var(--ink-3);
+	white-space: nowrap;
+}
+/* "Start with ..." / "Continue with ..." under the track stats. */
+.cur-start {
+	display: inline-grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
 	align-items: center;
-	gap: 6px;
-	font: 400 12px/1 var(--mono);
-	color: var(--ultra-ink);
+	gap: 10px;
+	max-width: 100%;
+	margin-top: 18px;
+	padding: 10px 16px 10px 12px;
+	border-radius: 999px;
+	background: var(--ink);
+	color: var(--ivory);
 	text-decoration: none;
+	font-size: 14px;
+	font-weight: 500;
+	transition: transform 0.2s var(--ease);
 }
-.cur-th svg {
-	width: 13px;
-	height: 13px;
-	transition: transform 0.25s var(--ease);
+.cur-start:hover {
+	transform: translateY(-1px);
 }
-.cur-th:hover svg {
-	transform: translateX(2px);
+.cur-start:focus-visible {
+	outline: 2px solid var(--ultra);
+	outline-offset: 3px;
+}
+.cur-start .ico {
+	display: grid;
+}
+.cur-start svg {
+	width: 17px;
+	height: 17px;
+}
+.cur-start .txt {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .cur-rows {
 	list-style: none;
@@ -5404,5 +5507,130 @@ html[data-theme='dark'] .cur-next .label {
 	}
 	.mobile-drawer {
 		display: flex;
+	}
+}
+/*
+ * Read, then practise. A section's lesson is its lead: the topics as a line of prose and a
+ * "Read the theory" text link, with no rules or status dots. The questions follow as a ruled
+ * list under a quiet "Practice" heading, so the two never look alike.
+ */
+.cur-sub {
+	--hang: 44px;
+}
+.cur-sub h3 i {
+	flex: none;
+	width: calc(var(--hang) - 10px);
+}
+.cur-sub > .cur-lesson,
+.cur-sub > .cur-zone,
+.cur-sub > .cur-rows {
+	margin-left: var(--hang);
+}
+.cur-sub.has-lesson h3 {
+	margin-bottom: 4px;
+}
+.cur-lesson p {
+	margin: 0;
+	max-width: 68ch;
+	font-size: 14.5px;
+	line-height: 1.55;
+	color: var(--ink-2);
+}
+.cur-lesson .cur-go {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 12px;
+	margin-top: 8px;
+}
+.cur-read {
+	font-size: 14.5px;
+	font-weight: 500;
+	color: var(--ultra-ink);
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+	text-underline-offset: 4px;
+	transition: text-decoration-color 0.2s;
+}
+.cur-read:hover {
+	text-decoration-color: currentColor;
+}
+.cur-read:focus-visible {
+	outline: 2px solid var(--ultra);
+	outline-offset: 3px;
+	border-radius: 2px;
+}
+.cur-min {
+	font-size: 13px;
+	color: var(--ink-3);
+	white-space: nowrap;
+}
+.cur-zone {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	margin: 22px 0 8px;
+	font-size: 13.5px;
+	font-weight: 500;
+	letter-spacing: 0;
+	color: var(--ink-2);
+}
+.cur-zone small {
+	font-size: 13px;
+	font-weight: 400;
+	color: var(--ink-3);
+}
+.cur-lead {
+	margin-top: 12px;
+}
+/* Chapter-level theory (ML subjects): the part's lessons, listed as titles with a line of prose. */
+.cur-lessons {
+	margin-top: 18px;
+}
+.cur-lessons .cur-zone {
+	margin-top: 0;
+}
+.cur-lessons ul {
+	display: grid;
+	gap: 14px;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.cur-lessons li {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: baseline;
+	column-gap: 16px;
+}
+.cur-lessons .cur-read {
+	justify-self: start;
+	font-size: 15.5px;
+	color: var(--ink);
+	text-decoration-color: var(--rule-2);
+}
+.cur-lessons .cur-read:hover {
+	text-decoration-color: currentColor;
+}
+.cur-lessons p {
+	grid-column: 1 / -1;
+	margin: 2px 0 0;
+	max-width: 68ch;
+	font-size: 14px;
+	line-height: 1.5;
+	color: var(--ink-3);
+}
+@media (prefers-reduced-motion: reduce) {
+	.cur-read {
+		transition: none;
+	}
+}
+@media (max-width: 640px) {
+	.cur-sub {
+		--hang: 0px;
+	}
+	.cur-sub h3 i {
+		width: auto;
 	}
 }

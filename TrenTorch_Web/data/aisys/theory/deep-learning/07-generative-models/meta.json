@@ -1,0 +1,35 @@
+{
+	"id": "DL7",
+	"title": "Generative Models",
+	"section": "Generative Models",
+	"estMinutes": 10,
+	"prereqs": ["DL1", "DL2"],
+	"problems": [
+		"dl-generative-vae",
+		"dl-generative-gan",
+		"dl-generative-vq-vae",
+		"dl-generative-maskgit"
+	],
+	"sources": [
+		{
+			"title": "Kingma and Welling, Auto-Encoding Variational Bayes (2013)",
+			"url": "https://arxiv.org/abs/1312.6114",
+			"note": "VAE and the ELBO."
+		},
+		{
+			"title": "Goodfellow et al., Generative Adversarial Nets (2014)",
+			"url": "https://arxiv.org/abs/1406.2661",
+			"note": "GAN objective."
+		},
+		{
+			"title": "van den Oord et al., Neural Discrete Representation Learning (2017)",
+			"url": "https://arxiv.org/abs/1711.00937",
+			"note": "VQ-VAE."
+		},
+		{
+			"title": "Chang et al., MaskGIT (2022)",
+			"url": "https://arxiv.org/abs/2202.04200",
+			"note": "Masked token prediction."
+		}
+	]
+}

@@ -1,0 +1,53 @@
+{
+	"id": "DS1",
+	"title": "Exploratory Data Analysis",
+	"section": "Exploratory Data Analysis (EDA)",
+	"estMinutes": 10,
+	"prereqs": [],
+	"problems": [
+		"math-summarizing-distribution",
+		"math-correlation-matrix",
+		"data-science-categorical-association",
+		"data-science-monte-carlo-estimation",
+		"data-science-importance-sampling",
+		"data-science-mcmc-metropolis-hastings",
+		"data-science-pandas-series-alignment",
+		"data-science-pandas-label-vs-position",
+		"data-science-pandas-boolean-filtering",
+		"data-science-pandas-sorting-ranking",
+		"data-science-pandas-assemble-first-look",
+		"data-science-pandas-groupby-aggregate",
+		"data-science-pandas-merge-join",
+		"data-science-pandas-pivot-crosstab",
+		"data-science-pandas-missing-values",
+		"data-science-pandas-datetime-resample",
+		"data-science-pandas-assemble-monthly-report"
+	],
+	"sources": [
+		{
+			"title": "pandas User Guide",
+			"url": "https://pandas.pydata.org/docs/user_guide/index.html",
+			"note": "Indexing, groupby, merge and time series."
+		},
+		{
+			"title": "Wickham, Tidy Data (2014)",
+			"url": "https://doi.org/10.18637/jss.v059.i10",
+			"note": "Long and wide table shapes."
+		},
+		{
+			"title": "SciPy stats reference",
+			"url": "https://docs.scipy.org/doc/scipy/reference/stats.html",
+			"note": "Skewness, chi-square and association measures."
+		},
+		{
+			"title": "Betancourt, A Conceptual Introduction to Hamiltonian Monte Carlo (2017)",
+			"url": "https://arxiv.org/abs/1701.02434",
+			"note": "Markov chain Monte Carlo and its successors."
+		},
+		{
+			"title": "Burda, Grosse and Salakhutdinov, Importance Weighted Autoencoders (2015)",
+			"url": "https://arxiv.org/abs/1509.00519",
+			"note": "Importance weights in a bound."
+		}
+	]
+}

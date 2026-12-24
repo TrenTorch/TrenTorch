@@ -12,12 +12,13 @@
 		id: `ch-${idx + 1}`,
 		num: String(idx + 1).padStart(2, '0'),
 		title: step.title,
+		// The DSA theory is written per step, so the Read card sits on the chapter and not on each topic.
+		theory: step.hasTheory
+			? [{ href: resolve('/modules/software/theory/[step]', { step: step.id }) }]
+			: undefined,
 		subsections: step.topics.map((topic, ti) => ({
 			id: `ch-${idx + 1}-${ti + 1}`,
 			title: topic.title,
-			theoryHref: step.hasTheory
-				? resolve('/modules/software/theory/[step]', { step: step.id })
-				: undefined,
 			rows: topic.questions.map((q) => ({
 				id: q.id,
 				title: q.title,

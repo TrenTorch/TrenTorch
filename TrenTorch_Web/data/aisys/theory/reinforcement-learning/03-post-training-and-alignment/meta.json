@@ -1,0 +1,51 @@
+{
+	"id": "RL3",
+	"title": "Post-Training and Alignment",
+	"section": "Post-Training & Alignment",
+	"estMinutes": 10,
+	"prereqs": ["RL1", "RL2"],
+	"problems": [
+		"rl-alignment-supervised-fine-tuning-response-loss-mask",
+		"rl-alignment-instruction-vs-pretraining-datasets",
+		"rl-alignment-preference-datasets-chosen-rejected",
+		"rl-alignment-reward-modeling-bradley-terry",
+		"rl-alignment-ppo-clipped-surrogate-objective",
+		"rl-alignment-rlhf-pipeline-memory-cost",
+		"rl-alignment-dpo-direct-preference-optimization",
+		"rl-alignment-grpo-group-relative-advantage",
+		"rl-alignment-rejection-sampling-finetuning",
+		"rl-alignment-best-of-n-sampling",
+		"rl-alignment-reward-hacking-goodharts-law",
+		"rl-alignment-alignment-tax",
+		"rl-alignment-constitutional-ai-critique-revise",
+		"rl-alignment-qlora-quantized-lora",
+		"rl-alignment-adapter-methods-prefix-prompt-tuning"
+	],
+	"sources": [
+		{
+			"title": "Ouyang et al., Training language models to follow instructions with human feedback (2022)",
+			"url": "https://arxiv.org/abs/2203.02155",
+			"note": "The InstructGPT pipeline: SFT, reward model, PPO, and the alignment tax."
+		},
+		{
+			"title": "Schulman et al., Proximal Policy Optimization Algorithms (2017)",
+			"url": "https://arxiv.org/abs/1707.06347",
+			"note": "The clipped surrogate objective."
+		},
+		{
+			"title": "Rafailov et al., Direct Preference Optimization (2023)",
+			"url": "https://arxiv.org/abs/2305.18290",
+			"note": "The DPO loss on preference pairs."
+		},
+		{
+			"title": "Shao et al., DeepSeekMath (2024)",
+			"url": "https://arxiv.org/abs/2402.03300",
+			"note": "Introduces GRPO and the group-relative advantage."
+		},
+		{
+			"title": "Gao et al., Scaling Laws for Reward Model Overoptimization (2022)",
+			"url": "https://arxiv.org/abs/2210.10760",
+			"note": "Proxy reward keeps rising while true quality can fall."
+		}
+	]
+}

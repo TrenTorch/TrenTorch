@@ -1,0 +1,35 @@
+{
+	"id": "B6",
+	"title": "Quantization and Numerical Efficiency",
+	"part": "B",
+	"estMinutes": 10,
+	"prereqs": ["A3"],
+	"problems": [
+		"inf-quant-int8-symmetric",
+		"inf-quant-per-channel",
+		"lm-kv-cache-int8",
+		"inf-quant-roofline"
+	],
+	"sources": [
+		{
+			"title": "Dettmers et al., LLM.int8(): 8-bit Matrix Multiplication for Transformers at Scale (2022)",
+			"url": "https://arxiv.org/abs/2208.07339"
+		},
+		{
+			"title": "Xiao et al., SmoothQuant (2022)",
+			"url": "https://arxiv.org/abs/2211.10438"
+		},
+		{
+			"title": "Jacob et al., Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference (2017)",
+			"url": "https://arxiv.org/abs/1712.05877"
+		},
+		{
+			"title": "Hooper et al., KVQuant: Towards 10 Million Context Length LLM Inference with KV Cache Quantization (2024)",
+			"url": "https://arxiv.org/abs/2401.18079"
+		},
+		{
+			"title": "NVIDIA, H100 Tensor Core GPU datasheet",
+			"url": "https://www.nvidia.com/en-us/data-center/h100/"
+		}
+	]
+}

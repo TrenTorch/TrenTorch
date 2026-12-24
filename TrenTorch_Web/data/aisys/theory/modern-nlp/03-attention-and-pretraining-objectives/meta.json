@@ -1,0 +1,42 @@
+{
+	"id": "NL3",
+	"title": "Attention and Pretraining Objectives",
+	"section": "Tokens, Embeddings & Attention",
+	"estMinutes": 10,
+	"prereqs": ["NL2"],
+	"problems": [
+		"seq-attention-scaled-dot-product",
+		"seq-attention-causal-mask",
+		"seq-attention-softmax-last-axis",
+		"seq-attention-mha-split-heads",
+		"seq-attention-mha-concat-output-projection",
+		"seq-attention-grouped-query-attention",
+		"lm-additive-attention",
+		"lm-cross-attention",
+		"lm-masked-token-corruption",
+		"lm-next-sentence-pairs",
+		"lm-bio-tag-decoding",
+		"lm-masked-sentence-pooling"
+	],
+	"sources": [
+		{
+			"title": "Vaswani et al., Attention Is All You Need (2017)",
+			"url": "https://arxiv.org/abs/1706.03762",
+			"note": "Scaled dot-product and multi-head attention."
+		},
+		{
+			"title": "Bahdanau, Cho and Bengio, Neural Machine Translation by Jointly Learning to Align and Translate (2014)",
+			"url": "https://arxiv.org/abs/1409.0473",
+			"note": "Additive attention."
+		},
+		{
+			"title": "Devlin et al., BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding (2018)",
+			"url": "https://arxiv.org/abs/1810.04805",
+			"note": "Masked language modeling and next-sentence prediction."
+		},
+		{
+			"title": "Ainslie et al., GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints (2023)",
+			"url": "https://arxiv.org/abs/2305.13245"
+		}
+	]
+}

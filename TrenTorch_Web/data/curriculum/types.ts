@@ -14,9 +14,16 @@ export interface QuestionMetadata {
 	kind?: 'module' | 'problemset' | 'potd' | 'dsa' | 'cuda';
 	hints?: string[];
 	references?: { title: string; url: string }[];
-	theory?: { step: string; anchor: string; course?: 'cuda' };
-	/** CUDA: every theory section that practises this problem, shown under the description. */
-	theoryLinks?: { step: string; anchor: string; label: string }[];
+	theory?: { step: string; anchor: string; course?: 'cuda' | 'inference' };
+	/** CUDA / Inference: every theory section that practises this problem, shown under the description. */
+	theoryLinks?: {
+		step: string;
+		anchor: string;
+		label: string;
+		course?: 'cuda' | 'inference' | 'aisys';
+		/** The ML subject, for course 'aisys'. */
+		subject?: string;
+	}[];
 	caseCompany?: string;
 	relatedModule?: { partId: string; topicTag: string };
 	hint?: string;

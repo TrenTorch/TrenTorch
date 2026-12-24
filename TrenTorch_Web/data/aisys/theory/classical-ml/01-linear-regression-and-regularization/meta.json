@@ -1,0 +1,47 @@
+{
+	"id": "CM1",
+	"title": "Linear Regression and Regularization",
+	"section": "Supervised Models",
+	"estMinutes": 10,
+	"prereqs": [],
+	"problems": [
+		"linear-regression-hypothesis-function",
+		"regularized-linear-models-polynomial-features",
+		"linear-regression-mse-loss",
+		"linear-regression-mse-gradient",
+		"linear-regression-gd-step",
+		"linear-regression-training-loop",
+		"linear-regression-production-mini-batch",
+		"regularized-linear-models-normal-equation",
+		"linear-regression-ridge-gradient",
+		"regularized-linear-models-ridge-regression",
+		"regularized-linear-models-ridge-regression-gaussian-elimination",
+		"regularized-linear-models-lasso-regression",
+		"regularized-linear-models-elastic-net",
+		"linear-regression-l1-loss-mae",
+		"linear-regression-huber-loss",
+		"linear-regression-generalization-train-val-split"
+	],
+	"sources": [
+		{
+			"title": "scikit-learn User Guide: Linear Models",
+			"url": "https://scikit-learn.org/stable/modules/linear_model.html",
+			"note": "Ordinary least squares, Ridge, Lasso, Elastic Net and Huber regression."
+		},
+		{
+			"title": "scikit-learn: HuberRegressor",
+			"url": "https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.HuberRegressor.html",
+			"note": "Huber loss used for a linear model."
+		},
+		{
+			"title": "PyTorch: torch.nn.MSELoss",
+			"url": "https://pytorch.org/docs/stable/generated/torch.nn.MSELoss.html",
+			"note": "Mean squared error loss in a framework."
+		},
+		{
+			"title": "Hastie, Tibshirani and Friedman, The Elements of Statistical Learning (2nd ed.)",
+			"url": "https://hastie.su.domains/ElemStatLearn/",
+			"note": "Linear regression, shrinkage and the lasso in depth; free PDF from the authors."
+		}
+	]
+}

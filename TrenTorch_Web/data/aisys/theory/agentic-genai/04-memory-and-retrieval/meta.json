@@ -1,0 +1,32 @@
+{
+	"id": "AG4",
+	"title": "Agent Memory and Retrieval",
+	"section": "Memory & Retrieval",
+	"estMinutes": 10,
+	"prereqs": ["AG1", "AG3"],
+	"problems": [
+		"agentic-context-window-trimming",
+		"agentic-rolling-summary-trigger",
+		"agentic-memory-retrieval-score",
+		"agentic-overlapping-chunking",
+		"agentic-diverse-retrieval-mmr",
+		"agentic-reciprocal-rank-fusion"
+	],
+	"sources": [
+		{
+			"title": "Park et al., Generative Agents: Interactive Simulacra of Human Behavior (2023)",
+			"url": "https://arxiv.org/abs/2304.03442",
+			"note": "Recency, importance and relevance scoring of memories."
+		},
+		{
+			"title": "Packer et al., MemGPT: Towards LLMs as Operating Systems (2023)",
+			"url": "https://arxiv.org/abs/2310.08560",
+			"note": "Memory tiers and summarizing history to fit a context window."
+		},
+		{
+			"title": "Lewis et al., Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks (2020)",
+			"url": "https://arxiv.org/abs/2005.11401",
+			"note": "Retrieving passages to condition a model."
+		}
+	]
+}

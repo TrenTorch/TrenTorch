@@ -1,0 +1,45 @@
+{
+	"id": "DX2",
+	"title": "Memory and Parallelism",
+	"section": "Memory & Parallelism",
+	"estMinutes": 10,
+	"prereqs": ["DX1"],
+	"problems": [
+		"systems-distributed-kv-cache-autoregressive-generation",
+		"systems-distributed-benchmark-with-vs-without-cache",
+		"systems-distributed-gradient-checkpointing",
+		"systems-distributed-data-parallelism-gradient-averaging",
+		"systems-distributed-pipeline-parallelism-bubble-fraction",
+		"systems-distributed-dataparallel-vs-distributeddataparallel",
+		"systems-distributed-collective-communication-primitives",
+		"systems-distributed-zero-optimizer-state-sharding",
+		"systems-distributed-tensor-parallel-matmul",
+		"systems-distributed-ring-attention-online-softmax"
+	],
+	"sources": [
+		{
+			"title": "Rajbhandari et al., ZeRO: Memory Optimizations Toward Training Trillion Parameter Models (2019)",
+			"url": "https://arxiv.org/abs/1910.02054",
+			"note": "Optimizer, gradient and parameter sharding."
+		},
+		{
+			"title": "Shoeybi et al., Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism (2019)",
+			"url": "https://arxiv.org/abs/1909.08053",
+			"note": "Tensor parallelism inside transformer layers."
+		},
+		{
+			"title": "Chen et al., Training Deep Nets with Sublinear Memory Cost (2016)",
+			"url": "https://arxiv.org/abs/1604.06174",
+			"note": "Gradient checkpointing."
+		},
+		{
+			"title": "Liu, Zaharia and Abbeel, Ring Attention with Blockwise Transformers for Near-Infinite Context (2023)",
+			"url": "https://arxiv.org/abs/2310.01889",
+			"note": "Sequence parallelism and online softmax."
+		},
+		{
+			"title": "PyTorch documentation, DistributedDataParallel",
+			"url": "https://pytorch.org/docs/stable/notes/ddp.html"
+		}
+	]
+}

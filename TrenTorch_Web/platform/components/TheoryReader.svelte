@@ -75,6 +75,22 @@
 		const text = m[1].replace(/<[^>]*>/g, '').replace(/&amp;/g, '&');
 		return norm(text) === norm(theory.title) ? theory.html.slice(m[0].length) : theory.html;
 	});
+	// The questions the chapter links to inline, gathered once so the page can end with a way into them.
+	const practiceLinks = $derived.by(() => {
+		// Chapters that already end with their own Practice section (the CUDA course) need no second list.
+		if (/<h2[^>]*id="practice"/.test(bodyHtml)) return [];
+		const links: { href: string; title: string }[] = [];
+		for (const m of bodyHtml.matchAll(/<a\s+href="(\/ide\/[^"?#]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
+			const title = m[2]
+				.replace(/<[^>]*>/g, '')
+				.replace(/&amp;/g, '&')
+				.replace(/\s+/g, ' ')
+				.trim();
+			if (!title || links.some((l) => l.href === m[1])) continue;
+			links.push({ href: m[1], title });
+		}
+		return links;
+	});
 	const tocItems = $derived(
 		theory.toc
 			.flatMap((c) => [
@@ -376,6 +392,28 @@
 			{@html bodyHtml}
 		</div>
 
+		{#if practiceLinks.length > 0}
+			<section class="tprac" aria-labelledby="theory-practice-h">
+				<h2 id="theory-practice-h">
+					Practice
+					<small>
+						{practiceLinks.length}
+						{practiceLinks.length === 1 ? 'problem' : 'problems'}
+					</small>
+				</h2>
+				<ul>
+					{#each practiceLinks as link (link.href)}
+						<li>
+							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- ide link from the chapter text -->
+							<a href={link.href}>
+								{link.title}
+							</a>
+						</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
+
 		{#if theory.sources.length > 0}
 			<section class="sources" aria-labelledby="theory-sources-h">
 				<h2 id="theory-sources-h" class="label">Sources</h2>
@@ -392,11 +430,11 @@
 		{/if}
 
 		{#if prevLink || nextLink}
-			<nav class="pager" aria-label="Chapters">
+			<nav class="th-pager" aria-label="Chapters">
 				{#if prevLink}
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by caller -->
 					<a href={prevLink.href}>
-						<span class="label">← {prevLink.code}</span>
+						<small>Previous · {prevLink.code}</small>
 						<b>{prevLink.title}</b>
 					</a>
 				{:else}
@@ -405,7 +443,7 @@
 				{#if nextLink}
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by caller -->
 					<a href={nextLink.href}>
-						<span class="label">{nextLink.code} →</span>
+						<small>Next · {nextLink.code}</small>
 						<b>{nextLink.title}</b>
 					</a>
 				{/if}

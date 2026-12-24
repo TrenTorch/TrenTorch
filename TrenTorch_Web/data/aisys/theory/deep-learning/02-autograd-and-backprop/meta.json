@@ -1,0 +1,34 @@
+{
+	"id": "DL2",
+	"title": "Autograd and Backpropagation",
+	"section": "Core Mechanics",
+	"estMinutes": 10,
+	"prereqs": ["DL1"],
+	"problems": [
+		"dl-tensor-gradient-tracking",
+		"dl-core-backward-addition",
+		"dl-core-backward-multiplication",
+		"dl-core-backward-matmul",
+		"dl-core-graph-node",
+		"dl-core-topological-sort",
+		"dl-core-minimal-autograd-engine",
+		"dl-core-numerical-gradient-checking"
+	],
+	"sources": [
+		{
+			"title": "Baydin et al., Automatic Differentiation in Machine Learning: a Survey (2015)",
+			"url": "https://arxiv.org/abs/1502.05767",
+			"note": "Reverse-mode autodiff and the computation graph."
+		},
+		{
+			"title": "PyTorch documentation: Autograd mechanics",
+			"url": "https://pytorch.org/docs/stable/notes/autograd.html",
+			"note": "How PyTorch records and runs the backward pass."
+		},
+		{
+			"title": "Goodfellow, Bengio and Courville, Deep Learning (2016), Chapter 6",
+			"url": "https://www.deeplearningbook.org/",
+			"note": "Backpropagation and the chain rule."
+		}
+	]
+}

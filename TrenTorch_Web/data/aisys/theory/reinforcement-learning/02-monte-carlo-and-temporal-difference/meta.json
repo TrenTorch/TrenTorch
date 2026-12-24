@@ -1,0 +1,50 @@
+{
+	"id": "RL2",
+	"title": "Monte Carlo and Temporal-Difference Learning",
+	"section": "Tabular Methods",
+	"estMinutes": 10,
+	"prereqs": ["RL1"],
+	"problems": [
+		"rl-first-visit-mc-prediction",
+		"rl-every-visit-mc-prediction",
+		"monte-carlo-and-td-first-visit-monte-carlo-evaluation",
+		"rl-offpolicy-mc-importance-sampling",
+		"rl-weighted-importance-sampling",
+		"rl-epsilon-soft-mc-control",
+		"rl-mc-exploring-starts",
+		"rl-monte-carlo-control-sim",
+		"rl-td-prediction",
+		"monte-carlo-and-td-td0-update",
+		"rl-td-convergence-analysis",
+		"rl-sarsa-control",
+		"rl-q-learning",
+		"rl-alignment-tabular-q-learning",
+		"rl-expected-sarsa",
+		"rl-double-q-learning",
+		"rl-prioritized-experience-replay",
+		"rl-experience-replay-buffer",
+		"rl-actor-critic-basics"
+	],
+	"sources": [
+		{
+			"title": "Sutton and Barto, Reinforcement Learning: An Introduction, 2nd edition (2018)",
+			"url": "https://web.stanford.edu/class/psych209/Readings/SuttonBartoIPRLBook2ndEd.pdf",
+			"note": "Chapter 5 covers Monte Carlo methods and chapter 6 covers TD learning."
+		},
+		{
+			"title": "Schaul et al., Prioritized Experience Replay (2015)",
+			"url": "https://arxiv.org/abs/1511.05952",
+			"note": "Priority sampling with importance-sampling correction."
+		},
+		{
+			"title": "van Hasselt et al., Deep Reinforcement Learning with Double Q-learning (2015)",
+			"url": "https://arxiv.org/abs/1509.06461",
+			"note": "Overestimation from the max operator and the two-estimator fix."
+		},
+		{
+			"title": "Mnih et al., Asynchronous Methods for Deep Reinforcement Learning (2016)",
+			"url": "https://arxiv.org/abs/1602.01783",
+			"note": "Actor-critic with advantage estimates."
+		}
+	]
+}

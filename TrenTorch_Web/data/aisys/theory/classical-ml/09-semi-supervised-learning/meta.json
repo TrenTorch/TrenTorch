@@ -1,0 +1,36 @@
+{
+	"id": "CM9",
+	"title": "Semi-Supervised Learning",
+	"section": "Semi-Supervised Learning",
+	"estMinutes": 10,
+	"prereqs": ["CM2", "CM5"],
+	"problems": [
+		"semi-supervised-e-step",
+		"semi-supervised-label-propagation",
+		"semi-supervised-co-training-selection",
+		"semi-supervised-s3vm-objective",
+		"semi-supervised-seeded-kmeans"
+	],
+	"sources": [
+		{
+			"title": "scikit-learn User Guide: Semi-Supervised Learning",
+			"url": "https://scikit-learn.org/stable/modules/semi_supervised.html",
+			"note": "Label propagation and self-training in practice."
+		},
+		{
+			"title": "scikit-learn: LabelPropagation",
+			"url": "https://scikit-learn.org/stable/modules/generated/sklearn.semi_supervised.LabelPropagation.html",
+			"note": "Graph-based spreading of seed labels over a similarity graph."
+		},
+		{
+			"title": "scikit-learn: SelfTrainingClassifier",
+			"url": "https://scikit-learn.org/stable/modules/generated/sklearn.semi_supervised.SelfTrainingClassifier.html",
+			"note": "Self-training with a confidence threshold for pseudo-labels."
+		},
+		{
+			"title": "scikit-learn: GaussianMixture",
+			"url": "https://scikit-learn.org/stable/modules/generated/sklearn.mixture.GaussianMixture.html",
+			"note": "Gaussian mixtures fitted with EM."
+		}
+	]
+}
