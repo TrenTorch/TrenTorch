@@ -2,22 +2,49 @@
 	"id": "B1",
 	"title": "Sampling Basics: From Scores to the Next Token",
 	"part": "B",
-	"estMinutes": 10,
+	"estMinutes": 25,
 	"prereqs": ["A1", "A2"],
 	"problems": [],
 	"sources": [
 		{
 			"title": "Holtzman et al., The Curious Case of Neural Text Degeneration (2019)",
-			"url": "https://arxiv.org/abs/1904.09751"
+			"url": "https://arxiv.org/abs/1904.09751",
+			"note": "Why greedy and beam search degenerate, and nucleus sampling."
 		},
 		{
 			"title": "Fan, Lewis and Dauphin, Hierarchical Neural Story Generation (2018)",
 			"url": "https://arxiv.org/abs/1805.04833",
-			"note": "Top-k sampling."
+			"note": "Uses top-k random sampling for story generation."
 		},
 		{
 			"title": "NumPy, numpy.argpartition",
-			"url": "https://numpy.org/doc/stable/reference/generated/numpy.argpartition.html"
+			"url": "https://numpy.org/doc/stable/reference/generated/numpy.argpartition.html",
+			"note": "Selecting the k largest values without a full sort."
+		},
+		{
+			"title": "Sennrich, Haddow and Birch, Neural Machine Translation of Rare Words with Subword Units (2016)",
+			"url": "https://arxiv.org/abs/1508.07909",
+			"note": "The byte-pair merging idea behind most tokenizers."
+		},
+		{
+			"title": "Hugging Face, Text generation strategies",
+			"url": "https://huggingface.co/docs/transformers/generation_strategies",
+			"note": "How generate() combines greedy, sampling, temperature and top-k."
+		},
+		{
+			"title": "vLLM documentation, SamplingParams",
+			"url": "https://docs.vllm.ai/en/latest/api/vllm/sampling_params/",
+			"note": "Parameter names for temperature, top-k, seed, max tokens and stop conditions."
+		},
+		{
+			"title": "Karpathy, nanoGPT (open source implementation)",
+			"url": "https://github.com/karpathy/nanoGPT",
+			"note": "A short GPT with a readable generate loop that uses temperature and top-k."
+		},
+		{
+			"title": "PyTorch documentation, torch.topk",
+			"url": "https://pytorch.org/docs/stable/generated/torch.topk.html",
+			"note": "The operation behind top-k selection on a GPU."
 		}
 	]
 }

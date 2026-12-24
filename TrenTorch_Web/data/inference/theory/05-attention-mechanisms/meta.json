@@ -2,7 +2,7 @@
 	"id": "B2",
 	"title": "Attention Mechanisms",
 	"part": "B",
-	"estMinutes": 15,
+	"estMinutes": 25,
 	"prereqs": ["B1"],
 	"problems": [
 		"inf-attn-scaled-dot-product",
@@ -13,24 +13,63 @@
 	"sources": [
 		{
 			"title": "Vaswani et al., Attention Is All You Need (2017)",
-			"url": "https://arxiv.org/abs/1706.03762"
+			"url": "https://arxiv.org/abs/1706.03762",
+			"note": "Defines scaled dot-product and multi-head attention and explains the square root scale."
 		},
 		{
 			"title": "Shazeer, Fast Transformer Decoding: One Write-Head is All You Need (2019)",
 			"url": "https://arxiv.org/abs/1911.02150",
-			"note": "Multi-query attention."
+			"note": "Multi-query attention, and why incremental decoding is limited by memory traffic."
 		},
 		{
 			"title": "Ainslie et al., GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints (2023)",
-			"url": "https://arxiv.org/abs/2305.13245"
+			"url": "https://arxiv.org/abs/2305.13245",
+			"note": "Grouped-query attention and converting MHA checkpoints by averaging heads."
+		},
+		{
+			"title": "Touvron et al., Llama 2: Open Foundation and Fine-Tuned Chat Models (2023)",
+			"url": "https://arxiv.org/abs/2307.09288",
+			"note": "States which Llama 2 sizes use grouped-query attention."
 		},
 		{
 			"title": "Dao et al., FlashAttention (2022)",
-			"url": "https://arxiv.org/abs/2205.14135"
+			"url": "https://arxiv.org/abs/2205.14135",
+			"note": "The IO analysis of attention and the exact tiled algorithm."
 		},
 		{
 			"title": "Dao, FlashAttention-2 (2023)",
-			"url": "https://arxiv.org/abs/2307.08691"
+			"url": "https://arxiv.org/abs/2307.08691",
+			"note": "Better work partitioning on the GPU for the same algorithm."
+		},
+		{
+			"title": "Milakov and Gimelshein, Online normalizer calculation for softmax (2018)",
+			"url": "https://arxiv.org/abs/1805.02867",
+			"note": "The one-pass running maximum and sum that tiled attention builds on."
+		},
+		{
+			"title": "PyTorch documentation, scaled_dot_product_attention",
+			"url": "https://pytorch.org/docs/stable/generated/torch.nn.functional.scaled_dot_product_attention.html",
+			"note": "Arguments of the fused attention function, including is_causal and enable_gqa (PyTorch 2.5 and later)."
+		},
+		{
+			"title": "Dao-AILab, flash-attention (open source implementation)",
+			"url": "https://github.com/Dao-AILab/flash-attention",
+			"note": "Reference CUDA kernels to read after the tiled NumPy version in this chapter."
+		},
+		{
+			"title": "PyTorch blog, Flash-Decoding for long-context inference",
+			"url": "https://pytorch.org/blog/flash-decoding/",
+			"note": "Splits keys and values across thread blocks during decode and merges with log-sum-exp; up to 8x faster at very long lengths."
+		},
+		{
+			"title": "Jiang et al., Mistral 7B (2023)",
+			"url": "https://arxiv.org/abs/2310.06825",
+			"note": "Grouped-query attention and sliding window attention; the architecture table lists 32 heads, 8 KV heads and a 4,096 window."
+		},
+		{
+			"title": "Chowdhery et al., PaLM: Scaling Language Modeling with Pathways (2022)",
+			"url": "https://arxiv.org/abs/2204.02311",
+			"note": "Uses multi-query attention."
 		}
 	]
 }

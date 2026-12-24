@@ -41,11 +41,10 @@ const attr = (text: string) =>
 	text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 /**
- * Renders a chapter. Three additions on top of plain Markdown:
+ * Renders a chapter. Two additions on top of plain Markdown:
  * - `[text](problem:<question-id>)` links to `/ide/<question-id>`.
  * - A line `::figure <name> | <caption>` inlines `figures/<name>.svg` (see build-figures.mjs).
  *   Inlining lets the theme stylesheet repaint the plate.
- * - A line `::viz <id> | <title>` marks where the page mounts an interactive figure.
  */
 export function renderInferenceChapter(step: TheoryStep) {
 	const figures = join(dirname(step.file), 'figures');
@@ -56,11 +55,6 @@ export function renderInferenceChapter(step: TheoryStep) {
 					const svg = readFileSync(join(figures, `${name}.svg`), 'utf8').trim();
 					return `<figure class="inf-fig">${svg}<figcaption>${attr(caption)}</figcaption></figure>`;
 				})
-				.replace(
-					/^::viz ([a-z0-9-]+) \| (.+)$/gm,
-					(_all, id: string, title: string) =>
-						`<div class="inf-viz" data-viz="${id}" data-title="${attr(title)}"></div>`
-				)
 				.replace(
 					/\[([^\]]+)\]\(problem:([a-z0-9-]+)\)/g,
 					(_all, text: string, id: string) => `[${text}](/ide/${id})`

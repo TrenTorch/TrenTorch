@@ -2,7 +2,7 @@
 	"id": "B3",
 	"title": "KV Cache and Decoding",
 	"part": "B",
-	"estMinutes": 10,
+	"estMinutes": 25,
 	"prereqs": ["A3", "B2"],
 	"problems": [
 		"inf-kv-memory-footprint",
@@ -13,11 +13,13 @@
 	"sources": [
 		{
 			"title": "Su et al., RoFormer: Enhanced Transformer with Rotary Position Embedding (2021)",
-			"url": "https://arxiv.org/abs/2104.09864"
+			"url": "https://arxiv.org/abs/2104.09864",
+			"note": "Derivation of rotary embeddings and the relative-position property."
 		},
 		{
 			"title": "Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention (2023)",
-			"url": "https://arxiv.org/abs/2309.06180"
+			"url": "https://arxiv.org/abs/2309.06180",
+			"note": "Measures cache waste and introduces block tables."
 		},
 		{
 			"title": "Zheng et al., SGLang: Efficient Execution of Structured Language Model Programs (2023)",
@@ -26,11 +28,43 @@
 		},
 		{
 			"title": "Pope et al., Efficiently Scaling Transformer Inference (2022)",
-			"url": "https://arxiv.org/abs/2211.05102"
+			"url": "https://arxiv.org/abs/2211.05102",
+			"note": "Memory and bandwidth analysis of cache for large models across many chips."
 		},
 		{
 			"title": "vLLM, Automatic Prefix Caching",
-			"url": "https://docs.vllm.ai/en/latest/features/automatic_prefix_caching.html"
+			"url": "https://docs.vllm.ai/en/latest/features/automatic_prefix_caching.html",
+			"note": "How block hashing and eviction work in a production engine."
+		},
+		{
+			"title": "Hugging Face, Cache strategies",
+			"url": "https://huggingface.co/docs/transformers/kv_cache",
+			"note": "Cache classes in Transformers and when to use each."
+		},
+		{
+			"title": "Dubey et al., The Llama 3 Herd of Models (2024)",
+			"url": "https://arxiv.org/abs/2407.21783",
+			"note": "Model shapes used in this chapter, including 8 KV heads and the RoPE base of 500,000."
+		},
+		{
+			"title": "Leviathan et al., Fast Inference from Transformers via Speculative Decoding (2022)",
+			"url": "https://arxiv.org/abs/2211.17192",
+			"note": "A way to use spare compute while decoding is memory bound."
+		},
+		{
+			"title": "vLLM documentation, vllm serve options",
+			"url": "https://docs.vllm.ai/en/latest/cli/serve/",
+			"note": "--gpu-memory-utilization, --max-model-len, --block-size, --kv-cache-dtype, --enable-prefix-caching."
+		},
+		{
+			"title": "llama.cpp, llama-cli command-line options",
+			"url": "https://github.com/ggml-org/llama.cpp/blob/master/tools/cli/README.md",
+			"note": "-c / --ctx-size and --cache-type-k / --cache-type-v."
+		},
+		{
+			"title": "Anthropic documentation, Prompt caching",
+			"url": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+			"note": "A hosted API's prefix caching: cache reads priced below normal input, stable content first."
 		}
 	]
 }

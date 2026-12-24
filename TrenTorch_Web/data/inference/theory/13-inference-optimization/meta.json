@@ -2,7 +2,7 @@
 	"id": "C4",
 	"title": "Inference Optimization",
 	"part": "C",
-	"estMinutes": 15,
+	"estMinutes": 25,
 	"prereqs": ["A3", "B5", "B6"],
 	"problems": [
 		"inf-arithmetic-intensity-bottleneck",
@@ -17,7 +17,8 @@
 	"sources": [
 		{
 			"title": "Williams, Waterman and Patterson, Roofline: an insightful visual performance model for multicore architectures (2009)",
-			"url": "https://dl.acm.org/doi/10.1145/1498765.1498785"
+			"url": "https://dl.acm.org/doi/10.1145/1498765.1498785",
+			"note": "The original roofline model: time as the larger of compute time and memory time."
 		},
 		{
 			"title": "NVIDIA, GPU Performance Background User Guide",
@@ -26,7 +27,8 @@
 		},
 		{
 			"title": "Pope et al., Efficiently Scaling Transformer Inference (2022)",
-			"url": "https://arxiv.org/abs/2211.05102"
+			"url": "https://arxiv.org/abs/2211.05102",
+			"note": "Step-time and memory analysis for large transformers split across chips, with communication costs."
 		},
 		{
 			"title": "Dao et al., FlashAttention (2022)",
@@ -35,7 +37,33 @@
 		},
 		{
 			"title": "PyTorch, torch.compiler documentation",
-			"url": "https://pytorch.org/docs/stable/torch.compiler.html"
+			"url": "https://pytorch.org/docs/stable/torch.compiler.html",
+			"note": "How torch.compile fuses operations and reduces launch overhead."
+		},
+		{
+			"title": "Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention (2023)",
+			"url": "https://arxiv.org/abs/2309.06180",
+			"note": "Measures how much KV cache memory is wasted in real serving and the block design that fixes it."
+		},
+		{
+			"title": "Dubey et al., The Llama 3 Herd of Models (2024)",
+			"url": "https://arxiv.org/abs/2407.21783",
+			"note": "Source of the model shapes used here, including 8 KV heads."
+		},
+		{
+			"title": "Kipply, Transformer Inference Arithmetic",
+			"url": "https://kipp.ly/transformer-inference-arithmetic/",
+			"note": "Worked parameter, FLOP, cache and batch-size arithmetic for transformer decoding."
+		},
+		{
+			"title": "Horace He, Making Deep Learning Go Brrrr From First Principles",
+			"url": "https://horace.io/brrr_intro.html",
+			"note": "Compute, bandwidth and overhead as the three limits, with fusion examples."
+		},
+		{
+			"title": "vLLM documentation, Optimization and Tuning",
+			"url": "https://docs.vllm.ai/en/latest/configuration/optimization.html",
+			"note": "Chunked prefill, batch caps and memory settings in a real engine."
 		}
 	]
 }

@@ -29,6 +29,12 @@
 			name: 'Advanced Serving & Optimization',
 			description:
 				'Production inference engineering: MLA, PagedAttention, speculative decoding, low-bit INT4/NF4/FP8 quantization, continuous batching, roofline capacity planning, and interpretability.'
+		},
+		{
+			id: 'D',
+			name: 'Serving at Scale',
+			description:
+				'Systems-level theory for production: splitting a model across GPUs, mixture-of-experts, long context, disaggregated prefill and decode, choosing and validating quantization, and benchmarking, capacity planning and debugging.'
 		}
 	];
 

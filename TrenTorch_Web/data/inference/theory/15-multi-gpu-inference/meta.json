@@ -1,0 +1,70 @@
+{
+	"id": "D1",
+	"title": "Multi-GPU Inference: Tensor and Pipeline Parallelism",
+	"part": "D",
+	"estMinutes": 30,
+	"prereqs": ["A3", "B3"],
+	"problems": [],
+	"sources": [
+		{
+			"title": "Shoeybi et al., Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism (2019)",
+			"url": "https://arxiv.org/abs/1909.08053",
+			"note": "The column-then-row split of attention and the feed-forward block, with two sums per layer."
+		},
+		{
+			"title": "Narayanan et al., Efficient Large-Scale Language Model Training on GPU Clusters Using Megatron-LM (2021)",
+			"url": "https://arxiv.org/abs/2104.04473",
+			"note": "Combining tensor, pipeline and data parallelism, and the pipeline bubble."
+		},
+		{
+			"title": "Huang et al., GPipe: Efficient Training of Giant Neural Networks using Pipeline Parallelism (2018)",
+			"url": "https://arxiv.org/abs/1811.06965",
+			"note": "Microbatches and the bubble formula."
+		},
+		{
+			"title": "Pope et al., Efficiently Scaling Transformer Inference (2022)",
+			"url": "https://arxiv.org/abs/2211.05102",
+			"note": "Communication cost of different partitioning layouts for inference."
+		},
+		{
+			"title": "Aminabadi et al., DeepSpeed Inference: Enabling Efficient Inference of Transformer Models at Unprecedented Scale (2022)",
+			"url": "https://arxiv.org/abs/2207.00032",
+			"note": "An early multi-GPU transformer inference system."
+		},
+		{
+			"title": "Dubey et al., The Llama 3 Herd of Models (2024)",
+			"url": "https://arxiv.org/abs/2407.21783",
+			"note": "Shapes of Llama 3 8B, 70B and 405B (Table 3), the two-machine BF16 setup with pipeline parallelism, and the FP8 recipe."
+		},
+		{
+			"title": "vLLM, Parallelism and Scaling",
+			"url": "https://docs.vllm.ai/en/latest/serving/parallelism_scaling.html",
+			"note": "Tensor and pipeline parallel flags, the usual multi-machine layout, the NVLink caution and the head divisibility rule."
+		},
+		{
+			"title": "NVIDIA, NCCL User Guide: Collective Operations",
+			"url": "https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/collectives.html",
+			"note": "Definition of all-reduce, reduce-scatter and all-gather."
+		},
+		{
+			"title": "NVIDIA, nccl-tests",
+			"url": "https://github.com/NVIDIA/nccl-tests",
+			"note": "Benchmarks such as all_reduce_perf for measuring your own links."
+		},
+		{
+			"title": "vLLM, Data Parallel Deployment",
+			"url": "https://docs.vllm.ai/en/latest/serving/data_parallel_deployment.html",
+			"note": "The --data-parallel-size flag for running replicas."
+		},
+		{
+			"title": "NVIDIA, H100 Tensor Core GPU",
+			"url": "https://www.nvidia.com/en-us/data-center/h100/",
+			"note": "Lists 900 GB/s NVLink, 128 GB/s PCIe Gen5 and 3.35 TB/s memory bandwidth for the H100 SXM."
+		},
+		{
+			"title": "llama.cpp, server README",
+			"url": "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md",
+			"note": "The --split-mode options: layer (default, pipelined), row and none."
+		}
+	]
+}

@@ -1,0 +1,70 @@
+{
+	"id": "D5",
+	"title": "Quantization in Practice: Calibration, KV Cache and Evaluation",
+	"part": "D",
+	"estMinutes": 30,
+	"prereqs": ["B6", "C2"],
+	"problems": [],
+	"sources": [
+		{
+			"title": "Xiao et al., SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models (2022)",
+			"url": "https://arxiv.org/abs/2211.10438",
+			"note": "The migration rule, the choice of alpha and where the scale folds into the model."
+		},
+		{
+			"title": "Frantar et al., GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers (2022)",
+			"url": "https://arxiv.org/abs/2210.17323",
+			"note": "The calibration-based rounding whose data needs are explored in the chapter."
+		},
+		{
+			"title": "Lin et al., AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration (2023)",
+			"url": "https://arxiv.org/abs/2306.00978",
+			"note": "Protecting about 1 percent of weight channels, chosen by activation size."
+		},
+		{
+			"title": "Liu et al., KIVI: A Tuning-Free Asymmetric 2bit Quantization for KV Cache (2024)",
+			"url": "https://arxiv.org/abs/2402.02750",
+			"note": "Per-channel keys, per-token values and the key outlier channels."
+		},
+		{
+			"title": "Hooper et al., KVQuant: Towards 10 Million Context Length LLM Inference with KV Cache Quantization (2024)",
+			"url": "https://arxiv.org/abs/2401.18079",
+			"note": "Cache quantization for very long contexts with outlier handling."
+		},
+		{
+			"title": "Dutta et al., Accuracy is Not All You Need (2024)",
+			"url": "https://arxiv.org/abs/2407.09141",
+			"note": "Why accuracy hides changed answers and what to measure besides it."
+		},
+		{
+			"title": "Hsieh et al., RULER: What's the Real Context Size of Your Long-Context Language Models? (2024)",
+			"url": "https://arxiv.org/abs/2404.06654",
+			"note": "A long-context benchmark that goes beyond single-needle retrieval."
+		},
+		{
+			"title": "Liu et al., Quantization Hurts Reasoning? An Empirical Study on Quantized Reasoning Models (2025)",
+			"url": "https://arxiv.org/abs/2504.04823",
+			"note": "Measured effects of quantization on long reasoning outputs."
+		},
+		{
+			"title": "vLLM project, llm-compressor",
+			"url": "https://github.com/vllm-project/llm-compressor",
+			"note": "The library that produces GPTQ, SmoothQuant and FP8 checkpoints for vLLM, including SmoothQuantModifier and KV cache quantization."
+		},
+		{
+			"title": "vLLM documentation, Quantization",
+			"url": "https://docs.vllm.ai/en/latest/features/quantization/index.html",
+			"note": "Index page: supported-hardware table and the fallback rules. Its linked FP8, INT4 and quantized KV cache pages hold the recipes, calibration advice and cache scale rules used here."
+		},
+		{
+			"title": "llama.cpp, perplexity tool README (Llama 3 8B quantization scoreboard)",
+			"url": "https://github.com/ggml-org/llama.cpp/blob/master/tools/perplexity/README.md",
+			"note": "Perplexity, KL divergence and probability-change figures for each quantization type, with and without an importance matrix."
+		},
+		{
+			"title": "llama.cpp, server README",
+			"url": "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md",
+			"note": "The --cache-type-k and --cache-type-v options for the KV cache types."
+		}
+	]
+}

@@ -2,7 +2,7 @@
 	"id": "B4",
 	"title": "Decoding Control",
 	"part": "B",
-	"estMinutes": 10,
+	"estMinutes": 25,
 	"prereqs": ["B1"],
 	"problems": [
 		"lm-repetition-diversity-metrics",
@@ -19,7 +19,8 @@
 		},
 		{
 			"title": "Nguyen et al., Turning Up the Heat: Min-p Sampling for Creative and Coherent LLM Outputs (2024)",
-			"url": "https://arxiv.org/abs/2407.01082"
+			"url": "https://arxiv.org/abs/2407.01082",
+			"note": "Min-p sampling and its comparison with top-p at high temperature."
 		},
 		{
 			"title": "Keskar et al., CTRL: A Conditional Transformer Language Model for Controllable Generation (2019)",
@@ -29,12 +30,42 @@
 		{
 			"title": "Li et al., A Diversity-Promoting Objective Function for Neural Conversation Models (2015)",
 			"url": "https://arxiv.org/abs/1510.03055",
-			"note": "distinct-n."
+			"note": "Defines distinct-1 and distinct-2 (distinct n-grams divided by total generated words)."
 		},
 		{
 			"title": "OpenAI, API reference: chat completions",
 			"url": "https://platform.openai.com/docs/api-reference/chat",
-			"note": "Frequency and presence penalties."
+			"note": "Parameter names and descriptions for temperature, top_p, stop, frequency_penalty and presence_penalty."
+		},
+		{
+			"title": "Fan et al., Hierarchical Neural Story Generation (2018)",
+			"url": "https://arxiv.org/abs/1805.04833",
+			"note": "Uses top-k random sampling for story generation."
+		},
+		{
+			"title": "Welleck et al., Neural Text Generation with Unlikelihood Training (2019)",
+			"url": "https://arxiv.org/abs/1908.04319",
+			"note": "A training-time fix for repetition; defines repetition measures such as rep/l and seq-rep-n."
+		},
+		{
+			"title": "Hinton et al., Distilling the Knowledge in a Neural Network (2015)",
+			"url": "https://arxiv.org/abs/1503.02531",
+			"note": "Softmax with a temperature; a higher temperature gives a softer distribution."
+		},
+		{
+			"title": "Hugging Face, Text generation strategies",
+			"url": "https://huggingface.co/docs/transformers/generation_strategies",
+			"note": "Greedy, sampling and beam search in Transformers."
+		},
+		{
+			"title": "vLLM documentation, SamplingParams",
+			"url": "https://docs.vllm.ai/en/latest/api/vllm/sampling_params.html",
+			"note": "Sampling fields in a production engine."
+		},
+		{
+			"title": "FlashInfer, Sorting-free GPU kernels for LLM sampling",
+			"url": "https://flashinfer.ai/2025/03/10/sampling.html",
+			"note": "Top-p and top-k sampling without a full sort, using rejection sampling with pivots."
 		}
 	]
 }

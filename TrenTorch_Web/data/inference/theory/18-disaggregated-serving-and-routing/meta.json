@@ -1,0 +1,65 @@
+{
+	"id": "D4",
+	"title": "Disaggregated Serving, Routing and SLO Scheduling",
+	"part": "D",
+	"estMinutes": 30,
+	"prereqs": ["B5", "C3", "D3"],
+	"problems": [],
+	"sources": [
+		{
+			"title": "Zhong et al., DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving (2024)",
+			"url": "https://arxiv.org/abs/2401.09670",
+			"note": "Per-GPU goodput under TTFT and TPOT limits, prefill-decode interference and the KV transfer analysis."
+		},
+		{
+			"title": "Patel et al., Splitwise: Efficient Generative LLM Inference Using Phase Splitting (2023)",
+			"url": "https://arxiv.org/abs/2311.18677",
+			"note": "Prompt, token and mixed machine pools and layer-wise KV transfer over InfiniBand."
+		},
+		{
+			"title": "Qin et al., Mooncake: A KVCache-centric Disaggregated Architecture for LLM Serving (2024)",
+			"url": "https://arxiv.org/abs/2407.00079",
+			"note": "Disaggregated prefill and decode clusters, a KV-centred scheduler and early rejection under overload."
+		},
+		{
+			"title": "Agrawal et al., Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve (2024)",
+			"url": "https://arxiv.org/abs/2403.02310",
+			"note": "Chunked prefill, the in-engine alternative to separate pools."
+		},
+		{
+			"title": "vLLM documentation, Disaggregated Prefilling",
+			"url": "https://docs.vllm.ai/en/latest/features/disagg_prefill.html",
+			"note": "KV connectors, producer and consumer roles, and what the feature does and does not improve."
+		},
+		{
+			"title": "SGLang documentation, PD Disaggregation",
+			"url": "https://github.com/sgl-project/sglang/blob/main/docs/docs/advanced_features/pd_disaggregation.mdx",
+			"note": "Prefill and decode server modes and the KV transfer backends (repository main branch)."
+		},
+		{
+			"title": "SGLang documentation, DP and router guide",
+			"url": "https://github.com/sgl-project/sglang/blob/main/docs/docs/advanced_features/dp_dpa_router_guide.mdx",
+			"note": "The cache-aware router policy, its radix tree and its load-balancing flags (repository main branch)."
+		},
+		{
+			"title": "vLLM documentation, Metrics design",
+			"url": "https://docs.vllm.ai/en/latest/design/metrics.html",
+			"note": "Queue, cache and latency metrics that autoscaling and monitoring read."
+		},
+		{
+			"title": "NVIDIA, H100 Tensor Core GPU",
+			"url": "https://www.nvidia.com/en-us/data-center/h100/",
+			"note": "NVLink 900 GB/s, PCIe Gen5 128 GB/s and memory bandwidth 3.35 TB/s of the H100 SXM."
+		},
+		{
+			"title": "NVIDIA, Quantum-2 InfiniBand platform",
+			"url": "https://www.nvidia.com/en-us/networking/quantum2/",
+			"note": "The 400 Gb/s per-port speed used in the transfer arithmetic."
+		},
+		{
+			"title": "Zhang et al., OPT: Open Pre-trained Transformer Language Models (2022)",
+			"url": "https://arxiv.org/abs/2205.01068",
+			"note": "Table 1 gives the OPT-66B shape (64 layers, hidden size 9,216) used in the DistServe transfer example."
+		}
+	]
+}

@@ -1,0 +1,70 @@
+{
+	"id": "D3",
+	"title": "Long Context: Position Scaling, Sliding Windows and KV Compression",
+	"part": "D",
+	"estMinutes": 30,
+	"prereqs": ["B2", "B3", "C1"],
+	"problems": [],
+	"sources": [
+		{
+			"title": "Chen et al., Extending Context Window of Large Language Models via Positional Interpolation (2023)",
+			"url": "https://arxiv.org/abs/2306.15595",
+			"note": "Squeezing positions into the trained range instead of extrapolating; the argument that extrapolation is unstable."
+		},
+		{
+			"title": "Peng et al., YaRN: Efficient Context Window Extension of Large Language Models (2023)",
+			"url": "https://arxiv.org/abs/2309.00071",
+			"note": "NTK-aware and NTK-by-parts scaling, the attention temperature and the fine-tuning recipe."
+		},
+		{
+			"title": "Xiao et al., Efficient Streaming Language Models with Attention Sinks (2023)",
+			"url": "https://arxiv.org/abs/2309.17453",
+			"note": "Why the first tokens must stay in a windowed cache and how StreamingLLM keeps them."
+		},
+		{
+			"title": "Jiang et al., Mistral 7B (2023)",
+			"url": "https://arxiv.org/abs/2310.06825",
+			"note": "Sliding window attention, the rolling buffer cache and chunked prefill with the window as chunk size."
+		},
+		{
+			"title": "Liu et al., KIVI: A Tuning-Free Asymmetric 2bit Quantization for KV Cache (2024)",
+			"url": "https://arxiv.org/abs/2402.02750",
+			"note": "Per-channel key and per-token value quantization of the cache, with memory and throughput results."
+		},
+		{
+			"title": "Zhang et al., H2O: Heavy-Hitter Oracle for Efficient Generative Inference of Large Language Models (2023)",
+			"url": "https://arxiv.org/abs/2306.14048",
+			"note": "Cache eviction that keeps recent tokens and the tokens that gather most attention."
+		},
+		{
+			"title": "Liu et al., Lost in the Middle: How Language Models Use Long Contexts (2023)",
+			"url": "https://arxiv.org/abs/2307.03172",
+			"note": "The U-shaped accuracy curve when the answer moves through a long input."
+		},
+		{
+			"title": "Hsieh et al., RULER: What's the Real Context Size of Your Long-Context Language Models? (2024)",
+			"url": "https://arxiv.org/abs/2404.06654",
+			"note": "A benchmark showing claimed context lengths overstate usable lengths."
+		},
+		{
+			"title": "Llama Team, The Llama 3 Herd of Models (2024)",
+			"url": "https://arxiv.org/abs/2407.21783",
+			"note": "The RoPE base of 500,000 and the staged long-context pretraining."
+		},
+		{
+			"title": "vLLM documentation, Quantized KV Cache",
+			"url": "https://docs.vllm.ai/en/latest/features/quantization/quantized_kvcache.html",
+			"note": "FP8 cache dtype, scales and calibration in a real engine."
+		},
+		{
+			"title": "Hugging Face Transformers, Rotary embeddings utilities",
+			"url": "https://huggingface.co/docs/transformers/main/en/internal/rope_utils",
+			"note": "The supported RoPE types (linear, dynamic, yarn, longrope, llama3) and their parameters."
+		},
+		{
+			"title": "vLLM documentation, Optimization and Tuning",
+			"url": "https://docs.vllm.ai/en/latest/configuration/optimization.html",
+			"note": "Chunked prefill and the max_num_batched_tokens trade-off between inter-token latency and time to first token."
+		}
+	]
+}

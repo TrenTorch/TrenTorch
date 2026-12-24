@@ -2,7 +2,7 @@
 	"id": "B5",
 	"title": "Batching and Serving Metrics",
 	"part": "B",
-	"estMinutes": 10,
+	"estMinutes": 25,
 	"prereqs": ["A3"],
 	"problems": [
 		"inf-batch-latency-percentiles",
@@ -17,7 +17,8 @@
 		},
 		{
 			"title": "Little, A Proof for the Queuing Formula: L = λW (1961)",
-			"url": "https://pubsonline.informs.org/doi/10.1287/opre.9.3.383"
+			"url": "https://pubsonline.informs.org/doi/10.1287/opre.9.3.383",
+			"note": "The original proof of Little's law."
 		},
 		{
 			"title": "NVIDIA, LLM Inference Benchmarking: Fundamental Concepts",
@@ -25,9 +26,34 @@
 			"note": "TTFT, ITL and throughput definitions."
 		},
 		{
-			"title": "vLLM documentation",
-			"url": "https://docs.vllm.ai",
-			"note": "Metrics and benchmark tools."
+			"title": "vLLM documentation, vllm bench serve",
+			"url": "https://docs.vllm.ai/en/latest/cli/bench/serve/",
+			"note": "Request rate, concurrency and goodput flags of the benchmark command."
+		},
+		{
+			"title": "Yu et al., Orca: A Distributed Serving System for Transformer-Based Generative Models (2022)",
+			"url": "https://www.usenix.org/conference/osdi22/presentation/yu",
+			"note": "Iteration-level scheduling for generation."
+		},
+		{
+			"title": "Zhong et al., DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving (2024)",
+			"url": "https://arxiv.org/abs/2401.09670",
+			"note": "Goodput under TTFT and TPOT limits."
+		},
+		{
+			"title": "Agrawal et al., Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve (2024)",
+			"url": "https://arxiv.org/abs/2403.02310",
+			"note": "Stalls caused by long prefills and how to split them."
+		},
+		{
+			"title": "Prometheus documentation, Histograms and summaries",
+			"url": "https://prometheus.io/docs/practices/histograms/",
+			"note": "Bucket counters, merging across servers and quantile estimates."
+		},
+		{
+			"title": "vLLM documentation, Metrics",
+			"url": "https://docs.vllm.ai/en/latest/design/metrics.html",
+			"note": "The metrics a real engine records."
 		}
 	]
 }

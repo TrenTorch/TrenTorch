@@ -2,14 +2,14 @@
 	"id": "A1",
 	"title": "From Text to Tokens: Encode & Decode",
 	"part": "A",
-	"estMinutes": 10,
+	"estMinutes": 25,
 	"prereqs": [],
 	"problems": [],
 	"sources": [
 		{
 			"title": "Sennrich, Haddow and Birch, Neural Machine Translation of Rare Words with Subword Units (2016)",
 			"url": "https://arxiv.org/abs/1508.07909",
-			"note": "The paper that brought byte-pair encoding to language models."
+			"note": "Applies byte-pair encoding to word segmentation in neural machine translation."
 		},
 		{
 			"title": "Radford et al., Language Models are Unsupervised Multitask Learners (GPT-2, 2019)",
@@ -18,7 +18,8 @@
 		},
 		{
 			"title": "Kudo and Richardson, SentencePiece (2018)",
-			"url": "https://arxiv.org/abs/1808.06226"
+			"url": "https://arxiv.org/abs/1808.06226",
+			"note": "A language-independent subword tokenizer that trains directly from raw text. Llama 1 and 2 use its BPE implementation."
 		},
 		{
 			"title": "Llama Team, The Llama 3 Herd of Models (2024)",
@@ -27,7 +28,33 @@
 		},
 		{
 			"title": "Hugging Face, Chat templates",
-			"url": "https://huggingface.co/docs/transformers/chat_templating"
+			"url": "https://huggingface.co/docs/transformers/chat_templating",
+			"note": "How a chat template is stored with a model and applied."
+		},
+		{
+			"title": "Hugging Face LLM Course, Byte-Pair Encoding tokenization",
+			"url": "https://huggingface.co/learn/llm-course/chapter6/5",
+			"note": "A step-by-step BPE walk-through with code."
+		},
+		{
+			"title": "Andrej Karpathy, minbpe",
+			"url": "https://github.com/karpathy/minbpe",
+			"note": "A short, readable byte-level BPE tokenizer in Python."
+		},
+		{
+			"title": "OpenAI, tiktoken",
+			"url": "https://github.com/openai/tiktoken",
+			"note": "A fast open BPE tokenizer implementation."
+		},
+		{
+			"title": "Touvron et al., Llama 2: Open Foundation and Fine-Tuned Chat Models (2023)",
+			"url": "https://arxiv.org/abs/2307.09288",
+			"note": "Tokenizer paragraph: BPE via SentencePiece, numbers split into digits, byte fallback, 32k vocabulary."
+		},
+		{
+			"title": "Meta, llama3 repository, tokenizer.py",
+			"url": "https://github.com/meta-llama/llama3/blob/main/llama/tokenizer.py",
+			"note": "Llama 3 special tokens, 256 reserved slots, stop tokens and the chat layout."
 		}
 	]
 }

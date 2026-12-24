@@ -2,7 +2,7 @@
 	"id": "C1",
 	"title": "MLA, PagedAttention & Speculative Decoding",
 	"part": "C",
-	"estMinutes": 15,
+	"estMinutes": 25,
 	"prereqs": ["B2", "B3"],
 	"problems": ["inf-attn-multi-head-latent", "inf-kv-paged-attention"],
 	"sources": [
@@ -13,23 +13,53 @@
 		},
 		{
 			"title": "Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention (2023)",
-			"url": "https://arxiv.org/abs/2309.06180"
+			"url": "https://arxiv.org/abs/2309.06180",
+			"note": "Block tables, copy-on-write, and swap or recompute preemption."
 		},
 		{
 			"title": "Leviathan, Kalman and Matias, Fast Inference from Transformers via Speculative Decoding (2022)",
-			"url": "https://arxiv.org/abs/2211.17192"
+			"url": "https://arxiv.org/abs/2211.17192",
+			"note": "The accept-or-resample rule and the speed-up analysis."
 		},
 		{
 			"title": "Chen et al., Accelerating Large Language Model Decoding with Speculative Sampling (2023)",
-			"url": "https://arxiv.org/abs/2302.01318"
+			"url": "https://arxiv.org/abs/2302.01318",
+			"note": "An independent derivation of speculative sampling."
 		},
 		{
 			"title": "Li et al., EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty (2024)",
-			"url": "https://arxiv.org/abs/2401.15077"
+			"url": "https://arxiv.org/abs/2401.15077",
+			"note": "Drafting from the target model's own features."
 		},
 		{
-			"title": "Cai et al., Medusa (2024)",
-			"url": "https://arxiv.org/abs/2401.10774"
+			"title": "Cai et al., Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads (2024)",
+			"url": "https://arxiv.org/abs/2401.10774",
+			"note": "Extra decoding heads on the target instead of a draft model."
+		},
+		{
+			"title": "Ainslie et al., GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints (2023)",
+			"url": "https://arxiv.org/abs/2305.13245",
+			"note": "The step between MHA and MLA in the history of the KV cache."
+		},
+		{
+			"title": "Zheng et al., SGLang: Efficient Execution of Structured Language Model Programs (2023)",
+			"url": "https://arxiv.org/abs/2312.07104",
+			"note": "RadixAttention: prefix sharing as a tree with recency-based eviction."
+		},
+		{
+			"title": "vLLM blog, vLLM: Easy, Fast, and Cheap LLM Serving with PagedAttention (2023)",
+			"url": "https://blog.vllm.ai/2023/06/20/vllm.html",
+			"note": "A short readable account of PagedAttention with diagrams."
+		},
+		{
+			"title": "vLLM, Automatic Prefix Caching",
+			"url": "https://docs.vllm.ai/en/latest/features/automatic_prefix_caching.html",
+			"note": "How full blocks are hashed and reused across requests."
+		},
+		{
+			"title": "Shazeer, Fast Transformer Decoding: One Write-Head is All You Need (2019)",
+			"url": "https://arxiv.org/abs/1911.02150",
+			"note": "Multi-query attention: all query heads share one key and value head."
 		}
 	]
 }

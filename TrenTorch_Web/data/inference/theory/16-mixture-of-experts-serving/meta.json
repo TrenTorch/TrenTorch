@@ -1,0 +1,65 @@
+{
+	"id": "D2",
+	"title": "Mixture-of-Experts Serving",
+	"part": "D",
+	"estMinutes": 30,
+	"prereqs": ["A3", "C1"],
+	"problems": [],
+	"sources": [
+		{
+			"title": "Shazeer et al., Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer (2017)",
+			"url": "https://arxiv.org/abs/1701.06538",
+			"note": "The sparsely-gated expert layer and top-k routing."
+		},
+		{
+			"title": "Lepikhin et al., GShard: Scaling Giant Models with Conditional Computation and Automatic Sharding (2020)",
+			"url": "https://arxiv.org/abs/2006.16668",
+			"note": "Top-2 routing, expert capacity and placing experts across devices."
+		},
+		{
+			"title": "Fedus, Zoph and Shazeer, Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity (2021)",
+			"url": "https://arxiv.org/abs/2101.03961",
+			"note": "Top-1 routing, the auxiliary balance loss and the capacity factor."
+		},
+		{
+			"title": "Jiang et al., Mixtral of Experts (2024)",
+			"url": "https://arxiv.org/abs/2401.04088",
+			"note": "Shape of Mixtral 8x7B (Table 1), 47B total and 13B active parameters, top-2 routing and the comparison with Llama 2 70B."
+		},
+		{
+			"title": "Dai et al., DeepSeekMoE: Towards Ultimate Expert Specialization in Mixture-of-Experts Language Models (2024)",
+			"url": "https://arxiv.org/abs/2401.06066",
+			"note": "Fine-grained and shared experts."
+		},
+		{
+			"title": "DeepSeek-AI, DeepSeek-V3 Technical Report (2024)",
+			"url": "https://arxiv.org/abs/2412.19437",
+			"note": "A 671B total, 37B active model with 256 routed experts, and balancing by a bias term."
+		},
+		{
+			"title": "Gale et al., MegaBlocks: Efficient Sparse Training with Mixture-of-Experts (2022)",
+			"url": "https://arxiv.org/abs/2211.15841",
+			"note": "Dropless MoE through block-sparse matrix products."
+		},
+		{
+			"title": "Rajbhandari et al., DeepSpeed-MoE: Advancing Mixture-of-Experts Inference and Training to Power Next-Generation AI Scale (2022)",
+			"url": "https://arxiv.org/abs/2201.05596",
+			"note": "Inference design for MoE models across many GPUs."
+		},
+		{
+			"title": "vLLM, Expert Parallel Deployment",
+			"url": "https://docs.vllm.ai/en/latest/serving/expert_parallel_deployment.html",
+			"note": "Expert parallel flags, the TP times DP expert group and the expert load balancer."
+		},
+		{
+			"title": "Hugging Face, Mixtral-8x7B-v0.1 config.json",
+			"url": "https://huggingface.co/mistralai/Mixtral-8x7B-v0.1/blob/main/config.json",
+			"note": "The model config: num_local_experts, num_experts_per_tok, MixtralForCausalLM and output_router_logits."
+		},
+		{
+			"title": "llama.cpp, server README",
+			"url": "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md",
+			"note": "The --cpu-moe and --n-cpu-moe options for keeping expert weights on the CPU."
+		}
+	]
+}

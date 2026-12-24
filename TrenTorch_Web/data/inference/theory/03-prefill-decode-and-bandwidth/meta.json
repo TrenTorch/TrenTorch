@@ -2,31 +2,69 @@
 	"id": "A3",
 	"title": "Prefill, Decode & The Memory-Bandwidth Wall",
 	"part": "A",
-	"estMinutes": 10,
+	"estMinutes": 25,
 	"prereqs": ["A2"],
 	"problems": [],
 	"sources": [
 		{
 			"title": "Williams, Waterman and Patterson, Roofline: an insightful visual performance model for multicore architectures (2009)",
-			"url": "https://dl.acm.org/doi/10.1145/1498765.1498785"
+			"url": "https://dl.acm.org/doi/10.1145/1498765.1498785",
+			"note": "The roofline model behind arithmetic intensity and the ridge point."
 		},
 		{
 			"title": "NVIDIA, H100 Tensor Core GPU datasheet",
 			"url": "https://www.nvidia.com/en-us/data-center/h100/",
-			"note": "Peak FP16 throughput and memory bandwidth of the SXM part."
+			"note": "Peak FP16 throughput (1,979 TFLOPS is with sparsity; dense is half) and memory bandwidth of the SXM part."
 		},
 		{
 			"title": "Pope et al., Efficiently Scaling Transformer Inference (2022)",
-			"url": "https://arxiv.org/abs/2211.05102"
+			"url": "https://arxiv.org/abs/2211.05102",
+			"note": "An analytical model for splitting transformer inference across chips, and the latency and utilization trade-off."
 		},
 		{
 			"title": "Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention (2023)",
-			"url": "https://arxiv.org/abs/2309.06180"
+			"url": "https://arxiv.org/abs/2309.06180",
+			"note": "How much memory the KV cache wastes in naive designs, and paging as the fix."
 		},
 		{
 			"title": "Llama Team, The Llama 3 Herd of Models (2024)",
 			"url": "https://arxiv.org/abs/2407.21783",
 			"note": "Model shapes used in the examples."
+		},
+		{
+			"title": "Kipply, Transformer Inference Arithmetic (blog post)",
+			"url": "https://kipply.github.io/blog/transformer-inference-arithmetic/",
+			"note": "Step by step count of FLOPs, bytes and memory for transformer inference."
+		},
+		{
+			"title": "Agrawal et al., Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve (2024)",
+			"url": "https://arxiv.org/abs/2403.02310",
+			"note": "Chunked prefill and stall-free scheduling to mix prefill and decode."
+		},
+		{
+			"title": "Zhong et al., DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving (2024)",
+			"url": "https://arxiv.org/abs/2401.09670",
+			"note": "Running prefill and decode on separate GPUs."
+		},
+		{
+			"title": "vLLM documentation, Optimization and Tuning",
+			"url": "https://docs.vllm.ai/en/latest/configuration/optimization/",
+			"note": "Chunked prefill, max_num_batched_tokens, CUDA graphs and preemption in a real engine."
+		},
+		{
+			"title": "Touvron et al., Llama 2: Open Foundation and Fine-Tuned Chat Models (2023)",
+			"url": "https://arxiv.org/abs/2307.09288",
+			"note": "Llama 2 shapes, including which sizes use grouped-query attention."
+		},
+		{
+			"title": "NVIDIA, NVIDIA Hopper Architecture In-Depth",
+			"url": "https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/",
+			"note": "H100 SM count, 50 MB L2 cache, 256 KB shared memory plus L1 and 256 KB register file per SM."
+		},
+		{
+			"title": "vLLM documentation, Disaggregated Prefilling",
+			"url": "https://docs.vllm.ai/en/latest/features/disagg_prefill/",
+			"note": "Prefill and decode in separate instances, marked experimental."
 		}
 	]
 }

@@ -2,7 +2,7 @@
 	"id": "B6",
 	"title": "Quantization and Numerical Efficiency",
 	"part": "B",
-	"estMinutes": 10,
+	"estMinutes": 25,
 	"prereqs": ["A3"],
 	"problems": [
 		"inf-quant-int8-symmetric",
@@ -13,23 +13,53 @@
 	"sources": [
 		{
 			"title": "Dettmers et al., LLM.int8(): 8-bit Matrix Multiplication for Transformers at Scale (2022)",
-			"url": "https://arxiv.org/abs/2208.07339"
+			"url": "https://arxiv.org/abs/2208.07339",
+			"note": "Why outlier channels break INT8 activations, and the mixed-precision fix."
 		},
 		{
 			"title": "Xiao et al., SmoothQuant (2022)",
-			"url": "https://arxiv.org/abs/2211.10438"
+			"url": "https://arxiv.org/abs/2211.10438",
+			"note": "Moves outlier scale from activations into weights so both can be INT8."
 		},
 		{
 			"title": "Jacob et al., Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference (2017)",
-			"url": "https://arxiv.org/abs/1712.05877"
+			"url": "https://arxiv.org/abs/1712.05877",
+			"note": "Scales, zero points and INT32 accumulation, explained from first principles."
 		},
 		{
 			"title": "Hooper et al., KVQuant: Towards 10 Million Context Length LLM Inference with KV Cache Quantization (2024)",
-			"url": "https://arxiv.org/abs/2401.18079"
+			"url": "https://arxiv.org/abs/2401.18079",
+			"note": "How keys and values behave under low-bit quantization at long context."
 		},
 		{
 			"title": "NVIDIA, H100 Tensor Core GPU datasheet",
-			"url": "https://www.nvidia.com/en-us/data-center/h100/"
+			"url": "https://www.nvidia.com/en-us/data-center/h100/",
+			"note": "Memory bandwidth and peak FLOP/s used in the roofline numbers."
+		},
+		{
+			"title": "Frantar et al., GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers (2022)",
+			"url": "https://arxiv.org/abs/2210.17323",
+			"note": "Layer-wise 4-bit and 3-bit weight quantization that minimises output error."
+		},
+		{
+			"title": "Lin et al., AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration (2023)",
+			"url": "https://arxiv.org/abs/2306.00978",
+			"note": "Protects the weight channels that matter most, using activation statistics."
+		},
+		{
+			"title": "Kipply, Transformer Inference Arithmetic (blog post)",
+			"url": "https://kipply.github.io/blog/transformer-inference-arithmetic/",
+			"note": "Worked bytes and FLOPs counts for a full model; good for checking your own recipe."
+		},
+		{
+			"title": "vLLM documentation, Quantization",
+			"url": "https://docs.vllm.ai/en/latest/features/quantization/",
+			"note": "Which quantized formats and hardware the engine supports."
+		},
+		{
+			"title": "ggml-org, llama.cpp (open source implementation)",
+			"url": "https://github.com/ggml-org/llama.cpp",
+			"note": "Readable block-wise formats such as Q8_0 and Q4_0, and the llama-quantize tool."
 		}
 	]
 }

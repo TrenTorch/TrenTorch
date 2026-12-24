@@ -3,7 +3,8 @@
 // Writes data/inference/theory/<chapter>/figures/<name>.svg. Output is deterministic (seeded jitter).
 // Only the design-system hexes are used, so tokens.css repaints every plate in dark mode.
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const C = {
 	ink: '#171820',
@@ -728,8 +729,967 @@ fig('14', 'patching', 290, 'Copy one activation from the clean run into the corr
 	return s + note(360, 250, 'recovery = (2.0 - (-1.0)) / (3.0 - (-1.0)) = 0.75');
 });
 
+// ---------------------------------------------------------------------------------------------
+// Static plates that replaced the old interactive widgets. Every number drawn below is computed
+// here with the formulas those widgets used, and the captions in theory.md quote the same values.
+// ---------------------------------------------------------------------------------------------
+const softmax = (z, T = 1) => {
+	const s = z.map((v) => v / T);
+	const m = Math.max(...s);
+	const e = s.map((v) => Math.exp(v - m));
+	const t = e.reduce((a, b) => a + b);
+	return e.map((v) => v / t);
+};
+const entropyBits = (p) => -p.reduce((a, v) => a + (v > 0 ? v * Math.log2(v) : 0), 0);
+const percent = (v) => `${Math.round(v * 100)}%`;
+const thousands = (n) => Math.round(n).toLocaleString('en-US');
+const plain = (v, d = 1) => String(+v.toFixed(d));
+
+// Sampling filters. The logits are sorted, so every filter keeps a prefix.
+const WORDS = ['the', 'a', 'this', 'our', 'one', 'some', 'every', 'zebra'];
+const WORD_LOGITS = [4.0, 3.2, 2.5, 1.9, 1.4, 0.6, 0.1, -1.5];
+function filterDist(logits, { T = 1, k = logits.length, p = 1, minP = 0 }) {
+	const raw = softmax(logits, T);
+	let cum = 0;
+	let nucleus = 0;
+	while (nucleus < raw.length && cum < p - 1e-12) cum += raw[nucleus++];
+	const keep = raw.map((v, i) => i < k && i < Math.max(1, nucleus) && v >= minP * raw[0]);
+	const kept = raw.reduce((a, v, i) => a + (keep[i] ? v : 0), 0);
+	const final = raw.map((v, i) => (keep[i] ? v / kept : 0));
+	return { raw, keep, final, n: keep.filter(Boolean).length, entropy: entropyBits(final) };
+}
+
+// Vertical probability bars; `cut` marks a token a filter removed.
+const vbars = (x0, base, hMax, items, o = {}) => {
+	const w = o.w ?? 44;
+	const gap = o.gap ?? 20;
+	let s = line(x0 - 8, base, x0 + items.length * (w + gap) - gap + 8, base);
+	items.forEach((it, i) => {
+		const x = x0 + i * (w + gap);
+		if (it.cut) {
+			s += box(x, base - 16, w, 16, { dash: '3 3', c: C.ink3 });
+			s += text(x + w / 2, base - 22, 'cut', { c: C.ink3, s: 10 });
+		} else {
+			const h = Math.max(2, it.v * hMax);
+			s += box(x, base - h, w, h, { fill: it.fill });
+			s += text(x + w / 2, base - h - 7, it.fmt(it.v));
+		}
+		s += text(x + w / 2, base + 16, it.name, { c: C.ink3, s: 10 });
+	});
+	return s;
+};
+
+// Chapter 2: the same three scores at three temperatures.
+{
+	const z = [2, 1, 0];
+	const temps = [0.5, 1, 2];
+	const ps = temps.map((T) => softmax(z, T));
+	fig(
+		'02',
+		'temperature-bars',
+		290,
+		`Three bar charts of the scores 2, 1 and 0 at temperature 0.5, 1 and 2. The first token gets ${ps
+			.map((p) => percent(p[0]))
+			.join(', ')} of the probability and the bars flatten as the temperature rises`,
+		() => {
+			let s = '';
+			ps.forEach((p, i) => {
+				const x = 30 + i * 232;
+				s += text(x + 102, 34, `temperature ${temps[i]}`, { s: 13 });
+				s += vbars(
+					x + 16,
+					230,
+					170,
+					p.map((v, k) => ({
+						v,
+						name: `score ${z[k]}`,
+						fill: k === 0 ? C.tint : C.stone,
+						fmt: percent
+					}))
+				);
+			});
+			s += line(255, 20, 255, 245, { dash: '4 5', c: C.ink3 });
+			s += line(487, 20, 487, 245, { dash: '4 5', c: C.ink3 });
+			return (
+				s +
+				note(360, 276, 'the same three scores each time; only the dial changes, never the order')
+			);
+		}
+	);
+}
+
+// Chapter 3: step time at three batch sizes on the H100, weights only (the text ignores KV traffic).
+const GPU_FLOPS = 989e12;
+const GPU_BYTES = 3.35e12;
+const PARAMS = 8.03e9;
+const stepTimes = (B, bytesPerWeight, tokens = B) => {
+	const tMem = (PARAMS * bytesPerWeight) / GPU_BYTES;
+	const tComp = (2 * PARAMS * tokens) / GPU_FLOPS;
+	return { tMem, tComp, step: Math.max(tMem, tComp), B };
+};
+const msText = (v) => `${v < 0.1 ? v.toFixed(3) : v < 1 ? v.toFixed(2) : v.toFixed(1)} ms`;
+{
+	const rows = [1, 32, 512].map((B) => stepTimes(B, 2));
+	const scale = 300 / Math.max(...rows.map((r) => r.step * 1000));
+	fig(
+		'03',
+		'batch-step-time',
+		310,
+		`Memory time and compute time of one decode step for the 8B model on an H100 at batch 1, 32 and 512. Memory time is ${msText(rows[0].tMem * 1000)} every time. Compute time is ${msText(rows[0].tComp * 1000)}, ${msText(rows[1].tComp * 1000)} and ${msText(rows[2].tComp * 1000)}, so the step is memory bound at batch 1 and 32 and compute bound at batch 512`,
+		() => {
+			let s = '';
+			rows.forEach((r, g) => {
+				const top = 24 + g * 90;
+				s += text(20, top + 30, `batch ${r.B}`, { a: 'start', s: 13 });
+				[
+					['memory', r.tMem],
+					['compute', r.tComp]
+				].forEach(([name, t], k) => {
+					const y = top + k * 28;
+					const len = Math.max(2, t * 1000 * scale);
+					const wins = t === r.step;
+					s += text(176, y + 16, name, { a: 'end', c: C.ink3, s: 10 });
+					s += box(184, y, len, 22, { fill: wins ? C.red : C.tint });
+					s += text(184 + len + 8, y + 16, msText(t * 1000), { a: 'start', s: 10 });
+				});
+				s += text(584, top + 20, `${r.tMem >= r.tComp ? 'memory bound' : 'compute bound'}`, {
+					a: 'start',
+					s: 11
+				});
+				s += text(
+					584,
+					top + 40,
+					`${Math.round(1000 / +(r.step * 1000).toFixed(1))} tokens/s per user`,
+					{
+						a: 'start',
+						s: 10,
+						c: C.ink2
+					}
+				);
+			});
+			return (
+				s +
+				note(
+					360,
+					292,
+					'the red bar sets the step time; weights read once per step, KV traffic ignored'
+				)
+			);
+		}
+	);
+}
+
+// Chapter 4: top-k on the four scores from the worked example.
+{
+	const z = [3.0, 1.0, 0.5, -1.0];
+	const cfgs = [
+		['all four tokens, T = 1', { T: 1 }],
+		['top-k, k = 2, T = 1', { T: 1, k: 2 }],
+		['top-k, k = 2, T = 2', { T: 2, k: 2 }]
+	];
+	const outs = cfgs.map(([, c]) => filterDist(z, c));
+	fig(
+		'04',
+		'topk-temperature',
+		280,
+		`Probabilities of four tokens with scores 3, 1, 0.5 and -1. With all four tokens at temperature 1 they are ${outs[0].final.map((v) => v.toFixed(3)).join(', ')}. Top-k with k = 2 keeps two tokens at ${outs[1].final
+			.slice(0, 2)
+			.map((v) => v.toFixed(3))
+			.join(' and ')}. At temperature 2 the same two tokens get ${outs[2].final
+			.slice(0, 2)
+			.map((v) => v.toFixed(3))
+			.join(' and ')}`,
+		() => {
+			let s = '';
+			outs.forEach((o, i) => {
+				const x = 24 + i * 236;
+				s += text(x + 93, 32, cfgs[i][0], { s: 12 });
+				s += vbars(
+					x,
+					220,
+					150,
+					o.final.map((v, k) => ({
+						v,
+						cut: !o.keep[k],
+						name: `z = ${z[k]}`,
+						fill: k < 2 ? C.tint : C.stone,
+						fmt: (p) => p.toFixed(3)
+					})),
+					{ w: 38, gap: 14 }
+				);
+			});
+			s += line(250, 20, 250, 235, { dash: '4 5', c: C.ink3 });
+			s += line(486, 20, 486, 235, { dash: '4 5', c: C.ink3 });
+			return (
+				s +
+				note(
+					360,
+					268,
+					'cut tokens are masked before softmax, so the survivors share the whole 100%'
+				)
+			);
+		}
+	);
+}
+
+// Chapter 5: masked attention weights with and without dividing by sqrt(d_k) = 8.
+{
+	const tokens = ['The', 'cat', 'sat', 'on', 'the', 'mat'];
+	// Fixed illustrative dot products for d_k = 64 (standard deviation about 8).
+	const dot = [
+		[9, 2, -3, 1, 4, -2],
+		[7, 11, 3, -4, 0, 2],
+		[-1, 13, 8, 2, -5, 3],
+		[2, -2, 12, 6, 1, 4],
+		[8, 1, -3, 5, 10, 0],
+		[-4, 6, 2, 9, 11, 7]
+	];
+	const weights = (scaled) =>
+		dot.map((r, i) => softmax(r.map((v, j) => (j > i ? -Infinity : scaled ? v / 8 : v))));
+	const panels = [
+		['raw scores', weights(false)],
+		['scores divided by 8', weights(true)]
+	];
+	const ROW = 2;
+	const stats = panels.map(([, w]) => ({
+		top: Math.max(...w[ROW]),
+		bits: Math.abs(entropyBits(w[ROW]))
+	}));
+	fig(
+		'05',
+		'scaled-scores',
+		380,
+		`Two masked attention weight matrices over the words The cat sat on the mat. Without scaling, the row for sat puts ${stats[0].top.toFixed(3)} of its weight on one key. After dividing the scores by 8 the top weight is ${stats[1].top.toFixed(3)}`,
+		() => {
+			let s = '';
+			const cell = 36;
+			panels.forEach(([title, w], pi) => {
+				const gx = pi ? 410 : 80;
+				const gy = 76;
+				s += text(gx + 3 * cell, 28, title, { s: 12 });
+				tokens.forEach((t, k) => {
+					s += text(gx + k * cell + cell / 2, gy - 10, t, { s: 10, c: C.ink3 });
+					s += text(gx - 8, gy + k * cell + cell / 2 + 4, t, { a: 'end', s: 10, c: C.ink3 });
+				});
+				w.forEach((r, i) =>
+					r.forEach((v, j) => {
+						const x = gx + j * cell;
+						const y = gy + i * cell;
+						if (j > i) s += box(x, y, cell, cell, { fill: C.stone, w: 0.7 });
+						else {
+							s += `<rect x="${x}" y="${y}" width="${cell}" height="${cell}" fill="${C.red}" opacity="${f(0.06 + v * 0.7)}"/>`;
+							s +=
+								box(x, y, cell, cell, { w: 0.7 }) +
+								text(x + cell / 2, y + 22, v.toFixed(2), { s: 10 });
+						}
+					})
+				);
+				s += box(gx - 3, gy + ROW * cell - 2, 6 * cell + 6, cell + 4, { c: C.red, w: 1.6 });
+				s += text(
+					gx + 3 * cell,
+					gy + 6 * cell + 24,
+					`row "sat": top weight ${stats[pi].top.toFixed(3)}`,
+					{
+						s: 11
+					}
+				);
+				s += text(gx + 3 * cell, gy + 6 * cell + 42, `entropy ${stats[pi].bits.toFixed(2)} bits`, {
+					s: 11,
+					c: C.ink2
+				});
+			});
+			return (
+				s + note(360, 368, 'grey cells are future keys; dot products are illustrative, d_k = 64')
+			);
+		}
+	);
+}
+
+// Chapter 6: KV cache bytes for the model shapes the old widget listed, at 128k tokens, batch 1, FP16.
+{
+	const models = [
+		{ name: 'Llama 3 8B', L: 32, q: 32, kv: 8, d: 128 },
+		{ name: 'Llama 3 70B', L: 80, q: 64, kv: 8, d: 128 },
+		{ name: 'Mistral 7B', L: 32, q: 32, kv: 8, d: 128 }
+	];
+	const S = 2 ** 17;
+	const perToken = (m, heads) => 2 * m.L * heads * m.d * 2;
+	const GiB = 2 ** 30;
+	const data = models.map((m) => ({
+		m,
+		bars: [
+			[`MHA, ${m.q} KV heads`, m.q],
+			[`GQA, ${m.kv} KV heads (as shipped)`, m.kv],
+			['MQA, 1 KV head', 1]
+		].map(([name, heads]) => ({
+			name,
+			heads,
+			token: perToken(m, heads),
+			gib: (perToken(m, heads) * S) / GiB
+		}))
+	}));
+	const maxGiB = Math.max(...data.flatMap((d) => d.bars.map((b) => b.gib)));
+	fig(
+		'06',
+		'kv-by-model',
+		374,
+		`Bar chart of KV cache size at 128k tokens for one sequence in FP16. ${data
+			.map((d) => `${d.m.name}: ${d.bars.map((b) => `${plain(b.gib)} GiB`).join(', ')}`)
+			.join('; ')}, for caching every query head, the shipped KV heads, and a single KV head`,
+		() => {
+			let s = '';
+			const scale = 330 / maxGiB;
+			data.forEach((d, g) => {
+				const top = 24 + g * 112;
+				s += text(20, top, d.m.name, { a: 'start', s: 13 });
+				s += text(
+					20 + d.m.name.length * 8 + 16,
+					top,
+					`${d.m.L} layers, ${d.bars[1].token / 1024} KiB per token as shipped`,
+					{ a: 'start', s: 10, c: C.ink3 }
+				);
+				d.bars.forEach((b, k) => {
+					const y = top + 10 + k * 28;
+					const len = Math.max(2, b.gib * scale);
+					s += text(318, y + 16, b.name, { a: 'end', s: 10, c: C.ink2 });
+					s += box(326, y, len, 22, { fill: k === 1 ? C.red : k === 0 ? C.stone : C.tint });
+					s += text(326 + len + 8, y + 16, `${plain(b.gib)} GiB`, { a: 'start', s: 10 });
+				});
+			});
+			return (
+				s + note(360, 362, 'one sequence of 131,072 tokens, FP16; the red bar is the real model')
+			);
+		}
+	);
+}
+
+// Chapter 7: the same eight-word distribution under top-p and min-p, cold and hot.
+{
+	const cfgs = [
+		['T = 1, top-p 0.9', { T: 1, p: 0.9 }],
+		['T = 2, top-p 0.9', { T: 2, p: 0.9 }],
+		['T = 2, min-p 0.2', { T: 2, minP: 0.2 }]
+	];
+	const outs = cfgs.map(([, c]) => filterDist(WORD_LOGITS, c));
+	const scale = 130 / Math.max(...outs.flatMap((o) => o.final));
+	fig(
+		'07',
+		'filters-hot',
+		340,
+		`Eight candidate words under three settings. At temperature 1 top-p 0.9 keeps ${outs[0].n} words. At temperature 2 top-p 0.9 keeps ${outs[1].n} and min-p 0.2 keeps ${outs[2].n}, with entropies of ${outs.map((o) => o.entropy.toFixed(2)).join(', ')} bits`,
+		() => {
+			let s = '';
+			WORDS.forEach((w, i) => {
+				const y = 70 + i * 26;
+				s += text(78, y + 14, w, { a: 'end', s: 11 });
+				s += text(86, y + 14, WORD_LOGITS[i].toFixed(1), { a: 'start', s: 9, c: C.ink3 });
+			});
+			outs.forEach((o, c) => {
+				const cx = 140 + c * 195;
+				s += text(cx + 60, 40, cfgs[c][0], { s: 12 });
+				o.final.forEach((v, i) => {
+					const y = 70 + i * 26;
+					if (!o.keep[i]) {
+						s += box(cx, y, 12, 18, { dash: '3 3', c: C.ink3 });
+						s += text(cx + 20, y + 13, 'cut', { a: 'start', s: 9, c: C.ink3 });
+					} else {
+						const len = Math.max(2, v * scale);
+						s += box(cx, y, len, 18, { fill: C.tint });
+						s += text(cx + len + 6, y + 13, `${(v * 100).toFixed(1)}%`, { a: 'start', s: 10 });
+					}
+				});
+				s += line(cx - 4, 66, cx - 4, 70 + 8 * 26 - 4, { w: 0.9 });
+				s += text(cx + 60, 70 + 8 * 26 + 18, `${o.n} words, ${o.entropy.toFixed(2)} bits`, {
+					s: 11
+				});
+			});
+			return (
+				s + note(360, 326, 'cut words are removed before the survivors are renormalised to 100%')
+			);
+		}
+	);
+}
+
+// Chapters 8 and 12: the batch scheduler on eight replies of unequal length.
+const JOBS = [
+	['A', 12],
+	['B', 3],
+	['C', 5],
+	['D', 4],
+	['E', 2],
+	['F', 6],
+	['G', 3],
+	['H', 4]
+];
+function schedule(mode, slots) {
+	const queue = JOBS.map(([id, len]) => ({ id, len }));
+	const lanes = Array.from({ length: slots }, () => []);
+	const active = Array(slots).fill(null);
+	const done = [];
+	let step = 0;
+	while ((queue.length || active.some(Boolean)) && step < 80) {
+		const empty = active.every((a) => !a);
+		active.forEach((a, i) => {
+			if (!a && queue.length && (mode === 'continuous' || empty)) {
+				const j = queue.shift();
+				active[i] = { id: j.id, left: j.len };
+			}
+		});
+		active.forEach((a, i) => {
+			lanes[i].push(a ? a.id : '');
+			if (a && --a.left === 0) {
+				done.push(step + 1);
+				active[i] = null;
+			}
+		});
+		step++;
+	}
+	const work = JOBS.reduce((s, [, len]) => s + len, 0);
+	return {
+		lanes,
+		step,
+		util: work / (step * slots),
+		mean: done.reduce((a, b) => a + b, 0) / done.length
+	};
+}
+// Merge neighbouring cells of one slot that belong to the same request (or to idle time).
+const segments = (lane) => {
+	const out = [];
+	lane.forEach((c, t) => {
+		const last = out[out.length - 1];
+		if (last && last.id === c) last.b = t + 1;
+		else out.push({ id: c, a: t, b: t + 1 });
+	});
+	return out;
+};
+const timeline = (x0, y0, cw, run, axisTo) => {
+	const rh = 24;
+	const pitch = 30;
+	let s = '';
+	run.lanes.forEach((lane, r) => {
+		const y = y0 + r * pitch;
+		s += text(x0 - 10, y + 16, `slot ${r}`, { a: 'end', s: 10, c: C.ink3 });
+		for (const g of segments(lane))
+			s += label(x0 + g.a * cw, y, (g.b - g.a) * cw - 3, rh, g.id, {
+				fill: g.id ? C.tint : C.paper,
+				hatch: !g.id,
+				s: 11
+			});
+	});
+	const yAxis = y0 + run.lanes.length * pitch + 6;
+	for (let t = 0; t <= axisTo; t += 6)
+		s += text(x0 + t * cw - 1, yAxis + 8, String(t), { s: 10, c: C.ink3 });
+	return s + text(x0 + (axisTo * cw) / 2, yAxis + 22, 'decode iteration', { s: 10, c: C.ink3 });
+};
+const schedStats = (run) =>
+	`${run.step} iterations, ${Math.round(run.util * 100)}% of slot time used, mean finish step ${run.mean.toFixed(1)}`;
+{
+	const run = schedule('static', 4);
+	const firstBatch = Math.max(...JOBS.slice(0, 4).map(([, len]) => len));
+	const cw = 600 / run.step;
+	fig(
+		'08',
+		'static-batching-waste',
+		290,
+		`Static batching of eight replies in four slots. The first batch of A, B, C and D runs ${firstBatch} iterations because A is ${JOBS[0][1]} tokens long, while B, C and D sit idle after they finish. The whole run takes ${run.step} iterations and uses ${Math.round(run.util * 100)}% of slot time`,
+		() => {
+			let s = text(96 + (firstBatch * cw) / 2, 30, 'batch 1: A, B, C, D', { s: 11 });
+			s += text(96 + (firstBatch + (run.step - firstBatch) / 2) * cw, 30, 'batch 2: E, F, G, H', {
+				s: 11
+			});
+			s += timeline(96, 44, cw, run, run.step);
+			s += line(96 + firstBatch * cw - 2, 38, 96 + firstBatch * cw - 2, 44 + 4 * 30, {
+				dash: '4 4',
+				c: C.ink3
+			});
+			s += text(360, 232, schedStats(run), { s: 11 });
+			return (
+				s +
+				note(360, 270, 'hatched cells are paid for and produce nothing; the next batch waits for A')
+			);
+		}
+	);
+}
+{
+	const runs = [schedule('static', 4), schedule('continuous', 4)];
+	const cw = 600 / runs[0].step;
+	fig(
+		'12',
+		'scheduler-policies',
+		430,
+		`Eight replies of 2 to 12 tokens in four slots under two policies. Static batching takes ${runs[0].step} iterations at ${Math.round(runs[0].util * 100)}% slot use with a mean finish step of ${runs[0].mean.toFixed(1)}. Continuous batching takes ${runs[1].step} iterations at ${Math.round(runs[1].util * 100)}% with a mean finish step of ${runs[1].mean.toFixed(1)}`,
+		() => {
+			let s = '';
+			['static batching', 'continuous batching'].forEach((name, b) => {
+				const top = 30 + b * 190;
+				s += text(20, top - 6, name, { a: 'start', s: 13 });
+				s += timeline(96, top + 6, cw, runs[b], runs[0].step);
+				s += text(700, top - 6, schedStats(runs[b]), { a: 'end', s: 10, c: C.ink2 });
+				if (b)
+					s += line(96 + runs[b].step * cw - 2, top, 96 + runs[b].step * cw - 2, top + 4 * 30 + 4, {
+						c: C.red,
+						w: 1.8
+					});
+			});
+			return (
+				s +
+				note(360, 414, 'same eight requests; the red line is where continuous batching finishes')
+			);
+		}
+	);
+}
+
+// Chapter 8: P50, mean and P99 for 100 requests with one or two slow ones (log scale).
+{
+	const n = 100;
+	const lat = (slow) => Array.from({ length: n }, (_, i) => (i < n - slow ? 40 : 4000));
+	const at = (xs, p) => {
+		const r = (p / 100) * (xs.length - 1);
+		const lo = Math.floor(r);
+		return xs[lo] + (r - lo) * (xs[Math.min(lo + 1, xs.length - 1)] - xs[lo]);
+	};
+	const panels = [1, 2].map((slow) => {
+		const xs = lat(slow);
+		return { slow, xs, mean: xs.reduce((a, b) => a + b) / n, p50: at(xs, 50), p99: at(xs, 99) };
+	});
+	const ms = (v) => (v >= 1000 ? thousands(v) : plain(v));
+	fig(
+		'08',
+		'percentile-bars',
+		310,
+		`Sorted latencies of 100 requests on a log scale. With one request at 4000 ms and 99 at 40 ms the mean is ${ms(panels[0].mean)} ms, P50 is ${ms(panels[0].p50)} ms and P99 is ${ms(panels[0].p99)} ms. With two slow requests the mean is ${ms(panels[1].mean)} ms and P99 is ${ms(panels[1].p99)} ms`,
+		() => {
+			const Y = (v) => 250 - (Math.log10(v) - 1) * 50;
+			let s = '';
+			panels.forEach((P, pi) => {
+				const x0 = pi ? 420 : 50;
+				s += text(x0 + 90, 80, `${P.slow} slow request${P.slow > 1 ? 's' : ''} in 100`, { s: 12 });
+				s += line(x0, 100, x0, 250);
+				for (const t of [10, 100, 1000, 10000]) {
+					s += line(x0 - 4, Y(t), x0, Y(t), { w: 0.9 });
+					s += text(x0 - 8, Y(t) + 4, thousands(t), { a: 'end', s: 9, c: C.ink3 });
+				}
+				P.xs.forEach((v, i) => {
+					const h = 250 - Y(v);
+					s += `<rect x="${f(x0 + 2 + i * 1.78)}" y="${f(250 - h)}" width="1.4" height="${f(h)}" fill="${v > 40 ? C.red : C.ink3}"/>`;
+				});
+				s += line(x0, 250, x0 + 182, 250);
+				const marks = [
+					['P50', P.p50, { c: C.ink3, dash: '4 3' }],
+					['mean', P.mean, { c: C.ink, w: 1.4 }],
+					['P99', P.p99, { c: C.red, w: 1.8 }]
+				];
+				const groups = [];
+				for (const [name, v, o] of marks) {
+					s += line(x0, Y(v), x0 + 186, Y(v), o);
+					const g = groups.find((q) => Math.abs(q.v - v) < 0.05);
+					if (g) g.names.push(name);
+					else groups.push({ v, names: [name] });
+				}
+				let prev = -Infinity;
+				groups
+					.sort((a, b) => Y(a.v) - Y(b.v))
+					.forEach((g) => {
+						const y = Math.max(Y(g.v), prev + 14);
+						prev = y;
+						s += line(x0 + 186, Y(g.v), x0 + 194, y, { w: 0.9 });
+						s += text(x0 + 198, y + 4, `${g.names.join(' = ')} = ${ms(g.v)} ms`, {
+							a: 'start',
+							s: 10
+						});
+					});
+				s += text(x0 + 90, 276, 'requests sorted by latency, ms on a log axis', {
+					s: 10,
+					c: C.ink3
+				});
+			});
+			return s + note(360, 302, 'a percentile cannot see a tail smaller than itself');
+		}
+	);
+}
+
+// Chapters 9 and 11: symmetric quantization of eight values, with the last one made an outlier.
+const QUANT_BASE = [0.02, -0.11, 0.37, -0.5, 0.08, 0.91, -0.73, 1.27];
+function quantize(outlier, bits, group) {
+	const x = [...QUANT_BASE.slice(0, 7), outlier];
+	const qmax = 2 ** (bits - 1) - 1;
+	const rows = x.map((v, i) => {
+		const block = x.slice(Math.floor(i / group) * group, (Math.floor(i / group) + 1) * group);
+		const s = Math.max(...block.map(Math.abs)) / qmax || 1;
+		const q = Math.max(-qmax, Math.min(qmax, Math.round(v / s)));
+		return { v, q, hat: q * s, s };
+	});
+	const mse = rows.reduce((a, t) => a + (t.v - t.hat) ** 2, 0) / rows.length;
+	return { rows, rmse: Math.sqrt(mse), qmax };
+}
+const rmsText = (v) => (v < 1e-9 ? '0' : v.toPrecision(3));
+const numText = (v) => (v === 0 ? '0' : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2));
+// One row of equal cells in a single outline; `shade` fills the cells it flags.
+const cellRow = (x0, y, cw, h, vals, shade = () => false) => {
+	let s = '';
+	vals.forEach((v, i) => {
+		if (shade(i))
+			s += `<rect x="${f(x0 + i * cw)}" y="${f(y)}" width="${cw}" height="${h}" fill="${C.tint}"/>`;
+		s += text(x0 + i * cw + cw / 2, y + h / 2 + 4, numText(v), { s: 11 });
+	});
+	s += box(x0, y, vals.length * cw, h);
+	for (let i = 1; i < vals.length; i++) s += line(x0 + i * cw, y, x0 + i * cw, y + h, { w: 0.8 });
+	return s;
+};
+{
+	const cfgs = [
+		{ bits: 8, outlier: 1.27 },
+		{ bits: 8, outlier: 12.7 },
+		{ bits: 4, outlier: 12.7 }
+	].map((c) => ({ ...c, ...quantize(c.outlier, c.bits, 8) }));
+	fig(
+		'09',
+		'quantizer-bits',
+		350,
+		`Eight values quantised with one shared scale. At 8 bits with largest value 1.27 the RMS error is ${rmsText(cfgs[0].rmse)}. With a 12.7 outlier at 8 bits it is ${rmsText(cfgs[1].rmse)} and at 4 bits it is ${rmsText(cfgs[2].rmse)}, where only ${cfgs[2].rows.filter((r) => r.hat !== 0).length} values survive as non-zero`,
+		() => {
+			let s = '';
+			cfgs.forEach((c, b) => {
+				const top = 14 + b * 108;
+				s += text(
+					20,
+					top + 10,
+					`${c.bits} bits (integers -${c.qmax} to ${c.qmax}), largest value ${c.outlier}, step ${c.rows[0].s.toPrecision(3)}, RMS error ${rmsText(c.rmse)}`,
+					{ a: 'start', s: 11 }
+				);
+				s +=
+					text(132, top + 38, 'x', { a: 'end', c: C.ink3 }) +
+					text(132, top + 74, 'q × s', { a: 'end', c: C.ink3 });
+				s += cellRow(
+					140,
+					top + 20,
+					70,
+					26,
+					c.rows.map((r) => r.v)
+				);
+				s += cellRow(
+					140,
+					top + 56,
+					70,
+					26,
+					c.rows.map((r) => r.hat),
+					(i) => c.rows[i].hat === 0
+				);
+			});
+			return (
+				s + note(360, 340, 'shaded: a value that rounded to zero; the outlier spent the resolution')
+			);
+		}
+	);
+}
+{
+	const outlier = 12.7;
+	const cfgs = [
+		['one scale for all 8', 8],
+		['groups of 4', 4],
+		['groups of 2', 2]
+	].map(([name, g]) => ({ name, g, ...quantize(outlier, 4, g) }));
+	const x = cfgs[0].rows.map((r) => r.v);
+	fig(
+		'11',
+		'quantizer-groups',
+		340,
+		`Eight values with a 12.7 outlier quantised to 4 bits. One shared scale gives an RMS error of ${rmsText(cfgs[0].rmse)}, groups of 4 give ${rmsText(cfgs[1].rmse)} and groups of 2 give ${rmsText(cfgs[2].rmse)}. Only the group holding the outlier keeps a coarse step`,
+		() => {
+			const cw = 60;
+			const x0 = 150;
+			let s = text(x0 + 4 * cw, 28, 'original values, 4 bits, outlier 12.7', { s: 12 });
+			s += text(140, 56 + 17, 'x', { a: 'end', c: C.ink3 });
+			s += cellRow(x0, 56, cw, 26, x);
+			cfgs.forEach((c, r) => {
+				const y = 110 + r * 66;
+				s += text(140, y + 17, c.name, { a: 'end', s: 10, c: C.ink2 });
+				s += cellRow(
+					x0,
+					y,
+					cw,
+					26,
+					c.rows.map((t) => t.hat),
+					(i) => c.rows[i].hat === 0
+				);
+				for (let i = 0; i < 8; i += c.g) {
+					if (i) s += line(x0 + i * cw, y - 4, x0 + i * cw, y + 30, { c: C.red, w: 2 });
+					s += text(x0 + (i + c.g / 2) * cw, y + 44, `step ${c.rows[i].s.toPrecision(3)}`, {
+						s: 9,
+						c: C.ink3
+					});
+				}
+				s += text(x0 + 8 * cw + 10, y + 17, `RMS ${rmsText(c.rmse)}`, { a: 'start', s: 10 });
+			});
+			return s + note(360, 322, 'red lines split the groups; shaded cells rounded to zero');
+		}
+	);
+}
+
+// Chapter 9: INT8 storage helps decode but not a compute-bound prefill (8B model on an H100).
+{
+	const cases = [
+		['decode, batch 1', 1],
+		['prefill, 1,000 tokens', 1000]
+	].map(([name, tokens]) => ({
+		name,
+		tokens,
+		prec: [
+			['FP16 weights', 2],
+			['INT8 weights', 1]
+		].map(([p, bytes]) => ({ p, ...stepTimes(tokens, bytes) }))
+	}));
+	const maxMs = Math.max(...cases.flatMap((c) => c.prec.map((r) => r.step * 1000)));
+	const d = cases.map((c) => c.prec.map((r) => msText(r.step * 1000)));
+	fig(
+		'09',
+		'precision-roofline',
+		290,
+		`Memory time and compute time on an H100 for the 8B model. Decode at batch 1 takes ${d[0][0]} with FP16 weights and ${d[0][1]} with INT8. A 1,000 token prefill takes ${d[1][0]} with FP16 and ${d[1][1]} with INT8, because compute time is ${msText(cases[1].prec[0].tComp * 1000)} either way`,
+		() => {
+			let s = '';
+			cases.forEach((c, i) => {
+				const x0 = 20 + i * 360;
+				s += text(x0 + 150, 28, c.name, { s: 13 });
+				c.prec.forEach((r, b) => {
+					const top = 46 + b * 104;
+					s += text(x0, top + 8, r.p, { a: 'start', s: 11, c: C.ink2 });
+					[
+						['memory', r.tMem],
+						['compute', r.tComp]
+					].forEach(([name, t], k) => {
+						const y = top + 16 + k * 26;
+						const len = Math.max(2, (t * 1000 * 170) / maxMs);
+						s += text(x0 + 62, y + 15, name, { a: 'end', s: 10, c: C.ink3 });
+						s += box(x0 + 70, y, len, 20, { fill: t === r.step ? C.red : C.tint });
+						s += text(x0 + 70 + len + 8, y + 15, msText(t * 1000), { a: 'start', s: 10 });
+					});
+					s += text(x0 + 70, top + 84, `step = ${msText(r.step * 1000)}`, { a: 'start', s: 11 });
+				});
+			});
+			s += line(360, 20, 360, 256, { dash: '4 5', c: C.ink3 });
+			return s + note(360, 280, 'the red bar is the larger of the two, and it sets the step time');
+		}
+	);
+}
+
+// Chapter 10: whatever the draft says, accepted mass plus resampled mass equals the target.
+{
+	const names = ['cat', 'dog', 'fox'];
+	const target = [0.5, 0.3, 0.2];
+	const gamma = 4;
+	const spec = (qCat) => {
+		const q = [qCat, (1 - qCat) * (2 / 3), (1 - qCat) / 3];
+		const accepted = target.map((p, i) => Math.min(p, q[i]));
+		const alpha = accepted.reduce((a, b) => a + b);
+		const residual = target.map((p, i) => Math.max(0, p - q[i]));
+		let expected = 0;
+		for (let k = 0; k <= gamma; k++) expected += alpha ** k;
+		return { q, accepted, residual, alpha, expected };
+	};
+	const panels = [0.7, 0.1].map((qCat) => ({ qCat, ...spec(qCat) }));
+	fig(
+		'10',
+		'draft-invariance',
+		336,
+		`Probability of each of three tokens split into mass accepted from the draft and mass added by resampling. A close draft with acceptance rate ${panels[0].alpha.toFixed(2)} gives ${panels[0].expected.toFixed(2)} tokens per target pass at draft length 4. A far draft with acceptance rate ${panels[1].alpha.toFixed(2)} gives ${panels[1].expected.toFixed(2)}. Both add up to the target probabilities ${target.map((p) => p.toFixed(2)).join(', ')}`,
+		() => {
+			let s = '';
+			const scale = 560;
+			panels.forEach((P, pi) => {
+				const top = 16 + pi * 150;
+				s += text(
+					20,
+					top + 10,
+					`${pi ? 'far' : 'close'} draft q = (${P.q.map((v) => v.toFixed(2)).join(', ')}), acceptance rate ${P.alpha.toFixed(2)}, ${P.expected.toFixed(2)} tokens per target pass (draft length 4)`,
+					{ a: 'start', s: 11 }
+				);
+				names.forEach((n, k) => {
+					const y = top + 24 + k * 34;
+					s += text(104, y + 17, `${n}, p = ${target[k].toFixed(2)}`, {
+						a: 'end',
+						s: 10,
+						c: C.ink2
+					});
+					const a = P.accepted[k] * scale;
+					const r = P.residual[k] * scale;
+					if (a > 0) s += box(112, y, a, 26, { fill: C.tint });
+					if (r > 0) s += box(112 + a, y, r, 26, { fill: C.stone });
+					if (a > 34) s += text(112 + a / 2, y + 17, P.accepted[k].toFixed(3), { s: 10 });
+					if (r > 34) s += text(112 + a + r / 2, y + 17, P.residual[k].toFixed(3), { s: 10 });
+					s += text(
+						112 + a + r + 10,
+						y + 17,
+						`total ${(P.accepted[k] + P.residual[k]).toFixed(3)}`,
+						{
+							a: 'start',
+							s: 10
+						}
+					);
+				});
+			});
+			s +=
+				box(112, 306, 14, 14, { fill: C.tint }) +
+				text(132, 318, 'accepted from the draft', { a: 'start', s: 10 });
+			s +=
+				box(312, 306, 14, 14, { fill: C.stone }) +
+				text(332, 318, 'added by resampling', { a: 'start', s: 10 });
+			return s;
+		}
+	);
+}
+
+// Chapter 13: cost per million tokens by batch size under two latency limits (8B on an H100, FP16).
+{
+	const price = 3;
+	const ctx = 2000;
+	const rows = [1, 4, 16, 64, 128, 256].map((B) => {
+		const bytes = 16.06e9 + B * ctx * 131072;
+		const step = Math.max(bytes / 3.35e12, (2 * 8.03e9 * B) / 989e12) / 0.6;
+		const tps = B / step;
+		return {
+			B,
+			ms: step * 1000,
+			tps,
+			cost: (price / (tps * 3600)) * 1e6,
+			fits: bytes + 8e9 < 80e9
+		};
+	});
+	const limits = [30, 20];
+	const best = limits.map(
+		(slo) => rows.filter((r) => r.fits && r.ms <= slo).sort((a, b) => a.cost - b.cost)[0]
+	);
+	const verdict = (r, slo, b) =>
+		!r.fits ? 'out of memory' : r.ms > slo ? 'too slow' : b.B === r.B ? 'cheapest feasible' : 'ok';
+	const maxCost = Math.max(...rows.filter((r) => r.fits).map((r) => r.cost));
+	fig(
+		'13',
+		'cost-vs-batch',
+		320,
+		`Table of batch size against step time and cost per million tokens for the 8B model on an H100 at 3 dollars per hour with 2000 cached tokens per request. With a 30 ms limit the cheapest feasible batch is ${best[0].B} at ${best[0].cost.toFixed(2)} dollars. With a 20 ms limit it moves to ${best[1].B} at ${best[1].cost.toFixed(2)} dollars. Batch 256 does not fit in memory`,
+		() => {
+			let s = '';
+			const heads = [
+				[60, 'batch', 'end'],
+				[150, 'step', 'end'],
+				[240, 'tokens/s', 'end'],
+				[262, '$ per 1M tokens', 'start'],
+				[542, 'TPOT limit 30 ms', 'middle'],
+				[658, 'TPOT limit 20 ms', 'middle']
+			];
+			for (const [x, t, a] of heads) s += text(x, 38, t, { a, s: 10, c: C.ink3 });
+			s += line(20, 46, 710, 46);
+			rows.forEach((r, i) => {
+				const y = 58 + i * 36;
+				s += text(60, y + 16, String(r.B), { a: 'end', s: 12 });
+				if (r.fits) {
+					s += text(150, y + 16, `${r.ms.toFixed(1)} ms`, { a: 'end', s: 11 });
+					s += text(240, y + 16, thousands(r.tps), { a: 'end', s: 11 });
+					const len = Math.max(2, (r.cost / maxCost) * 120);
+					s += box(262, y, len, 22, { fill: C.tint });
+					s += text(262 + len + 8, y + 16, `$${r.cost.toFixed(2)}`, { a: 'start', s: 11 });
+				} else {
+					s += text(150, y + 16, 'no fit', { a: 'end', s: 11, c: C.ink3 });
+				}
+				limits.forEach((slo, k) => {
+					const v = verdict(r, slo, best[k]);
+					s += label(484 + k * 116, y, 112, 22, v, {
+						s: 10,
+						fill:
+							v === 'cheapest feasible'
+								? C.red
+								: v === 'ok'
+									? C.tint
+									: v === 'too slow'
+										? C.stone
+										: C.paper,
+						dash: v === 'out of memory' ? '4 4' : undefined
+					});
+				});
+			});
+			return (
+				s +
+				note(
+					360,
+					304,
+					'assumes the engine reaches 60% of the roofline; the price is an input, not a quote'
+				)
+			);
+		}
+	);
+}
+
+// Chapter 14: direct logit attribution for one readout direction, then with one block removed.
+{
+	const parts = [
+		['embedding', [0.2, 0.5]],
+		['attn 1', [0.4, -0.3]],
+		['mlp 1', [-0.2, 0.8]],
+		['attn 2', [1.9, 0.1]],
+		['mlp 2', [0.5, -0.6]]
+	];
+	const u = [1, 0];
+	const share = (off) => parts.map(([, v], i) => (i === off ? 0 : v[0] * u[0] + v[1] * u[1]));
+	const panels = [
+		['all five components', -1],
+		['attn 2 removed', 3]
+	].map(([title, off]) => {
+		const c = share(off);
+		return { title, off, c, total: c.reduce((a, b) => a + b, 0) };
+	});
+	const signed = (v) => `${v >= 0 ? '+' : '-'}${Math.abs(v).toFixed(2)}`;
+	fig(
+		'14',
+		'dla-bars',
+		330,
+		`Signed contributions of five components to the logit difference. With all five the bars are ${panels[0].c.map(signed).join(', ')} and they add up to ${signed(panels[0].total)}. Removing attn 2 removes exactly its bar and leaves ${signed(panels[1].total)}`,
+		() => {
+			let s = '';
+			const k = 62;
+			panels.forEach((P, pi) => {
+				const x0 = 20 + pi * 360;
+				const zero = x0 + 100;
+				s += text(x0 + 130, 30, P.title, { s: 12 });
+				s += line(zero, 48, zero, 58 + 5 * 36, { c: C.ink2 });
+				parts.forEach(([name], i) => {
+					const y = 58 + i * 36;
+					s += text(x0 + 76, y + 16, name, { a: 'end', s: 11 });
+					if (i === P.off) {
+						s += box(zero, y, 56, 22, { dash: '4 4', c: C.ink3 });
+						s += text(zero + 64, y + 16, 'removed', { a: 'start', s: 10, c: C.ink3 });
+						return;
+					}
+					const v = P.c[i];
+					const len = Math.max(2, Math.abs(v) * k);
+					const x = v >= 0 ? zero : zero - len;
+					s += box(x, y, len, 22, { fill: v >= 0 ? C.red : C.stone });
+					s += text(zero + (v >= 0 ? len : 0) + 8, y + 16, signed(v), { a: 'start', s: 10 });
+				});
+				const yEnd = 58 + 5 * 36;
+				s += line(x0 + 20, yEnd + 4, x0 + 330, yEnd + 4, { w: 1.4 });
+				s += text(x0 + 130, yEnd + 26, `sum = logit difference = ${signed(P.total)}`, { s: 12 });
+			});
+			s += line(360, 20, 360, 280, { dash: '4 5', c: C.ink3 });
+			return (
+				s + note(360, 318, 'red bars push toward the correct token, grey bars push against it')
+			);
+		}
+	);
+}
+
 // Chapter 13 shows the same roofline as chapter 3.
 F['13/roofline'] = F['03/roofline'];
+
+// Extra plates live in processes/inference/figures/part-*.mjs. Each file default-exports
+// (fig, helpers) => void and registers figures keyed by the chapter folder's number.
+const partsDir = join(dirname(fileURLToPath(import.meta.url)), 'figures');
+const helpers = { C, f, esc, path, line, box, arrow, text, note, label, W };
+for (const file of readdirSync(partsDir)
+	.filter((n) => /^part-.*\.mjs$/.test(n))
+	.sort()) {
+	const mod = await import(pathToFileURL(join(partsDir, file)).href);
+	mod.default(fig, helpers);
+}
 
 const root = join('data', 'inference', 'theory');
 const dirs = readdirSync(root);

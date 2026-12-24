@@ -1,0 +1,70 @@
+{
+	"id": "D6",
+	"title": "Benchmarking, Capacity Planning and Debugging a Slow Server",
+	"part": "D",
+	"estMinutes": 30,
+	"prereqs": ["B5", "C3", "C4"],
+	"problems": [],
+	"sources": [
+		{
+			"title": "Schroeder, Wierman and Harchol-Balter, Open Versus Closed: A Cautionary Tale (2006)",
+			"url": "https://www.usenix.org/legacy/event/nsdi06/tech/full_papers/schroeder/schroeder.pdf",
+			"note": "How open and closed workload models lead to different conclusions."
+		},
+		{
+			"title": "Tene, wrk2 (load generator that avoids coordinated omission)",
+			"url": "https://github.com/giltene/wrk2",
+			"note": "A tool and README on measuring latency from the time a request should have been sent."
+		},
+		{
+			"title": "vLLM documentation, vllm bench serve",
+			"url": "https://docs.vllm.ai/en/latest/cli/bench/serve.html",
+			"note": "Flags for request rate, burstiness, ramp-up, goodput, warm-up and saved results."
+		},
+		{
+			"title": "Patel et al., Splitwise: Efficient generative LLM inference using phase splitting (2023)",
+			"url": "https://arxiv.org/abs/2311.18677",
+			"note": "Characterises two Azure production traces (coding and conversation) and the prompt and token phases."
+		},
+		{
+			"title": "Wang et al., BurstGPT: A Real-world Workload Dataset to Optimize LLM Serving Systems (2024)",
+			"url": "https://arxiv.org/abs/2401.17644",
+			"note": "A real workload dataset of about 10 million Azure OpenAI GPT service traces with request lengths and bursty arrivals."
+		},
+		{
+			"title": "Zhong et al., DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving (2024)",
+			"url": "https://arxiv.org/abs/2401.09670",
+			"note": "Goodput under TTFT and TPOT limits and how prefill and decode interfere."
+		},
+		{
+			"title": "vLLM documentation, Production Metrics",
+			"url": "https://docs.vllm.ai/en/latest/usage/metrics.html",
+			"note": "Names and meanings of the engine metrics, including the MFU counters and custom histogram buckets."
+		},
+		{
+			"title": "vLLM documentation, Profiling",
+			"url": "https://docs.vllm.ai/en/latest/contributing/profiling/",
+			"note": "Capturing PyTorch profiler and Nsight Systems traces from a running server."
+		},
+		{
+			"title": "PyTorch documentation, torch.profiler",
+			"url": "https://pytorch.org/docs/stable/profiler.html",
+			"note": "The profiler API: activities, schedules, key averages tables and trace export."
+		},
+		{
+			"title": "NVIDIA, Nsight Systems User Guide",
+			"url": "https://docs.nvidia.com/nsight-systems/UserGuide/index.html",
+			"note": "Reading the GPU timeline, CUDA API rows and NCCL activity."
+		},
+		{
+			"title": "vLLM documentation, Optimization and Tuning",
+			"url": "https://docs.vllm.ai/en/latest/configuration/optimization.html",
+			"note": "How the KV cache is sized, and the settings that reduce preemptions."
+		},
+		{
+			"title": "NVIDIA, nvidia-smi documentation",
+			"url": "https://docs.nvidia.com/deploy/nvidia-smi/index.html",
+			"note": "The --query-gpu option and the clock event (throttle) reasons."
+		}
+	]
+}

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { mount, unmount, type Component } from 'svelte';
 	import { resolve } from '$app/paths';
 	import '$components/inference/viz.css';
 	import SEO from '$components/SEO.svelte';
@@ -9,28 +8,6 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-
-	const views = import.meta.glob<{ default: Component<{ title: string }> }>(
-		'/platform/components/inference/viz/*.svelte'
-	);
-
-	// Chapter Markdown marks each interactive figure with an empty .inf-viz element.
-	function mountFigures(root: HTMLElement) {
-		const mounted: Record<string, unknown>[] = [];
-		let cancelled = false;
-		for (const el of root.querySelectorAll<HTMLElement>('.inf-viz[data-viz]')) {
-			const load = views[`/platform/components/inference/viz/${el.dataset.viz}.svelte`];
-			if (!load) continue;
-			void load().then((mod) => {
-				if (cancelled) return;
-				mounted.push(mount(mod.default, { target: el, props: { title: el.dataset.title ?? '' } }));
-			});
-		}
-		return () => {
-			cancelled = true;
-			for (const c of mounted) unmount(c);
-		};
-	}
 
 	const navGroups = $derived<TheoryNavGroup[]>(
 		data.partGroups.map((g) => ({
@@ -81,7 +58,6 @@
 
 <TheoryReader
 	theory={data.theory}
-	enhance={mountFigures}
 	backHref={resolve('/modules/inference')}
 	backLabel="Inference"
 	titlePrefix={data.chapter.id}

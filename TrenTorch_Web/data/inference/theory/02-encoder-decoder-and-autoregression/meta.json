@@ -2,29 +2,69 @@
 	"id": "A2",
 	"title": "Encoder-Decoder, Decoder-Only & Autoregression",
 	"part": "A",
-	"estMinutes": 10,
+	"estMinutes": 25,
 	"prereqs": ["A1"],
 	"problems": [],
 	"sources": [
 		{
 			"title": "Vaswani et al., Attention Is All You Need (2017)",
-			"url": "https://arxiv.org/abs/1706.03762"
+			"url": "https://arxiv.org/abs/1706.03762",
+			"note": "The encoder-decoder Transformer, the causal mask and cross-attention."
 		},
 		{
 			"title": "Devlin et al., BERT (2018)",
-			"url": "https://arxiv.org/abs/1810.04805"
+			"url": "https://arxiv.org/abs/1810.04805",
+			"note": "The encoder-only model."
 		},
 		{
 			"title": "Raffel et al., Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer (T5, 2019)",
-			"url": "https://arxiv.org/abs/1910.10683"
+			"url": "https://arxiv.org/abs/1910.10683",
+			"note": "A text-to-text encoder-decoder at scale."
 		},
 		{
 			"title": "Radford et al., Robust Speech Recognition via Large-Scale Weak Supervision (Whisper, 2022)",
-			"url": "https://arxiv.org/abs/2212.04356"
+			"url": "https://arxiv.org/abs/2212.04356",
+			"note": "Model sizes and the 30-second audio window of an encoder-decoder for speech."
 		},
 		{
 			"title": "Holtzman et al., The Curious Case of Neural Text Degeneration (2019)",
-			"url": "https://arxiv.org/abs/1904.09751"
+			"url": "https://arxiv.org/abs/1904.09751",
+			"note": "Why greedy decoding repeats itself and plain sampling can wander."
+		},
+		{
+			"title": "Sutskever, Vinyals and Le, Sequence to Sequence Learning with Neural Networks (2014)",
+			"url": "https://arxiv.org/abs/1409.3215",
+			"note": "The first widely used encoder-decoder for text."
+		},
+		{
+			"title": "Bahdanau, Cho and Bengio, Neural Machine Translation by Jointly Learning to Align and Translate (2014)",
+			"url": "https://arxiv.org/abs/1409.0473",
+			"note": "The paper that added attention to encoder-decoder models."
+		},
+		{
+			"title": "Jay Alammar, The Illustrated Transformer",
+			"url": "https://jalammar.github.io/illustrated-transformer/",
+			"note": "A picture-first walk through the Transformer."
+		},
+		{
+			"title": "Hugging Face, Text generation docs",
+			"url": "https://huggingface.co/docs/transformers/main_classes/text_generation",
+			"note": "The parameters of generate, including sampling and stopping."
+		},
+		{
+			"title": "Thinking Machines Lab, Defeating Nondeterminism in LLM Inference (2025)",
+			"url": "https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/",
+			"note": "Why temperature 0 can still give different outputs, and what to do about it."
+		},
+		{
+			"title": "Dao, FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning (2023)",
+			"url": "https://arxiv.org/abs/2307.08691",
+			"note": "The causal-masking paragraph: blocks fully above the diagonal are skipped, about 1.7 to 1.8 times faster."
+		},
+		{
+			"title": "NVIDIA, H100 Tensor Core GPU",
+			"url": "https://www.nvidia.com/en-us/data-center/h100/",
+			"note": "H100 SXM memory bandwidth and Tensor Core TFLOPS (listed with sparsity; dense is half)."
 		}
 	]
 }

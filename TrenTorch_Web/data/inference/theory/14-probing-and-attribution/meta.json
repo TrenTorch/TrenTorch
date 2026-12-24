@@ -2,7 +2,7 @@
 	"id": "C5",
 	"title": "Probing & Attribution",
 	"part": "C",
-	"estMinutes": 15,
+	"estMinutes": 25,
 	"prereqs": ["B2"],
 	"problems": [
 		"lm-logit-lens",
@@ -20,32 +20,38 @@
 		},
 		{
 			"title": "nostalgebraist, Interpreting GPT: the logit lens (2020)",
-			"url": "https://www.lesswrong.com/posts/AcKRB8wDpdaN6v6ru/interpreting-gpt-the-logit-lens"
+			"url": "https://www.lesswrong.com/posts/AcKRB8wDpdaN6v6ru/interpreting-gpt-the-logit-lens",
+			"note": "The original post, with examples on GPT-2."
 		},
 		{
 			"title": "Belrose et al., Eliciting Latent Predictions from Transformers with the Tuned Lens (2023)",
-			"url": "https://arxiv.org/abs/2303.08112"
+			"url": "https://arxiv.org/abs/2303.08112",
+			"note": "Why the plain lens fails in early layers and how a learned map fixes it."
 		},
 		{
 			"title": "Hewitt and Liang, Designing and Interpreting Probes with Control Tasks (2019)",
-			"url": "https://arxiv.org/abs/1909.03368"
+			"url": "https://arxiv.org/abs/1909.03368",
+			"note": "Control tasks and selectivity for judging probes."
 		},
 		{
 			"title": "Meng et al., Locating and Editing Factual Associations in GPT (2022)",
 			"url": "https://arxiv.org/abs/2202.05262",
-			"note": "Causal tracing, the origin of activation patching."
+			"note": "Causal tracing, an influential early use of activation patching."
 		},
 		{
-			"title": "Turner et al., Activation Addition: Steering Language Models Without Optimization (2023)",
-			"url": "https://arxiv.org/abs/2308.10248"
+			"title": "Turner et al., Steering Language Models With Activation Engineering, originally titled Activation Addition: Steering Language Models Without Optimization (2023)",
+			"url": "https://arxiv.org/abs/2308.10248",
+			"note": "Steering by adding a difference of activations at inference time."
 		},
 		{
 			"title": "Elhage et al., Toy Models of Superposition (2022)",
-			"url": "https://transformer-circuits.pub/2022/toy_model/index.html"
+			"url": "https://transformer-circuits.pub/2022/toy_model/index.html",
+			"note": "Superposition: more features than dimensions."
 		},
 		{
 			"title": "Bricken et al., Towards Monosemanticity (2023)",
-			"url": "https://transformer-circuits.pub/2023/monosemantic-features/index.html"
+			"url": "https://transformer-circuits.pub/2023/monosemantic-features/index.html",
+			"note": "A full sparse autoencoder study on a small model, with feature analysis."
 		},
 		{
 			"title": "Gao et al., Scaling and Evaluating Sparse Autoencoders (2024)",
@@ -53,8 +59,19 @@
 			"note": "TopK autoencoders and evaluation."
 		},
 		{
-			"title": "Nanda, Attribution Patching",
-			"url": "https://www.neelnanda.io/mechanistic-interpretability/attribution-patching"
+			"title": "Nanda, Attribution Patching: Activation Patching At Industrial Scale",
+			"url": "https://www.neelnanda.io/mechanistic-interpretability/attribution-patching",
+			"note": "The gradient-based approximation to patching, and where it fails."
+		},
+		{
+			"title": "TransformerLens documentation",
+			"url": "https://transformerlensorg.github.io/TransformerLens/",
+			"note": "Library for loading a model, caching activations and editing them with hooks."
+		},
+		{
+			"title": "SAELens documentation",
+			"url": "https://decoderesearch.github.io/SAELens/latest/",
+			"note": "Training, loading and analysing sparse autoencoders."
 		}
 	]
 }
