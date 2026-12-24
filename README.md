@@ -5,7 +5,7 @@
   <img alt="TrenTorch: learn ML by building it" src=".github/assets/hero-light.svg" width="100%" />
 </picture>
 
-<p><b><!-- question-count -->2202<!-- /question-count --> machine learning coding problems that run in your browser, built on raw NumPy.</b></p>
+<p><b><!-- question-count -->2220<!-- /question-count --> machine learning coding problems that run in your browser, built on raw NumPy.</b></p>
 
 [![CI](https://github.com/TrenTorch/TrenTorch/actions/workflows/ci.yml/badge.svg?branch=TrenTorch-Dev)](https://github.com/TrenTorch/TrenTorch/actions/workflows/ci.yml)
 [![Contributors](https://img.shields.io/badge/contributors-29-orange.svg)](#team-engineers)
@@ -16,7 +16,7 @@
 
 <table>
   <tr>
-    <td align="center" width="170"><b><!-- question-count -->2202<!-- /question-count --></b><br /><sub>coding problems</sub></td>
+    <td align="center" width="170"><b><!-- question-count -->2220<!-- /question-count --></b><br /><sub>coding problems</sub></td>
     <td align="center" width="170"><b>12</b><br /><sub>topic areas</sub></td>
     <td align="center" width="170"><b>0</b><br /><sub><code>import torch</code> needed</sub></td>
   </tr>
@@ -37,7 +37,7 @@ Most people learn ML frameworks by importing them. TrenTorch goes the other way:
 
 It is for people who already use PyTorch and want to know what happens underneath, and for people preparing for ML interviews who would rather solve real problems than reread notes. You need Python and some NumPy. You do not need a GPU.
 
-TrenTorch runs at [trentorch.com](https://trentorch.com): <!-- question-count -->2202<!-- /question-count --> coding problems across 12 topic areas, with Python running in your browser through WebAssembly (Pyodide) and graded instantly. Your progress is saved to your account. The code is in [`TrenTorch_Web/`](TrenTorch_Web) (SvelteKit).
+TrenTorch runs at [trentorch.com](https://trentorch.com): <!-- question-count -->2220<!-- /question-count --> coding problems across 12 topic areas, with Python running in your browser through WebAssembly (Pyodide) and graded instantly. Your progress is saved to your account. The code is in [`TrenTorch_Web/`](TrenTorch_Web) (SvelteKit).
 
 Every problem has a statement, a theory section, a starter file, tests, and a reference solution you can open once you want to compare. A **Problem of the Day** features one new web question every day.
 
@@ -162,7 +162,7 @@ The maintainers, code owners first and then most active first (PRs plus issues).
         <br />
         <sub>Catches bugs, builds solutions &amp; ships fast</sub>
         <br />
-        <sub>Issues: 14 &middot; PRs: 95</sub>
+        <sub>Issues: 14 &middot; PRs: 96</sub>
         <br />
         &nbsp;
       </td>
@@ -296,18 +296,18 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <sub>Issues: 2 &middot; PRs: 1</sub>
       </td>
       <td align="center" valign="top" width="25.0%">
-        <a href="https://github.com/KeuqS"><img src=".github/assets/avatars/KeuqS.svg" width="96" height="96" alt="KeuqS"/></a>
+        <a href="https://github.com/lokesh2004-g"><img src=".github/assets/avatars/lokesh2004-g.svg" width="96" height="96" alt="lokesh2004-g"/></a>
         <br />
-        <b>KeuqS</b>
+        <b>lokesh2004-g</b>
         <br />
         <sub>Spots bugs, fixes them &amp; contributes</sub>
         <br />
-        <sub>Issues: 0 &middot; PRs: 2</sub>
+        <sub>Issues: 2 &middot; PRs: 1</sub>
       </td>
       <td align="center" valign="top" width="25.0%">
-        <a href="https://github.com/lux-liang"><img src=".github/assets/avatars/lux-liang.svg" width="96" height="96" alt="lux-liang"/></a>
+        <a href="https://github.com/KeuqS"><img src=".github/assets/avatars/KeuqS.svg" width="96" height="96" alt="KeuqS"/></a>
         <br />
-        <b>lux-liang</b>
+        <b>KeuqS</b>
         <br />
         <sub>Spots bugs, fixes them &amp; contributes</sub>
         <br />
@@ -318,6 +318,15 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
   <tbody>
     <tr>
       <td align="center" valign="top" width="25.0%">
+        <a href="https://github.com/lux-liang"><img src=".github/assets/avatars/lux-liang.svg" width="96" height="96" alt="lux-liang"/></a>
+        <br />
+        <b>lux-liang</b>
+        <br />
+        <sub>Spots bugs, fixes them &amp; contributes</sub>
+        <br />
+        <sub>Issues: 0 &middot; PRs: 2</sub>
+      </td>
+      <td align="center" valign="top" width="25.0%">
         <a href="https://github.com/shivamraut747-ux"><img src=".github/assets/avatars/shivamraut747-ux.svg" width="96" height="96" alt="shivamraut747-ux"/></a>
         <br />
         <b>shivamraut747-ux</b>
@@ -325,15 +334,6 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <sub>Spots bugs, fixes them &amp; contributes</sub>
         <br />
         <sub>Issues: 0 &middot; PRs: 2</sub>
-      </td>
-      <td align="center" valign="top" width="25.0%">
-        <a href="https://github.com/lokesh2004-g"><img src=".github/assets/avatars/lokesh2004-g.svg" width="96" height="96" alt="lokesh2004-g"/></a>
-        <br />
-        <b>lokesh2004-g</b>
-        <br />
-        <sub>Spots bugs, fixes them & contributes</sub>
-        <br />
-        <sub>Issues: 1 &middot; PRs: 1</sub>
       </td>
       <td align="center" valign="top" width="25.0%">
         <a href="https://github.com/NaveenChandraAdhikari"><img src=".github/assets/avatars/NaveenChandraAdhikari.svg" width="96" height="96" alt="NaveenChandraAdhikari"/></a>
