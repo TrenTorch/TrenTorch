@@ -881,17 +881,6 @@ table.t tr.hi td {
 	stroke-dasharray: var(--len);
 	stroke-dashoffset: 0;
 }
-@media (prefers-reduced-motion: no-preference) {
-	.lnk.draw {
-		animation: lnk 0.7s var(--ease) both;
-		animation-delay: calc(var(--i) * 12ms);
-	}
-}
-@keyframes lnk {
-	from {
-		stroke-dashoffset: var(--len);
-	}
-}
 
 /* AoS / SoA strip */
 .lay {
@@ -1211,22 +1200,6 @@ table.t tr.hi td {
 	height: 0.34em;
 	background: var(--ultra);
 	margin-left: 0.08em;
-}
-@media (prefers-reduced-motion: no-preference) {
-	.closer .reach,
-	.closer .ill-climb path[stroke-dasharray] {
-		animation: dash 2.4s linear infinite;
-	}
-	.closer .glow {
-		animation: glow 2.8s ease-in-out infinite;
-		transform-box: fill-box;
-		transform-origin: center;
-	}
-}
-@keyframes dash {
-	to {
-		stroke-dashoffset: -40;
-	}
 }
 @keyframes glow {
 	50% {

@@ -388,13 +388,6 @@
 		window.addEventListener('resize', scheduleSpy);
 		updateSpy();
 
-		// The top figure is a still picture: freeze any SMIL animation on a representative frame.
-		const svgEl = figEl?.querySelector('svg') as SVGSVGElement | null | undefined;
-		if (svgEl && typeof svgEl.pauseAnimations === 'function') {
-			svgEl.setCurrentTime(2.2);
-			svgEl.pauseAnimations();
-		}
-
 		return () => {
 			document.removeEventListener('click', onDocClick);
 			document.removeEventListener('keydown', onKeyDown);
