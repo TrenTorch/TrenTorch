@@ -69,7 +69,7 @@ The key generalization over `01-confidence-interval`: `statistic_fn` can be ANYT
 
 The tradeoff worth knowing: bootstrap confidence intervals are an APPROXIMATION, their accuracy depends on `n_bootstrap` being large enough and the original sample being reasonably representative of the true population, unlike `01-confidence-interval`'s t-based interval, which has an exact mathematical guarantee for the mean specifically. In practice, for the mean, both methods usually agree closely on a reasonably-sized sample, the bootstrap's real value shows up for statistics without a known closed form.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Bootstrap resampling is a standard technique for estimating uncertainty around ANY evaluation metric a model produces, model accuracy, F1 score, AUC, all lack simple closed-form confidence intervals the way the mean does, but bootstrapping the evaluation set (resample the TEST SET with replacement, recompute the metric on each resample, repeat) gives a genuine confidence interval for how much that metric might vary on a different test set drawn from the same underlying distribution. This is exactly how a practitioner answers "is this 2% accuracy improvement real, or could it just be noise from which particular test examples happened to be included," a direct, practical extension of the exact resampling idea implemented here, applied to whatever metric actually matters for a given model.
 

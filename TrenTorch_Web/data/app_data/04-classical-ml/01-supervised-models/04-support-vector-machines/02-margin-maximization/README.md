@@ -73,7 +73,7 @@ $$
 
 An SVM's training objective is precisely: find the `(weight, bias)` that MAXIMIZES this `dataset_margin`, subject to every point being correctly classified. The points that end up exactly at that minimum distance, pressed right up against the boundary of the maximum-width "street", are called **support vectors**, they're the only points that actually determine where the boundary sits; every other point could be moved further away without changing the optimal boundary at all.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 `sklearn.svm.SVC`/`LinearSVC` solve this margin-maximization problem directly (usually via its dual formulation, quadratic programming, rather than gradient descent on hinge loss the way `Linear SVM via gradient descent on hinge loss` does, but arriving at the same maximum-margin boundary). The "support vectors are the only points that matter" property is a genuinely distinctive, useful characteristic of this model family: unlike logistic regression (where every training point contributes to the fitted weights), an SVM's solution depends only on the handful of hardest, closest-to-the-boundary examples, everything else is, in a precise sense, irrelevant to where the final boundary ends up.
 

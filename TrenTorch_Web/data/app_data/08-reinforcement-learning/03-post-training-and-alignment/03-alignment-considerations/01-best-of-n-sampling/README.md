@@ -55,7 +55,7 @@ expected_best_of_n_reward(pool, n, trials) = mean_{t=1..trials}( max(n samples d
 
 This is an ORDER STATISTIC (specifically, the expected value of the maximum of `n` i.i.d. draws): it necessarily increases (or stays flat) as `n` grows, since adding more draws can only ever help the max, never hurt it, but the marginal gain from each additional draw shrinks as `n` gets large and the sampled max approaches the pool's true maximum.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: best-of-N (often called "rejection sampling at inference time" or "reranking") is a widely-used, simple technique in production LLM systems: many API providers offer a "best of N completions" style parameter precisely because it reliably improves output quality using only extra COMPUTE at inference time, no additional training, retraining, or fine-tuning required at all.
 

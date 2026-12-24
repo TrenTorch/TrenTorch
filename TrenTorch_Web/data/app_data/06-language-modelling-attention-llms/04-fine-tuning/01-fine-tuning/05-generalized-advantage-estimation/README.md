@@ -60,7 +60,7 @@ Special cases: $\lambda = 0 \Rightarrow \text{gae} = \delta$ (pure one-step TD);
 
 Every value of `lam` strictly between `0` and `1` interpolates between these two extremes: a genuinely useful knob, not just a mathematical curiosity, since it directly trades off estimator bias (favoring `lam` near `0`, which trusts the value function more) against estimator variance (favoring `lam` near `1`, which trusts the actual observed rewards more).
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is the exact algorithm from "High-Dimensional Continuous Control Using Generalized Advantage Estimation" (Schulman et al., 2016), the advantage estimator PPO (`rl-alignment-ppo-clipped-surrogate-objective`) was originally paired with in its introducing paper: real implementations (Stable-Baselines3, TRL's `PPOTrainer`) compute exactly this backward recursive pass over a collected rollout buffer before running any policy-gradient update.
 

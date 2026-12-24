@@ -67,7 +67,7 @@ $$
 
 Because `r` is typically tiny (often 4-64) relative to `in_features`/`out_features` (often thousands), `qlora`'s parameter count is usually a tiny fraction of `full_finetune`'s, but this isn't automatic: for `r` large enough relative to the dimensions (specifically once `r > in*out / (in+out)`), the low-rank factorization can actually need MORE parameters than the full matrix, which is exactly why real LoRA/QLoRA setups always use a small rank relative to the layer's dimensions.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is the exact idea from "QLoRA: Efficient Finetuning of Quantized LLMs" (Dettmers et al., 2023), which combines LoRA with 4-bit (NF4) quantization of the frozen base weights specifically to make fine-tuning very large models feasible on a single consumer GPU: the paper reports fine-tuning 65-billion-parameter models this way, something a full-precision full fine-tune of the same model couldn't fit in memory for at all.
 

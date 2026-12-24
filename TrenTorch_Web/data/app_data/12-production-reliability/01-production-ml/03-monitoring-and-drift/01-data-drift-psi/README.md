@@ -67,7 +67,7 @@ where $E$ is the expected (baseline) distribution and $A$ is the actual (current
 
 PSI's real, industry-standard interpretation scale: below ~0.1 means no meaningful shift, 0.1-0.25 a moderate shift worth watching, above ~0.25 a significant shift worth investigating: this exercise's `detect_data_drift` exposes a single configurable threshold rather than the full three-tier scale, but the underlying PSI computation is the exact, real formula used in practice.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: PSI is a long-standing, widely-used metric in credit scoring and production ML monitoring specifically because it's simple, interpretable, and doesn't require any assumption about the underlying distribution's shape: real ML monitoring platforms (Evidently AI, WhyLabs, Arize) compute exactly this metric (alongside others like the Kolmogorov-Smirnov statistic) as a standard, automated data-drift check on every feature a deployed model consumes.
 

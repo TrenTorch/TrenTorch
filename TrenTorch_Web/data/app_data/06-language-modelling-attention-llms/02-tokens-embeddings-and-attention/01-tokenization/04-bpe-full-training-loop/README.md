@@ -69,7 +69,7 @@ apply_merges(tokens, merges):
     return tokens
 ```
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Real production BPE tokenizers (GPT-2's, and the Hugging Face `tokenizers` library's `BpeTrainer`) implement exactly this train-once-then-replay pattern, and for real efficiency reasons rather than just correctness: re-counting pair frequencies across a training corpus of billions of characters on every single merge step (as this question's straightforward implementation does, calling `get_pair_frequencies` fresh each time) would be prohibitively slow at production scale, so real implementations maintain an incrementally-updated frequency count instead, only recomputing counts for pairs actually affected by the most recent merge, rather than scanning the entire corpus again from scratch. The trained merge list itself is exactly what gets SAVED to disk as a tokenizer's `merges.txt` file (alongside a `vocab.json` mapping every resulting token to its integer id), and loading a pretrained tokenizer (`AutoTokenizer.from_pretrained(...)` in Hugging Face `transformers`) is, at its core, loading exactly this ordered merge list back into memory so `apply_merges`'s logic can replay it against new text.
 

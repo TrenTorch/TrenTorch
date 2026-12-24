@@ -86,7 +86,7 @@ QLoRA uses NF4 to fine-tune large language models on a single GPU. The base mode
 ### Sources
 
 - [QLoRA (introduces NF4)](https://arxiv.org/abs/2305.14314)
-- [NVIDIA CUDA course chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

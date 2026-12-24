@@ -63,7 +63,7 @@ get_version_at_stage(registry, name, stage) = first entry with entry.stage == st
 
 The automatic-archiving rule when promoting to `"production"` isn't an incidental implementation detail: it's the entire reason a model registry is trustworthy: any downstream system that queries "what's currently in production" gets a well-defined, unambiguous single answer, by construction, never a race between two versions both claiming that title.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is the exact concept behind MLflow's Model Registry (`mlflow.register_model`, `client.transition_model_version_stage`), which uses the identical stage vocabulary (`None`, `Staging`, `Production`, `Archived`) and the same "promoting to Production auto-archives the previous Production version" behavior this exercise reimplements from scratch.
 

@@ -91,7 +91,7 @@ FP8 is used in recent accelerators for training and serving large models. Some o
 
 - [FP8 Formats for Deep Learning](https://arxiv.org/abs/2209.05433)
 - [LLM.int8()](https://arxiv.org/abs/2208.07339)
-- [NVIDIA CUDA course chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

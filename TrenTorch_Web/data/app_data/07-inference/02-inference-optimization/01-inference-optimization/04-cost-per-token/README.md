@@ -108,7 +108,7 @@ Serving providers set their prices from the cost per token of their own hardware
 ### Sources
 
 - [Efficiently Scaling Transformer Inference](https://arxiv.org/abs/2211.05102)
-- [NVIDIA CUDA course chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

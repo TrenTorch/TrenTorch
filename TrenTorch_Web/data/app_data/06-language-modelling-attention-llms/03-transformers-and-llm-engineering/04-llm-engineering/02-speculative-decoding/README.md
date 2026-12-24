@@ -75,7 +75,7 @@ for i in 0 .. num_draft_tokens - 1:
         replace it with argmax(target_logits[seq_len - 1 + i]), then STOP
 ```
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 `model.generate(input_ids, assistant_model=draft_model)` in Hugging Face `transformers` implements exactly this pattern (`assistant_model` is the draft), with additional production refinements this question omits (a probabilistic accept/reject rule for SAMPLING-based generation rather than pure greedy, which requires a more involved rejection-sampling scheme to remain provably equivalent to sampling from the target model alone). The core insight (verify many candidates in ONE parallel forward pass, since a Transformer processes a whole sequence's positions simultaneously regardless of length) is exactly why speculative decoding provides a genuine wall-clock speedup without changing the model's actual output distribution: the EXPENSIVE model still determines every single accepted token, it's just being asked to check several candidates per invocation instead of generating exactly one.
 

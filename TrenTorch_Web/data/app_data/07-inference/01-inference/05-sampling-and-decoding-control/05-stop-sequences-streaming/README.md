@@ -86,7 +86,7 @@ Chat systems use stop strings to end the model's turn before it writes the next 
 ### Sources
 
 - [Hugging Face, Text generation strategies](https://huggingface.co/docs/transformers/main/en/generation_strategies)
-- [NVIDIA CUDA course chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

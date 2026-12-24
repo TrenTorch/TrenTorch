@@ -73,7 +73,7 @@ $$
 
 A small p-value (conventionally, `< 0.05`) is interpreted as evidence AGAINST the null hypothesis, "this difference is unlikely to be pure noise." A large p-value does NOT prove the groups are the same, it just means the data doesn't provide strong evidence they differ, an important, commonly-misstated distinction: "failing to find evidence of a difference" is not the same claim as "proving there is no difference."
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 `scipy.stats.ttest_ind(a, b, equal_var=False)` computes exactly this test (this question's implementation matches it, entry for entry, on real data). This is the standard tool for asking "is my new model architecture ACTUALLY better than the baseline, or did it just get lucky on this particular evaluation run": run both models several times with different random seeds, collect each run's final metric, and run a t-test between the two sets of results, exactly the same comparison this question builds from first principles, applied to model comparison instead of website layouts. `04-ab-testing` (the next question in this track) is the direct, product-focused specialization of this exact same statistical machinery.
 

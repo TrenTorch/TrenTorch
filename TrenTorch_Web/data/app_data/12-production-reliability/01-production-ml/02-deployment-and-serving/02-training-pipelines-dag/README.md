@@ -65,7 +65,7 @@ has_cycle(dag) = "does topological_order(dag) raise?"
 
 A genuinely valid DAG can have MULTIPLE correct topological orders (any order respecting the arrows counts): this exercise's deterministic tie-breaking rule (alphabetical) exists purely so the exercise's own tests can check for one exact, reproducible answer, not because real schedulers care about alphabetical order specifically.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is exactly the underlying model real ML orchestration tools use: Apache Airflow's DAGs, Kubeflow Pipelines, and Prefect flows all represent a training pipeline as an explicit graph of tasks and their dependencies, computing a valid execution order (and often running independent branches in parallel) using the same fundamental topological-sort idea this exercise implements from scratch.
 

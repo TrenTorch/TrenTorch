@@ -62,7 +62,7 @@ $$
 
 A faster degradation rate must ALWAYS predict FEWER remaining days, never more: this exercise's `tests.py` confirms this inverse relationship directly, since a formula that accidentally multiplied by the rate instead of dividing by it would (nonsensically) predict a faster-failing model has MORE runway left.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this reflects real, practical MLOps monitoring practice: teams track a model's key metric over time on a dashboard, often overlaying exactly this kind of simple linear trend line to get an early warning estimate of "at this rate, we'll need to retrain by roughly this date," well before the metric actually crosses whatever hard threshold `has_model_degraded` checks.
 

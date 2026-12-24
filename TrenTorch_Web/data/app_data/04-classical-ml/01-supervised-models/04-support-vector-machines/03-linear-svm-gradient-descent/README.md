@@ -79,7 +79,7 @@ $$
 
 This piecewise structure is the direct gradient-descent echo of `Margin maximization intuition`'s "support vectors are the only points that matter" property: points comfortably past the margin (`margin >= 1`) contribute EXACTLY zero to the gradient, only the margin-violating points (the ones closest to, or on the wrong side of, the boundary) push the weights around at all.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 `sklearn.svm.LinearSVC` and `sklearn.linear_model.SGDClassifier(loss="hinge")` both support optimizing exactly this objective (the latter using gradient-descent-family methods directly, the same approach this question builds by hand), an alternative to the classical dual quadratic-programming solvers most SVM textbooks present first. This gradient-descent-on-hinge-loss framing is also precisely why SVMs and neural networks aren't as different as they might first appear, a linear SVM is, mechanically, `linear` plus `hinge_loss` plus L2 regularization plus gradient descent, the exact same four ingredients (a linear layer, a loss function, a regularizer, an optimizer) that build every neural network in this curriculum's Deep Learning parts, just with a different choice of loss function standing in for cross-entropy.
 

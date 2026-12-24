@@ -59,7 +59,7 @@ datasets_are_identical(h1, h2) = (h1 == h2)
 
 This is a real, non-obvious gotcha in dataset versioning practice: two exports of "the same underlying data" from a database can easily come back in a different row order (depending on query execution plans, parallelism, or an unspecified `ORDER BY`), and a naive hash would flag them as completely different datasets: even though nothing about the actual content changed.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: real dataset-versioning tools (DVC, Git LFS content hashing, Hugging Face `datasets`' fingerprinting) grapple with exactly this class of problem: deciding what counts as "the same data" often requires canonicalizing before hashing (sorting rows, normalizing whitespace, fixing column order) specifically because raw byte-for-byte hashing is too strict for what practitioners actually mean by "the same dataset."
 

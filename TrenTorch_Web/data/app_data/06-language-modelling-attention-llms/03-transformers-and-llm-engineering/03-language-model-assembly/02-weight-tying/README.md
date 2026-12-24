@@ -56,7 +56,7 @@ $$
 \text{untied:} \quad \text{logits} = \text{hidden\_states}\, W_o^{\top}, \quad \text{extra\_params} = \text{vocab\_size} \cdot d_{\text{model}}
 $$
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 `model.tie_weights()`, a method most Hugging Face `transformers` language models expose directly, performs `model.lm_head.weight = model.get_input_embeddings().weight`, and a model's config typically exposes a `tie_word_embeddings` boolean controlling whether this gets called automatically at initialization. `[01-full-forward-pass]`, immediately following this question, wires this exact `tied` flag all the way through a complete forward pass, from raw token ids to final vocabulary logits.
 

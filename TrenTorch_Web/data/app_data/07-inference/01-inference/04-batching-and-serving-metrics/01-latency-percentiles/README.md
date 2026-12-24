@@ -66,7 +66,7 @@ Ten requests took these times in milliseconds: 48, 50, 52, 55, 57, 60, 63, 70, 8
 
 The mean of 174 ms looks like a typical time. But six of the ten requests finished in 60 ms or less. One slow request pulls the mean up and pushes P95 and P99 far above P50.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 This is a plain statistics calculation on a list of numbers. No tensors are involved. The NumPy function `numpy.percentile(arr, p, method='linear')` uses the same interpolation rule, so it is a good check for your own code.
 
@@ -85,7 +85,7 @@ Service dashboards and service level objectives (SLOs) are often written as targ
 ### Sources
 
 - [The Tail at Scale](https://research.google/pubs/the-tail-at-scale/)
-- [NVIDIA CUDA course chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

@@ -101,7 +101,7 @@ Serving systems raise the batch size so that a decode step moves from the memory
 
 - [Roofline: An Insightful Visual Performance Model](https://www2.eecs.berkeley.edu/Pubs/TechRpts/2008/EECS-2008-134.pdf)
 - [Efficiently Scaling Transformer Inference](https://arxiv.org/abs/2211.05102)
-- [NVIDIA CUDA course chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 
