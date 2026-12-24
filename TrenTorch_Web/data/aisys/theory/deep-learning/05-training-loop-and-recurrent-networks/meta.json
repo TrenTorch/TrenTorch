@@ -1,0 +1,47 @@
+{
+	"id": "DL5",
+	"title": "Training Loop and Recurrent Networks",
+	"section": "Training & Sequence Models",
+	"estMinutes": 10,
+	"prereqs": ["DL3", "DL4"],
+	"problems": [
+		"dl-training-dataset-dataloader",
+		"dl-training-assemble-training-loop",
+		"dl-training-train-eval-mode",
+		"dl-training-metric-tracking",
+		"dl-training-universal-approximation",
+		"dl-training-representation-learning",
+		"dl-training-overparameterization-double-descent",
+		"dl-training-vanishing-exploding-gradients",
+		"dl-training-batchnorm",
+		"seq-rnn-cell-forward",
+		"seq-rnn-cell-backward",
+		"seq-rnn-bptt-vanishing-exploding",
+		"seq-rnn-lstm-cell-forward",
+		"seq-rnn-gru-cell-forward",
+		"seq-rnn-bidirectional",
+		"seq-rnn-seq2seq-bottleneck"
+	],
+	"sources": [
+		{
+			"title": "Pascanu, Mikolov and Bengio, On the difficulty of training recurrent neural networks (2013)",
+			"url": "https://arxiv.org/abs/1211.5063",
+			"note": "Vanishing and exploding gradients in RNNs."
+		},
+		{
+			"title": "Cho et al., Learning Phrase Representations using RNN Encoder-Decoder (2014)",
+			"url": "https://arxiv.org/abs/1406.1078",
+			"note": "GRU."
+		},
+		{
+			"title": "Sutskever, Vinyals and Le, Sequence to Sequence Learning (2014)",
+			"url": "https://arxiv.org/abs/1409.3215",
+			"note": "Encoder-decoder bottleneck."
+		},
+		{
+			"title": "Belkin et al., Reconciling modern machine learning practice and the bias-variance trade-off (2019)",
+			"url": "https://arxiv.org/abs/1812.11118",
+			"note": "Double descent."
+		}
+	]
+}

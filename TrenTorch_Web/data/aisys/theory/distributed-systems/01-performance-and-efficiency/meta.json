@@ -1,0 +1,60 @@
+{
+	"id": "DX1",
+	"title": "Performance and Efficiency",
+	"section": "Performance & Efficiency",
+	"estMinutes": 10,
+	"prereqs": [],
+	"problems": [
+		"systems-perf-timing-decorator",
+		"systems-perf-parameter-counting",
+		"systems-perf-memory-footprint-estimation",
+		"systems-perf-flops-estimation",
+		"systems-perf-checkpointing",
+		"systems-perf-quantize-float32-to-int8",
+		"systems-perf-dequantize-int8-to-float32",
+		"systems-perf-quantize-weight-matrix-tradeoff",
+		"systems-perf-fp16-bf16-representable-range",
+		"systems-perf-loss-scaling",
+		"systems-perf-autocast-concept",
+		"systems-perf-magnitude-pruning",
+		"systems-perf-iterative-pruning-schedule",
+		"systems-perf-knowledge-distillation",
+		"systems-perf-vectorize-naive-loop",
+		"systems-perf-kernel-fusion",
+		"systems-perf-roofline-model",
+		"systems-perf-real-kernels-cuda-triton",
+		"systems-perf-torch-compile-graph-compilation",
+		"systems-perf-torchscript-onnx-export"
+	],
+	"sources": [
+		{
+			"title": "Micikevicius et al., Mixed Precision Training (2017)",
+			"url": "https://arxiv.org/abs/1710.03740",
+			"note": "Loss scaling and fp16 training."
+		},
+		{
+			"title": "Jacob et al., Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference (2017)",
+			"url": "https://arxiv.org/abs/1712.05877",
+			"note": "Affine int8 quantization with scale and zero point."
+		},
+		{
+			"title": "Hinton, Vinyals and Dean, Distilling the Knowledge in a Neural Network (2015)",
+			"url": "https://arxiv.org/abs/1503.02531",
+			"note": "Soft targets and temperature."
+		},
+		{
+			"title": "Zhu and Gupta, To prune, or not to prune (2017)",
+			"url": "https://arxiv.org/abs/1710.01878",
+			"note": "Gradual pruning schedules."
+		},
+		{
+			"title": "Han et al., Learning both Weights and Connections for Efficient Neural Networks (2015)",
+			"url": "https://arxiv.org/abs/1506.02626",
+			"note": "Magnitude-based pruning."
+		},
+		{
+			"title": "PyTorch documentation, torch.compile",
+			"url": "https://pytorch.org/docs/stable/torch.compiler.html"
+		}
+	]
+}

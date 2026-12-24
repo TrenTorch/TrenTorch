@@ -1,0 +1,40 @@
+{
+	"id": "AG2",
+	"title": "Streaming and Synthetic Data",
+	"section": "Agentic & GenAI",
+	"estMinutes": 10,
+	"prereqs": ["AG1"],
+	"problems": [
+		"production-streaming-assemble-stream",
+		"production-streaming-detect-early-tool-call",
+		"production-streaming-find-cancel-point",
+		"production-streaming-handle-interrupt-input",
+		"production-streaming-process-event-queue",
+		"production-synthetic-data-templated-pair-generation",
+		"production-synthetic-data-adversarial-variants",
+		"production-synthetic-data-quality-filter",
+		"production-synthetic-data-alternating-self-play",
+		"production-synthetic-data-eval-failures-to-training-set"
+	],
+	"sources": [
+		{
+			"title": "Yao et al., ReAct: Synergizing Reasoning and Acting in Language Models (2022)",
+			"url": "https://arxiv.org/abs/2210.03629",
+			"note": "Agent turns that alternate between reasoning and acting."
+		},
+		{
+			"title": "Wang et al., Self-Instruct: Aligning Language Models with Self-Generated Instructions (2022)",
+			"url": "https://arxiv.org/abs/2212.10560",
+			"note": "Generating training examples with a model."
+		},
+		{
+			"title": "Ribeiro et al., Beyond Accuracy: Behavioral Testing of NLP Models with CheckList (2020)",
+			"url": "https://arxiv.org/abs/2005.04118",
+			"note": "Making controlled test variants by changing one thing at a time."
+		},
+		{
+			"title": "Anthropic, Building effective agents",
+			"url": "https://www.anthropic.com/engineering/building-effective-agents"
+		}
+	]
+}

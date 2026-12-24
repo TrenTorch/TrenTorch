@@ -1,0 +1,33 @@
+{
+	"id": "C2",
+	"title": "Low-Bit Quantization: INT4, NF4 & FP8",
+	"part": "C",
+	"estMinutes": 15,
+	"prereqs": ["B6"],
+	"problems": ["inf-quant-int4-groupwise", "lm-nf4-normalfloat", "inf-quant-fp8-blockwise"],
+	"sources": [
+		{
+			"title": "Frantar et al., GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers (2022)",
+			"url": "https://arxiv.org/abs/2210.17323"
+		},
+		{
+			"title": "Lin et al., AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration (2023)",
+			"url": "https://arxiv.org/abs/2306.00978"
+		},
+		{
+			"title": "Dettmers et al., QLoRA: Efficient Finetuning of Quantized LLMs (2023)",
+			"url": "https://arxiv.org/abs/2305.14314",
+			"note": "NormalFloat4."
+		},
+		{
+			"title": "Micikevicius et al., FP8 Formats for Deep Learning (2022)",
+			"url": "https://arxiv.org/abs/2209.05433",
+			"note": "E4M3 and E5M2."
+		},
+		{
+			"title": "DeepSeek-AI, DeepSeek-V3 Technical Report (2024)",
+			"url": "https://arxiv.org/abs/2412.19437",
+			"note": "Block-scaled FP8 training."
+		}
+	]
+}

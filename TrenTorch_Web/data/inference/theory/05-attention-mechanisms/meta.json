@@ -1,0 +1,36 @@
+{
+	"id": "B2",
+	"title": "Attention Mechanisms",
+	"part": "B",
+	"estMinutes": 15,
+	"prereqs": ["B1"],
+	"problems": [
+		"inf-attn-scaled-dot-product",
+		"inf-attn-multi-head",
+		"inf-attn-multi-query",
+		"inf-attn-grouped-query"
+	],
+	"sources": [
+		{
+			"title": "Vaswani et al., Attention Is All You Need (2017)",
+			"url": "https://arxiv.org/abs/1706.03762"
+		},
+		{
+			"title": "Shazeer, Fast Transformer Decoding: One Write-Head is All You Need (2019)",
+			"url": "https://arxiv.org/abs/1911.02150",
+			"note": "Multi-query attention."
+		},
+		{
+			"title": "Ainslie et al., GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints (2023)",
+			"url": "https://arxiv.org/abs/2305.13245"
+		},
+		{
+			"title": "Dao et al., FlashAttention (2022)",
+			"url": "https://arxiv.org/abs/2205.14135"
+		},
+		{
+			"title": "Dao, FlashAttention-2 (2023)",
+			"url": "https://arxiv.org/abs/2307.08691"
+		}
+	]
+}

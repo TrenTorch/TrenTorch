@@ -2,7 +2,9 @@
 
 ## How a warp's loads become transactions
 
-When a warp executes a load, the hardware looks at the 32 addresses and merges them into as few **memory transactions** as it can. DRAM is read in chunks (32-byte *sectors*, grouped into 128-byte cache lines). If the 32 lanes read 32 consecutive floats, that is exactly 128 contiguous bytes: **one** line, four sectors, no waste. If the lanes read scattered addresses, the hardware fetches a whole sector for each lane, and most of those bytes are thrown away.
+When a warp executes a global load, the Load/Store unit groups the 32 addresses into **32-byte sectors** (four sectors form one 128-byte cache line tag in L1/L2, with independent sector valid bits). If all 32 lanes read 32 consecutive 4-byte floats starting on a 128-byte boundary, the request touches **4 sectors = 128 bytes** — zero wasted bandwidth. If addresses are scattered or unaligned, every touched 32-byte sector is transferred in full from L2 or DRAM, and unused bytes inside those sectors are thrown away. Passing `-Xptxas -dlcm=cg` switches global loads to bypass L1 and cache in L2 at 32-byte sector granularity when streaming data has zero L1 reuse.
+
+::figure global-coalescing-sectors | Global memory coalescing at 32-byte sector granularity: contiguous aligned floats hit 4 sectors (100% bus utilization), +16 B offset hits 5 sectors (80%), and stride-32 explodes to 32 sectors (12.5%) (CUDA Guide Figs. 10 & 11).
 
 Define **efficiency** = useful bytes ÷ bytes actually moved.
 

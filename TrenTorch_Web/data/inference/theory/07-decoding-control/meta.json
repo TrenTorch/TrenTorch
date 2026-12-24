@@ -1,0 +1,40 @@
+{
+	"id": "B4",
+	"title": "Decoding Control",
+	"part": "B",
+	"estMinutes": 10,
+	"prereqs": ["B1"],
+	"problems": [
+		"lm-repetition-diversity-metrics",
+		"lm-top-p-nucleus-sampling",
+		"lm-min-p-sampling",
+		"lm-repetition-penalties",
+		"lm-stop-sequences-streaming"
+	],
+	"sources": [
+		{
+			"title": "Holtzman et al., The Curious Case of Neural Text Degeneration (2019)",
+			"url": "https://arxiv.org/abs/1904.09751",
+			"note": "Nucleus (top-p) sampling."
+		},
+		{
+			"title": "Nguyen et al., Turning Up the Heat: Min-p Sampling for Creative and Coherent LLM Outputs (2024)",
+			"url": "https://arxiv.org/abs/2407.01082"
+		},
+		{
+			"title": "Keskar et al., CTRL: A Conditional Transformer Language Model for Controllable Generation (2019)",
+			"url": "https://arxiv.org/abs/1909.05858",
+			"note": "The repetition penalty."
+		},
+		{
+			"title": "Li et al., A Diversity-Promoting Objective Function for Neural Conversation Models (2015)",
+			"url": "https://arxiv.org/abs/1510.03055",
+			"note": "distinct-n."
+		},
+		{
+			"title": "OpenAI, API reference: chat completions",
+			"url": "https://platform.openai.com/docs/api-reference/chat",
+			"note": "Frequency and presence penalties."
+		}
+	]
+}

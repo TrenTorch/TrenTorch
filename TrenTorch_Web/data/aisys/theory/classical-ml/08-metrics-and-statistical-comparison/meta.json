@@ -1,0 +1,50 @@
+{
+	"id": "CM8",
+	"title": "Metrics and Statistical Comparison",
+	"section": "Evaluation & Model Selection",
+	"estMinutes": 10,
+	"prereqs": ["CM7"],
+	"problems": [
+		"evaluation-regression-r2-score",
+		"evaluation-regression-mape",
+		"evaluation-regression-explained-variance",
+		"evaluation-classification-balanced-accuracy",
+		"evaluation-classification-specificity",
+		"evaluation-classification-fbeta-score",
+		"evaluation-classification-matthews-correlation",
+		"evaluation-classification-cohens-kappa",
+		"evaluation-classification-log-loss",
+		"evaluation-classification-brier-score",
+		"evaluation-classification-average-precision",
+		"eval-auc-rank-statistic",
+		"evaluation-classification-micro-macro-f1",
+		"evaluation-classification-hamming-loss",
+		"eval-paired-t-statistic",
+		"eval-corrected-resampled-t",
+		"eval-friedman-statistic",
+		"eval-nemenyi-cd",
+		"eval-normalized-expected-cost"
+	],
+	"sources": [
+		{
+			"title": "scikit-learn User Guide: Model evaluation (metrics)",
+			"url": "https://scikit-learn.org/stable/modules/model_evaluation.html",
+			"note": "Regression, classification and ranking metrics with their definitions."
+		},
+		{
+			"title": "scikit-learn: matthews_corrcoef",
+			"url": "https://scikit-learn.org/stable/modules/generated/sklearn.metrics.matthews_corrcoef.html",
+			"note": "Matthews correlation coefficient for binary and multiclass labels."
+		},
+		{
+			"title": "Demsar, Statistical Comparisons of Classifiers over Multiple Data Sets (2006)",
+			"url": "https://jmlr.org/papers/v7/demsar06a.html",
+			"note": "Friedman and Nemenyi tests for comparing classifiers across datasets."
+		},
+		{
+			"title": "SciPy: scipy.stats.ttest_rel",
+			"url": "https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_rel.html",
+			"note": "The paired t-test used on cross-validation fold scores."
+		}
+	]
+}

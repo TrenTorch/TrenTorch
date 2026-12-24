@@ -44,6 +44,10 @@ Two GPUs can touch each other's memory directly (**peer access**) when the hardw
 
 Calculation: 1 GB from GPU 0 to GPU 1. Direct over NVLink at 300 GB/s: 1 GB ÷ 300 GB/s ≈ **3.3 ms**. Staged through the host over PCIe 4.0 at 25 GB/s per hop: 40 ms + 40 ms = **80 ms**, about **24× slower**.
 
+::figure multi-gpu-nvlink-vmm | Direct NVLink peer transfers bypass host PCIe double-hops, while Virtual Memory Management (cuMemMap) decouples virtual addresses from physical allocations across GPUs and EGM (CUDA Guide Figs. 52 & 53).
+
+For dynamic multi-GPU memory pools and zero-copy reallocation, the driver **Virtual Memory Management (VMM)** APIs (`cuMemAddressReserve` -> `cuMemCreate` -> `cuMemMap`) separate contiguous virtual address ranges from physical allocation handles, letting buffers grow or change peer access permissions (`cuMemSetAccess`) without allocating and copying the entire buffer again. On NVLink-connected systems, **Extended GPU Memory (EGM)** additionally maps physical host RAM across nodes into coherent GPU-accessible VMM handles.
+
 ## Programming patterns
 
 1. **One thread (or process) drives all GPUs** with the loop above. Simple, good for learning and small node counts.
@@ -107,26 +111,6 @@ Split C = A × B by **rows of A** across p GPUs and replicate B (N = 8,192, FP32
 ## Beyond one node
 
 Across nodes the same ideas hold with a slower link (InfiniBand ~25 GB/s per NIC) and more latency. **CUDA-aware MPI** and **GPUDirect RDMA** let a NIC read GPU memory directly, avoiding a host copy. The hierarchy (NVLink inside a node, network between nodes) is why collective libraries do a local reduce first, then a cross-node step.
-
-## Interactive: Who can talk to whom?
-
-<div class="cuda-viz" data-viz="VIZ-MULTIGPU-TOPOLOGY" data-title="Who can talk to whom?" data-spec="VIZ-MULTIGPU-TOPOLOGY"></div>
-
-## Interactive: Direct or via the host?
-
-<div class="cuda-viz" data-viz="VIZ-P2P-ACCESS" data-title="Direct or via the host?" data-spec="VIZ-P2P-ACCESS"></div>
-
-## Interactive: Which GPU is current?
-
-<div class="cuda-viz" data-viz="VIZ-DEVICE-CONTEXT" data-title="Which GPU is current?" data-spec="VIZ-DEVICE-CONTEXT"></div>
-
-## Interactive: Cut the grid, pay the border
-
-<div class="cuda-viz" data-viz="VIZ-HALO-EXCHANGE" data-title="Cut the grid, pay the border" data-spec="VIZ-HALO-EXCHANGE"></div>
-
-## Interactive: Where does scaling bend?
-
-<div class="cuda-viz" data-viz="VIZ-SCALING-CURVE" data-title="Where does scaling bend?" data-spec="VIZ-SCALING-CURVE"></div>
 
 ## Check yourself
 

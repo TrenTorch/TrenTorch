@@ -15,6 +15,8 @@ Arrange the *p* GPUs in a ring and split the data into *p* chunks.
 2. **All-gather** (p−1 steps): the finished chunks travel around the ring until everyone has all of them.
 Total steps 2(p−1). Each GPU sends about $2 \cdot \frac{p-1}{p} \cdot D$ bytes for data size D, which is nearly independent of *p*: the algorithm is **bandwidth-optimal** and scales well.
 
+::figure ring-allreduce-phases | Ring AllReduce executes (p-1) Reduce-Scatter steps followed by (p-1) All-Gather steps so per-GPU traffic stays nearly constant regardless of GPU count p.
+
 ## Topology matters
 
 A fast all-to-all fabric (NVLink + NVSwitch) vs a ring vs a PCIe tree through the host changes the effective bandwidth by a large factor (the simulator models these topologies).
@@ -22,10 +24,6 @@ A fast all-to-all fabric (NVLink + NVSwitch) vs a ring vs a PCIe tree through th
 ## Deadlocks
 
 Every rank must call the same collectives in the same order with matching sizes. If rank 3 skips a call, or calls `AllReduce` with a different count, the others wait forever. The simulator detects rank, count and ordering mismatches and reports the offending rank.
-
-## Interactive: Pass it around the ring
-
-<div class="cuda-viz" data-viz="VIZ-RING-ALLREDUCE" data-title="Pass it around the ring" data-spec="VIZ-RING-ALLREDUCE"></div>
 
 ## The α-β cost model
 
@@ -56,9 +54,13 @@ ReduceScatter + AllGather = AllReduce. Sharded optimizers (ZeRO / FSDP) keep gra
 | Pipeline parallel | layers into stages | point-to-point activations between stages; bubbles |
 | Sharded data parallel (FSDP/ZeRO) | params/grads/optimizer state | AllGather + ReduceScatter |
 
-## Interactive: Ring or tree?
+## Pitfalls
 
-<div class="cuda-viz" data-viz="VIZ-ALPHA-BETA" data-title="Ring or tree?" data-spec="VIZ-ALPHA-BETA"></div>
+- **Letting one rank skip a collective or pass a different count.** The other ranks wait forever. Every rank must call the same collectives in the same order with matching sizes.
+- **Estimating multi-GPU time with NVLink speed on a PCIe box.** The 1 GB gradient example takes about 5.9 ms over NVLink but about 70 ms over PCIe 4.0, which is 12× slower. Check the topology and use its bandwidth.
+- **Expecting ring AllReduce to slow down a lot as you add GPUs.** The data sent per GPU stays near 2D; only the latency term 2(p-1)α grows. For small messages, where latency dominates, a tree is the better choice.
+- **Waiting for the whole backward pass before starting the gradient AllReduce.** That leaves the communication unhidden. Reduce each gradient bucket as soon as it is ready, while earlier layers are still computing.
+- **Assuming FSDP or ZeRO is free.** It shards parameters, gradients and optimizer state to save memory, but it needs a ReduceScatter of gradients and an AllGather of parameters, so it trades extra communication steps for memory. Count the communication before choosing it.
 
 ## Check yourself
 

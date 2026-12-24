@@ -22,6 +22,8 @@ Each compare-exchange can be written branch-free with `fminf`/`fmaxf` (or intege
 
 For each digit (a few bits at a time): compute a flag per element, **scan** the flags to compute each element's destination, then scatter. Work is O(k · N) for k-bit keys, and the passes are stable. Libraries use radix sort for numeric keys because it maps so well onto scan (E6) and coalesced access. It is a great example of the "make irregular work regular with a scan" idea.
 
+::figure bitonic-and-radix-sort | Fixed-wiring Bitonic sorting networks eliminate warp branch divergence, while Radix Sort turns key partitioning into regular per-digit histograms and exclusive scans.
+
 ## Merge-based sorts
 
 Sort small tiles in shared memory, then merge sorted runs in parallel using binary search to split the work evenly. Useful for comparison sorts of general types.
@@ -34,14 +36,6 @@ Sort small tiles in shared memory, then merge sorted runs in parallel using bina
 | Bitonic | none | N log² N | simplest to write, power-of-two N |
 | Radix | none | k · N | best for integer/float keys |
 | Merge | low | N log N | general comparators |
-
-## Interactive: Partitioning a warp
-
-<div class="cuda-viz" data-viz="VIZ-QUICKSORT-DIVERGENCE" data-title="Partitioning a warp" data-spec="VIZ-QUICKSORT-DIVERGENCE"></div>
-
-## Interactive: A sort that never looks at the data
-
-<div class="cuda-viz" data-viz="VIZ-BITONIC-NETWORK" data-title="A sort that never looks at the data" data-spec="VIZ-BITONIC-NETWORK"></div>
 
 ## Counting comparators and bytes
 
@@ -60,9 +54,13 @@ To merge sorted arrays A and B with *p* workers, find for each worker the split 
 
 A comparator network sorts all inputs iff it sorts all 0/1 inputs. That is the proof behind "the same wiring sorts any input" (check yourself #1 of E8).
 
-## Interactive: One digit at a time
+## Pitfalls
 
-<div class="cuda-viz" data-viz="VIZ-RADIX-PASS" data-title="One digit at a time" data-spec="VIZ-RADIX-PASS"></div>
+- **Writing a GPU quicksort as the first sort to try.** The per-element if branch splits warps, and the recursion gets irregular and unbalanced. Use a data-independent method such as radix or bitonic sort.
+- **Running bitonic sort on an N that is not a power of two.** The network is defined for powers of two. Pad the input up to the next power of two with the largest possible key, sort, and drop the padding.
+- **Making a radix pass unstable.** Later digit passes must keep the order from earlier passes, or the final result is not sorted. Place each element at offset[digit] plus its rank among same-digit elements in the block, counted in input order.
+- **Computing radix offsets without scanning across blocks.** Each (block, digit) pair needs a global offset from an exclusive scan over the digit-by-block matrix. Scan that matrix before the scatter.
+- **Assuming bitonic sort does less work than it does.** For N = 1,024 it does 28,160 compare-exchanges, about 2.75 times the N log2 N count of 10,240. Choose it for regularity and simplicity, not for fewer operations.
 
 ## Check yourself
 

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import CurriculumReader from '$components/CurriculumReader.svelte';
 	import SEO from '$components/SEO.svelte';
+	import { resolve } from '$app/paths';
 	import { getAiSubjectContext } from '../../../../lib/curriculum-builders';
 	import { buildBreadcrumbJsonLd } from '$processes/seo/build-breadcrumb-json-ld';
 	import { buildCourseJsonLd } from '$processes/seo/build-course-json-ld';
@@ -10,6 +11,23 @@
 	let { data }: PageProps = $props();
 
 	const ctx = $derived(getAiSubjectContext(data.slug)!);
+	// A theory chapter belongs to the section it names, and shows as a Read card on that section.
+	const chapters = $derived(
+		ctx.chapters.map((chapter) => {
+			const theory = data.theory
+				.filter((t) => t.section === chapter.title)
+				.map((t) => ({
+					href: resolve('/modules/aisys/[subject]/theory/[chapter]', {
+						subject: data.slug,
+						chapter: t.step
+					}),
+					title: t.title,
+					minutes: t.estMinutes,
+					topics: t.topics
+				}));
+			return theory.length > 0 ? { ...chapter, theory } : chapter;
+		})
+	);
 	const chapterNames = $derived(
 		ctx.chapters
 			.slice(0, 6)
@@ -53,5 +71,5 @@
 	prevLink={ctx.prevLink}
 	nextLink={ctx.nextLink}
 	nextCard={ctx.nextCard}
-	chapters={ctx.chapters}
+	{chapters}
 />

@@ -1,0 +1,33 @@
+{
+	"id": "B5",
+	"title": "Batching and Serving Metrics",
+	"part": "B",
+	"estMinutes": 10,
+	"prereqs": ["A3"],
+	"problems": [
+		"inf-batch-latency-percentiles",
+		"inf-batch-serving-metrics-ttft-tpot-itl",
+		"inf-batch-dynamic-request-batching"
+	],
+	"sources": [
+		{
+			"title": "Dean and Barroso, The Tail at Scale (2013)",
+			"url": "https://research.google/pubs/the-tail-at-scale/",
+			"note": "Why high percentiles matter when a request fans out."
+		},
+		{
+			"title": "Little, A Proof for the Queuing Formula: L = λW (1961)",
+			"url": "https://pubsonline.informs.org/doi/10.1287/opre.9.3.383"
+		},
+		{
+			"title": "NVIDIA, LLM Inference Benchmarking: Fundamental Concepts",
+			"url": "https://developer.nvidia.com/blog/llm-benchmarking-fundamental-concepts/",
+			"note": "TTFT, ITL and throughput definitions."
+		},
+		{
+			"title": "vLLM documentation",
+			"url": "https://docs.vllm.ai",
+			"note": "Metrics and benchmark tools."
+		}
+	]
+}

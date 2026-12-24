@@ -1,0 +1,32 @@
+{
+	"id": "A3",
+	"title": "Prefill, Decode & The Memory-Bandwidth Wall",
+	"part": "A",
+	"estMinutes": 10,
+	"prereqs": ["A2"],
+	"problems": [],
+	"sources": [
+		{
+			"title": "Williams, Waterman and Patterson, Roofline: an insightful visual performance model for multicore architectures (2009)",
+			"url": "https://dl.acm.org/doi/10.1145/1498765.1498785"
+		},
+		{
+			"title": "NVIDIA, H100 Tensor Core GPU datasheet",
+			"url": "https://www.nvidia.com/en-us/data-center/h100/",
+			"note": "Peak FP16 throughput and memory bandwidth of the SXM part."
+		},
+		{
+			"title": "Pope et al., Efficiently Scaling Transformer Inference (2022)",
+			"url": "https://arxiv.org/abs/2211.05102"
+		},
+		{
+			"title": "Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention (2023)",
+			"url": "https://arxiv.org/abs/2309.06180"
+		},
+		{
+			"title": "Llama Team, The Llama 3 Herd of Models (2024)",
+			"url": "https://arxiv.org/abs/2407.21783",
+			"note": "Model shapes used in the examples."
+		}
+	]
+}

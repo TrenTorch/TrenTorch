@@ -8,6 +8,8 @@
 4. **Change one thing, measure again.**
 5. **Stop** when you reach the roof.
 
+::figure profiling-workflow-nsight | Systematic GPU optimization loop: verify correctness with compute-sanitizer, check host gaps and overlap in Nsight Systems, and drill into SOL/roofline bottlenecks in Nsight Compute.
+
 ## The four classic bugs
 
 | Bug | Symptom | Cause | Fix |
@@ -20,10 +22,6 @@
 ## Reading a report
 
 The simulator's report shows bytes moved at each level, FLOPs, bank conflicts, divergence, and bound classification. Read it top to bottom: (1) did it run clean? (2) how many bytes vs the lower bound? (3) any conflicts? (4) which side of the ridge?
-
-## Interactive: Annotated report
-
-<div class="cuda-viz" data-viz="VIZ-ANNOTATED-REPORT" data-title="Annotated report" data-spec="VIZ-ANNOTATED-REPORT"></div>
 
 ## A checklist of numbers to read from any report
 
@@ -48,6 +46,14 @@ Run the same input 10 times: results must be bitwise-identical unless you intent
 ## Timing correctly
 
 Use CUDA events (`cudaEventRecord` before/after, `cudaEventElapsedTime`), **warm up** (first launch includes context/JIT costs), run ≥ 10 iterations, report the **median**, and synchronize before stopping the clock (A2/B5). Compare against the copy-kernel bandwidth (A4) for memory-bound kernels.
+
+## Pitfalls
+
+- **Optimizing a kernel before it is correct at edge sizes.** Bugs often hide when N is not a multiple of the block size or N is smaller than blockDim. Test those sizes first, then tune.
+- **Timing a kernel with host wall-clock and no synchronize.** Launches return immediately, so the clock stops too early. Use CUDA events and synchronize before stopping the clock.
+- **Reporting a single run as the result.** One run can be noise, and the first launch includes setup costs. Warm up, run at least 10 iterations, and report the median.
+- **Calling a kernel race-free because one run looked right.** A race can give the right answer many times and a wrong one later. Run the same input 10 times and require bitwise-identical results (unless you use float atomics on purpose), and run compute-sanitizer's `racecheck`.
+- **Changing three things at once and keeping whatever got faster.** You cannot tell which change helped. Change one thing, then measure again.
 
 ## Check yourself
 

@@ -1,0 +1,48 @@
+{
+	"id": "DS4",
+	"title": "Data Storage and Retrieval",
+	"section": "Data Storage & Retrieval",
+	"estMinutes": 10,
+	"prereqs": ["DS1", "DS2", "DS3"],
+	"problems": [
+		"data-storage-hash-tables",
+		"data-storage-bloom-filter",
+		"data-storage-binary-search",
+		"data-storage-btree-index",
+		"data-storage-heaps-top-k",
+		"data-storage-lru-cache",
+		"data-storage-joins",
+		"data-storage-group-by",
+		"data-storage-window-functions",
+		"data-storage-columnar-storage",
+		"data-storage-transactions",
+		"data-storage-query-pipeline"
+	],
+	"sources": [
+		{
+			"title": "Python documentation, collections (OrderedDict)",
+			"url": "https://docs.python.org/3/library/collections.html",
+			"note": "LRU cache pattern."
+		},
+		{
+			"title": "Python documentation, heapq",
+			"url": "https://docs.python.org/3/library/heapq.html",
+			"note": "Binary heaps and top-k."
+		},
+		{
+			"title": "Python documentation, bisect",
+			"url": "https://docs.python.org/3/library/bisect.html",
+			"note": "Lower and upper bound search."
+		},
+		{
+			"title": "PostgreSQL documentation, Index Types",
+			"url": "https://www.postgresql.org/docs/current/indexes-types.html",
+			"note": "B-tree indexes."
+		},
+		{
+			"title": "Apache Parquet documentation",
+			"url": "https://parquet.apache.org/docs/",
+			"note": "Columnar file layout and encodings."
+		}
+	]
+}

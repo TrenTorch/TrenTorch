@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cudaListEntries } from '$processes/cuda/cuda-course-index';
 import { listCudaChapters, CUDA_THEORY_DIR } from '$processes/cuda/read-course';
+import { theoryTopics } from '$processes/dsa-theory/theory-topics';
 import type { PageServerLoad } from './$types';
 
 export const prerender = true;
@@ -38,13 +39,14 @@ function readWorkbookSections(): WorkbookSection[] {
 
 export const load: PageServerLoad = () => ({
 	problems: cudaListEntries(),
-	chapters: listCudaChapters().map(({ step, id, title, part, estMinutes, problems }) => ({
+	chapters: listCudaChapters().map(({ step, id, title, part, estMinutes, problems, file }) => ({
 		step,
 		id,
 		title,
 		part,
 		estMinutes,
-		problems
+		problems,
+		topics: theoryTopics(file)
 	})),
 	workbookSections: readWorkbookSections(),
 	crumbs: [

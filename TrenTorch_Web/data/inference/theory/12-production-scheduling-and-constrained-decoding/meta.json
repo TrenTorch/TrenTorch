@@ -1,0 +1,35 @@
+{
+	"id": "C3",
+	"title": "Continuous Batching, Chunked Prefill & Constrained Decoding",
+	"part": "C",
+	"estMinutes": 15,
+	"prereqs": ["B4", "B5"],
+	"problems": [
+		"inf-batch-continuous-batching",
+		"inf-batch-chunked-prefill",
+		"lm-grammar-constrained-decoding"
+	],
+	"sources": [
+		{
+			"title": "Yu et al., Orca: A Distributed Serving System for Transformer-Based Generative Models (OSDI 2022)",
+			"url": "https://www.usenix.org/conference/osdi22/presentation/yu"
+		},
+		{
+			"title": "Agrawal et al., Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve (2024)",
+			"url": "https://arxiv.org/abs/2403.02310"
+		},
+		{
+			"title": "Willard and Louf, Efficient Guided Generation for Large Language Models (2023)",
+			"url": "https://arxiv.org/abs/2307.09702",
+			"note": "The Outlines paper."
+		},
+		{
+			"title": "Dong et al., XGrammar: Flexible and Efficient Structured Generation Engine for Large Language Models (2024)",
+			"url": "https://arxiv.org/abs/2411.15100"
+		},
+		{
+			"title": "Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention (2023)",
+			"url": "https://arxiv.org/abs/2309.06180"
+		}
+	]
+}

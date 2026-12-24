@@ -1,0 +1,44 @@
+{
+	"id": "MA2",
+	"title": "Vectors, Matrices and Their Products",
+	"section": "Linear Algebra",
+	"estMinutes": 10,
+	"prereqs": ["MA1"],
+	"problems": [
+		"math-vectors-matrices-tensors",
+		"math-dot-product-norms",
+		"math-matrix-multiplication",
+		"math-transpose",
+		"math-vector-projection",
+		"math-trace-of-a-matrix",
+		"linear-algebra-cosine-similarity",
+		"numpy-matrix-multiplication",
+		"numpy-np-dot",
+		"numpy-transpose-in-linear-algebra",
+		"numpy-vector-norms"
+	],
+	"sources": [
+		{
+			"title": "Goodfellow, Bengio and Courville, Deep Learning (2016), Chapter 2: Linear Algebra",
+			"url": "https://www.deeplearningbook.org/",
+			"note": "Vectors, matrices, norms and the transpose."
+		},
+		{
+			"title": "MIT OpenCourseWare 18.06, Linear Algebra (Gilbert Strang)",
+			"url": "https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/"
+		},
+		{
+			"title": "NumPy documentation, numpy.matmul",
+			"url": "https://numpy.org/doc/stable/reference/generated/numpy.matmul.html"
+		},
+		{
+			"title": "NumPy documentation, numpy.linalg.norm",
+			"url": "https://numpy.org/doc/stable/reference/generated/numpy.linalg.norm.html"
+		},
+		{
+			"title": "Vaswani et al., Attention Is All You Need (2017)",
+			"url": "https://arxiv.org/abs/1706.03762",
+			"note": "Dot products of queries and keys."
+		}
+	]
+}

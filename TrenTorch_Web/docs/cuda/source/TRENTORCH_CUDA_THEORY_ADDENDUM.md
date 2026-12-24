@@ -143,6 +143,8 @@ $$T_p \ge \max\!\Big(\frac{W}{p},\; S\Big)$$
 
 This W/S view is how you judge a problem before touching code, and it returns in chapters E2 (reduction), E6 (scan: work-efficient vs depth-efficient) and E8 (sorting).
 
+::figure work-and-span | Work W vs span S: independent array ops have span S = 1 (massive GPU parallelism), whereas sequential dependency chains like Fibonacci have S = W and starve parallel lanes.
+
 ## Check yourself (additional)
 4. A computation has W = 10⁹ and S = 10⁴. What is the maximum useful number of processors?
 5. Why does the machine balance of a GPU make arithmetic intensity so important?
@@ -205,6 +207,13 @@ Example: a copy kernel moves 1 GiB in and 1 GiB out in 1.30 ms: 2 × 1.0737 × 1
 ## Unified memory and page faults (context only)
 `cudaMallocManaged` gives one pointer valid on host and device; the driver migrates pages on demand. First touch on the "wrong" side triggers a page fault and a migration (microseconds each), so the performance rules of A2 (PCIe) still apply, hidden. Use `cudaMemPrefetchAsync` or explicit copies in performance-critical code. *(Not in the simulator.)*
 
+## Pitfalls
+- **Treating local memory as cheap.** The name suggests on-chip storage, but local memory is physically in global memory, so it costs like global. Keep per-thread arrays small and indexed with compile-time constants so they can stay in registers.
+- **Assuming blocks can share data through shared memory.** Shared memory is visible only inside its own block. Global memory is the only place blocks exchange data during a kernel, and only through atomics or by ending the kernel.
+- **Reloading the same value from global memory for every use.** A global load costs hundreds of cycles and a float add a handful. Load once into shared memory or registers and reuse it.
+- **Judging a kernel against the datasheet bandwidth.** The course compares against measured achievable bandwidth, 1.65 TB/s or 81% of the A100's 2,039 GB/s. Measure bytes read plus bytes written divided by time, and use that as the ceiling.
+- **Relying on cudaMallocManaged for speed.** Touching a page on the wrong side causes a page fault and migration, costing microseconds each. In performance-critical code, use cudaMemPrefetchAsync or explicit copies.
+
 ## Check yourself (additional)
 4. Why does effective bandwidth sometimes exceed DRAM bandwidth in a microbenchmark?
 5. A copy kernel reaches 1.4 TB/s on a GPU rated 2.0 TB/s. Is that suspicious?
@@ -250,7 +259,7 @@ Rule: prefer **Bx ≥ 32** (or a multiple of 8 floats) for coalescing; tile heig
 ## Issue-slot accounting
 An SM has 4 schedulers; each can issue one instruction per cycle. For a kernel whose instruction stream has *m* memory instructions of latency *L* cycles per *c* compute instructions, the number of warps per scheduler needed to hide latency is roughly
 $$W_{\text{needed}} \approx 1 + \frac{L}{c \cdot \text{CPI}}$$
-where CPI is the cycles one warp's compute instruction occupies the scheduler (2 for FP32 on the A100). Example: L = 450, c = 4 compute instructions between loads: 1 + 450/(4×2) ≈ **57 warps per scheduler**, which exceeds the 16 warps per scheduler the hardware holds (64 per SM ÷ 4). Conclusion: this kernel is latency-bound at *any* occupancy unless you add ILP (more independent loads per thread) or increase *c*. The viz VIZ-LATENCY-HIDING should expose this formula.
+where CPI is the cycles one warp's compute instruction occupies the scheduler (2 for FP32 on the A100). Example: L = 450, c = 4 compute instructions between loads: 1 + 450/(4×2) ≈ **57 warps per scheduler**, which exceeds the 16 warps per scheduler the hardware holds (64 per SM ÷ 4). Conclusion: this kernel is latency-bound at *any* occupancy unless you add ILP (more independent loads per thread) or increase *c*.
 
 ## ILP versus TLP
 - **TLP** (thread-level parallelism): more warps.
@@ -259,7 +268,7 @@ Both fill the same issue slots. Prefer ILP when registers allow, since it needs 
 
 ## Partial warps and lane utilization formula
 $$\text{lane utilization} = \frac{B}{32 \cdot \lceil B/32 \rceil}$$
-B = 100: 100/128 = 78.1% (matches "28 lanes wasted"). B = 33: 33/64 = 51.6%. The viz already shows this; make the formula visible on hover.
+B = 100: 100/128 = 78.1% (matches "28 lanes wasted"). B = 33: 33/64 = 51.6%.
 
 ## Check yourself (additional)
 4. A kernel has 3 compute instructions between dependent loads, L = 400, CPI = 2. Estimate warps per scheduler needed.
@@ -300,10 +309,11 @@ Given capacity C = SMs × blocksPerSM, a grid of G blocks:
 $$\text{efficiency} = \frac{G}{C \cdot \lceil G / C \rceil}$$
 G = 2,000, C = 864 → waves = 3, efficiency = 2,000 ÷ 2,592 = **77%**. If the blocks run for similar durations you lose 23% of throughput. Mitigations: grid-stride loops with G = C; change block size to change C; or split the work into more, smaller blocks so the tail wave is short.
 
-## 🎬 VIZ-OCCUPANCY-STAIRCASE (extension of VIZ-OCCUPANCY-CALC)
-- *Canvas:* x: registers/thread (16 → 255); y: occupancy %. A staircase curve for the chosen block size; marker for the user's current setting; second curve for the other GPU profile.
-- *Controls:* **Block size**, **Shared memory/block**, **Show granularity rounding** toggle.
-- *Aha moment:* between two stair edges, adding registers is *free*; one register past an edge costs a whole block.
+## Pitfalls
+- **Treating high occupancy as the goal.** Occupancy only hides latency, so extra warps do nothing if the kernel is not latency-bound. Use it as a diagnostic: raise it when a memory-bound kernel runs low, and look elsewhere when it is already high.
+- **Copying occupancy numbers between GPUs.** A kernel with 256-thread blocks and 64 registers per thread gets 50% on an A100 and 100% on a T4 because the limits differ. Work out the limits for the GPU you are actually running on.
+- **Predicting block counts without register rounding.** Registers are allocated in fixed units, so with 128-thread blocks 37 registers behave like 40 and give 12 blocks, not 13. Ask cudaOccupancyMaxActiveBlocksPerMultiprocessor for the real number.
+- **Ignoring the register count when choosing block size.** On an A100 with 256-thread blocks, 100% occupancy needs 32 or fewer registers per thread. Check the register count, and use __launch_bounds__ to ask the compiler for a limit.
 
 ## Check yourself (additional)
 4. A100, block 512 threads, 40 regs/thread, no shared memory: which limit binds and what is the occupancy?
@@ -354,11 +364,15 @@ Each lane loops `n_lane` times with trip counts uniform on {0..7}. The warp loop
 `__syncthreads()` orders memory for **one block**. Blocks run independently, and threads can see each other's global writes in different orders unless you say otherwise. CUDA gives you three kinds of tools.
 
 ## Fences
-- `__threadfence_block()`: writes before the fence are visible to the block before writes after it.
-- `__threadfence()`: the same, but visible to *all threads on the device*.
-- `__threadfence_system()`: also to host / other GPUs.
+- `__threadfence_block()` (`cuda::thread_scope_block`, `.cta`): writes before the fence are visible to the block (through SMEM / L1) before writes after it.
+- `__threadfence()` (`cuda::thread_scope_device`, `.gpu`): visible in the shared L2 cache to *all threads on the device* (including co-resident blocks / cluster peers).
+- `__threadfence_system()` (`cuda::thread_scope_system`, `.sys`): visible across host CPU and peer GPUs (required when signaling mapped pinned host memory or NVLink peers).
 
-A fence orders **this thread's own** memory operations. It does *not* make other threads wait. Waiting needs a barrier, a flag, or an atomic.
+::figure memory-scopes-proxies | CUDA thread scopes restrict cache coherence traffic to the narrowest domain (.cta, .gpu, .sys), and async engines require explicit proxy fences.
+
+A fence orders **this thread's own** memory operations. It does *not* make other threads wait. Waiting needs a barrier, a flag, or an atomic. Notice also two modern CUDA mechanisms from the CUDA Programming Guide:
+1. **Release / acquire atomics (`cuda::atomic<T, Scope>`):** Pairing `store(val, cuda::memory_order_release)` with `load(cuda::memory_order_acquire)` fuses memory ordering directly into the flag write/read at the tightest necessary scope (for instance `thread_scope_block` or `thread_scope_device`) without issuing an overly broad fence or marking unrelated buffers `volatile`.
+2. **Async proxies (`fence_proxy_async`):** Dedicated asynchronous hardware engines (such as CC 9.0+ TMA) operate in the *async proxy* rather than the generic load/store proxy, so normal SM writes to shared or global memory require a `cuda::device::experimental::fence_proxy_async_shared_cta()` (or TMA barrier) before the async engine reads them.
 
 ## The "last block done" pattern
 How do you finish a multi-block reduction in **one** kernel? Each block writes its partial result, issues `__threadfence()`, then does `atomicAdd(&counter, 1)`. The block that gets `counter == gridDim.x − 1` knows every other block's partial is visible and performs the final combine.
@@ -368,6 +382,8 @@ How do you finish a multi-block reduction in **one** kernel? Each block writes i
    if (ticket == gridDim.x - 1) { /* final sum over partial[] */ } */
 ```
 Without the fence, the last block can read a stale `partial[]` entry. The classic bug is forgetting the fence or reading the partials through a non-volatile cached path.
+
+::figure last-block-atomic-fence | Last-block reduction coordination: each block flushes its partial[] write with __threadfence() before incrementing the global atomic ticket so the final block never reads stale data.
 
 ## Atomics: semantics and cost
 `atomicAdd`, `atomicMax`, `atomicCAS`, `atomicExch` perform an indivisible read-modify-write. They execute in the L2 for global memory (≈ one result per cycle per address, with many addresses in parallel) and in the SM for shared memory.
@@ -379,13 +395,7 @@ Without the fence, the last block can read a stale `partial[]` entry. The classi
 `volatile` stops the compiler from caching a global/shared value in a register; it is how spin-wait flags are read. Spinning on a flag written by *another block* is dangerous: if that block is not yet resident (no free SM slot) it may never run → deadlock. This is the formal reason behind "blocks cannot wait for each other" (B2).
 
 ## Tools to find these bugs
-`compute-sanitizer` has four tools: `memcheck` (out-of-bounds), `racecheck` (shared-memory races), `synccheck` (illegal barrier use), `initcheck` (uninitialized reads). The simulator's diagnostics map onto these (F5).
-
-## 🎬 VIZ-LAST-BLOCK: "Who finishes last?"
-- *Canvas:* 6 blocks as columns; each draws "write partial", optional "fence", "ticket". A global counter and a `partial[]` array below.
-- *Controls:* **Include `__threadfence()`** toggle; `Stepper`; **Reorder visibility** toggle (forces block 3's write to arrive late).
-- *Animation:* without the fence and with reordering enabled, the final block reads `partial[3]` as stale (red "stale read"); with the fence, the write is visible before the ticket increments.
-- *Aha moment:* the atomic ticket tells you *who is last*; only the fence guarantees *what they can see*.
+`compute-sanitizer` has four tools: `memcheck` (out-of-bounds), `racecheck` (shared-memory races), `synccheck` (illegal barrier use), `initcheck` (uninitialized reads). Profiling and debugging workflows build directly on these four sanitizer passes (F5).
 
 ## Check yourself
 1. What does `__threadfence()` guarantee, and what does it not?
@@ -452,9 +462,6 @@ Ridge = 9.6 FLOP/B.
 ## Multiple compute ceilings
 The roofline has several flat roofs: FP32 CUDA cores (19.5 TFLOPS on A100), TF32 tensor cores (156 TFLOPS *dense*), FP16/BF16 tensor cores (312 TFLOPS) *(spec)*. The ridge shifts right dramatically: 312 TFLOPS ÷ 2.039 TB/s ≈ **153 FLOP/B**, so a kernel at AI = 30 is compute-bound on the FP32 roof but **memory-bound** on the tensor-core roof. This is why large GEMMs need big tiles, multi-stage pipelines, and why elementwise epilogues (F3) matter once the matmul gets fast.
 
-## 🎬 VIZ-ROOFLINE-LADDER (extension of VIZ-ROOFLINE)
-- Add a **Roof selector** (FP32 / TF32 / FP16), a **Tile size** slider that moves the matmul dot along the roofline using `B_M·B_N/(2(B_M+B_N))`, and a "required tile for compute-bound" readout.
-
 ## Check yourself (additional)
 4. AI of a dot product?
 5. Required square tile size for compute-bound FP32 matmul on the T4 (ridge ≈ 25)?
@@ -477,6 +484,13 @@ For N = 2²⁶ elements: scalar needs N/32 = 2,097,152 warp-level load instructi
 
 ## Tails with alignment
 For N not divisible by 4: `N4 = N / 4` vector elements and `rem = N % 4` tail elements (0-3). N = 10,000,001 → 2,500,000 float4 + 1 tail. Use `(N4 + B - 1) / B` blocks for the vector part, and let the last few threads (or one extra thread) handle the tail with scalar code.
+
+## Pitfalls
+- **Expecting float4 to speed up every kernel.** It helps memory-bound maps that are already coalesced, and does nothing for compute-bound kernels. Measure on your own GPU and array size.
+- **Assuming any pointer works with float4.** A pointer offset by 4 bytes faults on a 16-byte vector access. Start from a cudaMalloc pointer, which is well aligned, and offset it only by multiples of 4 floats.
+- **Dropping the leftover elements.** When N is not a multiple of 4, the last 1-3 elements are missed unless you handle them. Process the tail with scalar code.
+- **Keeping the scalar thread count after switching to float4.** Each thread handles 4 elements, so you need N/4 threads. Compute the grid from the vector count.
+- **Expecting a gain when occupancy is already high.** With 32 resident warps, plain float often has enough loads in flight. float4 helps most at low occupancy or when each warp runs load, use, load in sequence.
 
 ## Check yourself (additional)
 4. N = 10,000,001, block 256: blocks for the float4 part?
@@ -543,6 +557,13 @@ Padding wastes `1/32` of the memory and breaks 16-byte alignment for vector load
 ## Scan's bank problem
 Blelloch's strides double each level (E6): level *d* accesses `index·2^d`, giving up to 2^d-way conflicts. The standard fix: add `index >> 5` to every shared index (one pad word per 32).
 
+## Pitfalls
+- **Reading a column of a 32x32 float tile.** All 32 lanes hit the same bank, a 32-way conflict that runs 32 times slower. Declare the tile as [32][33] so the column lands in different banks.
+- **Using power-of-two strides.** Stride s causes a gcd(s, 32)-way conflict, so stride 8 runs 8 times slower. Use odd strides, or pad the row.
+- **Padding a row when vector loads need alignment.** Padding wastes 1/32 of the memory and breaks 16-byte alignment for vector loads. XOR swizzling avoids this and keeps the power-of-two pitch.
+- **Ignoring the doubling strides in a scan.** Blelloch's strides double each level, causing up to 2^d-way conflicts. Add index >> 5 to every shared index.
+- **Guessing whether a layout is conflict-free.** Reasoning can miss cases, especially for 64-bit types. Check the Memory banks panel or profiler counters, and aim for zero conflicts.
+
 ## Check yourself (additional)
 4. Conflict degree of `s[8*lane]`?
 5. Why does an odd stride never conflict?
@@ -562,6 +583,13 @@ Report fields to check: registers per thread, spill stores/loads (bytes), shared
 
 ## Constant memory broadcast arithmetic
 Constant cache serves **one address per cycle** per SM *(approx.)*. If all 32 lanes read the same address: 1 cycle. If lanes read *d* distinct addresses: *d* cycles. A 5×5 filter (25 weights, same for all threads, read in the same order) is 25 broadcast reads ≈ 25 cycles per output, with no global traffic. Putting the same filter in global memory costs 25 cached loads per thread.
+
+## Pitfalls
+- **Putting a big per-thread array in registers.** Arrays indexed with values known only at runtime go to local memory, which is as slow as global memory. Keep per-thread arrays small, or use indexes the compiler can resolve at compile time.
+- **Forcing a tight register cap without checking the result.** A kernel that needs 48 registers capped at 32 spills 16 values per thread into local memory. Read the spill counts in the `-Xptxas -v` output and confirm the cap really fits.
+- **Keeping a filter every thread reads in global memory.** That costs 25 cached loads per thread for a 5x5 filter. Put the weights in constant memory, where a warp reading one address gets a single broadcast.
+- **Indexing constant memory with a per-thread index.** When lanes read 32 different constant addresses, the reads serialize into 32 cycles. Use global or shared memory for per-thread table lookups.
+- **Leaving read-only input pointers without `__restrict__`.** The compiler must then assume the pointers may alias, which blocks the read-only path. Mark read-only inputs `const float* __restrict__`.
 
 ## Check yourself (additional)
 4. A100: block 256, `__launch_bounds__(256, 6)`. Register cap per thread?
@@ -587,6 +615,13 @@ Sigmoid's `expf` is ~20-40 instructions but still ≪ memory time: 2²⁶ × 40 
 
 ## Counter-based RNG (Dropout) in detail
 Philox/SplitMix-style: `r = hash(seed, i)` produces 32 random bits per element with no state. Keep if `r < p_keep × 2³²`; scale by `1/p_keep`. Deterministic for a given (seed, i) regardless of how threads are scheduled, which is what makes tests reproducible and backward passes able to regenerate the mask instead of storing it (saves 1 B/elt of traffic).
+
+## Pitfalls
+- **Adding shared memory to a map kernel.** A map has no reuse, so shared memory only adds work. Read and write global memory directly, with consecutive lanes touching consecutive elements.
+- **Forgetting the `if (i < n)` guard.** The extra threads in the last block write past the end of the array. Guard every element access with the bound check.
+- **Using a shared RNG state for Dropout.** Threads then fight over one state and the results depend on scheduling. Hash the seed and element index into a random value with a counter-based generator.
+- **Using `__expf` for every activation by default.** The fast version is less accurate, and in a memory-bound map the speed gain barely shows. Use `expf` unless the problem allows the loss of accuracy.
+- **Sizing the grid as ceil(N/B) for every N, one element per thread.** The last wave is left partly empty and each thread does very little work. Use a grid-stride loop with a fixed grid sized for the GPU, for example min(C, ceil(N/B)) blocks, so one launch handles any n.
 
 ## Check yourself (additional)
 4. A100, block 256, 8 blocks/SM, N = 2²⁸: elements per thread in a grid-stride launch?
@@ -639,6 +674,13 @@ Variance = M₂/n (or n−1). No catastrophic cancellation, and the same merge w
 ## Cross-entropy fused with softmax
 Never materialize probabilities when you only need the loss: `loss = (m + log d) − z_t` from the online state. For a batch of 4,096 rows × 50,257 classes, skipping the probability matrix saves 823 MB of writes and reads per pass (4,096 × 50,257 × 4 B ≈ 823 MB).
 
+## Pitfalls
+- **Computing softmax with `exp(x)` directly.** In FP32, inputs above about 88 overflow to infinity. Subtract the row max first; the result is identical and the exponent is never positive.
+- **Using E[x^2] minus E[x]^2 for variance when the mean is large.** With values near 10^8 plus 1, 2, 3, the result in FP32 is garbage (often 0 or negative) while the true variance is 2/3. Use Welford's update or Chan's merge.
+- **Merging two online-softmax states by adding their sums.** The two sums have different maxes, so each must be rescaled: d = d1 times e^(m1 - M) plus d2 times e^(m2 - M). Using (2,3) and (5,1), the answer is 1.149, not 4.
+- **Assuming a whole row fits on chip.** A 50,257-token vocabulary row is 201 KB, which is more than the 164 KB shared memory on an A100. Use the online streaming form for rows that do not fit.
+- **Writing the probability matrix to memory before computing cross-entropy.** For 4,096 rows of 50,257 classes that matrix is about 823 MB, written and then read back for nothing. Compute the loss from the online state (m + log d) minus the target logit.
+
 ## Check yourself (additional)
 4. Bytes moved by a row-resident softmax of C = 4,096 floats (per row)?
 5. Chan-merge two groups: (n=2, μ=1, M₂=2) and (n=2, μ=5, M₂=2). Result?
@@ -658,11 +700,20 @@ Example: N = 32, C_in = 64, C_out = 128, H = W = 56, K = 3 → 2 · 32 · 128 ·
 ## Convolution as GEMM (im2col)
 Build a matrix of shape (N·H·W) × (C_in·K²) = 100,352 × 576 (4 B each = **231 MB**, i.e. 9× the input) and multiply by a (C_in·K²) × C_out filter matrix. The GEMM then reaches high AI but the im2col buffer costs memory traffic. **Implicit GEMM** forms the tiles on the fly inside the kernel from the original tensor, avoiding the 231 MB buffer (the basis of cuDNN-style kernels). Winograd and FFT trade multiplications for additions/transforms for small/large K respectively *(context only)*.
 
+::figure im2col-conv-gemm | Lowering 2D convolution via im2col materializes a K^2x larger patch matrix for one dense GEMM, whereas implicit GEMM computes input indices on-the-fly inside shared/register tiles.
+
 ## Separable filters
 A K × K filter that factors as an outer product `a bᵀ` can be applied as two 1D passes: MACs per output **2K instead of K²** (3×3: 6 vs 9; 7×7: 14 vs 49). Gaussian blur and many classical filters are separable; learned conv filters generally are not.
 
 ## Halo overhead formula
 2D tile T_x × T_y with an (K−1)/2 halo: loads per output = (T_x+K−1)(T_y+K−1)/(T_x·T_y). 16×16 with K = 3: 324/256 = 1.27; K = 5: 400/256 = 1.56; K = 7: 484/256 = 1.89. 3D tile 8×8×8 with K = 3: 10³/8³ = **1.95**; K = 5: 12³/512 = 3.4 (why 3D tiles suffer).
+
+## Pitfalls
+- **Forgetting the halo when loading a tile.** A 16 by 16 output tile with a 3x3 filter needs 18 by 18 = 324 inputs, not 256. Load the tile plus its halo into shared memory before the barrier.
+- **Reading past the array edges.** Neighbours outside the array are invalid reads. Pick a boundary rule (zero padding, clamp, or valid-only) and guard every read.
+- **Tiling a stride-2, 2x2 max pool.** Its windows do not overlap, so there is no reuse and tiling adds only overhead. Focus on coalesced reads instead.
+- **Using 3D tiles without checking the halo cost.** An 8 by 8 by 8 tile with a 5x5x5 filter loads 12^3 = 1,728 values for 512 outputs, 3.4 per output, and shared-memory tiles grow cubically so they cannot be made large. Compute (T+K-1)^3 / T^3 before choosing the tile, and consider thread coarsening or register tiling along one axis.
+- **Assuming im2col is free.** For the example layer the im2col matrix is 231 MB, which is 9 times the input. Use implicit GEMM, which builds the tiles inside the kernel, to avoid that buffer.
 
 ## Check yourself (additional)
 4. FLOPs of a 1×1 convolution with C_in = C_out = 256 on a 14 × 14 map, batch 1?
@@ -688,6 +739,13 @@ When many lanes in a warp hit the *same* bin, combine them first: `mask = __matc
 
 ## Interleaved vs contiguous coarsening
 When each thread handles several inputs, assign them with **stride = total threads** (interleaved), not contiguous chunks, so a warp's loads at each step are coalesced (D1).
+
+## Pitfalls
+- **Using a plain `bins[b]++` from many threads.** The read-modify-write can overlap and lose counts. Use `atomicAdd` so each update is indivisible.
+- **Sending every input straight to a global atomic when data is skewed.** If 90% of inputs hit one bin, same-address atomics queue up and, at roughly 1 ns each (the chapter's illustrative model), take about 60 ms for 2^26 inputs. Privatize the histogram into shared memory per block.
+- **Privatizing a histogram with too many bins.** Shared memory holds at most about 41,000 4-byte bins on an A100, and less if other shared data is in use. Use per-block copies in global memory or multi-pass binning for larger counts.
+- **Skipping a barrier around the private histogram.** One `__syncthreads()` is needed after zeroing the shared array and before any atomics, and a second after all shared atomics and before the merge into global memory. Put both.
+- **Giving each thread a contiguous chunk of elements.** A warp then reads scattered addresses at each step. Use stride equal to the total thread count so the loads stay coalesced.
 
 ## Check yourself (additional)
 4. 128 blocks, 1,024 bins: global atomics for the merge?
@@ -718,6 +776,13 @@ Input `[5, 0, 7, 0, 0, 3]`, predicate `x != 0` ⇒ flags `[1,0,1,0,0,1]`; exclus
 
 ## Bank-conflict-free indexing
 `#define OFFSET(i) ((i) + ((i) >> 5))` on every shared-memory index in the up-/down-sweep, with the array sized `N + N/32`.
+
+## Pitfalls
+- **Updating a Hillis-Steele scan in place.** Lanes then read positions another lane is writing in the same step. Use a second buffer and swap between them each step.
+- **Mixing up inclusive and exclusive scan.** For [3, 1, 7, 0], the inclusive result is [3, 4, 11, 11] and the exclusive result is [0, 3, 4, 11]. Compaction needs the exclusive scan, because it gives each survivor its own slot.
+- **Using Hillis-Steele for large N.** For N = 256 it does 1,793 additions, while Blelloch does 510. Use the work-efficient Blelloch scan for big inputs.
+- **Expecting one block to scan a whole array.** Each block scans its own part, then block totals are scanned, then each block adds its offset. Use the three-phase form or two kernels.
+- **Leaving shared-memory indexes unpadded in Blelloch.** Power-of-two strides cause bank conflicts. Wrap each shared index in OFFSET(i) = i + (i >> 5) and size the array N + N/32.
 
 ## Check yourself (additional)
 4. Hillis-Steele additions for N = 16?
@@ -751,6 +816,13 @@ v1 with `x → row`: a warp's 32 lanes read `B[k][col]` at 32 different rows →
 ## Tensor cores in numbers *(spec; context)*
 A100 TF32: 156 TFLOPS dense; FP16/BF16: 312 TFLOPS: roughly 8× and 16× the FP32 roof. At that speed even 128×128 tiles sit left of the ridge: with 2-byte FP16 operands the AI is `B_M·B_N / (B_M+B_N)` = 64 FLOP/B, versus a ridge of about 153 FLOP/B, so real kernels use bigger tiles (128×256), deep pipelines, and rely on L2 reuse. The simulator does not model tensor cores.
 
+## Pitfalls
+- **Mapping `threadIdx.x` to the row axis.** Then a warp reads B at 32 different rows, which costs 32 sectors per load and uses only 12.5% of each. Map `threadIdx.x` to the column axis so the reads hit one 128 B line.
+- **Expecting tiled T = 32 to be compute-bound.** On an A100 it is still memory-bound, at about 9.9 ms. Only the 64 by 64 register tile crosses the ridge.
+- **Forgetting the barriers in the tile loop.** A tiled kernel needs two barriers per tile, one after loading and one before the next tile overwrites shared memory. Place both.
+- **Growing the register tile until registers spill.** Each thread's register use lowers occupancy, and spills add memory traffic. Check the register budget and stop before the spills begin.
+- **Expecting a hand-written kernel to match a vendor library.** Libraries add tensor cores, deep pipelines and per-shape tuning that the ladder does not cover. Use cuBLAS for production work and treat the ladder as a way to learn which bottleneck each rung removes.
+
 ## Check yourself (additional)
 4. AI of a 64 × 128 block tile?
 5. Memory time (η = 0.85) of v3 with T = 16 at N = 4096 on A100?
@@ -774,6 +846,13 @@ To merge sorted arrays A and B with *p* workers, find for each worker the split 
 
 ## Zero-one principle
 A comparator network sorts all inputs iff it sorts all 0/1 inputs. That is the proof behind "the same wiring sorts any input" (check yourself #1 of E8).
+
+## Pitfalls
+- **Writing a GPU quicksort as the first sort to try.** The per-element if branch splits warps, and the recursion gets irregular and unbalanced. Use a data-independent method such as radix or bitonic sort.
+- **Running bitonic sort on an N that is not a power of two.** The network is defined for powers of two. Pad the input up to the next power of two with the largest possible key, sort, and drop the padding.
+- **Making a radix pass unstable.** Later digit passes must keep the order from earlier passes, or the final result is not sorted. Place each element at offset[digit] plus its rank among same-digit elements in the block, counted in input order.
+- **Computing radix offsets without scanning across blocks.** Each (block, digit) pair needs a global offset from an exclusive scan over the digit-by-block matrix. Scan that matrix before the scatter.
+- **Assuming bitonic sort does less work than it does.** For N = 1,024 it does 28,160 compare-exchanges, about 2.75 times the N log2 N count of 10,240. Choose it for regularity and simplicity, not for fewer operations.
 
 ## Check yourself (additional)
 4. Compare-exchange count of bitonic sort for N = 64?
@@ -800,6 +879,8 @@ Take the 4×4 matrix with rows `[5 0 0 1]`, `[0 2 0 0]`, `[0 0 0 0]`, `[3 0 4 6]
 | **HYB / hybrid** | ELL for the regular part + COO for overflow | balances regularity and waste | more complex |
 CSR here: `val=[5,1,2,3,4,6]`, `col=[0,3,1,0,2,3]`, `rowptr=[0,2,3,3,6]`. Row *r* occupies `val[rowptr[r] .. rowptr[r+1]−1]`.
 
+::figure sparse-csr-vs-ell | CSR packs nonzeros compactly (creating warp imbalance), whereas ELL pads rows to uniform width for coalesced column access (wasting memory when row lengths skew).
+
 ## SpMV (y = A x) mappings
 1. **One thread per row (CSR scalar):** simple; adjacent threads read `val` at addresses separated by their row lengths ⇒ **uncoalesced**, and a warp runs as long as its **longest** row (loop divergence, C1).
 2. **One warp per row (CSR vector):** the 32 lanes stride across the row (coalesced loads of `val`, `col`), then warp-shuffle reduce (F1). Good for rows ≳ 32 nonzeros; wasteful for short rows (most lanes idle).
@@ -811,13 +892,6 @@ Per nonzero: 2 FLOPs (multiply + add); bytes ≈ 4 (val) + 4 (col) + 4 (gather o
 
 ## Padding cost in ELL
 Waste = (rows × max_len − nnz) / (rows × max_len). If 1,000 rows have lengths with mean 8 but one row has 500, ELL stores 500,000 slots for 8,492 nonzeros: **98% waste**, which is why HYB exists.
-
-## 🎬 VIZ-SPMV-FORMATS: "Same matrix, four layouts"
-- *Canvas:* a 16 × 16 sparse matrix (editable sparsity pattern or presets: banded, random, one dense row, power-law). Beside it, memory strips for COO, CSR, ELL.
-- *Controls:* **Format**, **Mapping** (thread-per-row / warp-per-row), **Row-length distribution**, `Stepper`.
-- *Animation:* for thread-per-row a `LaneStrip` shows lanes dropping out as short rows finish (divergence) while the longest row keeps the warp busy; for warp-per-row all lanes stay active on long rows but idle on short rows. Memory strip shows the addresses touched at each step, sectors lit as in VIZ-COALESCING.
-- *Readouts:* **lane utilization %**, **sectors per load**, **padding waste %**, **bytes/nnz**.
-- *Aha moment:* with one huge row, ELL wastes memory, scalar-CSR stalls a warp, and only nonzero-splitting stays balanced.
 
 ## Check yourself
 1. Write the CSR arrays for the matrix `[[0,2,0],[1,0,3],[0,0,0]]`.
@@ -850,6 +924,8 @@ Maintain a **frontier** (vertices discovered at the current level). Each iterati
 3. **Edge-centric:** one thread per edge; perfectly balanced work but scans all edges every level (wasteful in early/late levels).
 4. **Direction-optimizing:** push while the frontier is small, pull when it is large: a standard choice in modern GPU BFS.
 
+::figure bfs-frontier-directions | Direction-optimizing BFS switches between top-down push (good when frontiers are small) and bottom-up pull (checking parents with early exit to avoid atomic contention on dense frontiers).
+
 ## Building the next frontier
 Threads append discovered vertices to a shared queue. Contended `atomicAdd` on one tail pointer is a hotspot; use **block-local queues** (shared-memory counters, privatization from E5) and a block-level merge, or **warp-aggregated** appends (E5). With scan (E6) you can compute exact write offsets without atomics on the queue.
 
@@ -858,12 +934,6 @@ Per edge traversed: read the neighbour id (4 B, coalescable within an adjacency 
 
 ## Why graphs are hard on GPUs
 Power-law degree distributions (a few vertices with millions of edges), random memory access (no coalescing), and frontier sizes that vary by orders of magnitude between levels. The remedy theme is the same as everywhere: sort/bucket by degree, cooperate across lanes (warp- or block-per-vertex for heavy vertices), and keep the frontier compact.
-
-## 🎬 VIZ-BFS-FRONTIER: "Level by level"
-- *Canvas:* a graph (up to 40 nodes; presets: grid, random, star-with-hub, power-law) with nodes coloured by level; below it a bar chart of **frontier size per level** and a `LaneStrip` showing which lanes own frontier vertices.
-- *Controls:* **Strategy** (push / pull / direction-optimizing), `Stepper`, **Source vertex**.
-- *Readouts:* **edges examined per level**, **atomic claims**, **lane utilization**.
-- *Aha moment:* on the hub graph, push explodes at one level (one thread does all the work) while pull examines far fewer edges at the big middle level.
 
 ## Check yourself
 1. Why must `dist[v]` be claimed atomically in push-style BFS?
@@ -897,6 +967,13 @@ Reducing 256 values with shared memory only: log₂256 = 8 levels, **8 barriers*
 ## What `shfl_down` returns at the edge
 For `__shfl_down_sync(mask, v, delta)`, lane *i* with `i + delta ≥ 32` receives **its own** `v` (not zero). Reductions must be written so those lanes' results are ignored or harmless (they only matter for lane 0's final answer, which is unaffected).
 
+## Pitfalls
+- **Calling a shuffle inside an `if` that only some lanes take, with a full mask.** The mask names lanes that must take part, so the lanes that skipped the branch make the behaviour undefined. Make the call outside the branch so all 32 lanes execute it, and branch on the result.
+- **Reading the total from lane 5 after a `__shfl_down_sync` reduction.** Only lane 0 holds the full sum after the five steps. Read the result from lane 0.
+- **Running all 8 levels of a 256-thread reduction through shared memory.** That costs 8 barriers. Reduce each warp with shuffles, then do one shared-memory exchange, which needs only 1 barrier.
+- **Leaving the lanes past the warp count unset in warp 0's final reduction.** Those lanes add garbage to the sum. Load the identity element (0 for a sum) into lanes at or above the number of warps.
+- **Computing a warp-aggregated append's position as `__popc(ballot)`.** That is the total count, not this lane's position. Use `__popc(ballot & ((1u << lane) - 1))`.
+
 ## Check yourself (additional)
 4. Barriers per block for a shuffle-based reduction of 256 threads?
 5. Given `ballot = 0b1011_0100` and lane = 5, what is `rank`?
@@ -919,6 +996,12 @@ Note: H2D and D2H use separate copy engines on most data-center GPUs, but both s
 - The default stream has legacy synchronizing behaviour unless you use per-thread default streams.
 - Pageable memory is staged through a pinned buffer by the driver, so the copy cannot be fully asynchronous.
 
+## Pitfalls
+- **Putting all the work in the default stream and expecting overlap.** The legacy default stream synchronizes with the other streams, so nothing overlaps. Create explicit streams and pass one to every copy and every launch.
+- **Assuming work in different streams runs in order.** Different streams have no order unless you add events. When stream B needs a result from stream A, call `cudaEventRecord` in A and `cudaStreamWaitEvent` in B, and keep one chunk's copy-in, kernel and copy-out in the same stream, where order is automatic.
+- **Calling the synchronous `cudaMemcpy` inside the chunk loop.** It blocks the host until the copy finishes, so the next chunk cannot start. Use `cudaMemcpyAsync` on the chunk's stream.
+- **Splitting the work into many tiny chunks to get more overlap.** Each extra chunk adds about 10-20 µs of launch and sync overhead, so too many chunks cost more than they save. Start with 4-16 chunks and measure.
+
 ## Check yourself (additional)
 3. H = D = 60 ms, K = 20 ms, S = 6: T(S)?
 4. What changes if the GPU has one copy engine?
@@ -936,7 +1019,7 @@ Memory footprint is O(N²): doubling N quadruples it (N = 16,384 ⇒ 1.07 GB per
 
 ## FlashAttention-style tiling accounting
 Block of Q rows (B_r) stays in shared/registers; K, V stream in tiles of B_c rows. On-chip need: Q_i, O_i (B_r × d each), K_j, V_j (B_c × d each) + score tile (B_r × B_c). With B_r = B_c = 64, d = 64, FP32: 4 × 64 × 64 × 4 B = 64 KB + 16 KB = **80 KB**, which fits in 164 KB.
-Global traffic: Q, O once (2.1 MB); K, V are re-read once per Q-block: N/B_r = 64 times × 2.1 MB = 134 MB ⇒ about **138 MB** if every re-read misses L2 (about 2× less than standard); at B_r = 128 it is ≈ 70 MB. In practice K, V (2.1 MB per head) are **L2-resident** across Q-blocks, so DRAM traffic approaches ≈ 4.2 MB. The *definite* win is the O(N) rather than O(N²) memory footprint, which makes long sequences possible.
+Global traffic: Q, O once (2.1 MB); K, V are re-read once per Q-block: N/B_r = 64 times × 2.1 MB = 134 MB ⇒ about **136 MB** if every re-read misses L2 (about 2× less than standard); at B_r = 128 it is ≈ 70 MB. In practice K, V (2.1 MB per head) are **L2-resident** across Q-blocks, so DRAM traffic approaches ≈ 4.2 MB. The *definite* win is the O(N) rather than O(N²) memory footprint, which makes long sequences possible.
 Each tile update merges online-softmax state exactly as in E3:
 $$m' = \max(m, \text{rowmax}(S_{ij})),\quad d' = d\,e^{m-m'} + \text{rowsum}(e^{S_{ij}-m'}),\quad O' = O\,\frac{d\,e^{m-m'}}{d'} + \frac{e^{S_{ij}-m'}V_j}{d'}$$
 (implementations usually defer the division by *d′* to the very end and track the un-normalized output).
@@ -947,6 +1030,12 @@ A concrete case: the MLP block of F6 (M = 2,048 tokens, d = 1,024, hidden h = 4,
 - Separate elementwise kernels (bias+GELU on h = 33.5 MB; bias+residual on y = 8.4 MB) add ≈ **176 MB** of traffic ⇒ **≈ 0.10 ms** at η = 0.85, about 5% of the matmul time on FP32 cores. *Fusion is a small win here.*
 - With TF32 tensor cores (156 TFLOPS peak ⇒ ≈ 0.28 ms at 80%), the same 0.10 ms is **≈ 36%**. *Fusion is a big win.*
 Moral: fusion's value scales with how fast the neighbouring compute is and how memory-bound the elementwise part is. Always put numbers on it (A5).
+
+## Pitfalls
+- **Fusing an elementwise chain when the neighbouring matmul takes most of the time.** For the FP32 MLP block the saving is only about 0.10 ms, around 5% of runtime. Put numbers on the bytes saved and the total time before you fuse.
+- **Sizing the score matrix as N × d.** The score matrix is N × N. For N = 4,096 and d = 64 that is 67.1 MB, which is 64 times the 1.05 MB of N × d. Compute the size as N × N × 4 B.
+- **Updating only the output when a tile's scores have a new row max.** The running max m, the running sum d, and the output must all be rescaled, or the softmax is wrong. Use the online softmax merge with m' and d'.
+- **Assuming K and V re-reads always go to DRAM.** The naive count is about 136 MB per head, but K and V (2.1 MB) stay in L2 across Q-blocks, so DRAM traffic is near 4.2 MB. Check the report rather than assuming either number.
 
 ## Check yourself (additional)
 4. S-matrix size (FP32) for N = 8,192?
@@ -984,6 +1073,13 @@ ReduceScatter + AllGather = AllReduce. Sharded optimizers (ZeRO / FSDP) keep gra
 | Pipeline parallel | layers into stages | point-to-point activations between stages; bubbles |
 | Sharded data parallel (FSDP/ZeRO) | params/grads/optimizer state | AllGather + ReduceScatter |
 
+## Pitfalls
+- **Letting one rank skip a collective or pass a different count.** The other ranks wait forever. Every rank must call the same collectives in the same order with matching sizes.
+- **Estimating multi-GPU time with NVLink speed on a PCIe box.** The 1 GB gradient example takes about 5.9 ms over NVLink but about 70 ms over PCIe 4.0, which is 12× slower. Check the topology and use its bandwidth.
+- **Expecting ring AllReduce to slow down a lot as you add GPUs.** The data sent per GPU stays near 2D; only the latency term 2(p-1)α grows. For small messages, where latency dominates, a tree is the better choice.
+- **Waiting for the whole backward pass before starting the gradient AllReduce.** That leaves the communication unhidden. Reduce each gradient bucket as soon as it is ready, while earlier layers are still computing.
+- **Assuming FSDP or ZeRO is free.** It shards parameters, gradients and optimizer state to save memory, but it needs a ReduceScatter of gradients and an AllGather of parameters, so it trades extra communication steps for memory. Count the communication before choosing it.
+
 ## Check yourself (additional)
 4. Ring AllReduce time for D = 400 MB, p = 4, β = 50 GB/s (ignore latency)?
 5. Why do tensor-parallel layers need faster links than data-parallel gradient sync?
@@ -1015,6 +1111,13 @@ Run the same input 10 times: results must be bitwise-identical unless you intent
 ## Timing correctly
 Use CUDA events (`cudaEventRecord` before/after, `cudaEventElapsedTime`), **warm up** (first launch includes context/JIT costs), run ≥ 10 iterations, report the **median**, and synchronize before stopping the clock (A2/B5). Compare against the copy-kernel bandwidth (A4) for memory-bound kernels.
 
+## Pitfalls
+- **Optimizing a kernel before it is correct at edge sizes.** Bugs often hide when N is not a multiple of the block size or N is smaller than blockDim. Test those sizes first, then tune.
+- **Timing a kernel with host wall-clock and no synchronize.** Launches return immediately, so the clock stops too early. Use CUDA events and synchronize before stopping the clock.
+- **Reporting a single run as the result.** One run can be noise, and the first launch includes setup costs. Warm up, run at least 10 iterations, and report the median.
+- **Calling a kernel race-free because one run looked right.** A race can give the right answer many times and a wrong one later. Run the same input 10 times and require bitwise-identical results (unless you use float atomics on purpose), and run compute-sanitizer's `racecheck`.
+- **Changing three things at once and keeping whatever got faster.** You cannot tell which change helped. Change one thing, then measure again.
+
 ## Check yourself (additional)
 3. A kernel's global load efficiency is 25% and its bank conflicts are zero. Which chapter do you open first?
 4. Why must you warm up before timing?
@@ -1031,19 +1134,17 @@ Each kernel launch costs **≈ 3-10 µs** of host-side time and a similar-order 
 Example: a model with 1,000 tiny kernels (each 5 µs of GPU work) launched one by one: if launch is 5 µs and the GPU is idle during gaps ⇒ ≈ 5-10 ms, **half or more of it overhead**. This is why small-batch inference is "launch-bound".
 
 ## CUDA graphs
-Capture a sequence of operations once (kernels, copies, dependencies) as a **graph**; launch the whole graph with one API call. Per-node launch overhead drops to ≈ 1 µs or less, and the driver can pre-plan dependencies. The 1,000-kernel example drops from ≈ 5-10 ms of overhead to ≈ 1 ms. Restriction: shapes and arguments are fixed at capture (updatable with graph-update APIs).
+Capture a sequence of operations once (kernels, copies, dependencies) as a **graph**, instantiate it into a `cudaGraphExec_t`, and launch the entire DAG with a single host call. Per-node launch overhead drops below ≈ 1 µs, and the driver pre-validates dependencies ahead of time. The 1,000-kernel example drops from ≈ 5-10 ms of host gap to < 1 ms. Two construction workflows exist:
+- **Stream capture:** bracket existing multi-stream code with `cudaStreamBeginCapture` / `cudaStreamEndCapture` (fork/join via `cudaEventRecord` + `cudaStreamWaitEvent`).
+- **Explicit Graph API:** wire nodes manually with `cudaGraphAddKernelNode`, `cudaGraphAddMemcpyNode`, **Memory Alloc/Free nodes** (`cudaGraphAddMemAllocNode` / `MemFreeNode`, which alias physical memory across non-overlapping lifetimes without re-allocating), **Conditional nodes** (`IF` / `WHILE` / `SWITCH`, running device-controlled loops without returning to the CPU), and **Device Graph Launch** (`cudaGraphLaunch` from inside a kernel with `cudaGraphFireAndForgetStream` or `cudaGraphTailLaunch`). Shapes and buffer topologies are fixed at instantiation, while scalar parameters or pointers can be patched cheaply in-place via `cudaGraphExecKernelNodeSetParams` or `cudaGraphExecUpdate`.
+
+::figure cuda-graphs-and-pdl | Repeated kernel launches pay ~3-10 us host gaps, whereas CUDA Graphs instantiate the whole DAG once with optional conditional IF/WHILE nodes and device tail launches (CUDA Guide Figs. 21-38).
 
 ## Fusion vs graphs
 Fusion removes **traffic and launches**; graphs remove **only launch overhead**. Use graphs when you cannot fuse (different shapes/libraries) and fusion when the intermediate traffic matters.
 
 ## Dynamic parallelism
-A running kernel can launch **child grids** without returning to the host (device-side `<<<>>>`). Natural for recursion/adaptive refinement (quad-trees, adaptive mesh), where the amount of child work depends on the data. Costs: each child launch has overhead comparable to host launches, many tiny children are slower than a flat, data-parallel reformulation, and resources are reserved for pending launches. Use when the structure is truly irregular and the children are large; otherwise prefer flattening (frontier queues as in E10).
-
-## 🎬 VIZ-LAUNCH-OVERHEAD: "Gaps between kernels"
-- *Canvas:* a timeline with **Host** and **Device** lanes; N kernels as bars on the device lane with gaps equal to launch overhead.
-- *Controls:* **Kernels (1-200)**, **GPU time per kernel**, **Launch overhead**, **Mode** (individual launches / CUDA graph / fused into one).
-- *Readouts:* **total time**, **% overhead**, **GPU utilization**.
-- *Aha moment:* for 5 µs kernels, "graph" and "fused" collapse the gaps; for 5 ms kernels all three modes are indistinguishable.
+A running kernel on Compute Capability 3.5+ can launch **child grids** without returning to the host (device-side `kernel<<<>>>()`). This suits truly irregular, coarse-grained recursion (adaptive meshes, sparse spatial trees) where work shape is data-dependent. **Constraints & modern guidance (CUDA 12/13):** each child launch still pays microsecond-order launch tax, parent device state consumes device runtime heap pools, and `cudaDeviceSynchronize()` from device code was deprecated and removed on CC 9.0+ in favor of asynchronous device synchronization (`cudaStreamWaitEvent`, child streams, or **CUDA Device Graph Launch** using `cudaGraphTailLaunch` to run follow-on work after the current grid completes cleanly). Avoid launching tiny child grids: flatten work into grid-stride loops or frontier queues (E10) whenever possible.
 
 ## Check yourself
 1. Kernel work = 3 µs, launch overhead = 5 µs, 1,000 launches: overhead share of total?
@@ -1071,6 +1172,8 @@ Halving the bytes per element **doubles** memory-bound throughput; tensor cores 
 | FP8 E5M2 | 1 / 5 / 2 | 2⁻³ = 0.125 | 57,344 | gradients |
 Rule: **range** (exponent bits) decides overflow/underflow; **precision** (mantissa bits) decides rounding error.
 
+::figure fp-formats-and-fma | IEEE-754 and ML reduced-precision bit fields alongside FMA single rounding versus separate mul+add double rounding (CUDA Guide §5.5).
+
 ## Mixed precision: what to keep in FP32
 - **Accumulators.** A dot product of K terms in FP16 accumulating in FP16 has error growing ~K·u; tensor cores accumulate in FP32 (or higher) so error depends on the *input* rounding only.
 - **Reductions** across many elements (sums, norms, softmax denominators, losses).
@@ -1086,12 +1189,7 @@ Switching a memory-bound elementwise kernel from FP32 to FP16 halves bytes ⇒ ~
 ## Error you can compute
 Single FP16 rounding: relative error ≤ u = 4.9×10⁻⁴; product of two FP16 numbers computed exactly then rounded: ≤ u; sum of K FP16 terms accumulated in FP16: worst case ≈ K·u (with K = 1,024 that is ~0.5, so useless), accumulated in FP32: ≈ u + K·6×10⁻⁸ (6×10⁻⁵ for K = 1,024).
 
-## 🎬 VIZ-PRECISION-LADDER: "Same sum, four formats"
-- *Canvas:* a number line with the representable values of the chosen format near the current value (spacing visible); a bar for "error".
-- *Controls:* **Format**, **Operation** (sum of N ones, dot product, softmax of logits), **Accumulator precision**, **N**.
-- *Animation:* the FP32 accumulator stalls at 16,777,216 when adding ones; FP16 stalls at 2,048 (spacing becomes 2 above 2¹¹). Switching the accumulator to a wider type fixes it.
-- *Readouts:* **result**, **true value**, **relative error**, **bytes moved**.
-- *Aha moment:* FP16 "sum of ones" gives 2,048, **stops 98% early on a 100,000-element sum**.
+Notice also how hardware **Fused Multiply-Add (`fmaf(a, b, c)`)** affects accuracy (CUDA Programming Guide §5.5): by default `nvcc` contracts `a * b + c` into a single `FFMA` instruction that retains full unrounded intermediate product precision and rounds **once** at the end, avoiding both double-rounding error and catastrophic cancellation in inner products (`a*b - c*d`). Compiler fast-math flags control IEEE-754 trade-offs directly: `-fmad=false` disables FMA contraction when strict separate rounding is required, while `-use_fast_math` enables `--ftz=true` (flushing FP32 subnormals to zero), `--prec-div=false`, and `--prec-sqrt=false` (trading ~1-2 ULPs for SFU speed).
 
 ## Check yourself
 1. Why does an FP16 running sum of ones stop at 2,048?
@@ -1147,6 +1245,10 @@ Two GPUs can touch each other's memory directly (**peer access**) when the hardw
 - `cudaMemcpyPeerAsync(dst, dstDev, src, srcDev, bytes, stream)` copies GPU to GPU. With P2P it goes straight over NVLink/PCIe; **without it the driver stages through host memory** (two PCIe hops).
 
 Calculation: 1 GB from GPU 0 to GPU 1. Direct over NVLink at 300 GB/s: 1 GB ÷ 300 GB/s ≈ **3.3 ms**. Staged through the host over PCIe 4.0 at 25 GB/s per hop: 40 ms + 40 ms = **80 ms**, about **24× slower**.
+
+::figure multi-gpu-nvlink-vmm | Direct NVLink peer transfers bypass host PCIe double-hops, while Virtual Memory Management (cuMemMap) decouples virtual addresses from physical allocations across GPUs and EGM (CUDA Guide Figs. 52 & 53).
+
+For dynamic multi-GPU memory pools and zero-copy reallocation, the driver **Virtual Memory Management (VMM)** APIs (`cuMemAddressReserve` -> `cuMemCreate` -> `cuMemMap`) separate contiguous virtual address ranges from physical allocation handles, letting buffers grow or change peer access permissions (`cuMemSetAccess`) without allocating and copying the entire buffer again. On NVLink-connected systems, **Extended GPU Memory (EGM)** additionally maps physical host RAM across nodes into coherent GPU-accessible VMM handles.
 
 ## Programming patterns
 1. **One thread (or process) drives all GPUs** with the loop above. Simple, good for learning and small node counts.
@@ -1204,42 +1306,6 @@ Split C = A × B by **rows of A** across p GPUs and replicate B (N = 8,192, FP32
 
 ## Beyond one node
 Across nodes the same ideas hold with a slower link (InfiniBand ~25 GB/s per NIC) and more latency. **CUDA-aware MPI** and **GPUDirect RDMA** let a NIC read GPU memory directly, avoiding a host copy. The hierarchy (NVLink inside a node, network between nodes) is why collective libraries do a local reduce first, then a cross-node step.
-
-## 🎬 VIZ-MULTIGPU-TOPOLOGY: "Who can talk to whom?"
-- *Canvas:* GPUs drawn as boxes (4 or 8), links drawn between them with thickness proportional to bandwidth and colour by type (NVLink, PCIe switch, CPU bridge, cross-socket link). Two CPU sockets sit at the top.
-- *Controls:* **Topology preset** (8 GPU NVSwitch / 4 GPU NVLink mesh / PCIe tree across 2 sockets), **Source GPU**, **Destination GPU**, **Data size**, **Show topo matrix** toggle.
-- *Animation:* picking two GPUs lights the path hop by hop; the slowest hop is outlined as the **bottleneck**; packets stream along the path.
-- *Readouts:* **hops**, **bottleneck bandwidth**, **time for D bytes**, and the code `NV12` / `PIX` / `PHB` / `SYS` for that pair; a full pairwise matrix appears when toggled.
-- *Aha moment:* on the PCIe-tree preset, GPUs on opposite sockets are 10× slower to reach than neighbours, so "GPU 0 ↔ GPU 7" is not the same cost as "GPU 0 ↔ GPU 1".
-- *Accessibility:* "GPU 0 to GPU 5: 3 hops, bottleneck 25 GB/s (SYS). 1 GB takes 40 ms."
-- *Data note:* share the topology model with VIZ-RING-ALLREDUCE.
-
-## 🎬 VIZ-P2P-ACCESS: "Direct or via the host?"
-- *Canvas:* two GPU boxes with a host box between them; code panel on the left listing `cudaSetDevice`, `cudaDeviceEnablePeerAccess`, and a `cudaMemcpyPeerAsync`.
-- *Controls:* checkbox **Peer access enabled (0→1)**, checkbox **Peer access enabled (1→0)**, a **Kernel on GPU 0 reads GPU 1 memory** button, **Copy size**.
-- *Animation:* with access off, a copy visibly goes GPU1 → host → GPU0 (two hops, two time bars). With access on, one direct hop. The kernel-read button shows a red "illegal access" chip if access is off, or small packets over the link if on.
-- *Readouts:* **copy time**, **hops**, **speed-up of direct vs staged**.
-- *Aha moment:* peer access is directional; enabling 0→1 does not allow 1→0.
-
-## 🎬 VIZ-DEVICE-CONTEXT: "Which GPU is current?"
-- *Canvas:* a host-thread timeline of API calls; below it, one memory bar per GPU (4 GPUs).
-- *Controls:* toggle **Call cudaSetDevice before each allocation**, **Number of buffers**, **Buffer size**, `Stepper`.
-- *Animation:* without `cudaSetDevice` every allocation lands on GPU 0 and its bar fills to the top and turns red ("out of memory") while GPUs 1-3 stay empty; with it, bars fill evenly.
-- *Aha moment:* "the current device is state on the calling thread", visible as a highlighted GPU that changes only when you call `cudaSetDevice`.
-
-## 🎬 VIZ-HALO-EXCHANGE: "Cut the grid, pay the border"
-- *Canvas:* a 2D grid (e.g., 24×24) split among 4 or 8 GPUs, each tile coloured; halo cells drawn as a lighter frame; arrows between neighbouring tiles.
-- *Controls:* **Decomposition** (1D slabs / 2D blocks), **GPUs (2-16)**, **Stencil radius r**, **Link** (NVLink / PCIe), **Overlap comm with compute** toggle, `Stepper`.
-- *Animation:* each step shows compute (tile fills), halo copy (arrows), and — with overlap on — the interior compute running at the same time as the copy, drawn on a timeline below.
-- *Readouts:* **compute cells**, **halo cells**, **surface-to-volume ratio**, **time per iteration**, **comm hidden %**.
-- *Aha moment:* raise GPUs with slab decomposition and the ratio climbs; switch to 2D blocks and it climbs more slowly. Toggle overlap and the iteration time drops to max(compute, comm).
-
-## 🎬 VIZ-SCALING-CURVE: "Where does scaling bend?"
-- *Canvas:* speedup (y) vs number of GPUs (x, 1-64) with the ideal line dashed; a shaded gap shows the loss; second panel shows efficiency %.
-- *Controls:* **Mode** (strong / weak), **Serial fraction** slider, **Comm model** (none / constant AllReduce / ring AllReduce with α-β), **Link**, **Overlap** toggle.
-- *Animation:* dragging any control redraws the curve; the point where efficiency drops below 80% is marked.
-- *Readouts:* **speedup**, **efficiency**, **comm share of step time** at the selected GPU count.
-- *Aha moment:* with constant communication and no overlap, strong scaling flattens early; overlap pushes the bend far to the right.
 
 ## Check yourself
 1. What does `cudaSetDevice(2)` change, and for which thread?
@@ -1302,6 +1368,8 @@ With S = 8 the example launches 32 × 8 = 256 blocks, enough to fill all 108 SMs
 ## Paged KV cache: allocation is also a performance problem
 A simple server reserves the maximum length for every request. A request that stops at 300 tokens used 150 MiB of a reserved 2 GiB: **7%**, and the rest cannot serve anyone else. **PagedAttention** treats the cache like virtual memory: it is stored in fixed blocks (for example 16 tokens = 8 MiB in the multi-head example) and a per-sequence **block table** maps token positions to blocks, which need not be contiguous. The 300-token request now holds ⌈300 / 16⌉ = 19 blocks = 152 MiB, and waste is bounded by one partly filled block per sequence. The price is one extra indirection in the attention kernel: it reads the block table, then gathers K and V from scattered blocks. Block size trades fragmentation (small blocks win) against gather efficiency (long contiguous runs win, see D1).
 
+::figure paged-kv-and-decode | LLM prefill runs compute-bound over prompt tokens whereas decode streams the entire KV cache per token; PagedAttention eliminates contiguous reservation fragmentation.
+
 ## Shrinking the bytes: quantization
 Decode is limited by bytes, so fewer bytes per weight is a direct speed-up (F8 covers the formats).
 - **Weight-only 4-bit** (the GPTQ and AWQ family): 14 GB becomes 3.5 GB plus about 3% for scales (one FP16 scale per 128 weights), so about 3.6 GB. Step time bound: 3.6 GB / 2,039 GB/s ≈ **1.8 ms**, up to about **3.9× faster** than FP16. The kernel loads packed integers, unpacks and rescales them **in registers**, and feeds FP16 values to the tensor cores, so the matmul still runs in FP16. This helps small batches and does nothing for prefill, which was compute-bound.
@@ -1360,6 +1428,13 @@ Tensor sizes: x = 2,048·1,024·4 = **8.4 MB**; W1 = 1,024·4,096·4 = **16.8 MB
 3. Zero bank conflicts, zero divergent barriers, zero races.
 4. A written bound analysis: which kernels are memory- or compute-bound and why (D2).
 
+## Pitfalls
+- **Blaming the fusion when the GEMM is slow.** If your tiled GEMM takes far longer than the roughly 0.10 ms of elementwise traffic, the GEMM is the bottleneck. Profile the GEMM first.
+- **Testing only the fused block against NumPy.** When it fails you cannot tell which kernel is wrong. Verify the tiled matmul and the activation on their own, then add each fusion.
+- **Dropping the residual from the second matmul's epilogue.** The block is y = h·W2 + b2 + x, so leaving out + x gives output that is wrong but may look plausible. Add x in the GEMM2 epilogue.
+- **Using a tolerance loose enough to pass a wrong kernel.** The suggested grading bar for the FP32 check is a max relative error below 1e-4 against the NumPy result. Set your test to that bound and let it fail when exceeded.
+- **Reporting only total time instead of bytes per kernel.** The suggested grading asks for bytes moved within 1.5× of the ideal ledger of about 126 MB. Give a bytes-moved table for each kernel.
+
 ## Check yourself (additional)
 3. Total FLOPs if d = 2,048 and h = 8,192 with the same M?
 4. Why is the fusion benefit only ~5% in this FP32 setting?
@@ -1368,86 +1443,74 @@ Tensor sizes: x = 2,048·1,024·4 = **8.4 MB**; W1 = 1,024·4,096·4 = **16.8 MB
 
 ---
 
-# VISUALIZATION GAP-FILL (extra 🎬 specs for the appended blocks)
+# APPEND TO B2: Pitfalls
 
-**Agent:** attach each spec to the end of the named chapter, right after its appended sections. Same visual language, shared primitives, reduced-motion mode and `aria-live` sentence as every other viz. Model functions live in `lib/cuda/model/`.
+## Pitfalls
+- **Assuming block 0 runs first.** Block 7 may run before block 0 or at the same time. Write code that gives the right answer in any block order.
+- **Having one block wait for another.** Blocks cannot wait for each other inside a kernel. Combine results with atomics or with a second kernel.
+- **Launching a grid that leaves the last wave mostly idle.** 1,000 blocks on 864 slots averages about 58% utilization. Use a grid-stride loop, or pick a grid size that fills whole waves.
+- **Hardcoding the number of SMs.** The same program runs on a 20-SM laptop GPU and a 132-SM data-center GPU. Write kernels that are correct for any grid size, and if you size a grid-stride launch by the machine, read the SM count at run time (for example `multiProcessorCount` from `cudaGetDeviceProperties`).
 
-## 🎬 VIZ-WORK-SPAN: "How parallel is this problem?" (chapter A1)
-- *Canvas:* a dependency graph drawn left to right. Nodes are operations; edges are dependencies. Presets: array add (N independent nodes), tree sum (log levels), Fibonacci chain.
-- *Controls:* **Preset**, **N**, **Processors p** slider.
-- *Animation:* nodes light up level by level; with p processors only p nodes run per step.
-- *Readouts:* **work W**, **span S**, **parallelism W/S**, **time on p processors ≥ max(W/p, S)**.
-- *Aha moment:* the Fibonacci chain stays at parallelism 1 however large p is.
+---
 
-## 🎬 VIZ-ISSUE-SLOTS: "ILP or more warps?" (chapters A3, B3)
-- *Canvas:* four sub-partition scheduler rows over time; each cycle shows which warp issued (coloured), or an empty slot. Below, the pipeline of one FP32 instruction occupying 2 cycles.
-- *Controls:* **Warps per scheduler** (1-16), **ILP per thread** (1, 2, 4), **Memory latency**, **Compute instructions between loads**.
-- *Readouts:* **issue-slot utilization %**, **warps needed (formula from B3)**.
-- *Aha moment:* 4 independent accumulators at 4 warps fill as many slots as 1 accumulator at 16 warps.
+# APPEND TO B5: Pitfalls
 
-## 🎬 VIZ-DIVERGENCE-PROBABILITY: "How often does a warp split?" (chapter C1)
-- *Canvas:* a 32-lane strip regenerated randomly; beside it a curve of P(diverge) = 1 − (1−p)³² − p³² against p (log x-axis).
-- *Controls:* **p** slider, **Run 1,000 warps**, **Path costs a / b**.
-- *Animation:* Monte-Carlo dots fill a histogram of "paths executed per warp" (1 or 2) and converge to the formula.
-- *Readouts:* **measured vs formula P(diverge)**, **expected warp time**.
-- *Aha moment:* p = 0.01 already splits 27% of warps.
+## Pitfalls
+- **Reading output right after a launch.** Kernel launches are asynchronous, so the output buffer may not be ready yet. Use cudaMemcpy, which waits, or cudaDeviceSynchronize() before reading results.
+- **Ignoring launch errors.** A launch does not return an error directly. Call cudaGetLastError() after the launch, and check the return codes after synchronizing.
+- **Leaking device memory inside a loop.** Forgetting cudaFree in a 1,000-iteration loop leads to an out-of-memory error eventually. Pair every cudaMalloc with a cudaFree, or allocate once outside the loop.
+- **Mixing up cudaMemcpy's argument order or direction flag.** The call is `cudaMemcpy(dst, src, bytes, kind)`, and swapping the pointers or using the wrong `kind` copies the wrong way or fails. Check that dst, src and `cudaMemcpyHostToDevice` or `cudaMemcpyDeviceToHost` agree.
 
-## 🎬 VIZ-BANK-STRIDE-SWEEP (extra mode of VIZ-BANK-GRID, chapter D5)
-- *Canvas:* bar chart of conflict degree for strides 1-64.
-- *Controls:* **Stride s** slider, **Padding** toggle, **Swizzle (XOR)** toggle.
-- *Readouts:* **degree = gcd(s,32)**, **cycles**.
-- *Aha moment:* every odd stride is flat at 1; powers of two spike; padding turns stride 32 into stride 33.
+---
 
-## 🎬 VIZ-SHARED-BOUND: "The hidden bottleneck in tiling" (chapter D4)
-- *Canvas:* two pipes feeding an FMA block: shared-memory loads (128 B/cycle) and FMA issue (2 warp-FMAs/cycle). Counters show cycles needed for each.
-- *Controls:* **Register tile R** (1, 2, 4, 8), **Profile**.
-- *Animation:* at R = 1 the load pipe is saturated (4× the FMA time) and the FMA block idles 75%; at R = 4 both pipes are balanced.
-- *Readouts:* **loads per warp-FMA = 2/R**, **limiting resource**, **% of FMA peak**.
-- *Aha moment:* the bottleneck moves from shared bandwidth to compute at R = 4.
+# APPEND TO C2: Pitfalls
 
-## 🎬 VIZ-FLOAT-ACCUMULATION: "Sum of ones" (chapter E2, shares model with F8)
-- *Canvas:* a running total with a number line showing float spacing near the total.
-- *Controls:* **Accumulation** (sequential / tree / Kahan), **Format** (FP32 / FP16), **N**.
-- *Animation:* sequential FP32 stalls at 16,777,216; FP16 at 2,048; tree keeps counting.
-- *Readouts:* **result**, **exact**, **relative error**.
+## Pitfalls
+- **Putting __syncthreads() inside an if.** Threads that skip the branch never arrive, which is undefined behaviour and can hang the kernel on hardware. Guard the loads and stores, and keep the barrier outside the condition.
+- **Returning early before a barrier.** Out-of-range threads that return before the barrier cause the same divergent-barrier bug. Let every thread reach the barrier and pad the out-of-range values instead.
+- **Overwriting a tile while others still read the old one.** Without a barrier before the overwrite, a fast thread can clobber a slot a slow thread has not read yet. Put a barrier before loading the next tile.
+- **Two threads writing one shared slot.** Two writes with no order (WAW) leave an unpredictable value. Give each thread its own slot, or combine the writes with an atomic.
 
-## 🎬 VIZ-SCAN-LOOKBACK: "Single-pass scan" (chapter E6)
-- *Canvas:* blocks as columns, each with a status flag (not ready / aggregate / inclusive prefix) and arrows looking back at predecessors.
-- *Controls:* **Blocks (4-12)**, **Random scheduling order**, `Stepper`.
-- *Animation:* each block publishes its aggregate, then walks back until it finds an inclusive prefix, then publishes its own.
-- *Readouts:* **look-back steps per block**, **global words moved: 2N vs 3N-4N for multi-pass**.
-- *Aha moment:* waiting only on lower-numbered blocks never deadlocks.
+---
 
-## 🎬 VIZ-RADIX-PASS: "One digit at a time" (chapter E8)
-- *Canvas:* an array of 16 keys in binary; a digit-histogram strip; destination arrows.
-- *Controls:* **Digit bits r (1, 2, 4)**, **Pass number**, `Stepper`.
-- *Animation:* flags → exclusive scan → destinations → scatter; equal digits keep their order (stability highlighted).
-- *Readouts:* **passes = ⌈bits/r⌉**, **bytes per pass**.
+# APPEND TO C3: Pitfalls
 
-## 🎬 VIZ-IM2COL: "Convolution as a big matrix" (chapter E4)
-- *Canvas:* a small input image, filter window sliding, and the im2col matrix filling one row per window.
-- *Controls:* **K (1, 3, 5)**, **Input size**, **C_in**, **Implicit GEMM** toggle.
-- *Readouts:* **matrix size**, **memory blow-up (≈ K²×)**, **FLOPs**.
-- *Aha moment:* implicit GEMM removes the blown-up buffer.
+## Pitfalls
+- **Expecting __threadfence() to make other threads wait.** It only orders this thread's own memory operations. Use a barrier, a flag, or an atomic when another thread must wait for you.
+- **Skipping the fence in the last-block pattern.** Without __threadfence() before the atomicAdd, the last block can read a stale partial result. Write the partial, fence, then take the ticket.
+- **Spin-waiting on another block's flag.** If that block is not resident it never runs, and the kernel deadlocks. Use the last-block pattern or a second kernel instead.
+- **Funneling all updates into one address.** When 90% of 2^26 updates hit one bin, the chapter estimates about 60 ms of serialization, versus about 0.3 ms when spread across bins. Spread the updates across bins or accumulate privately first.
+- **Expecting bit-identical float sums from atomics.** Float atomics do not fix the order of additions, so results differ in the last digits from run to run. Accept that, or use a fixed-order reduction when exact repeatability matters.
 
-## 🎬 VIZ-FUSION-BREAKEVEN: "How much does fusion actually save?" (chapters F3, F6)
-- *Canvas:* a stacked bar: GEMM time and elementwise-traffic time, with and without fusion.
-- *Controls:* **Roof** (FP32 / TF32 / FP16), **Matrix size**, **Fuse** toggle.
-- *Readouts:* **elementwise share of runtime** (about 5% on FP32, about 36% on TF32 in the F3 example).
-- *Aha moment:* a faster GEMM makes the same fusion matter more.
+---
 
-## 🎬 VIZ-ALPHA-BETA: "Ring or tree?" (chapter F4)
-- *Canvas:* time vs message size (log-log) for ring and tree AllReduce, with the crossover marked.
-- *Controls:* **GPUs p**, **α**, **β**, **Message size**.
-- *Readouts:* **T_ring**, **T_tree**, **winner**.
-- *Aha moment:* small messages are latency-bound (tree wins); large messages are bandwidth-bound (ring wins).
+# APPEND TO E10: Pitfalls
 
-## Small extensions to existing viz
-- **VIZ-INDEX-CALCULATOR (B1):** add a **"32-bit index"** toggle that wraps the product at 2³¹ for N = 3×10⁹ and shows threads reading the wrong element.
-- **VIZ-FLOAT4-BANDWIDTH (D3):** add a **tail panel** showing 250,000 float4 elements plus 3 scalar tail elements for N = 1,000,003.
-- **VIZ-ATOMIC-CONTENTION (E5):** add a **warp-aggregated** mode where lanes with the same bin merge into one atomic via `ballot/popc`.
-- **VIZ-MAP-FLOW (E1):** show **blocks = capacity C** (SMs × blocks/SM) when grid-stride mode is chosen.
-- **VIZ-MEMORY-LADDER (A4):** add a **"copy-kernel benchmark"** button that shows achieved ≈ 80-90% of peak bandwidth.
+## Pitfalls
+- **Appending every discovered vertex to one global queue tail with `atomicAdd`.** All threads hit the same counter, which becomes a hotspot. Use block-local queues in shared memory merged once per block, or warp-aggregated appends.
+- **Running pull (bottom-up) on every level.** It scans every unvisited vertex each level, which is wasteful while the frontier is small. Push while the frontier is small, and switch to pull when it is large (direction-optimizing).
+- **Giving a hub vertex with millions of edges to one thread.** That thread runs long while the rest of its warp waits for it. Assign a warp or a block to heavy vertices, and bucket vertices by degree.
+- **Judging BFS by arithmetic throughput such as GFLOPS.** BFS is almost pure memory traffic, about 36 B per edge. Report bytes per edge and TEPS (traversed edges per second).
+
+---
+
+# APPEND TO F7: Pitfalls
+
+## Pitfalls
+- **Changing the shape or arguments of a captured CUDA graph.** Shapes and arguments are fixed at capture. Capture one graph per shape, or use the graph-update APIs.
+- **Launching a chain of 1,000 tiny kernels one at a time for small-batch inference.** Launch overhead can take half or more of the time. Capture the sequence as a graph, which cuts the overhead from about 5-10 ms to about 1 ms.
+- **Using dynamic parallelism to launch many tiny child grids.** Each child launch has overhead, so many tiny children are slower than a flat version. Flatten the work with a frontier queue instead.
+- **Reading only the kernel times and ignoring the gaps between them.** The gaps are where launch overhead hides. Look at the timeline for idle time between kernels.
+
+---
+
+# APPEND TO F8: Pitfalls
+
+## Pitfalls
+- **Accumulating a 1,024-term sum in an FP16 accumulator.** The worst-case error is about K·u, roughly 0.5, which is useless. Accumulate in FP32, where the error is about 6×10⁻⁵ for K = 1,024.
+- **Keeping the master weights in FP16 during training.** Updates about 10⁻⁵ in relative size vanish against FP16's u = 4.9×10⁻⁴. Keep FP32 master weights and cast to FP16 only for the matmul.
+- **Training in FP16 without loss scaling.** Small gradients fall below FP16's smallest normal value, about 6.1×10⁻⁵, and the smallest ones (below about 6×10⁻⁸) become zero. Multiply the loss by a scale such as 1,024 before backward, divide the gradients afterwards, and lower the scale when overflow occurs.
+- **Adding loss scaling to BF16 training because it is also 16-bit.** BF16 has FP32's range, so it generally needs no scaling. Its precision is coarser, with u ≈ 3.9×10⁻³, so expect more rounding error.
 
 ---
 

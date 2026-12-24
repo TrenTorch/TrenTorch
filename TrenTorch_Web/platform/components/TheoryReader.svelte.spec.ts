@@ -86,3 +86,47 @@ describe('TheoryReader sources', () => {
 		expect(queryByRole('heading', { name: 'Sources' })).toBeNull();
 	});
 });
+
+describe('TheoryReader practice list and pager', () => {
+	afterEach(cleanup);
+
+	const practice = (id: string, text: string) =>
+		`<p><em>Practice:</em> <a href="/ide/${id}">${text}</a></p>`;
+
+	it('ends the chapter with each linked question once, in order', () => {
+		const body =
+			practice('q-one', 'First') + practice('q-two', 'Second') + practice('q-one', 'First again');
+		const { getByRole } = render(TheoryReader, { ...baseProps, theory: chapter('Linked', body) });
+		const heading = getByRole('heading', { name: /Practice\s*2 problems/ });
+		const links = [...(heading.closest('section')?.querySelectorAll('a') ?? [])];
+		expect(links.map((a) => a.getAttribute('href'))).toEqual(['/ide/q-one', '/ide/q-two']);
+		expect(links.map((a) => a.textContent?.trim())).toEqual(['First', 'Second']);
+	});
+
+	it('adds no list when the chapter links no questions', () => {
+		const { queryByRole } = render(TheoryReader, {
+			...baseProps,
+			theory: chapter('Plain', '<p>x</p>')
+		});
+		expect(queryByRole('heading', { name: /Practice\s*\d+ problem/ })).toBeNull();
+	});
+
+	it('adds no second list when the chapter has its own Practice section', () => {
+		const body = '<h2 id="practice">Practice</h2>' + practice('q-one', 'First');
+		const { queryByRole } = render(TheoryReader, { ...baseProps, theory: chapter('Own', body) });
+		expect(queryByRole('heading', { name: /Practice\s*\d+ problem/ })).toBeNull();
+	});
+
+	it('labels the previous and next chapter links', () => {
+		const { getByRole } = render(TheoryReader, {
+			...baseProps,
+			theory: chapter('Middle', '<p>x</p>'),
+			prevLink: { code: 'A1', title: 'Before', href: '/a' },
+			nextLink: { code: 'A3', title: 'After', href: '/c' }
+		});
+		const nav = getByRole('navigation', { name: 'Chapters' });
+		expect(nav.className).toContain('th-pager');
+		expect(nav.textContent).toContain('Previous · A1');
+		expect(nav.textContent).toContain('Next · A3');
+	});
+});

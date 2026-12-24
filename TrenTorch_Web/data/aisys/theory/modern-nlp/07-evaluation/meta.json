@@ -1,0 +1,38 @@
+{
+	"id": "NL7",
+	"title": "Evaluation Metrics",
+	"section": "Evaluation",
+	"estMinutes": 10,
+	"prereqs": ["NL5"],
+	"problems": [
+		"lm-multiple-choice-scoring",
+		"lm-exact-match-normalization",
+		"lm-bleu-score",
+		"lm-rouge-scores",
+		"lm-pass-at-k",
+		"lm-calibration-error"
+	],
+	"sources": [
+		{
+			"title": "Papineni et al., BLEU: a Method for Automatic Evaluation of Machine Translation (2002)",
+			"url": "https://aclanthology.org/P02-1040/"
+		},
+		{
+			"title": "Lin, ROUGE: A Package for Automatic Evaluation of Summaries (2004)",
+			"url": "https://aclanthology.org/W04-1013/"
+		},
+		{
+			"title": "Chen et al., Evaluating Large Language Models Trained on Code (2021), HumanEval and pass@k",
+			"url": "https://arxiv.org/abs/2107.03374"
+		},
+		{
+			"title": "Guo et al., On Calibration of Modern Neural Networks (2017)",
+			"url": "https://arxiv.org/abs/1706.04599",
+			"note": "Expected calibration error."
+		},
+		{
+			"title": "EleutherAI, lm-evaluation-harness",
+			"url": "https://github.com/EleutherAI/lm-evaluation-harness"
+		}
+	]
+}

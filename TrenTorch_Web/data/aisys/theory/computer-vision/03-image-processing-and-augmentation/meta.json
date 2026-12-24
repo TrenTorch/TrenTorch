@@ -1,0 +1,48 @@
+{
+	"id": "CV3",
+	"title": "Image Processing and Augmentation",
+	"section": "Image Processing & Augmentation",
+	"estMinutes": 10,
+	"prereqs": ["CV1"],
+	"problems": [
+		"vision-grayscale-channel-normalization",
+		"vision-bilinear-resize",
+		"vision-sobel-edge-detection",
+		"vision-gaussian-blur",
+		"vision-histogram-equalization",
+		"vision-morphological-operations",
+		"vision-connected-components",
+		"vision-image-rotation",
+		"vision-mixup",
+		"vision-cutmix",
+		"vision-dice-loss",
+		"vision-mean-iou"
+	],
+	"sources": [
+		{
+			"title": "Zhang et al., mixup: Beyond Empirical Risk Minimization (2017)",
+			"url": "https://arxiv.org/abs/1710.09412",
+			"note": "Mixup of images and one-hot labels."
+		},
+		{
+			"title": "Yun et al., CutMix: Regularization Strategy to Train Strong Classifiers with Localizable Features (2019)",
+			"url": "https://arxiv.org/abs/1905.04899",
+			"note": "Cut-and-paste patches with area-weighted labels."
+		},
+		{
+			"title": "Milletari et al., V-Net: Fully Convolutional Neural Networks for Volumetric Medical Image Segmentation (2016)",
+			"url": "https://arxiv.org/abs/1606.04797",
+			"note": "Soft Dice loss for segmentation."
+		},
+		{
+			"title": "Long et al., Fully Convolutional Networks for Semantic Segmentation (2014)",
+			"url": "https://arxiv.org/abs/1411.4038",
+			"note": "Segmentation evaluation and mean IoU."
+		},
+		{
+			"title": "PyTorch, torch.nn.functional.interpolate documentation",
+			"url": "https://pytorch.org/docs/stable/generated/torch.nn.functional.interpolate.html",
+			"note": "Bilinear resize and the align_corners convention."
+		}
+	]
+}

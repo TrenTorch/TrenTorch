@@ -1,0 +1,54 @@
+{
+	"id": "NL5",
+	"title": "Training, Decoding and LLM Engineering",
+	"section": "Transformers & LLM Engineering",
+	"estMinutes": 10,
+	"prereqs": ["NL4"],
+	"problems": [
+		"txf-lm-training-loop",
+		"txf-lm-perplexity",
+		"txf-lm-greedy-decoding",
+		"txf-lm-temperature-topk-sampling",
+		"txf-lm-beam-search-decoding",
+		"txf-llmeng-deduplication",
+		"txf-llmeng-data-filtering-contamination",
+		"txf-llmeng-sequence-packing",
+		"lm-temperature-data-mixtures",
+		"lm-parameter-and-flop-counting",
+		"txf-llmeng-chinchilla-scaling-laws",
+		"lm-isoflop-scaling-fit",
+		"lm-critical-batch-size",
+		"lm-training-memory-accounting",
+		"txf-llmeng-gradient-accumulation",
+		"txf-llmeng-resume-from-checkpoint",
+		"txf-llmeng-reading-loss-curves",
+		"lm-warmup-stable-decay-schedule",
+		"txf-llmeng-mixture-of-experts",
+		"txf-llmeng-speculative-decoding",
+		"txf-llmeng-capstone-tiny-llm"
+	],
+	"sources": [
+		{
+			"title": "Hoffmann et al., Training Compute-Optimal Large Language Models (2022)",
+			"url": "https://arxiv.org/abs/2203.15556",
+			"note": "Chinchilla."
+		},
+		{
+			"title": "Kaplan et al., Scaling Laws for Neural Language Models (2020)",
+			"url": "https://arxiv.org/abs/2001.08361"
+		},
+		{
+			"title": "Rajbhandari et al., ZeRO: Memory Optimizations Toward Training Trillion Parameter Models (2019)",
+			"url": "https://arxiv.org/abs/1910.02054"
+		},
+		{
+			"title": "Leviathan, Kalman and Matias, Fast Inference from Transformers via Speculative Decoding (2023)",
+			"url": "https://arxiv.org/abs/2211.17192"
+		},
+		{
+			"title": "Holtzman et al., The Curious Case of Neural Text Degeneration (2019)",
+			"url": "https://arxiv.org/abs/1904.09751",
+			"note": "Sampling and decoding."
+		}
+	]
+}

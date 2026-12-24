@@ -1,0 +1,36 @@
+{
+	"id": "B3",
+	"title": "KV Cache and Decoding",
+	"part": "B",
+	"estMinutes": 10,
+	"prereqs": ["A3", "B2"],
+	"problems": [
+		"inf-kv-memory-footprint",
+		"inf-kv-rope-decoding",
+		"inf-kv-autoregressive-cache",
+		"inf-kv-prefix-cache"
+	],
+	"sources": [
+		{
+			"title": "Su et al., RoFormer: Enhanced Transformer with Rotary Position Embedding (2021)",
+			"url": "https://arxiv.org/abs/2104.09864"
+		},
+		{
+			"title": "Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention (2023)",
+			"url": "https://arxiv.org/abs/2309.06180"
+		},
+		{
+			"title": "Zheng et al., SGLang: Efficient Execution of Structured Language Model Programs (2023)",
+			"url": "https://arxiv.org/abs/2312.07104",
+			"note": "RadixAttention."
+		},
+		{
+			"title": "Pope et al., Efficiently Scaling Transformer Inference (2022)",
+			"url": "https://arxiv.org/abs/2211.05102"
+		},
+		{
+			"title": "vLLM, Automatic Prefix Caching",
+			"url": "https://docs.vllm.ai/en/latest/features/automatic_prefix_caching.html"
+		}
+	]
+}

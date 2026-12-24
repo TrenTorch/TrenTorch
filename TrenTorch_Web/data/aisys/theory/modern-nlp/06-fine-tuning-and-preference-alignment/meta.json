@@ -1,0 +1,43 @@
+{
+	"id": "NL6",
+	"title": "Fine-tuning and Preference Alignment",
+	"section": "Fine-tuning",
+	"estMinutes": 10,
+	"prereqs": ["NL5"],
+	"problems": [
+		"rl-alignment-lora-low-rank-adapters",
+		"rl-alignment-full-finetune-vs-lora-comparison",
+		"rl-alignment-kl-divergence-distillation-rlhf-penalty",
+		"rl-alignment-policy-gradient-loss",
+		"rl-alignment-generalized-advantage-estimation",
+		"lm-sft-loss-mask",
+		"lm-reward-model-loss",
+		"lm-dpo-loss",
+		"lm-preference-loss-variants",
+		"lm-kl-penalized-rewards",
+		"lm-group-relative-advantages"
+	],
+	"sources": [
+		{
+			"title": "Hu et al., LoRA: Low-Rank Adaptation of Large Language Models (2021)",
+			"url": "https://arxiv.org/abs/2106.09685"
+		},
+		{
+			"title": "Rafailov et al., Direct Preference Optimization: Your Language Model is Secretly a Reward Model (2023)",
+			"url": "https://arxiv.org/abs/2305.18290"
+		},
+		{
+			"title": "Schulman et al., High-Dimensional Continuous Control Using Generalized Advantage Estimation (2016)",
+			"url": "https://arxiv.org/abs/1506.02438"
+		},
+		{
+			"title": "Shao et al., DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models (2024)",
+			"url": "https://arxiv.org/abs/2402.03300",
+			"note": "GRPO."
+		},
+		{
+			"title": "Hinton, Vinyals and Dean, Distilling the Knowledge in a Neural Network (2015)",
+			"url": "https://arxiv.org/abs/1503.02531"
+		}
+	]
+}

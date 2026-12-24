@@ -1,0 +1,49 @@
+{
+	"id": "DS3",
+	"title": "Data Preparation",
+	"section": "Data Preparation",
+	"estMinutes": 10,
+	"prereqs": ["DS1", "DS2"],
+	"problems": [
+		"math-missing-values",
+		"data-science-missingness-patterns",
+		"math-outlier-detection",
+		"math-one-hot-encoding",
+		"data-science-ordinal-target-encoding",
+		"math-feature-scaling",
+		"data-science-skew-transforms",
+		"math-feature-engineering",
+		"data-science-feature-selection",
+		"math-stratified-sampling",
+		"data-science-data-splits",
+		"data-science-class-imbalance",
+		"math-data-leakage"
+	],
+	"sources": [
+		{
+			"title": "scikit-learn, Imputation of missing values",
+			"url": "https://scikit-learn.org/stable/modules/impute.html",
+			"note": "Mean and median imputation."
+		},
+		{
+			"title": "scikit-learn, Preprocessing data",
+			"url": "https://scikit-learn.org/stable/modules/preprocessing.html",
+			"note": "Encoders, scalers and power transforms."
+		},
+		{
+			"title": "scikit-learn, Feature selection",
+			"url": "https://scikit-learn.org/stable/modules/feature_selection.html",
+			"note": "Filters, wrappers and embedded methods."
+		},
+		{
+			"title": "scikit-learn, Cross-validation and splitting",
+			"url": "https://scikit-learn.org/stable/modules/cross_validation.html",
+			"note": "Stratified and group-aware splits."
+		},
+		{
+			"title": "imbalanced-learn documentation",
+			"url": "https://imbalanced-learn.org/stable/",
+			"note": "Over- and undersampling."
+		}
+	]
+}

@@ -1,0 +1,36 @@
+{
+	"id": "CM10",
+	"title": "Hidden Markov Models and LDA",
+	"section": "Sequence and Topic Models",
+	"estMinutes": 10,
+	"prereqs": ["CM4", "CM5"],
+	"problems": [
+		"hmm-forward-likelihood",
+		"hmm-viterbi-path",
+		"hmm-state-posteriors",
+		"lda-topic-conditional",
+		"lda-topic-estimates"
+	],
+	"sources": [
+		{
+			"title": "Blei, Ng and Jordan, Latent Dirichlet Allocation (2003)",
+			"url": "https://jmlr.org/papers/v3/blei03a.html",
+			"note": "The LDA model for documents as mixtures of topics."
+		},
+		{
+			"title": "hmmlearn documentation",
+			"url": "https://hmmlearn.readthedocs.io/",
+			"note": "Hidden Markov models: likelihood, Viterbi decoding and posteriors."
+		},
+		{
+			"title": "scikit-learn: LatentDirichletAllocation",
+			"url": "https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.LatentDirichletAllocation.html",
+			"note": "LDA topic model with Dirichlet priors and document-topic mixtures."
+		},
+		{
+			"title": "scikit-learn User Guide: Decomposition",
+			"url": "https://scikit-learn.org/stable/modules/decomposition.html",
+			"note": "Matrix decompositions, including LDA for topic modeling."
+		}
+	]
+}
