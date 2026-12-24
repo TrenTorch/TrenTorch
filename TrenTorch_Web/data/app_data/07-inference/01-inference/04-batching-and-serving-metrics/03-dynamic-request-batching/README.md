@@ -83,7 +83,7 @@ Inference servers usually expose a maximum queue delay setting for batching. NVI
 ### Sources
 
 - [Orca: A Distributed Serving System for Transformer-Based Generative Models](https://www.usenix.org/conference/osdi22/presentation/yu)
-- [NVIDIA CUDA course chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

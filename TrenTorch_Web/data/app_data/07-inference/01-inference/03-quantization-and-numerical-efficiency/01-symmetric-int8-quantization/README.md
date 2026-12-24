@@ -94,7 +94,7 @@ Weight-only INT8 quantization of linear layers is a common use. LLM.int8() keeps
 
 - [LLM.int8()](https://arxiv.org/abs/2208.07339)
 - [SmoothQuant](https://arxiv.org/abs/2211.10438)
-- [NVIDIA CUDA course chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

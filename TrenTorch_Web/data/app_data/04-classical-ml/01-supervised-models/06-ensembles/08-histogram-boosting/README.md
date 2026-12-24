@@ -53,7 +53,7 @@ candidates = edges[1:-1]
 gain = information_gain(labels, labels[column <= threshold], labels[column > threshold])
 ```
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: histogram tree building is a boosting-library technique. LightGBM and histogram modes in other tree libraries use related binning strategies; this code implements only the stated evenly spaced candidate search.
 

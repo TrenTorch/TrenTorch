@@ -57,7 +57,7 @@ $$
 
 `beta` controls how strongly the loss penalizes deviating from the reference model: DPO doesn't need a SEPARATE KL-penalty term the way PPO does (`06-ppo-clipped-surrogate-objective`'s reference-comparison role is folded directly into this one loss), because the reference log-probabilities are already built into the margin itself.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is the exact loss from "Direct Preference Optimization: Your Language Model is Secretly a Reward Model" (Rafailov et al., 2023): the paper's key theoretical result is that this loss is mathematically equivalent to running RLHF's reward-modeling-plus-PPO pipeline under a KL-constrained objective, but derivable and optimizable as one single, ordinary supervised loss on preference pairs, with no reward model, no rollouts, and no value network required.
 

@@ -76,7 +76,7 @@ A request arrives at time 0. Its tokens come out at 0.5, 0.7, 0.9, and 1.3 secon
 
 Now a second case. Suppose 20 gaps are 0.05 s each and one gap is a 1.0 s pause. The mean gap is (20 * 0.05 + 1.0) / 21 = 2.0 / 21 = 0.095 s. A 95 ms average looks fine, yet one 1-second pause happened.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 This is plain timestamp arithmetic. No tensor computation is involved, so the same function works no matter which framework produced the timestamps. Benchmark tools for LLM servers report these numbers, but the exact definitions can differ a little from tool to tool. Check which definition a report uses before you compare two reports.
 

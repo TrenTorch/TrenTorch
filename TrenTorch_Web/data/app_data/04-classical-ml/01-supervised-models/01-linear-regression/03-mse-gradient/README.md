@@ -79,7 +79,7 @@ $$
 
 `weight`'s gradient is a matrix product because `weight` interacts with `input`. `bias`'s gradient is a plain sum because `bias` is added identically to every row; it doesn't interact with anything else. If `bias` is `None`, there's no bias parameter to have a gradient at all, so the correct return value is `None`, not a zero array standing in for it; the same distinction `01-hypothesis-function` draws for the forward pass.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 This is exactly what `loss.backward()` computes automatically once autograd is introduced later in this curriculum: it walks the same chain rule shown above, mechanically, by recording every operation `linear` and `mse_loss` performed and replaying their derivatives in reverse; the manual version here and autograd's automatic version compute the identical numbers, autograd just never needs you to write the formula down.
 

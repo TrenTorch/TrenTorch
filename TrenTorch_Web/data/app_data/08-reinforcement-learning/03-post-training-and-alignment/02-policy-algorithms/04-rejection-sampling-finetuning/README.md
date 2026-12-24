@@ -60,7 +60,7 @@ build_rejection_sampling_sft_dataset(prompts, response_groups, reward_groups, k)
 
 The genuinely appealing property of this technique is its simplicity: unlike PPO (`06-ppo-clipped-surrogate-objective`), there's no policy-gradient math, no clipping, no KL penalty: it's ordinary next-token SFT, just on a reward-model-CURATED dataset instead of a human-written one.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this technique (often called "RAFT": Reward rAnked FineTuning, or the "rejection sampling" step used alongside RLHF in the Llama 2 paper, Touvron et al., 2023) is used in practice specifically because it's dramatically simpler and more stable to implement than full PPO, at the cost of only being able to improve toward responses the base model could already generate SOME of the time (unlike PPO, which can in principle discover genuinely novel high-reward behavior through exploration).
 

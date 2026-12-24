@@ -57,7 +57,7 @@ $$
 
 Because the advantage is always mean-zero within its own group, GRPO trains the policy to push probability mass toward ABOVE-AVERAGE responses and away from BELOW-AVERAGE ones for that specific prompt: with no absolute reward scale to calibrate and no separate value network's predictions to trust (and potentially get wrong).
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is the exact advantage formula from "DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models" (Shao et al., 2024), the paper that introduced GRPO: used in DeepSeek's later reasoning models specifically because removing the value network cuts training memory and complexity substantially (echoing `05-rlhf-pipeline-memory-cost`'s theme: fewer simultaneously-resident models is a real, recurring cost-reduction strategy across post-training techniques).
 
