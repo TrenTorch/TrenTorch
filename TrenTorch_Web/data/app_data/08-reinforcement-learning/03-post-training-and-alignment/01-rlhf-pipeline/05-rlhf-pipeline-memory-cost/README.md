@@ -61,7 +61,7 @@ dpo_memory_multiplier_over_ppo = 2 / 4 = 0.5
 
 This ordering (`pretraining/sft/reward_modeling < dpo < ppo`) reflects a genuine, well-documented practical tradeoff: PPO-based RLHF is the most capable technique in principle (it can incorporate an arbitrary, learned reward signal and iteratively explore), but it's also by far the most memory- and engineering-intensive to run, which is exactly the gap DPO was designed to close.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: real RLHF implementations (TRL's `PPOTrainer`, DeepSpeed-Chat, etc.) explicitly load and manage all four of these models simultaneously during PPO training: often across multiple GPUs specifically because a single GPU can't hold four full copies of a large language model at once, which is the real-world manifestation of the `4x` memory multiplier this exercise quantifies directly.
 

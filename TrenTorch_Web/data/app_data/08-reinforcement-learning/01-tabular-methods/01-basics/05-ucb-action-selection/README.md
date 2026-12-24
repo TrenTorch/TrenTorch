@@ -69,8 +69,8 @@ ucb = q_values + bonus, then argmax.
 
 Action A: Q(A)=5, N(A)=10. Action B: Q(B)=4.5, N(B)=100. At t=1000, c=1:
 
-UCB(A) = 5 + 1·sqrt(ln(1000)/10) ≈ 5 + 1.72 = 6.72
-UCB(B) = 4.5 + 1·sqrt(ln(1000)/100) ≈ 4.5 + 0.54 = 5.04
+UCB(A) = 5 + 1·sqrt(ln(1000)/10) ≈ 5 + 0.83 = 5.83
+UCB(B) = 4.5 + 1·sqrt(ln(1000)/100) ≈ 4.5 + 0.26 = 4.76
 
 Despite lower average reward, A is selected because it's been tried less and might be better.
 

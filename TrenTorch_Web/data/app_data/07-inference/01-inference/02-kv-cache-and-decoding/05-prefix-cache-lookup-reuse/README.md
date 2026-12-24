@@ -77,7 +77,7 @@ So `matched_blocks = 2`, and `reused_tokens = 2 * 2 = 4`. The tokens still to pr
 
 Second request: [1, 2, 9, 9]. Block [1, 2] hits, and block [9, 9] misses. Only 2 tokens are reused, and [9, 9] is prefilled. If [9, 9] were stored elsewhere after some other prefix, it still would not count here, because its fingerprint depends on the [1, 2] before it.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 This is bookkeeping on Python lists and sets, not tensor math. vLLM's automatic prefix caching uses a similar chained-block scheme.
 

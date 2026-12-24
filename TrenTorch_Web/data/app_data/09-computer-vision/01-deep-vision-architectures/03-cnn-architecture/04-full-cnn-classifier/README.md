@@ -63,7 +63,7 @@ loss       = cce_loss(probs, labels)            # only if labels given
 
 Every step above is a function this curriculum already built and tested independently; this question adds no new mathematics, only the wiring that turns those independent pieces into one working classifier.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 A real image classifier is exactly this structure as an `nn.Module`: a convolutional `nn.Sequential` backbone, then `nn.Flatten()`, then a final `nn.Linear` producing class logits, with `nn.CrossEntropyLoss` (which internally fuses softmax and negative-log-likelihood) used for training. Architectures like LeNet, AlexNet and VGG differ mainly in how many blocks they stack and how large their filters and feature maps are; the overall shape of the pipeline, backbone then flatten then classifier head, is universal across nearly every CNN classifier ever built.
 

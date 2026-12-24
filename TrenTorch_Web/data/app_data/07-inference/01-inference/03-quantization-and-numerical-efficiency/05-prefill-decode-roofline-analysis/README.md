@@ -76,7 +76,7 @@ Decode step: 2e9 flops, 4e9 bytes.
 
 Now suppose quantization cuts the decode step's bytes in half, from 4e9 to 2e9. Memory time falls to 2e9 / 3e12 = 0.67 ms, and the predicted decode time halves. The prefill time stays at 6.67 ms. Its compute time was already the larger one, so moving fewer bytes changes nothing there.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 This is a plain performance model with no tensors, so the same function works whatever framework produced the flop and byte counts. NVIDIA's Nsight Compute draws a roofline chart for each GPU kernel, placing measured intensity against the GPU's limits.
 
@@ -95,7 +95,7 @@ Engineers use roofline analysis to pick an optimization. For a memory-bound step
 
 - [Roofline: An Insightful Visual Performance Model](https://www2.eecs.berkeley.edu/Pubs/TechRpts/2008/EECS-2008-134.pdf)
 - [Efficiently Scaling Transformer Inference](https://arxiv.org/abs/2211.05102)
-- [NVIDIA CUDA course chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

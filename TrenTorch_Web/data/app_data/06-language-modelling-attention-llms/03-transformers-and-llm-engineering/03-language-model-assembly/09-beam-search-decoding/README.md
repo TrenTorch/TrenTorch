@@ -78,7 +78,7 @@ for step in range(num_new_tokens):
 return argmax(beams, key=score)
 ```
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 `model.generate(input_ids, num_beams=beam_width, do_sample=False)` in Hugging Face `transformers` implements exactly this algorithm (with additional practical refinements this question omits: length normalization, to avoid unfairly favoring shorter sequences since every additional step can only ever DECREASE cumulative log-probability; early stopping once enough beams have naturally terminated). `num_beams=1` is documented to behave identically to greedy decoding, precisely because it's the same mathematical special case this question's own `beam_width=1` test verifies directly. Real production LLM serving overwhelmingly favors `[07-greedy-decoding]` or `[08-temperature-topk-sampling]` over beam search for open-ended generation (beam search's guaranteed-higher-log-probability property doesn't necessarily correlate with genuinely BETTER or more natural-sounding text, and it's meaningfully more expensive, tracking `beam_width` full sequences instead of just one), but beam search remains standard for tasks with a single, well-defined "correct" target, like machine translation, where maximizing sequence likelihood really is the right objective.
 

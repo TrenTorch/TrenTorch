@@ -64,7 +64,7 @@ $$
 
 `alpha` (the learning rate) controls how much each single experience nudges the current estimate, too high and the estimates bounce around noisily forever; too low and learning is painfully slow. Given enough episodes (and enough exploration to actually visit every state-action pair many times), tabular Q-learning is provably guaranteed to converge to the exact same optimal `Q`-values that `01-value-iteration-mdp`'s model-based approach computes directly.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: tabular Q-learning (Watkins, 1989) only scales to MDPs small enough to store a full `Q`-table for, real-world RL and RLHF pipelines (this section's `02-post-training-alignment` track) instead train a neural network to _approximate_ the `Q`-function (or a policy directly), which is exactly what techniques like PPO build on: the same underlying "improve your estimate from real interaction" idea, just with a differentiable function approximator standing in for the table.
 

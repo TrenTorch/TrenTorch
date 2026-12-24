@@ -80,6 +80,18 @@ time ≈ (weight bytes + B × L × KV bytes per token) / memory bandwidth
 
 Check it: weights 14 GB, B = 16, L = 2,048, KV 0.5 MiB per token: cache = 16 × 2,048 × 524,288 B = 17.2 GB; total 31.2 GB / 2,039 GB/s = **15.3 ms** per step, so 16 / 15.3 ms ≈ **1,046 tokens/s** across the batch. Replace the cache by grouped-query attention with 8 KV heads and the cache becomes 4.3 GB: 18.3 GB / 2,039 GB/s = 9.0 ms, about **1,780 tokens/s**. The model has no free parameters except the bandwidth you measure, which makes it a good first check before profiling (F5).
 
+## In real systems
+
+These ideas are not only on paper. vLLM is built around the paged KV cache and continuous batching. TensorRT-LLM and SGLang offer the same scheduling ideas, along with fused attention kernels, quantized weights and CUDA graphs. When you read their settings (maximum batch size, maximum number of batched tokens, KV cache memory fraction, chunked prefill on or off), each one controls a lever from the sections above.
+
+## Common mistakes
+
+- **Quoting one tokens-per-second number.** A single stream decodes at roughly bandwidth ÷ weight bytes. A batch of 16 produces far more tokens per second in total. Always say which of the two you mean.
+- **Counting only the weights in memory.** The KV cache grows with batch size and context length, and at long context it can be larger than the weights.
+- **Raising the batch size until throughput stops growing, then calling it free.** Time per output token rises with the batch. The serving target decides where to stop.
+- **Treating prefill and decode as one workload.** One is compute-bound and the other is memory-bound, so a fix for one rarely helps the other.
+- **Trusting the back-of-envelope model for small batches only.** It ignores launch cost and communication, so measure before you rely on it at 1 ms per step.
+
 ## Check yourself
 
 *Not in PMPP's main text:* the KV cache, paged allocation, continuous batching and speculative decoding. They come from the serving literature (see Further reading); the GPU mechanics behind them are PMPP Ch. 5 (memory), Ch. 6 (performance) and Ch. 22.

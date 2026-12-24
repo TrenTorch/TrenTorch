@@ -16,8 +16,8 @@ difficulty: Intermediate
 Implement `grouped_query_attention(X, W_Q, W_K, W_V, W_O, n_heads, n_kv_heads, mask=None)`:
 
 ```
-Q_h = X @ W_Q[h]                            for h = 1..n_heads
-K_g = X @ W_K[g],  V_g = X @ W_V[g]          for g = 1..n_kv_heads
+Q_h = X @ W_Q[h]                            for h = 0..n_heads-1
+K_g = X @ W_K[g],  V_g = X @ W_V[g]          for g = 0..n_kv_heads-1
 head_h = softmax(Q_h K_g^T / sqrt(d_head)) @ V_g   where g = h // (n_heads / n_kv_heads)
 ```
 

@@ -61,7 +61,7 @@ gate_deployment(results, min_pass_rate) = pass_rate(results) >= min_pass_rate
 
 The exception-safety in `run_model_tests` matters for a genuinely different reason than in ordinary code testing: a model artifact that literally crashes on some valid-looking input is exactly the kind of regression a real deployment gate exists to catch, and letting one crashing test case take down the entire test RUN (instead of just that one test) would hide every other test's result behind it.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this reflects the real practice behind ML-specific CI/CD tooling (behavioral test suites like CheckList for NLP models, or simple custom pytest-based model test suites run in a GitHub Actions pipeline): testing invariants (a sentiment classifier shouldn't flip its prediction when a name is swapped), known edge cases, and minimum-performance thresholds on a held-out set, gated by a tolerance for the natural variability real trained models exhibit.
 

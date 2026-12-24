@@ -64,7 +64,7 @@ degree 2: x0^2, x0*x1, ..., x1^2, ..., x_{k-1}^2
 
 The real tradeoff worth knowing: the number of generated features grows FAST (combinatorially) with both the number of raw features and the requested degree, which is exactly why polynomial expansion is almost always paired with regularization (`Ridge Regression (L2)`, `Lasso Regression (L1), contrasted against Ridge`, `Elastic Net`, all three questions immediately preceding this one in this track): with many more features than data points, an unregularized fit would badly overfit (`Generalization: train/val split and the generalization gap`'s own concern), regularization keeps the now much-larger feature set under control.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 `sklearn.preprocessing.PolynomialFeatures` implements exactly this expansion (this question's implementation matches its column ordering exactly, verified directly against it), a standard classical-ML preprocessing step used specifically to let a fast, simple, well-understood linear model capture nonlinear relationships without needing a neural network at all. Deep learning generally sidesteps this entirely: a hidden layer with a nonlinear activation (`02-deep-learning-core`'s ReLU, GELU, etc.) can, in principle, learn arbitrary nonlinear feature combinations directly from raw inputs (the Universal Approximation idea, covered later in the Deep Learning Training part), without a human enumerating every polynomial term by hand. Polynomial features remain genuinely useful specifically where interpretability matters (you can name exactly which interaction term a nonzero coefficient corresponds to) or where data is too scarce to let a more flexible model learn the right nonlinearity on its own.
 
