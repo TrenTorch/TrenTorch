@@ -10,6 +10,8 @@ Your program runs in two places. The **host** is the CPU and its RAM. The **devi
 
 **SIMT** (Single Instruction, Multiple Threads) means the hardware fetches and issues *one* instruction for a bundle of 32 threads called a **warp**, and all active threads in that warp execute it in lockstep, each on its own private registers and local addresses. You write scalar code as if for a single thread (`out[i] = max(in[i], 0)`); the SM assigns each thread to a lane of a warp. Unlike CPU SIMD where the programmer packs fixed-width vectors manually, SIMT gives every thread its own registers and lets lanes take divergent branches (at the serialization cost measured in C1). Starting with Volta (CC 7.0), Independent Thread Scheduling tracks a separate program counter and call stack per thread inside the warp.
 
+::figure simt-lockstep-lanes | SIMT warp execution: 32 lanes advance together through one scalar instruction stream while each lane holds private registers and addresses (PMPP / CUDA Guide).
+
 ## Compilation: nvcc, PTX, SASS, and fatbin
 
 CUDA source files mix host C++ and device `__global__` / `__device__` functions. The `nvcc` compiler driver splits them into two separate toolchains:
@@ -33,14 +35,6 @@ Pinned (page-locked) host memory and asynchronous copies narrow the gap a little
 1. Host calls the kernel with `kernel<<<grid, block>>>(args)`.
 2. The call returns **immediately**; the GPU works in the background (the launch is asynchronous).
 3. Host synchronizes (`cudaDeviceSynchronize`) or does a blocking `cudaMemcpy`, which waits for prior work to finish.
-
-## Interactive: The expensive highway
-
-<div class="cuda-viz" data-viz="VIZ-HOST-DEVICE-PCIE" data-title="The expensive highway" data-spec="VIZ-HOST-DEVICE-PCIE"></div>
-
-## Interactive: One instruction, thirty-two lanes
-
-<div class="cuda-viz" data-viz="VIZ-SIMT-LOCKSTEP" data-title="One instruction, thirty-two lanes" data-spec="VIZ-SIMT-LOCKSTEP"></div>
 
 ## Check yourself
 

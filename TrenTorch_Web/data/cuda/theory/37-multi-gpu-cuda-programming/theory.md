@@ -112,26 +112,6 @@ Split C = A × B by **rows of A** across p GPUs and replicate B (N = 8,192, FP32
 
 Across nodes the same ideas hold with a slower link (InfiniBand ~25 GB/s per NIC) and more latency. **CUDA-aware MPI** and **GPUDirect RDMA** let a NIC read GPU memory directly, avoiding a host copy. The hierarchy (NVLink inside a node, network between nodes) is why collective libraries do a local reduce first, then a cross-node step.
 
-## Interactive: Who can talk to whom?
-
-<div class="cuda-viz" data-viz="VIZ-MULTIGPU-TOPOLOGY" data-title="Who can talk to whom?" data-spec="VIZ-MULTIGPU-TOPOLOGY"></div>
-
-## Interactive: Direct or via the host?
-
-<div class="cuda-viz" data-viz="VIZ-P2P-ACCESS" data-title="Direct or via the host?" data-spec="VIZ-P2P-ACCESS"></div>
-
-## Interactive: Which GPU is current?
-
-<div class="cuda-viz" data-viz="VIZ-DEVICE-CONTEXT" data-title="Which GPU is current?" data-spec="VIZ-DEVICE-CONTEXT"></div>
-
-## Interactive: Cut the grid, pay the border
-
-<div class="cuda-viz" data-viz="VIZ-HALO-EXCHANGE" data-title="Cut the grid, pay the border" data-spec="VIZ-HALO-EXCHANGE"></div>
-
-## Interactive: Where does scaling bend?
-
-<div class="cuda-viz" data-viz="VIZ-SCALING-CURVE" data-title="Where does scaling bend?" data-spec="VIZ-SCALING-CURVE"></div>
-
 ## Check yourself
 
 1. What does `cudaSetDevice(2)` change, and for which thread?

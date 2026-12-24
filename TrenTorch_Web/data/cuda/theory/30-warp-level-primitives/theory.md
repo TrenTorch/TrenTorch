@@ -23,10 +23,6 @@ Five steps, no shared memory, no barrier. A full block reduction then needs only
 
 Since independent thread scheduling (C1) lanes may not be converged. The mask names exactly which lanes must participate, and the call waits for them. Calling a shuffle with a lane missing from the mask but present in the warp is a bug.
 
-## Interactive: Lanes passing notes
-
-<div class="cuda-viz" data-viz="VIZ-SHUFFLE-NETWORK" data-title="Lanes passing notes" data-spec="VIZ-SHUFFLE-NETWORK"></div>
-
 ## Counting the savings
 
 Reducing 256 values with shared memory only: log₂256 = 8 levels, **8 barriers**, ~8 × (shared load + add + store). With shuffles for the within-warp levels: 5 shuffle levels + 1 shared exchange + 3 shuffle levels, **1 barrier**. Per block this removes 7 barriers and cuts shared-memory traffic from 255 reads + 255 writes to 8 reads + 8 writes.

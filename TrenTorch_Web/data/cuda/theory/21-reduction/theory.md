@@ -40,10 +40,6 @@ Pad out-of-range threads with the operation's identity: 0 for sum, −∞ for ma
 
 **Argmax** reduces (value, index) pairs; define a tie-breaking rule (for example, lowest index) so the result is deterministic. **Dot product** is a map (multiply) fused with a sum. **Mean/variance** use two sums or Welford's update (E3).
 
-## Interactive: Fold the array in half
-
-<div class="cuda-viz" data-viz="VIZ-REDUCTION-TREE" data-title="Fold the array in half" data-spec="VIZ-REDUCTION-TREE"></div>
-
 ## Cost model of the optimization ladder
 
 Take N = 2²⁴ floats (64 MiB) on an A100; bytes read once = 67.1 MB.
@@ -60,10 +56,6 @@ Remedies: tree/pairwise (default on GPUs), Kahan compensation (extra registers),
 ## Reduction latency-bound analysis for the last stages
 
 The final 5 levels (warp) do 32 → 1 in 5 steps with ≤ 31 useful adds; with `__syncthreads()` each level costs ≈ barrier latency (tens of cycles); with shuffles each level ≈ shuffle latency (~25 cycles) without a barrier. For one block this is ≈ 5 × 25 = 125 cycles ≈ 0.09 µs: negligible per block but multiplied by 32,768 blocks it adds up unless the grid is right-sized.
-
-## Interactive: Sum of ones
-
-<div class="cuda-viz" data-viz="VIZ-FLOAT-ACCUMULATION" data-title="Sum of ones" data-spec="VIZ-FLOAT-ACCUMULATION"></div>
 
 ## Check yourself
 

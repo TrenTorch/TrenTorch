@@ -231,7 +231,7 @@ describe('figures', () => {
 					true
 				);
 			}
-		expect(count).toBeGreaterThanOrEqual(60);
+		expect(count).toBe(6);
 	});
 	it('every spec in the source has a placeholder somewhere', () => {
 		const placed = new Set(

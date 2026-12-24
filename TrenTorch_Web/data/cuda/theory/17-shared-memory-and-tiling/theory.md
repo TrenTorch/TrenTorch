@@ -37,10 +37,6 @@ Each element of A and B is loaded from global memory once per tile instead of on
 
 When the matrix size is not a multiple of T, the last tiles hang over the edge. Load zeros for out-of-range elements and still reach both barriers (C2).
 
-## Interactive: Load once, use many times
-
-<div class="cuda-viz" data-viz="VIZ-TILING-STEPPER" data-title="Load once, use many times" data-spec="VIZ-TILING-STEPPER"></div>
-
 ## Why the naive tiled matmul is shared-memory-bound
 
 Inner loop of the T×T tiled kernel, per `k`: each thread does 1 FMA and reads `As[ty][k]` and `Bs[k][tx]`.
@@ -64,10 +60,6 @@ M, N, K arbitrary, tile T. Tiles along K: `⌈K/T⌉`. Each block loads one A-ti
 ## Shared-memory capacity vs tile size
 
 Bytes = 2·T²·4 (A and B tiles). T = 16 → 2 KB; T = 32 → 8 KB; 64×64 block tile with K-tile 16 → (64×16 + 16×64) × 4 = 8 KB. A100 allows up to 164 KB per SM, so shared memory is rarely the limiter for single-buffered tiles; double buffering doubles it.
-
-## Interactive: The hidden bottleneck in tiling
-
-<div class="cuda-viz" data-viz="VIZ-SHARED-BOUND" data-title="The hidden bottleneck in tiling" data-spec="VIZ-SHARED-BOUND"></div>
 
 ## Check yourself
 

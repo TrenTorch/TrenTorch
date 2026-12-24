@@ -35,10 +35,6 @@ Runtime for a memory-bound map ≈ **bytes ÷ achievable bandwidth**. For ReLU t
 
 Before optimizing, compute the kernel's AI and place it on the roofline. If you are already at the memory ceiling, no further tuning helps; stop.
 
-## Interactive: Where does my kernel live?
-
-<div class="cuda-viz" data-viz="VIZ-ROOFLINE" data-title="Where does my kernel live?" data-spec="VIZ-ROOFLINE"></div>
-
 ## Arithmetic intensity worksheet (4-byte floats, DRAM bytes)
 
 | Kernel | FLOPs per element/output | Bytes | AI (FLOP/B) |
@@ -66,10 +62,6 @@ Ridge = 9.6 FLOP/B.
 ## Multiple compute ceilings
 
 The roofline has several flat roofs: FP32 CUDA cores (19.5 TFLOPS on A100), TF32 tensor cores (156 TFLOPS *dense*), FP16/BF16 tensor cores (312 TFLOPS) *(spec)*. The ridge shifts right dramatically: 312 TFLOPS ÷ 2.039 TB/s ≈ **153 FLOP/B**, so a kernel at AI = 30 is compute-bound on the FP32 roof but **memory-bound** on the tensor-core roof. This is why large GEMMs need big tiles, multi-stage pipelines, and why elementwise epilogues (F3) matter once the matmul gets fast.
-
-## Interactive: Roofline Ladder
-
-<div class="cuda-viz" data-viz="VIZ-ROOFLINE" data-mode="roofline-ladder" data-title="Roofline Ladder" data-spec="VIZ-ROOFLINE-LADDER"></div>
 
 ## Check yourself
 

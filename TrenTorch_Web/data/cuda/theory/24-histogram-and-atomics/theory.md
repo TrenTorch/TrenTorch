@@ -19,13 +19,11 @@ __shared__ unsigned int local[BINS];
 /* __syncthreads(); then merge local[] into global bins with atomicAdd */
 ```
 
+::figure histogram-privatization | Replacing direct global atomics (which serialize on hot skewed bins) with block-private shared-memory histograms reduces global atomics from N to gridDim * BINS.
+
 ## Coarsening and the bin count
 
 Letting each thread process several elements reduces the number of threads and the merge overhead. Privatization needs the bin array to fit in shared memory; for huge bin counts, other strategies apply.
-
-## Interactive: Everyone wants the same bin
-
-<div class="cuda-viz" data-viz="VIZ-ATOMIC-CONTENTION" data-title="Everyone wants the same bin" data-spec="VIZ-ATOMIC-CONTENTION"></div>
 
 ## Counting atomics precisely
 

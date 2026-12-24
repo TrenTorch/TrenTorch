@@ -20,10 +20,6 @@ An SM holds several blocks at the same time, as many as its registers, shared me
 
 Suppose a GPU can hold 864 blocks at once (108 SMs × 8 blocks each, hypothetical). A grid of 1,000 blocks runs in two "waves": 864 in the first, only 136 in the second. In the second wave most SMs idle, so average utilization is 1000 / (2 × 864) ≈ **58%**. A grid of 1,728 blocks fills both waves perfectly. This **tail effect** is why a very small grid, or an awkward size, can underuse the machine. Grid-stride loops (D-chapters and plan §E1) are one fix.
 
-## Interactive: Blocks find a home
-
-<div class="cuda-viz" data-viz="VIZ-BLOCK-SCHEDULER" data-title="Blocks find a home" data-spec="VIZ-BLOCK-SCHEDULER"></div>
-
 ## Pitfalls
 
 - **Assuming block 0 runs first.** Block 7 may run before block 0 or at the same time. Write code that gives the right answer in any block order.

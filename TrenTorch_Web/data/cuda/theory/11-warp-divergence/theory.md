@@ -80,10 +80,6 @@ Each lane loops `n_lane` times with trip counts uniform on {0..7}. The warp loop
 - **Split the kernel** by case, launch each on its subset.
 - **Predication/select** for short bodies (≲ 4-10 instructions).
 
-## Interactive: How often does a warp split?
-
-<div class="cuda-viz" data-viz="VIZ-DIVERGENCE-PROBABILITY" data-title="How often does a warp split?" data-spec="VIZ-DIVERGENCE-PROBABILITY"></div>
-
 ## Check yourself
 
 1. In a 256-thread block, does `if (threadIdx.x >= 128)` diverge? Which warps?

@@ -26,6 +26,8 @@ How do you finish a multi-block reduction in **one** kernel? Each block writes i
 ```
 Without the fence, the last block can read a stale `partial[]` entry. The classic bug is forgetting the fence or reading the partials through a non-volatile cached path.
 
+::figure last-block-atomic-fence | Last-block reduction coordination: each block flushes its partial[] write with __threadfence() before incrementing the global atomic ticket so the final block never reads stale data.
+
 ## Atomics: semantics and cost
 
 `atomicAdd`, `atomicMax`, `atomicCAS`, `atomicExch` perform an indivisible read-modify-write. They execute in the L2 for global memory (≈ one result per cycle per address, with many addresses in parallel) and in the SM for shared memory.
@@ -39,11 +41,7 @@ Without the fence, the last block can read a stale `partial[]` entry. The classi
 
 ## Tools to find these bugs
 
-`compute-sanitizer` has four tools: `memcheck` (out-of-bounds), `racecheck` (shared-memory races), `synccheck` (illegal barrier use), `initcheck` (uninitialized reads). The simulator's diagnostics map onto these (F5).
-
-## Interactive: Who finishes last?
-
-<div class="cuda-viz" data-viz="VIZ-LAST-BLOCK" data-title="Who finishes last?" data-spec="VIZ-LAST-BLOCK"></div>
+`compute-sanitizer` has four tools: `memcheck` (out-of-bounds), `racecheck` (shared-memory races), `synccheck` (illegal barrier use), `initcheck` (uninitialized reads). Profiling and debugging workflows build directly on these four sanitizer passes (F5).
 
 ## Pitfalls
 

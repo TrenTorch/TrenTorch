@@ -71,10 +71,6 @@ Given capacity C = SMs × blocksPerSM, a grid of G blocks:
 $$\text{efficiency} = \frac{G}{C \cdot \lceil G / C \rceil}$$
 G = 2,000, C = 864 → waves = 3, efficiency = 2,000 ÷ 2,592 = **77%**. If the blocks run for similar durations you lose 23% of throughput. Mitigations: grid-stride loops with G = C; change block size to change C; or split the work into more, smaller blocks so the tail wave is short.
 
-## Interactive: Occupancy Staircase
-
-<div class="cuda-viz" data-viz="VIZ-OCCUPANCY-CALC" data-mode="occupancy-staircase" data-title="Occupancy Staircase" data-spec="VIZ-OCCUPANCY-STAIRCASE"></div>
-
 ## Pitfalls
 
 - **Treating high occupancy as the goal.** Occupancy only hides latency, so extra warps do nothing if the kernel is not latency-bound. Use it as a diagnostic: raise it when a memory-bound kernel runs low, and look elsewhere when it is already high.

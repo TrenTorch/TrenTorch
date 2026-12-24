@@ -25,10 +25,6 @@ Scan each block, write each block's total, scan the block totals, then add each 
 
 ::figure scan-blelloch-lookback | Blelloch O(N) up-sweep/down-sweep with bank-conflict offset idx + (idx >> 5), paired with single-pass decoupled lookback for full grids.
 
-## Interactive: Two ways to prefix-sum
-
-<div class="cuda-viz" data-viz="VIZ-SCAN-NETWORK" data-title="Two ways to prefix-sum" data-spec="VIZ-SCAN-NETWORK"></div>
-
 ## Work and depth: exact counts
 
 | Algorithm | Depth (steps) | Additions |
@@ -59,10 +55,6 @@ Input `[5, 0, 7, 0, 0, 3]`, predicate `x != 0` ⇒ flags `[1,0,1,0,0,1]`; exclus
 - **Using Hillis-Steele for large N.** For N = 256 it does 1,793 additions, while Blelloch does 510. Use the work-efficient Blelloch scan for big inputs.
 - **Expecting one block to scan a whole array.** Each block scans its own part, then block totals are scanned, then each block adds its offset. Use the three-phase form or two kernels.
 - **Leaving shared-memory indexes unpadded in Blelloch.** Power-of-two strides cause bank conflicts. Wrap each shared index in OFFSET(i) = i + (i >> 5) and size the array N + N/32.
-
-## Interactive: Single-pass scan
-
-<div class="cuda-viz" data-viz="VIZ-SCAN-LOOKBACK" data-title="Single-pass scan" data-spec="VIZ-SCAN-LOOKBACK"></div>
 
 ## Check yourself
 

@@ -25,19 +25,13 @@ Each SM has four warp schedulers; each cycle each picks a **ready** warp and iss
 
 How many warps are "enough"? Use Little's law: data in flight = latency × bandwidth. On an A100, ~2 TB/s × ~400 ns ≈ 800 KB must be in flight across the chip *(approx.)*, about 7 KB per SM, which is roughly 58 warp-wide 128-byte loads outstanding per SM. That is why each SM wants many resident warps.
 
-## Interactive: How a block is sliced into warps
-
-<div class="cuda-viz" data-viz="VIZ-WARP-FORMATION" data-title="How a block is sliced into warps" data-spec="VIZ-WARP-FORMATION"></div>
-
-## Interactive: Never wait
-
-<div class="cuda-viz" data-viz="VIZ-LATENCY-HIDING" data-title="Never wait" data-spec="VIZ-LATENCY-HIDING"></div>
+::figure latency-hiding-warps | Zero-cost warp switching: while Warp 0 stalls for hundreds of cycles on DRAM, SM warp schedulers keep pipelines busy by issuing Warps 1, 2, and 3 whose registers remain resident.
 
 ## Issue-slot accounting
 
 An SM has 4 schedulers; each can issue one instruction per cycle. For a kernel whose instruction stream has *m* memory instructions of latency *L* cycles per *c* compute instructions, the number of warps per scheduler needed to hide latency is roughly
 $$W_{\text{needed}} \approx 1 + \frac{L}{c \cdot \text{CPI}}$$
-where CPI is the cycles one warp's compute instruction occupies the scheduler (2 for FP32 on the A100). Example: L = 450, c = 4 compute instructions between loads: 1 + 450/(4×2) ≈ **57 warps per scheduler**, which exceeds the 16 warps per scheduler the hardware holds (64 per SM ÷ 4). Conclusion: this kernel is latency-bound at *any* occupancy unless you add ILP (more independent loads per thread) or increase *c*. The viz VIZ-LATENCY-HIDING should expose this formula.
+where CPI is the cycles one warp's compute instruction occupies the scheduler (2 for FP32 on the A100). Example: L = 450, c = 4 compute instructions between loads: 1 + 450/(4×2) ≈ **57 warps per scheduler**, which exceeds the 16 warps per scheduler the hardware holds (64 per SM ÷ 4). Conclusion: this kernel is latency-bound at *any* occupancy unless you add ILP (more independent loads per thread) or increase *c*.
 
 ## ILP versus TLP
 
@@ -48,11 +42,7 @@ Both fill the same issue slots. Prefer ILP when registers allow, since it needs 
 ## Partial warps and lane utilization formula
 
 $$\text{lane utilization} = \frac{B}{32 \cdot \lceil B/32 \rceil}$$
-B = 100: 100/128 = 78.1% (matches "28 lanes wasted"). B = 33: 33/64 = 51.6%. The viz already shows this; make the formula visible on hover.
-
-## Interactive: ILP or more warps?
-
-<div class="cuda-viz" data-viz="VIZ-ISSUE-SLOTS" data-title="ILP or more warps?" data-spec="VIZ-ISSUE-SLOTS"></div>
+B = 100: 100/128 = 78.1% (matches "28 lanes wasted"). B = 33: 33/64 = 51.6%.
 
 ## Check yourself
 

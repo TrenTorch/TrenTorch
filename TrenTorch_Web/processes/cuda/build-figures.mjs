@@ -1551,6 +1551,633 @@ fig(
 	}
 );
 
+/* ============================================================================
+ * ADDITIONAL PLATES REPLACING SECONDARY INTERACTIVES
+ * ============================================================================ */
+
+// A1 · Work W vs Span S DAG Shapes
+fig(
+	'work-and-span',
+	280,
+	'Work and span comparison: vector addition has span 1 (massive parallelism), tree sum has span log N, and a recurrence has span N (serial)',
+	() => {
+		let s = '';
+		// Panel 1: Vector Add (W=N, S=1)
+		s += text(124, 24, 'Map: S = 1, W/S = N', { s: 10 });
+		for (let i = 0; i < 4; i++) {
+			const cx = 42 + i * 54;
+			s += label(cx, 54, 40, 30, '+', { fill: C.red, s: 12 });
+			s += arrow(cx + 20, 86, cx + 20, 118);
+			s += label(cx, 122, 40, 28, `y${i}`, { fill: C.tint, s: 9 });
+		}
+		s += note(124, 184, 'all lanes finish in 1 step', { s: 14 });
+
+		s += line(248, 20, 248, 224, { dash: '4 5', c: C.ink3 });
+
+		// Panel 2: Tree Reduction (S = log N)
+		s += text(364, 24, 'Tree: S = log2 N', { s: 10 });
+		for (let i = 0; i < 4; i++)
+			s += label(266 + i * 50, 48, 40, 26, `x${i}`, { fill: C.stone, s: 9 });
+		s += label(291, 102, 40, 26, '+', { fill: C.tint, s: 11 });
+		s += label(391, 102, 40, 26, '+', { fill: C.tint, s: 11 });
+		s += arrow(286, 76, 305, 100) + arrow(336, 76, 317, 100);
+		s += arrow(386, 76, 405, 100) + arrow(436, 76, 417, 100);
+		s += label(341, 154, 40, 26, 'sum', { fill: C.red, s: 9.5 });
+		s += arrow(311, 130, 355, 152) + arrow(411, 130, 367, 152);
+		s += note(364, 208, 'Tp >= max(W/p, S)', { s: 14 });
+
+		s += line(484, 20, 484, 224, { dash: '4 5', c: C.ink3 });
+
+		// Panel 3: Recurrence (S = N)
+		s += text(600, 24, 'Recurrence: S = N, W/S = 1', { s: 10 });
+		for (let k = 0; k < 4; k++) {
+			const y = 44 + k * 40;
+			s += label(536, y, 128, 26, `step ${k} -> step ${k + 1}`, { fill: C.stone, s: 8.5 });
+			if (k < 3) s += arrow(600, y + 26, 600, y + 39);
+		}
+		s += note(600, 220, 'chain stalls GPU', { s: 14, c: C.red });
+		return s + note(360, 260, 'GPU only helps when parallelism W/S vastly exceeds S', { s: 15 });
+	}
+);
+
+// A2 · SIMT Lockstep: One Instruction Issued to 32 Lanes
+fig(
+	'simt-lockstep-lanes',
+	270,
+	'One SM instruction broadcast across 32 warp lanes while each lane reads and writes its own private registers',
+	() => {
+		let s = text(
+			360,
+			24,
+			'Warp Scheduler issues 1 instruction -> 32 lanes execute on private registers',
+			{
+				s: 9.5
+			}
+		);
+		s += label(32, 46, 174, 34, 'LD  r1, [in + i]', { fill: C.stone, s: 9 });
+		s += label(32, 92, 174, 34, 'MAX r2, r1, 0.0f', { fill: C.red, s: 9 });
+		s += label(32, 138, 174, 34, 'ST  [out + i], r2', { fill: C.tint, s: 9 });
+		s += arrow(210, 109, 256, 109, { c: C.red, w: 1.6 });
+
+		// Right: 8 shown representative lanes of 32
+		s += box(260, 40, 432, 140, { fill: C.paper, w: 1.1 });
+		s += text(476, 58, '32 Warp Lanes (different data per lane)', { s: 9.5 });
+		[-3.1, 2.4, -0.8, 5.0, 1.2, -4.5, 0.7, 3.3].forEach((val, i) => {
+			const x = 274 + i * 51;
+			const out = Math.max(0, val);
+			s += label(x, 70, 45, 24, `L${i}`, { fill: C.stone, s: 8.5 });
+			s += label(x, 100, 45, 24, val.toFixed(1), { fill: C.paper, s: 8 });
+			s += label(x, 130, 45, 28, out.toFixed(1), { fill: out > 0 ? C.tint : C.paper, s: 8 });
+		});
+		return (
+			s +
+			note(360, 224, 'same instruction stream, private register state per thread (r1, r2)', {
+				s: 15
+			})
+		);
+	}
+);
+
+// B1 · 1D/2D Thread Indexing & Bounds Guard
+fig(
+	'thread-indexing-1d-2d',
+	290,
+	'Global 1D indexing maps threads onto N elements with guarded tail threads, while 2D kernels map x to contiguous matrix columns',
+	() => {
+		let s = text(360, 24, '1D Indexing (N = 6, blockDim.x = 4 -> gridDim.x = ceil(6/4) = 2)', {
+			s: 9.5
+		});
+		for (let i = 0; i < 8; i++) {
+			const b = Math.floor(i / 4);
+			const t = i % 4;
+			const x = 56 + i * 76 + (b ? 12 : 0);
+			const guard = i < 6;
+			s += label(x, 42, 68, 28, `B${b}.T${t}`, { fill: b ? C.stone : C.tint, s: 8.5 });
+			s += arrow(x + 34, 72, x + 34, 102);
+			s += label(x, 104, 68, 30, guard ? `in[${i}]` : 'skip', {
+				fill: guard ? C.paper : C.paper,
+				hatch: !guard,
+				s: 8.5
+			});
+		}
+		// 2D formula strip
+		s += box(56, 156, 616, 78, { fill: C.paper, w: 1.1 });
+		s += text(
+			364,
+			178,
+			'2D Row-Major:  col = blockIdx.x*blockDim.x + threadIdx.x   (contiguous axis)',
+			{
+				s: 9
+			}
+		);
+		s += text(
+			364,
+			200,
+			'row = blockIdx.y*blockDim.y + threadIdx.y   ->   elem = row * width + col',
+			{
+				s: 9
+			}
+		);
+		s += note(364, 224, 'widen to size_t before multiplying when N > 2^31', { s: 14, c: C.red });
+		return (
+			s +
+			note(
+				360,
+				268,
+				'always compute numBlocks = (N + B - 1) / B and guard every access with if (i < n)',
+				{ s: 14.5 }
+			)
+		);
+	}
+);
+
+// B3 · Zero-Cost Warp Scheduling & Latency Hiding
+fig(
+	'latency-hiding-warps',
+	290,
+	'Each SM warp scheduler issues an instruction from another ready resident warp whenever an active warp stalls on a 400-cycle memory read',
+	() => {
+		let s = text(
+			360,
+			24,
+			'SM Sub-partition Scheduler: zero-cost context switch across resident warps',
+			{
+				s: 9.5
+			}
+		);
+		const rows = [
+			[
+				'Warp 0',
+				[
+					[0, 2, C.red, 'comp'],
+					[2, 8, C.paper, 'DRAM stall', true],
+					[8, 10, C.red, 'comp']
+				]
+			],
+			[
+				'Warp 1',
+				[
+					[2, 4, C.tint, 'comp'],
+					[4, 10, C.paper, 'DRAM stall', true]
+				]
+			],
+			[
+				'Warp 2',
+				[
+					[4, 6, C.stone, 'comp'],
+					[6, 12, C.paper, 'DRAM stall', true]
+				]
+			],
+			[
+				'Warp 3',
+				[
+					[6, 8, C.tint, 'comp'],
+					[8, 12, C.paper, 'ready', false]
+				]
+			]
+		];
+		rows.forEach(([name, segs], r) => {
+			const y = 44 + r * 36;
+			s += text(96, y + 18, name, { a: 'end', s: 9.5 });
+			segs.forEach(([a, b, fill, txt, h]) => {
+				s += label(112 + a * 46, y, (b - a) * 46 - 4, 28, txt, {
+					fill,
+					hatch: Boolean(h),
+					s: 8.5
+				});
+			});
+		});
+		// Issue bus row
+		s += line(112, 198, 660, 198, { w: 1 });
+		s += text(96, 224, 'Issue Pipe', { a: 'end', s: 9.5 });
+		for (let slot = 0; slot < 5; slot++) {
+			s += label(112 + slot * 92, 206, 88, 28, `W${slot % 4} issued`, {
+				fill: slot === 0 ? C.red : C.tint,
+				s: 8.5
+			});
+		}
+		return (
+			s +
+			note(
+				360,
+				268,
+				'registers stay live on chip -> switching warps takes 0 cycles; low c requires more warps or ILP',
+				{ s: 14 }
+			)
+		);
+	}
+);
+
+// C2 · Shared-Memory RAW Race & Divergent Barrier Deadlock
+fig(
+	'divergent-barrier-race',
+	290,
+	'Missing barriers cause read-after-write hazards while conditional barriers inside an if branch hang the block forever',
+	() => {
+		let s = '';
+		s += text(174, 24, '1. Missing barrier -> RAW hazard', { s: 10 });
+		s += label(34, 46, 126, 30, 'T1 writes tile[1]', { fill: C.stone, s: 8.5 });
+		s += label(176, 46, 150, 30, 'T0 reads tile[1] early!', { fill: C.red, s: 8.5 });
+		s += note(174, 108, 'stale garbage read before write completes', { s: 13.5, c: C.red });
+		s += label(44, 134, 268, 34, 'Add __syncthreads() before consumer reads', {
+			fill: C.tint,
+			s: 8.5
+		});
+
+		s += line(360, 20, 360, 226, { dash: '4 5', c: C.ink3 });
+
+		s += text(540, 24, '2. Conditional barrier -> DEADLOCK', { s: 10 });
+		s += label(388, 46, 146, 30, 'if (idx < n): wait', { fill: C.red, s: 8.5 });
+		s += label(544, 46, 146, 30, 'idx >= n: skipped!', { hatch: true, s: 8.5 });
+		s += note(540, 108, 'waiting lanes never see skipped lanes arrive', { s: 13.5, c: C.red });
+		s += label(394, 134, 290, 34, 'Guard loads/stores, keep barrier outside if!', {
+			fill: C.tint,
+			s: 8.5
+		});
+		return (
+			s +
+			note(
+				360,
+				256,
+				'tiled loops need two barriers: after loading the tile (RAW) and before overwriting it (WAR)',
+				{ s: 14 }
+			)
+		);
+	}
+);
+
+// C3 · Last-Block Done Atomic + Fence Pattern
+fig(
+	'last-block-atomic-fence',
+	270,
+	'Single-kernel global reduction uses a device memory fence before atomicAdd ticket increment so the final winning block sees every block partial',
+	() => {
+		let s = text(
+			360,
+			24,
+			'Last-block-done pattern: 3 blocks write partial[] and race on atomic ticket',
+			{
+				s: 9.5
+			}
+		);
+		for (let b = 0; b < 3; b++) {
+			const y = 44 + b * 44;
+			s += label(30, y, 168, 32, `Blk ${b}: write partial[${b}]`, { fill: C.stone, s: 8.5 });
+			s += arrow(200, y + 16, 238, y + 16);
+			s += label(242, y, 142, 32, '__threadfence()', { fill: C.tint, s: 8.5 });
+			s += arrow(386, y + 16, 424, y + 16);
+			s += label(428, y, 128, 32, `ticket = ${b}`, {
+				fill: b === 2 ? C.red : C.paper,
+				s: 8.5
+			});
+		}
+		s += arrow(558, 148, 592, 148, { c: C.red, w: 1.6 });
+		s += box(596, 108, 104, 80, { fill: C.tint, w: 1.1 });
+		s += text(648, 138, 'ticket ==', { s: 8.5 });
+		s += text(648, 154, 'gridDim-1', { s: 8.5 });
+		s += text(648, 174, 'reduce!', { c: C.red, s: 9.5 });
+		return (
+			s +
+			note(
+				360,
+				238,
+				'atomicAdd identifies who is last; __threadfence() guarantees all partial[] writes are visible in L2',
+				{ s: 14 }
+			)
+		);
+	}
+);
+
+// E1 · Grid-Stride Loop Map
+fig(
+	'grid-stride-map',
+	270,
+	'One-thread-per-element wastes tail threads cleanly guarded, while a grid-stride loop reuses a fixed GPU-sized grid across all elements cleanly',
+	() => {
+		let s = text(174, 24, '1-thread-per-element (launches >= ceil(N/B) blocks)', { s: 9 });
+		for (let i = 0; i < 4; i++) {
+			s += label(34 + i * 74, 46, 66, 32, i < 3 ? `T${i} -> [${i}]` : 'T3 idle', {
+				fill: i < 3 ? C.tint : C.paper,
+				hatch: i === 3,
+				s: 8.5
+			});
+		}
+		s += note(174, 114, 'short kernels pay tail quantization per N', { s: 13.5 });
+
+		s += line(356, 20, 356, 214, { dash: '4 5', c: C.ink3 });
+
+		s += text(540, 24, 'Grid-Stride Loop (fixed blocks = k * SMs)', { s: 9.5 });
+		s += label(384, 46, 146, 30, 'Iter 0: i = 0..G-1', { fill: C.red, s: 8.5 });
+		s += arrow(532, 61, 558, 61);
+		s += label(562, 46, 134, 30, 'Iter 1: i += G', { fill: C.tint, s: 8.5 });
+		s += note(540, 114, 'contiguous warps, zero tail wave, amortizes launch', { s: 13.5 });
+
+		s += label(
+			66,
+			148,
+			588,
+			36,
+			'for (size_t i = blockIdx.x*blockDim.x + threadIdx.x; i < n; i += gridDim.x*blockDim.x)',
+			{
+				fill: C.stone,
+				s: 8.5
+			}
+		);
+		return (
+			s + note(360, 236, 'works for any array length n without changing grid dimensions', { s: 15 })
+		);
+	}
+);
+
+// E3 · 3-Pass Stable Softmax vs 1-Pass Online Softmax
+fig(
+	'online-softmax-flow',
+	280,
+	'Standard stable softmax sweeps the row three times from DRAM, whereas online softmax tracks running max and normalizer in a single pass',
+	() => {
+		let s = text(174, 24, 'Standard 3-Pass Stable Softmax', { s: 10 });
+		['1. Pass row -> max m', '2. Pass row -> sum e^(x-m)', '3. Pass row -> divide & write'].forEach(
+			(lbl, i) => {
+				s += label(34, 44 + i * 44, 280, 30, lbl, { fill: C.stone, s: 8.5 });
+			}
+		);
+		s += note(174, 198, 'reads row 3x from DRAM per block', { s: 13.5, c: C.red });
+
+		s += line(360, 20, 360, 224, { dash: '4 5', c: C.ink3 });
+
+		s += text(540, 24, 'Online 1-Pass Merge (running m, d)', { s: 10 });
+		s += label(386, 48, 304, 34, "Sweep once: m' = max(m, x)", { fill: C.tint, s: 9 });
+		s += arrow(538, 84, 538, 108);
+		s += label(386, 110, 304, 34, "Rescale sum: d' = d*e^(m-m') + e^(x-m')", {
+			fill: C.red,
+			s: 8.5
+		});
+		s += note(540, 198, 'partial (m, d) pairs merge associatively across warps', { s: 13.5 });
+		return (
+			s +
+			note(360, 254, 'cuts row HBM reads from 3N to 2N (or 1N when fused into FlashAttention)', {
+				s: 14.5
+			})
+		);
+	}
+);
+
+// E4 · im2col Unrolling: Convolution as GEMM
+fig(
+	'im2col-conv-gemm',
+	270,
+	'im2col duplicates overlapping convolution windows into rows of a flattened matrix so convolution runs as a single fast matrix multiply',
+	() => {
+		let s = text(116, 24, 'Input Image + Filters', { s: 10 });
+		s += box(44, 46, 144, 100, { fill: C.stone, w: 1 });
+		s += text(116, 90, 'C_in x H x W', { s: 9.5 });
+		s += text(116, 110, '[3x3 patches]', { s: 8.5, c: C.ink2 });
+		s += arrow(196, 96, 248, 96, { c: C.red, w: 1.6 });
+		s += note(222, 82, 'im2col', { s: 13.5 });
+
+		s += text(370, 24, 'Lowered Patch Matrix', { s: 10 });
+		s += label(254, 46, 228, 100, '(C_in*K^2) x (H_out*W_out)', { fill: C.tint, s: 8.8 });
+		s += note(368, 174, 'memory blow-up ~ K^2 x!', { s: 13.5, c: C.red });
+
+		s += text(498, 102, 'x', { s: 16 });
+
+		s += text(600, 24, 'Filter Matrix W', { s: 10 });
+		s += label(518, 46, 166, 100, 'C_out x (C_in*K^2)', { fill: C.paper, s: 8.8 });
+		s += note(600, 174, '1 dense GEMM call', { s: 13.5 });
+		return (
+			s +
+			note(
+				360,
+				234,
+				'implicit GEMM indexes the original tensor on-the-fly so no K^2 buffer hits DRAM',
+				{ s: 14.5 }
+			)
+		);
+	}
+);
+
+// E5 · Histogram Atomics: Global Contention vs Shared Privatization
+fig(
+	'histogram-privatization',
+	280,
+	'Global atomics serialize on skewed hotspots, whereas block-private shared histograms cut global atomics to blocks times bins',
+	() => {
+		let s = text(174, 24, 'Global Atomics (90% skew -> stalls)', { s: 9.5 });
+		for (let i = 0; i < 4; i++) {
+			s += label(34, 42 + i * 28, 72, 22, `T${i}`, { fill: C.stone, s: 8.5 });
+			s += arrow(108, 53 + i * 28, 226, 98, { c: C.red });
+		}
+		s += box(230, 76, 96, 48, { fill: C.red, w: 1 });
+		s += text(278, 96, 'Hot Bin[0]', { s: 8.5, c: C.paper });
+		s += text(278, 112, 'queue!', { s: 8.5, c: C.paper });
+		s += note(174, 194, 'N global serialized atomics', { s: 13.5, c: C.red });
+
+		s += line(356, 20, 356, 218, { dash: '4 5', c: C.ink3 });
+
+		s += text(540, 24, 'Shared-Memory Privatization', { s: 10 });
+		s += label(384, 48, 134, 44, 'Blk 0: SMEM hist[]', { fill: C.tint, s: 8.5 });
+		s += label(384, 108, 134, 44, 'Blk 1: SMEM hist[]', { fill: C.tint, s: 8.5 });
+		s += arrow(520, 70, 566, 96);
+		s += arrow(520, 130, 566, 106);
+		s += box(570, 76, 122, 52, { fill: C.stone, w: 1 });
+		s += text(631, 98, 'Global Bins', { s: 8.8 });
+		s += text(631, 114, '(merge once)', { s: 8.2, c: C.ink2 });
+		s += note(540, 194, 'only gridDim * BINS global atomics', { s: 13.5 });
+		return (
+			s +
+			note(
+				360,
+				250,
+				'thread coarsening + shared privatization removes global contention completely',
+				{ s: 14.5 }
+			)
+		);
+	}
+);
+
+// E8 · Bitonic Network & Radix Sort Pass
+fig(
+	'bitonic-and-radix-sort',
+	290,
+	'Bitonic sort executes fixed data-oblivious compare-exchange stages with zero branching, while radix sort converts each digit pass into scan plus scatter',
+	() => {
+		let s = text(174, 24, 'Bitonic Network · data-oblivious', { s: 10 });
+		for (let w = 0; w < 4; w++) {
+			const y = 54 + w * 32;
+			s += line(44, y, 316, y, { w: 1 });
+			s += text(32, y + 4, `w${w}`, { s: 8.5 });
+		}
+		// Compare-exchange vertical bars
+		[
+			[88, 54, 86],
+			[88, 118, 150],
+			[168, 54, 118],
+			[168, 86, 150],
+			[248, 54, 86],
+			[248, 118, 150]
+		].forEach(([x, y1, y2]) => {
+			s += line(x, y1, x, y2, { c: C.red, w: 2 });
+			s += `<circle cx="${x}" cy="${y1}" r="3.5" fill="${C.red}"/>`;
+			s += `<circle cx="${x}" cy="${y2}" r="3.5" fill="${C.red}"/>`;
+		});
+		s += note(174, 196, 'O(N log^2 N) work, zero warp divergence', { s: 13.5 });
+
+		s += line(356, 20, 356, 224, { dash: '4 5', c: C.ink3 });
+
+		s += text(540, 24, 'Radix Sort Pass (k bits / pass)', { s: 10 });
+		s += label(384, 46, 304, 30, '1. Extract r-bit digit & per-bucket flags', {
+			fill: C.stone,
+			s: 8.5
+		});
+		s += arrow(536, 78, 536, 94);
+		s += label(384, 96, 304, 30, '2. Exclusive scan -> target output slot', {
+			fill: C.tint,
+			s: 8.5
+		});
+		s += arrow(536, 128, 536, 144);
+		s += label(384, 146, 304, 30, '3. Stable scatter to coalesced tile', { fill: C.red, s: 8.5 });
+		s += note(540, 204, 'O(k * N) linear work, best for numbers', { s: 13.5 });
+		return (
+			s +
+			note(
+				360,
+				260,
+				'GPUs replace data-dependent pivots (quicksort) with regular scan/network passes',
+				{ s: 14.5 }
+			)
+		);
+	}
+);
+
+// E10 · Direction-Optimizing BFS (Push vs Pull)
+fig(
+	'bfs-frontier-directions',
+	280,
+	'Direction-optimizing BFS pushes edges when the frontier is small and switches to bottom-up pulls when most vertices are visited',
+	() => {
+		let s = text(174, 24, 'Top-Down PUSH (small frontier)', { s: 10 });
+		s += label(44, 52, 92, 34, 'Frontier u', { fill: C.red, s: 8.5 });
+		s += arrow(138, 69, 210, 56) + arrow(138, 69, 210, 86);
+		s += label(214, 42, 98, 24, 'neighbor v1', { fill: C.tint, s: 8 });
+		s += label(214, 74, 98, 24, 'neighbor v2', { fill: C.tint, s: 8 });
+		s += label(44, 122, 268, 34, 'Block SMEM queue -> 1 atomic global append', {
+			fill: C.stone,
+			s: 8
+		});
+		s += note(174, 194, 'avoids scanning unvisited graph', { s: 13.5 });
+
+		s += line(356, 20, 356, 218, { dash: '4 5', c: C.ink3 });
+
+		s += text(540, 24, 'Bottom-Up PULL (dense frontier)', { s: 10 });
+		s += label(384, 52, 118, 34, 'Unvisited v', { fill: C.paper, s: 8.5 });
+		s += arrow(550, 69, 504, 69, { c: C.red });
+		s += box(554, 46, 134, 46, { fill: C.tint, w: 1 });
+		s += text(621, 65, 'Stop at first', { s: 8.5 });
+		s += text(621, 80, 'visited parent!', { s: 8.5 });
+		s += label(384, 122, 304, 34, 'Zero atomic contention + early exit!', {
+			fill: C.stone,
+			s: 8.5
+		});
+		s += note(540, 194, 'warp/block handles hubs (high degree)', { s: 13.5 });
+		return (
+			s + note(360, 250, 'BFS is ~36 B/edge memory-bound; measure TEPS, not GFLOPS', { s: 14.5 })
+		);
+	}
+);
+
+// F5 · Profiling & Sanitizer Workflow
+fig(
+	'profiling-workflow-nsight',
+	290,
+	'CUDA optimization workflow starts with compute-sanitizer correctness checks, then Nsight Systems timeline gaps, then Nsight Compute roofline stalls',
+	() => {
+		let s = box(32, 42, 196, 86, { fill: C.tint, w: 1 });
+		s += text(130, 76, '1. Correctness First', { s: 9.2 });
+		s += text(130, 96, 'compute-sanitizer', { s: 8.8, c: C.ink2 });
+		s += arrow(232, 85, 258, 85);
+		s += box(262, 42, 196, 86, { fill: C.stone, w: 1 });
+		s += text(360, 76, '2. System Timeline', { s: 9.2 });
+		s += text(360, 96, 'Nsight Systems (nsys)', { s: 8.8, c: C.ink2 });
+		s += arrow(462, 85, 488, 85);
+		s += box(492, 42, 196, 86, { fill: C.red, w: 1 });
+		s += text(590, 76, '3. Kernel Anatomy', { s: 9.2, c: C.paper });
+		s += text(590, 96, 'Nsight Compute (ncu)', { s: 8.8, c: C.paper });
+
+		// Detail cards underneath
+		s += note(130, 154, 'memcheck, racecheck,', { s: 13.5 });
+		s += note(130, 174, 'synccheck, initcheck', { s: 13.5 });
+		s += note(360, 154, 'PCIe copies, gaps,', { s: 13.5 });
+		s += note(360, 174, 'stream overlap, launch', { s: 13.5 });
+		s += note(590, 154, 'SOL % roof, coalescing,', { s: 13.5 });
+		s += note(590, 174, 'bank conflicts, warps', { s: 13.5 });
+
+		s += label(
+			52,
+			204,
+			616,
+			32,
+			'Workflow: Verify output -> Fix launch/copy bottlenecks -> Pick memory vs compute lever -> Re-measure',
+			{
+				fill: C.paper,
+				s: 8.5
+			}
+		);
+		return (
+			s +
+			note(360, 266, 'always warm up GPU clocks and synchronize before timing any kernel', {
+				s: 15
+			})
+		);
+	}
+);
+
+// F6 · Capstone Fused MLP Dataflow
+fig(
+	'fused-mlp-dataflow',
+	290,
+	'Unfused MLP writes 33.5 MB activations repeatedly to HBM, whereas fusing bias+GELU and bias+residual into the two GEMM epilogues saves 176 MB of DRAM traffic',
+	() => {
+		let s = text(360, 22, 'Unfused MLP (5 kernels): extra +176 MB HBM round-trips on h and y', {
+			s: 9.5
+		});
+		['X', 'GEMM1', 'h (HBM)', 'Bias+GELU', 'h (HBM)', 'GEMM2', 'Bias+Res', 'Y'].forEach((t, i) => {
+			const x = 22 + i * 86;
+			const hbm = t.includes('HBM');
+			s += label(x, 38, 72, 32, t, { fill: hbm ? C.red : C.stone, s: 8 });
+			if (i < 7) s += arrow(x + 73, 54, x + 84, 54);
+		});
+
+		s += line(32, 96, 688, 96, { dash: '4 5', c: C.ink3 });
+
+		s += text(360, 122, 'Fused Epilogue Plan (2 kernels): bias, GELU, and +x stay in registers!', {
+			s: 9.5
+		});
+		s += label(32, 144, 72, 42, 'X, W1', { fill: C.stone, s: 9 });
+		s += arrow(106, 165, 134, 165);
+		s += box(138, 140, 188, 50, { fill: C.tint, w: 1 });
+		s += text(232, 160, 'GEMM1 + bias1 + GELU', { s: 8.8 });
+		s += text(232, 178, '(stays in registers!)', { s: 8.2, c: C.ink2 });
+		s += arrow(328, 165, 356, 165);
+		s += label(360, 144, 72, 42, 'h (33.5M)', { fill: C.paper, s: 8.5 });
+		s += arrow(434, 165, 462, 165);
+		s += box(466, 140, 162, 50, { fill: C.red, w: 1 });
+		s += text(547, 160, 'GEMM2 + bias2 + X', { s: 8.8, c: C.paper });
+		s += text(547, 178, '(read X once!)', { s: 8.2, c: C.paper });
+		s += arrow(630, 165, 650, 165);
+		s += label(652, 144, 48, 42, 'Y', { fill: C.stone, s: 9 });
+
+		return (
+			s +
+			note(
+				360,
+				246,
+				'fusion impact scales with compute speed (~5% saving on FP32, ~36% on TF32 Tensor Cores!)',
+				{ s: 14 }
+			)
+		);
+	}
+);
+
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 for (const [name, { h, alt, body }] of Object.entries(FIGS)) {

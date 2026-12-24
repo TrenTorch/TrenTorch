@@ -38,10 +38,6 @@ Below the SMs sits an **L2 cache** shared by all SMs (T4: 4 MB, A100: 40 MB *(sp
 | Memory | 16 GB GDDR6, 320 GB/s | 80 GB HBM2e, ~2,039 GB/s | 80 GB HBM3, ~3,350 GB/s |
 | L2 | 4 MB | 40 MB | 50 MB |
 
-## Interactive: Zoom into the GPU
-
-<div class="cuda-viz" data-viz="VIZ-GPU-DIE-EXPLORER" data-title="Zoom into the GPU" data-spec="VIZ-GPU-DIE-EXPLORER"></div>
-
 ## Instruction throughput per SM, from the specs
 
 A100 SM: four sub-partitions, each with **16 FP32 lanes** *(spec)*. A warp has 32 threads, so one FP32 warp instruction occupies a sub-partition for **2 cycles**. Per SM that is 4 warps issued per 2 cycles = 2 warp-FMAs per cycle = 64 FMA/cycle/SM, which matches "64 FP32 cores per SM".
@@ -66,10 +62,6 @@ The shared-memory line, **128 B/cycle/SM**, is the figure we use in chapter D4 t
 ## The L2 and DRAM view
 
 DRAM is accessed in bursts; the GPU's memory transaction granularity is the **32-byte sector** (D1). L2 sits between the SMs and DRAM; a hit in L2 avoids DRAM traffic entirely and is why measured "effective" bandwidth can exceed DRAM bandwidth for small working sets. Use **DRAM bytes** (not L2 bytes) when you compute AI for a roofline.
-
-## Interactive: ILP or more warps?
-
-<div class="cuda-viz" data-viz="VIZ-ISSUE-SLOTS" data-title="ILP or more warps?" data-spec="VIZ-ISSUE-SLOTS"></div>
 
 ## Check yourself
 

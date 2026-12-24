@@ -28,10 +28,6 @@ Max pooling reduces each window to one value. When the stride equals the window 
 
 3D convolution has the same structure; shared-memory tiles grow cubically, so tile sizes are small and the halo overhead is a larger fraction.
 
-## Interactive: Tile plus a halo
-
-<div class="cuda-viz" data-viz="VIZ-HALO-TILE" data-title="Tile plus a halo" data-spec="VIZ-HALO-TILE"></div>
-
 ## FLOP and byte counting for direct convolution
 
 For a conv layer with batch N, input channels C_in, output channels C_out, output size H × W, kernel K × K:
@@ -41,6 +37,8 @@ Example: N = 32, C_in = 64, C_out = 128, H = W = 56, K = 3 → 2 · 32 · 128 ·
 ## Convolution as GEMM (im2col)
 
 Build a matrix of shape (N·H·W) × (C_in·K²) = 100,352 × 576 (4 B each = **231 MB**, i.e. 9× the input) and multiply by a (C_in·K²) × C_out filter matrix. The GEMM then reaches high AI but the im2col buffer costs memory traffic. **Implicit GEMM** forms the tiles on the fly inside the kernel from the original tensor, avoiding the 231 MB buffer (the basis of cuDNN-style kernels). Winograd and FFT trade multiplications for additions/transforms for small/large K respectively *(context only)*.
+
+::figure im2col-conv-gemm | Lowering 2D convolution via im2col materializes a K^2x larger patch matrix for one dense GEMM, whereas implicit GEMM computes input indices on-the-fly inside shared/register tiles.
 
 ## Separable filters
 
@@ -57,10 +55,6 @@ A K × K filter that factors as an outer product `a bᵀ` can be applied as two 
 - **Tiling a stride-2, 2x2 max pool.** Its windows do not overlap, so there is no reuse and tiling adds only overhead. Focus on coalesced reads instead.
 - **Using 3D tiles without checking the halo cost.** An 8 by 8 by 8 tile with a 5x5x5 filter loads 12^3 = 1,728 values for 512 outputs, 3.4 per output, and shared-memory tiles grow cubically so they cannot be made large. Compute (T+K-1)^3 / T^3 before choosing the tile, and consider thread coarsening or register tiling along one axis.
 - **Assuming im2col is free.** For the example layer the im2col matrix is 231 MB, which is 9 times the input. Use implicit GEMM, which builds the tiles inside the kernel, to avoid that buffer.
-
-## Interactive: Convolution as a big matrix
-
-<div class="cuda-viz" data-viz="VIZ-IM2COL" data-title="Convolution as a big matrix" data-spec="VIZ-IM2COL"></div>
 
 ## Check yourself
 

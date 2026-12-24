@@ -40,9 +40,7 @@ __syncthreads();
 ```
 An early `return` for out-of-range threads before a barrier is the same bug in disguise.
 
-## Interactive: Who is waiting at the fence?
-
-<div class="cuda-viz" data-viz="VIZ-BARRIER-EPOCHS" data-title="Who is waiting at the fence?" data-spec="VIZ-BARRIER-EPOCHS"></div>
+::figure divergent-barrier-race | Why __syncthreads() must not live inside partial branches: skipping threads never arrive at the barrier (hanging the CTA), whereas guarding loads keeps every thread on the barrier path.
 
 ## Pitfalls
 

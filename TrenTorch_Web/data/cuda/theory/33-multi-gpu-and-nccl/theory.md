@@ -25,10 +25,6 @@ A fast all-to-all fabric (NVLink + NVSwitch) vs a ring vs a PCIe tree through th
 
 Every rank must call the same collectives in the same order with matching sizes. If rank 3 skips a call, or calls `AllReduce` with a different count, the others wait forever. The simulator detects rank, count and ordering mismatches and reports the offending rank.
 
-## Interactive: Pass it around the ring
-
-<div class="cuda-viz" data-viz="VIZ-RING-ALLREDUCE" data-title="Pass it around the ring" data-spec="VIZ-RING-ALLREDUCE"></div>
-
 ## The α-β cost model
 
 Time to send *n* bytes over one link: `T = α + n/β` with latency α (≈ 5-10 µs) and bandwidth β.
@@ -65,10 +61,6 @@ ReduceScatter + AllGather = AllReduce. Sharded optimizers (ZeRO / FSDP) keep gra
 - **Expecting ring AllReduce to slow down a lot as you add GPUs.** The data sent per GPU stays near 2D; only the latency term 2(p-1)α grows. For small messages, where latency dominates, a tree is the better choice.
 - **Waiting for the whole backward pass before starting the gradient AllReduce.** That leaves the communication unhidden. Reduce each gradient bucket as soon as it is ready, while earlier layers are still computing.
 - **Assuming FSDP or ZeRO is free.** It shards parameters, gradients and optimizer state to save memory, but it needs a ReduceScatter of gradients and an AllGather of parameters, so it trades extra communication steps for memory. Count the communication before choosing it.
-
-## Interactive: Ring or tree?
-
-<div class="cuda-viz" data-viz="VIZ-ALPHA-BETA" data-title="Ring or tree?" data-spec="VIZ-ALPHA-BETA"></div>
 
 ## Check yourself
 

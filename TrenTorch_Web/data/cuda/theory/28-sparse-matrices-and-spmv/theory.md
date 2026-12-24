@@ -32,10 +32,6 @@ Per nonzero: 2 FLOPs (multiply + add); bytes ≈ 4 (val) + 4 (col) + 4 (gather o
 
 Waste = (rows × max_len − nnz) / (rows × max_len). If 1,000 rows have lengths with mean 8 but one row has 500, ELL stores 500,000 slots for 8,492 nonzeros: **98% waste**, which is why HYB exists.
 
-## Interactive: Same matrix, four layouts
-
-<div class="cuda-viz" data-viz="VIZ-SPMV-FORMATS" data-title="Same matrix, four layouts" data-spec="VIZ-SPMV-FORMATS"></div>
-
 ## Check yourself
 
 1. Write the CSR arrays for the matrix `[[0,2,0],[1,0,3],[0,0,0]]`.

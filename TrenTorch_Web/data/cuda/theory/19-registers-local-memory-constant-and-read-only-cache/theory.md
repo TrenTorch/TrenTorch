@@ -21,10 +21,6 @@ A 64 KB read-only region with a dedicated cache. It is ideal for small data that
 
 Marking inputs `const float* __restrict__` tells the compiler the data is not written through other pointers and aliasing is absent, so it can use the read-only cache path and schedule loads more aggressively.
 
-## Interactive: The register budget
-
-<div class="cuda-viz" data-viz="VIZ-REGISTER-PRESSURE" data-title="The register budget" data-spec="VIZ-REGISTER-PRESSURE"></div>
-
 ## Register budget arithmetic
 
 For 100% occupancy on the A100 at 256-thread blocks you need ≤ 32 registers/thread (table in B4). `__launch_bounds__(maxThreadsPerBlock, minBlocksPerSM)` asks the compiler to fit: `__launch_bounds__(256, 8)` ⇒ ≤ 65,536 ÷ (256×8) = **32 registers**. If the kernel genuinely needs 48, the compiler spills 16 values per thread to local memory. Each spill is a store and a later load: the extra DRAM/L1 traffic is `spilled values × threads × 4 B × 2`. For 1M threads and 16 spills that is 128 MB of unnecessary traffic.

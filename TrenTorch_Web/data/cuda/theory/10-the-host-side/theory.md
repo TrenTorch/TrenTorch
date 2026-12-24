@@ -26,10 +26,6 @@ Launches are queued asynchronously, so `kernel<<<>>>()` has a `void` return type
 
 Every `cudaMalloc` needs a `cudaFree` (prefer RAII wrappers in C++ or allocate workspace buffers once outside training/inference loops). For host-side staging, **`cudaMallocHost` / `cudaHostAlloc`** pins physical OS pages so GPU DMA engines read and write directly at peak PCIe speed—essential for `cudaMemcpyAsync` (F2). Use `cudaHostAllocWriteCombined` for write-only host->device staging buffers to skip CPU L1/L2 cache snooping, and `cudaHostAllocMapped` (`cudaHostGetDevicePointer`) when a kernel reads host memory infrequently over PCIe (zero-copy). Pin only bounded transfer buffers: over-pinning shrinks OS virtual memory and slows host allocation. Leaked device memory is reported in the run report.
 
-## Interactive: Who is waiting for whom?
-
-<div class="cuda-viz" data-viz="VIZ-HOST-TIMELINE" data-title="Who is waiting for whom?" data-spec="VIZ-HOST-TIMELINE"></div>
-
 ## Pitfalls
 
 - **Reading output right after a launch.** Kernel launches are asynchronous, so the output buffer may not be ready yet. Use cudaMemcpy, which waits, or cudaDeviceSynchronize() before reading results.

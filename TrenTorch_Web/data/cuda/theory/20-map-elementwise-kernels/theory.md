@@ -21,6 +21,8 @@ for (int i = blockIdx.x * blockDim.x + threadIdx.x;
 ```
 One launch configuration then handles any `n`, launch overhead is amortized, and the tail effect (B2) disappears. Consecutive lanes still access consecutive elements on every iteration.
 
+::figure grid-stride-map | Grid-stride map loop: launching a fixed resident grid and stepping by blockDim.x * gridDim.x eliminates wave tails and preserves contiguous warp coalescing at every stride.
+
 ## Activation functions: cost per element
 
 | Function | Notes |
@@ -34,10 +36,6 @@ The fast intrinsics (`__expf`, `__sinf`) use the SFU and trade a few units in th
 ## Randomness in a map (Dropout)
 
 Each thread needs its own random number with no shared state. Use a **counter-based** generator: hash `(seed, element index)` into a pseudo-random value. It is deterministic for a given seed (so tests are reproducible) and needs no memory.
-
-## Interactive: One thread, one element
-
-<div class="cuda-viz" data-viz="VIZ-MAP-FLOW" data-title="One thread, one element" data-spec="VIZ-MAP-FLOW"></div>
 
 ## Choosing the grid-stride launch size
 

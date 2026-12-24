@@ -44,6 +44,8 @@ int row = blockIdx.y * blockDim.y + threadIdx.y;
 ```
 Putting `x` on the column axis matters for memory speed (chapter D1): consecutive `threadIdx.x` values then touch consecutive addresses.
 
+::figure thread-indexing-1d-2d | 1D global thread index (idx = blockIdx.x * blockDim.x + threadIdx.x) and 2D matrix mapping where threadIdx.x runs across columns so warp lanes touch adjacent elements.
+
 ## Limits
 
 At most 1,024 threads per block (product of x, y, z). `gridDim.x` can be huge (up to 2³¹−1); `y` and `z` are limited to 65,535.
@@ -51,14 +53,6 @@ At most 1,024 threads per block (product of x, y, z). `gridDim.x` can be huge (u
 ## Linearized thread id
 
 Inside a block the hardware numbers threads in one line: `tid = threadIdx.x + threadIdx.y * blockDim.x + threadIdx.z * blockDim.x * blockDim.y`. This number, not the 2D coordinates, decides which warp a thread belongs to (chapter B3).
-
-## Interactive: Who am I?
-
-<div class="cuda-viz" data-viz="VIZ-INDEX-CALCULATOR" data-title="Who am I?" data-spec="VIZ-INDEX-CALCULATOR"></div>
-
-## Interactive: Covering a matrix
-
-<div class="cuda-viz" data-viz="VIZ-GRID-BUILDER" data-title="Covering a matrix" data-spec="VIZ-GRID-BUILDER"></div>
 
 ## Generalizing to 3D
 

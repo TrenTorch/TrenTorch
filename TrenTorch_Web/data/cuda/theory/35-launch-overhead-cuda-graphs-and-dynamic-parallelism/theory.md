@@ -21,10 +21,6 @@ Fusion removes **traffic and launches**; graphs remove **only launch overhead**.
 
 A running kernel on Compute Capability 3.5+ can launch **child grids** without returning to the host (device-side `kernel<<<>>>()`). This suits truly irregular, coarse-grained recursion (adaptive meshes, sparse spatial trees) where work shape is data-dependent. **Constraints & modern guidance (CUDA 12/13):** each child launch still pays microsecond-order launch tax, parent device state consumes device runtime heap pools, and `cudaDeviceSynchronize()` from device code was deprecated and removed on CC 9.0+ in favor of asynchronous device synchronization (`cudaStreamWaitEvent`, child streams, or **CUDA Device Graph Launch** using `cudaGraphTailLaunch` to run follow-on work after the current grid completes cleanly). Avoid launching tiny child grids: flatten work into grid-stride loops or frontier queues (E10) whenever possible.
 
-## Interactive: Gaps between kernels
-
-<div class="cuda-viz" data-viz="VIZ-LAUNCH-OVERHEAD" data-title="Gaps between kernels" data-spec="VIZ-LAUNCH-OVERHEAD"></div>
-
 ## Pitfalls
 
 - **Changing the shape or arguments of a captured CUDA graph.** Shapes and arguments are fixed at capture. Capture one graph per shape, or use the graph-update APIs.

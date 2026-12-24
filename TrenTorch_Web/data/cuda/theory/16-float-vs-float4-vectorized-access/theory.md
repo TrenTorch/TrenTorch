@@ -28,10 +28,6 @@ Note that starting on Ampere (CC 8.0+), asynchronous copies (`cuda::memcpy_async
 
 It helps memory-bound maps that are already coalesced: you approach the bandwidth ceiling with fewer instructions. The gain varies by GPU and array size and is often modest; it does nothing for compute-bound kernels. **Always measure.** This course shows both a simulated curve and a curve measured on a real T4 (from a Colab run), clearly labelled which is which.
 
-## Interactive: Does wider help?
-
-<div class="cuda-viz" data-viz="VIZ-FLOAT4-BANDWIDTH" data-title="Does wider help?" data-spec="VIZ-FLOAT4-BANDWIDTH"></div>
-
 ## Bytes in flight, quantified
 
 One warp issuing `float` loads has 32 × 4 = 128 B in flight per load instruction; with `float4` it is 512 B. For the T4 case from A5 (25 × 128 B loads per SM needed):

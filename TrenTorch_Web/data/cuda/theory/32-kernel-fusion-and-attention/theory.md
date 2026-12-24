@@ -55,10 +55,6 @@ Moral: fusion's value scales with how fast the neighbouring compute is and how m
 - **Updating only the output when a tile's scores have a new row max.** The running max m, the running sum d, and the output must all be rescaled, or the softmax is wrong. Use the online softmax merge with m' and d'.
 - **Assuming K and V re-reads always go to DRAM.** The naive count is about 136 MB per head, but K and V (2.1 MB) stay in L2 across Q-blocks, so DRAM traffic is near 4.2 MB. Check the report rather than assuming either number.
 
-## Interactive: How much does fusion actually save?
-
-<div class="cuda-viz" data-viz="VIZ-FUSION-BREAKEVEN" data-title="How much does fusion actually save?" data-spec="VIZ-FUSION-BREAKEVEN"></div>
-
 ## Check yourself
 
 1. Fused vs unfused traffic for `y = relu(a*x + b)` with three element-wise stages?

@@ -14,6 +14,8 @@ Keep a running max $m$ and running sum $d$. When a new value $x$ arrives:
 $$m' = \max(m, x), \qquad d' = d \cdot e^{m - m'} + e^{x - m'}$$
 Two partial states $(m_1, d_1)$ and $(m_2, d_2)$ merge with the same rule, so each thread keeps its own state and the block combines them with a reduction. This is the core trick behind fused attention (F3).
 
+::figure online-softmax-flow | Standard 3-pass softmax reads HBM three times, whereas online softmax maintains running (max, rescaled sum) pairs in registers to finish normalization in a single row sweep.
+
 ## LayerNorm and RMSNorm
 
 - **LayerNorm:** subtract the row mean, divide by $\sqrt{\text{var} + \epsilon}$, then scale and shift.
@@ -27,10 +29,6 @@ For logits $z$ and target class $t$: loss $= \log\sum_k e^{z_k} - z_t$. The log-
 ## Memory view
 
 These kernels are memory-bound. The goal is to touch each row's data as few times as possible: three reads is the baseline, one (online) is the target. The optimality certificate counts bytes against that lower bound.
-
-## Interactive: One block per row
-
-<div class="cuda-viz" data-viz="VIZ-ROWWISE-SOFTMAX" data-title="One block per row" data-spec="VIZ-ROWWISE-SOFTMAX"></div>
 
 ## Does the row fit on-chip?
 

@@ -15,6 +15,8 @@ Maintain a **frontier** (vertices discovered at the current level). Each iterati
 3. **Edge-centric:** one thread per edge; perfectly balanced work but scans all edges every level (wasteful in early/late levels).
 4. **Direction-optimizing:** push while the frontier is small, pull when it is large: a standard choice in modern GPU BFS.
 
+::figure bfs-frontier-directions | Direction-optimizing BFS switches between top-down push (good when frontiers are small) and bottom-up pull (checking parents with early exit to avoid atomic contention on dense frontiers).
+
 ## Building the next frontier
 
 Threads append discovered vertices to a shared queue. Contended `atomicAdd` on one tail pointer is a hotspot; use **block-local queues** (shared-memory counters, privatization from E5) and a block-level merge, or **warp-aggregated** appends (E5). With scan (E6) you can compute exact write offsets without atomics on the queue.
@@ -26,10 +28,6 @@ Per edge traversed: read the neighbour id (4 B, coalescable within an adjacency 
 ## Why graphs are hard on GPUs
 
 Power-law degree distributions (a few vertices with millions of edges), random memory access (no coalescing), and frontier sizes that vary by orders of magnitude between levels. The remedy theme is the same as everywhere: sort/bucket by degree, cooperate across lanes (warp- or block-per-vertex for heavy vertices), and keep the frontier compact.
-
-## Interactive: Level by level
-
-<div class="cuda-viz" data-viz="VIZ-BFS-FRONTIER" data-title="Level by level" data-spec="VIZ-BFS-FRONTIER"></div>
 
 ## Pitfalls
 

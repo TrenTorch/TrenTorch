@@ -28,10 +28,6 @@ The GPU gap is about an order of magnitude in memory bandwidth and two orders in
 
 Small problems (launch and copy costs dominate), problems with long dependency chains (step *n* needs step *n−1*), and heavily branching irregular code. The later chapters on divergence and sorting show exactly why.
 
-## Interactive: Two kinds of processor
-
-<div class="cuda-viz" data-viz="VIZ-CPU-VS-GPU" data-title="Two kinds of processor" data-spec="VIZ-CPU-VS-GPU"></div>
-
 ## Latency versus throughput as numbers
 
 CPU vs GPU is not "fast vs slow", it is a different point on a **latency-throughput trade-off**. Little's law again: *work in flight = throughput × latency*. A CPU core keeps few operations in flight with very low latency; a GPU keeps tens of thousands in flight and tolerates 400+ cycle latency per operation.
@@ -56,11 +52,7 @@ $$T_p \ge \max\!\Big(\frac{W}{p},\; S\Big)$$
 
 This W/S view is how you judge a problem before touching code, and it returns in chapters E2 (reduction), E6 (scan: work-efficient vs depth-efficient) and E8 (sorting).
 
-## Interactive: How parallel is this problem?
-
-<div class="cuda-viz" data-viz="VIZ-WORK-SPAN" data-title="How parallel is this problem?" data-spec="VIZ-WORK-SPAN"></div>
-
-<div class="cuda-diagram" data-diagram="gpu-data-flow" data-title="Follow one launch from host to thread"></div>
+::figure work-and-span | Work W vs span S: independent array ops have span S = 1 (massive GPU parallelism), whereas sequential dependency chains like Fibonacci have S = W and starve parallel lanes.
 
 ## Check yourself
 

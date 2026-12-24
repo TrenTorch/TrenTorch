@@ -16,7 +16,7 @@ A GPU has several kinds of memory. Small ones are fast and private; large ones a
 | Local memory | one thread | *physically in global memory* | like global | up to 512 KB/thread (spills, dynamic arrays) |
 | Constant memory | whole grid, read-only | VRAM + 8 KB SM cache | ~1 cycle if uniform broadcast | 64 KB |
 
-Latency and size are approximate and differ by chip; the viz reads them from the profile.
+Latency and size are approximate and differ by chip.
 
 ## Scope is a contract
 
@@ -25,14 +25,6 @@ A variable in a register belongs to one thread; threads cannot read each other's
 ## Why this matters
 
 A global load costs hundreds of cycles; a floating-point add costs a handful. If every operand comes from global memory, the arithmetic units wait most of the time. The programmer's job is to use each byte loaded from global memory **as many times as possible** before it is evicted from the fast rungs. Chapters D1-D6 teach how.
-
-## Interactive: The memory pyramid
-
-<div class="cuda-viz" data-viz="VIZ-MEMORY-LADDER" data-title="The memory pyramid" data-spec="VIZ-MEMORY-LADDER"></div>
-
-## Interactive: Who can see what?
-
-<div class="cuda-viz" data-viz="VIZ-SCOPE-VISIBILITY" data-title="Who can see what?" data-spec="VIZ-SCOPE-VISIBILITY"></div>
 
 ## Bandwidth and latency tables for sizing
 

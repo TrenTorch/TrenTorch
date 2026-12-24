@@ -8,6 +8,8 @@
 4. **Change one thing, measure again.**
 5. **Stop** when you reach the roof.
 
+::figure profiling-workflow-nsight | Systematic GPU optimization loop: verify correctness with compute-sanitizer, check host gaps and overlap in Nsight Systems, and drill into SOL/roofline bottlenecks in Nsight Compute.
+
 ## The four classic bugs
 
 | Bug | Symptom | Cause | Fix |
@@ -20,10 +22,6 @@
 ## Reading a report
 
 The simulator's report shows bytes moved at each level, FLOPs, bank conflicts, divergence, and bound classification. Read it top to bottom: (1) did it run clean? (2) how many bytes vs the lower bound? (3) any conflicts? (4) which side of the ridge?
-
-## Interactive: Annotated report
-
-<div class="cuda-viz" data-viz="VIZ-ANNOTATED-REPORT" data-title="Annotated report" data-spec="VIZ-ANNOTATED-REPORT"></div>
 
 ## A checklist of numbers to read from any report
 

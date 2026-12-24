@@ -39,10 +39,6 @@ Single FP16 rounding: relative error ≤ u = 4.9×10⁻⁴; product of two FP16 
 
 Notice also how hardware **Fused Multiply-Add (`fmaf(a, b, c)`)** affects accuracy (CUDA Programming Guide §5.5): by default `nvcc` contracts `a * b + c` into a single `FFMA` instruction that retains full unrounded intermediate product precision and rounds **once** at the end, avoiding both double-rounding error and catastrophic cancellation in inner products (`a*b - c*d`). Compiler fast-math flags control IEEE-754 trade-offs directly: `-fmad=false` disables FMA contraction when strict separate rounding is required, while `-use_fast_math` enables `--ftz=true` (flushing FP32 subnormals to zero), `--prec-div=false`, and `--prec-sqrt=false` (trading ~1-2 ULPs for SFU speed).
 
-## Interactive: Same sum, four formats
-
-<div class="cuda-viz" data-viz="VIZ-PRECISION-LADDER" data-title="Same sum, four formats" data-spec="VIZ-PRECISION-LADDER"></div>
-
 ## Pitfalls
 
 - **Accumulating a 1,024-term sum in an FP16 accumulator.** The worst-case error is about K·u, roughly 0.5, which is useless. Accumulate in FP32, where the error is about 6×10⁻⁵ for K = 1,024.
