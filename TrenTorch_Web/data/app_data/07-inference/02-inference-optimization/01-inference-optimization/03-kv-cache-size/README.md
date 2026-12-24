@@ -98,7 +98,7 @@ Serving systems first load the weights, then split the remaining memory into cac
 
 - [GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints](https://arxiv.org/abs/2305.13245)
 - [Efficient Memory Management for LLM Serving with PagedAttention](https://arxiv.org/abs/2309.06180)
-- [NVIDIA CUDA course chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

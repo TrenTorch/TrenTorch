@@ -60,7 +60,7 @@ return x
 
 With `N` blocks, each one halving spatial size (for `pool_size=2`) and each convolution shrinking it a little further, spatial size drops fast; this is exactly why real CNN classifiers only need a handful of blocks before the feature map is small enough to flatten directly into a classifier head (`04-full-cnn-classifier`).
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 `nn.Sequential(block1, block2, block3, ...)` does exactly this chaining; each block's `forward` output becomes the next block's input automatically, with no manual loop needed once the blocks are registered as an `nn.Sequential`. Every classic CNN architecture (LeNet, AlexNet, VGG) is, at its core, a specific choice of how many blocks to stack and how many filters each one uses; this question is that architectural decision reduced to its simplest possible form.
 

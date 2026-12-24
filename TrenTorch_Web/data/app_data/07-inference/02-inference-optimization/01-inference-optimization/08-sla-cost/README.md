@@ -110,7 +110,7 @@ Tail latency, the slow end of the response-time spread, is what SLOs usually mea
 
 - [The Tail at Scale](https://research.google/pubs/the-tail-at-scale/)
 - [Efficiently Scaling Transformer Inference](https://arxiv.org/abs/2211.05102)
-- [NVIDIA CUDA course chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

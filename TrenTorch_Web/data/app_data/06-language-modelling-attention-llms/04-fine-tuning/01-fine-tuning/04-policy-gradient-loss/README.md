@@ -62,7 +62,7 @@ $$
 
 The loss's raw numeric VALUE at a given point isn't the interesting thing, what matters is its GRADIENT direction: for a positive advantage, this loss decreases as `log_prob` increases (correctly reinforcing that action), and for a negative advantage, it decreases as `log_prob` DEcreases (correctly discouraging it), the exact same underlying idea GRPO's `grpo_policy_gradient_loss` already used, just paired here with plain discounted returns instead of a group-normalized advantage.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is the REINFORCE algorithm (Williams, 1992), the foundational policy-gradient method that PPO (`rl-alignment-ppo-clipped-surrogate-objective`) and GRPO (`rl-alignment-grpo-group-relative-advantage`) both build on and improve: REINFORCE's known weakness is HIGH VARIANCE (raw returns can swing wildly between episodes), which is exactly the problem `rl-alignment-generalized-advantage-estimation`'s more sophisticated advantage estimate exists to reduce.
 

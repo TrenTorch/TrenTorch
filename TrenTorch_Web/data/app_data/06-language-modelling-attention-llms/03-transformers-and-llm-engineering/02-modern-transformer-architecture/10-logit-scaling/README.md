@@ -46,7 +46,7 @@ $$
 
 Directly parallel to `[01-scaled-dot-product-attention]`'s `scores / sqrt(d_k)`, just applied to the model's FINAL vocabulary-sized output instead of an intermediate attention score matrix.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Not every model architecture applies this scaling (many rely on careful weight initialization and layer normalization instead to keep logit magnitudes reasonable without it), but architectures using "muP" (Maximal Update Parametrization, Yang et al. 2022) and similar width-invariant parametrizations apply exactly this kind of output-scaling correction specifically so that a model's TRAINING dynamics (learning rate, initialization scale) transfer cleanly across different values of `d_model`, without needing to be re-tuned from scratch every time the model's width changes; some implementations fold an equivalent factor directly into the output projection's weight initialization instead of applying it as a separate scaling step at inference. `[01-scaled-dot-product-attention]`'s original motivation (keep softmax's input in a well-conditioned range, regardless of dimensionality) reappears here in essentially its purest form, applied to a language model's single most consequential softmax: the one that actually decides what word comes next.
 

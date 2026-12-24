@@ -55,7 +55,7 @@ $$
 \text{embeddings} = \text{patches}\, W^{\top} + b
 $$
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Real ViT implementations (including the original paper's) almost never implement patchify and patch embedding as two separate steps; instead, they use a single `nn.Conv2d(in_channels=C, out_channels=d_model, kernel_size=patch_size, stride=patch_size)`. This works because a convolution with stride equal to its kernel size, applied to non-overlapping patches, computes exactly "flatten each patch, then apply the same linear layer to it"; the convolution's weight tensor, reshaped, IS the `(d_model, C*patch_size*patch_size)` linear weight this exercise uses directly. Keeping the two steps separate here (as `01-patchify` and this question) makes the underlying linear-algebra identity explicit rather than hiding it inside a convolution.
 

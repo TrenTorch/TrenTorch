@@ -60,7 +60,7 @@ benchmark_optimization(a, b, num_runs):
 
 For genuinely sized matrices, this specific optimization isn't a marginal improvement: a doubly-nested Python loop calling into NumPy once per output element pays enormous per-call overhead compared to NumPy's own fully-vectorized `@`, which is exactly why this exercise's speedup threshold can be set generously (`> 5x`) with zero real risk of flakiness, unlike `06-kernels`' NumPy-timing pitfalls, where the effects being measured were genuinely too small and subtle for wall-clock timing to reliably demonstrate.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this exact "measure a real baseline, apply one targeted change, re-measure, and verify correctness before trusting the speedup" workflow is the standard discipline behind any legitimate performance optimization claim in real ML systems work: profiling tools (`08-systems-performance`'s `05-profiling` track) identify WHERE time is spent, and this benchmarking discipline confirms whether a proposed fix actually helped, and by how much, rather than trusting intuition alone.
 

@@ -57,7 +57,7 @@ generate_without_cache(X_prompt, W_Q, W_K, W_V, new_tokens):
         generated_outputs.append(full_output[-1])          # only the new row is actually needed
 ```
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: real production LLM serving (`vLLM`, Hugging Face `transformers`' `generate()` with `use_cache=True`, and every serious inference engine) uses exactly the incremental scheme `07-inference/01-inference`'s `autoregressive_decode_with_cache` implements, `02-benchmark-with-vs-without-cache`, this track's next question, quantifies exactly how much redundant work a naive, cache-free implementation like this one actually wastes as generation gets longer.
 

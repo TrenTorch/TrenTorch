@@ -58,7 +58,7 @@ $$
 
 Both reuse the exact same `kl_divergence(p, q) = cross_entropy(p, q) - entropy(p)` formula `math-kl-divergence` already built and verified: the only thing that changes between the two use cases is WHICH distribution plays the role of `p` (the one being "explained" or "measured against") and which plays `q`.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: knowledge distillation (Hinton et al., 2015) trains a smaller "student" model against a larger "teacher"'s softened output distribution using exactly this KL term (often combined with a standard cross-entropy term against ground-truth labels); the RLHF KL penalty (Ziegler et al., 2019, and used throughout InstructGPT) is added directly to the reward signal PPO optimizes against, specifically to prevent the policy from collapsing onto degenerate, reward-hacking outputs (`rl-alignment-reward-hacking-goodharts-law`) that stray too far from the reference model's reasonable behavior.
 

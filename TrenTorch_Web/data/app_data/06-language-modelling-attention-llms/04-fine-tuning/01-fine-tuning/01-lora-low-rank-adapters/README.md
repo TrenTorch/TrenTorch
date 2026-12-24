@@ -64,7 +64,7 @@ $$
 
 The `alpha/rank` scaling factor is a real, standard LoRA hyperparameter convention: it lets `alpha` control the delta's overall magnitude somewhat independently of how `rank` is chosen, so switching to a different rank doesn't automatically require re-tuning every other hyperparameter in the training recipe.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is the exact adapter structure from "LoRA: Low-Rank Adaptation of Large Language Models" (Hu et al., 2021): real implementations (Hugging Face's `peft` library) wrap an existing `nn.Linear` module, freeze its original `weight`/`bias` (`requires_grad=False`), and register `lora_A`/`lora_B` as new trainable parameters whose product gets added to the frozen layer's output during the forward pass, exactly matching this exercise's structure.
 

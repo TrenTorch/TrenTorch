@@ -106,7 +106,7 @@ Most transformer language models use some form of multi-head attention. During g
 ### Sources
 
 - [Attention Is All You Need](https://arxiv.org/abs/1706.03762)
-- [NVIDIA CUDA course chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

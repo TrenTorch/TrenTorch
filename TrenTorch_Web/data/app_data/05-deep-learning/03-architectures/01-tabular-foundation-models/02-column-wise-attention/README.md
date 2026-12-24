@@ -54,7 +54,7 @@ column-wise attention: within a column, across its rows   (this sample vs. the r
 
 Both directions matter for genuinely understanding a table: row-wise attention alone can't tell a row "you're unusual for this dataset," and column-wise attention alone can't tell a row "your combination of feature values matters." `03-two-way-attention-block`, the next question, runs both.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is the same scaled dot-product attention mechanism as `01-row-wise-attention`, applied along a transposed axis, TabPFN and similar tabular transformer architectures alternate row-wise and column-wise attention blocks in exactly this way, letting the model learn both per-sample feature interactions and per-feature cross-sample comparisons.
 

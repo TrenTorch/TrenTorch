@@ -59,7 +59,7 @@ get_latest_metric(run, name) = value from the (step, value) pair with the MAX st
 
 The asymmetry between `log_metric` (accumulate) and `log_artifact` (overwrite) reflects a real, deliberate design choice in every actual tracking tool: you almost always want a metric's FULL trajectory (to plot a loss curve), but almost never want more than the CURRENT version of a given artifact.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is the exact API shape of real experiment-tracking tools like MLflow (`mlflow.log_param`, `mlflow.log_metric`, `mlflow.log_artifact`) and Weights & Biases (`wandb.log`): both distinguish between one-time run metadata (hyperparameters), repeatedly-logged time series (metrics), and file references (artifacts), for exactly the reasons this exercise's structure makes explicit.
 

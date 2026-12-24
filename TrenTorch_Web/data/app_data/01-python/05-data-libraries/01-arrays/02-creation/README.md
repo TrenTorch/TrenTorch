@@ -36,7 +36,7 @@ np.full((2, 2), 7)     # 2x2 array, every element 7
 
 `np.empty(shape)` also allocates an array of the given shape but does not initialize its values, the buffer contains whatever bytes were already there. It is faster than `zeros`/`ones` only when every element will be immediately overwritten, and should never be used when predictable starting values are needed.
 
-All these functions default to a floating-point dtype unless a `dtype` argument is given, even when the fill value looks like an integer.
+`zeros`, `ones` and `empty` default to a floating-point dtype (`float64`) unless a `dtype` argument is given. `np.full` is different: it takes its dtype from the fill value, so `np.full(3, 7)` is `int64` and `np.full(3, 7.0)` is `float64`.
 
 ## Explanation
 
