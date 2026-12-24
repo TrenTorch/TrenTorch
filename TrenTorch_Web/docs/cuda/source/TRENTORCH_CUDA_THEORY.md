@@ -35,6 +35,10 @@ Shared primitives to build once: `LaneStrip` (32 squares), `MemoryGrid` (cells w
 
 A processor can be fast in two different senses. **Latency**: finish *one* task as quickly as possible. **Throughput**: finish *as many tasks as possible per second*. A CPU is built for latency. It spends most of its silicon on cleverness: deep caches, branch prediction, out-of-order execution. All of that exists so that one stream of instructions never has to wait. A GPU is built for throughput. It spends most of its silicon on arithmetic units and accepts that any single thread is slow, because it keeps thousands of threads in flight and always has something else to do while one of them waits.
 
+::figure cpu-vs-gpu-silicon | CPU vs GPU silicon budget (modeled on NVIDIA CUDA Programming Guide Fig. 1): CPU prioritizes large caches and control for single-thread latency; GPU fills many SMs with ALU lanes for massive throughput.
+
+In hardware terms, a CPU must maintain complex speculative state inside one core, whereas a GPU partitions each Streaming Multiprocessor (SM) across dozens of resident warps whose register files never need to be saved or restored on a context switch. When one warp stalls on a 400-cycle global memory read, the warp scheduler switches to another ready warp on the very next clock cycle.
+
 Think of a CPU as a few brilliant chefs who each cook a full meal quickly, and a GPU as a huge kitchen line where hundreds of cooks each chop one vegetable. For one dinner, the chefs win. For ten thousand salads, the line wins.
 
 ## What "data parallel" means
@@ -75,17 +79,26 @@ Small problems (launch and copy costs dominate), problems with long dependency c
 `id: A2 · part: A · est: 25 min · prereqs: A1 · problems: CU-001 · pmpp: Ch. 2`
 
 ## Host and device
-Your program runs in two places. The **host** is the CPU and its RAM. The **device** is the GPU and its own memory (VRAM). They are separate address spaces: a pointer returned by `cudaMalloc` points into device memory and is meaningless to the CPU. A typical program allocates on the device, copies input over, launches a kernel, copies the result back.
+Your program runs in two places. The **host** is the CPU and its RAM. The **device** is the GPU and its own memory (VRAM). They occupy distinct physical memories: a pointer returned by `cudaMalloc` points into device memory and cannot safely be dereferenced from ordinary CPU code (under 64-bit Unified Virtual Addressing, the runtime can still query whether any pointer lives on host or device via `cudaPointerGetAttributes`, even though accessing device memory directly from the host causes a page fault unless Unified Memory or coherent NVLink-C2C is used). A typical program allocates on the device, copies input over, launches a kernel, copies the result back.
 
 ## SIMT in one paragraph
-**SIMT** (Single Instruction, Multiple Threads) means the hardware issues *one* instruction and many threads execute it at once, each on its own data. You write code as if for a single thread (`out[i] = max(in[i], 0)`); the hardware groups threads into bundles of 32 called warps and runs each bundle in lockstep. It looks like SIMD (one instruction, many data lanes) but each thread has its own registers and can branch independently, at a cost you will measure in chapter C1.
+**SIMT** (Single Instruction, Multiple Threads) means the hardware fetches and issues *one* instruction for a bundle of 32 threads called a **warp**, and all active threads in that warp execute it in lockstep, each on its own private registers and local addresses. You write scalar code as if for a single thread (`out[i] = max(in[i], 0)`); the SM assigns each thread to a lane of a warp. Unlike CPU SIMD where the programmer packs fixed-width vectors manually, SIMT gives every thread its own registers and lets lanes take divergent branches (at the serialization cost measured in C1). Starting with Volta (CC 7.0), Independent Thread Scheduling tracks a separate program counter and call stack per thread inside the warp.
+
+## Compilation: nvcc, PTX, SASS, and fatbin
+CUDA source files mix host C++ and device `__global__` / `__device__` functions. The `nvcc` compiler driver splits them into two separate toolchains:
+
+::figure nvcc-compilation-pipeline | NVCC separates host C++ and device CUDA code into PTX virtual ISA, native SASS CUBINs, and a fatbin executable supporting runtime JIT (CUDA Programming Guide Fig. 8).
+
+- **PTX (`compute_XY`)** is a stable virtual assembly ISA independent of any specific hardware generation.
+- **CUBIN (`sm_XY`)** is native machine code (SASS) compiled by `ptxas` for an exact GPU Compute Capability (e.g., `sm_80` for Ampere A100, `sm_90` for Hopper H100, `sm_100` for Blackwell).
+- **Fatbin container & forward compatibility.** A binary can embed multiple `sm_XY` CUBINs plus one `compute_XY` PTX stage. Binaries are forward-compatible across minor revisions of the same major compute capability (for example, `sm_80` runs natively on `sm_86`/`sm_89`). On a brand-new major architecture where no matching CUBIN exists inside the executable, the CUDA driver JIT-compiles the embedded PTX to native SASS at startup and caches the compiled machine code in the local compute cache.
 
 ## PCIe: the road between the two worlds
-Copies between host and device travel over **PCIe**. A PCIe 4.0 x16 link moves roughly 25-32 GB/s each way (spec); PCIe 3.0 x16, which a T4 uses, about 12-16 GB/s. The GPU's own memory is far faster (T4: 320 GB/s, A100: ~2 TB/s).
+Copies between host and device usually travel over **PCIe**. A PCIe 4.0 x16 link moves roughly 25-32 GB/s each way (spec); PCIe 5.0 x16 reaches ~64 GB/s; PCIe 3.0 x16, which a T4 uses, about 12-16 GB/s. On tightly coupled CPU+GPU systems (such as Grace Hopper / Blackwell), **NVLink-C2C** replaces PCIe with hundreds of GB/s of coherent chip-to-chip bandwidth. Even then, the GPU's own HBM/GDDR memory is far faster (T4: 320 GB/s, A100: ~2,039 GB/s, H100: ~3,350 GB/s).
 
 Work an example. Copy 1 GB to an A100 over PCIe 4.0: about 40 ms. Read that same 1 GB from the A100's own memory: about 0.5 ms. The copy is nearly **80 times** slower than the thing you wanted to do with the data. Two consequences follow: copy as little as possible, and keep data on the device between kernels.
 
-Pinned (page-locked) host memory and asynchronous copies narrow the gap a little; chapter F2 covers them.
+Pinned (page-locked) host memory and asynchronous copies narrow the gap a little; chapters B5 and F2 cover them.
 
 ## The lifetime of a launch
 1. Host calls the kernel with `kernel<<<grid, block>>>(args)`.
@@ -146,15 +159,17 @@ GPU
 The top-level scheduler. When you launch a grid, it takes the list of thread blocks and assigns each one to an SM that has room, then assigns more as blocks finish. It never splits a block across SMs.
 
 ## The SM: the unit that matters
-Everything you do in CUDA is shaped by the SM. Per SM you have a fixed budget of **registers** (typically 65,536 32-bit registers), **shared memory** (tens to ~200 KB), **thread slots** (1,024 on Turing/T4, 2,048 on Ampere/A100) and **block slots**. A block can only run on an SM that can fit *all* of its threads' registers and its shared memory. Those budgets are why "occupancy" (chapter B4) exists.
+Everything you do in CUDA is shaped by the SM. Per SM you have a fixed budget of **registers** (typically 65,536 32-bit registers), **Unified Data Cache / shared memory** (e.g., up to 164 KB usable shared memory on A100 out of a 192 KB unified pool, or 228 KB on H100), **thread slots** (1,024 on Turing/T4, 1,536 on consumer GA10x, 2,048 on A100/H100) and **block slots** (16-32 per SM). A block can only run on an SM that can fit *all* of its threads' registers and its shared memory. Static shared memory (`__shared__ float a[...]`) is capped at 48 KB per block by default; allocating more requires `extern __shared__` dynamic shared memory plus an explicit `cudaFuncSetAttribute(..., cudaFuncAttributeMaxDynamicSharedMemorySize, bytes)` opt-in. Those budgets are why "occupancy" (chapter B4) exists.
 
-Inside an SM, four **sub-partitions** each have a **warp scheduler**. Each cycle, each scheduler picks one ready warp and issues one instruction for it. So an SM can issue instructions for up to four warps per cycle.
+::figure sm-subpartition-pipeline | One Streaming Multiprocessor contains four warp-scheduler sub-partitions sharing one 64K register budget, a configurable L1/Shared Memory SRAM carveout, and the chip-wide L2 cache.
+
+Inside an SM, four **sub-partitions** each have a **warp scheduler** and dispatch unit sharing a slice of the SM's register file. Each cycle, each scheduler picks one ready warp and issues one instruction for it, while `cudaFuncAttributePreferredSharedMemoryCarveout` hints how the SM splits its on-chip SRAM between shared memory and L1 data cache.
 
 ## CUDA cores, SFUs, tensor cores
-- **CUDA core**: a simple FP32 (or INT32) arithmetic unit. Many per SM: 64 on a T4 SM, 64 on an A100 SM, 128 on many consumer chips.
+- **CUDA core**: a simple FP32 (or INT32) arithmetic unit. Many per SM: 64 FP32 on T4/A100, 128 on Hopper H100/Ada/Blackwell SMs.
 - **SFU**: special-function unit for fast approximate `sin`, `cos`, `exp2`, `rsqrt`. This is what `__expf` uses (chapter E1).
-- **Load/Store units**: move data between registers and the memory system.
-- **Tensor cores**: matrix-multiply-accumulate units for small tiles of low-precision numbers. We explain them for context but the simulator does not model them.
+- **Load/Store units**: move data between registers and shared/L1/L2 memory; newer architectures also dedicate an asynchronous **Tensor Memory Accelerator (TMA)** engine (CC 9.0+) per SM to copy multidimensional tiles directly into shared memory.
+- **Tensor cores**: matrix-multiply-accumulate units executing warp-wide or warp-group-wide low-precision tiles (FP16, BF16, TF32, FP8, INT8) at an order of magnitude higher throughput than scalar FP32 cores. We explain them for context while the interactive simulator focuses on CUDA-core kernels.
 
 ## The memory side
 Below the SMs sits an **L2 cache** shared by all SMs (T4: 4 MB, A100: 40 MB *(spec)*), then the **memory controllers** that connect to GDDR6 (T4) or HBM (A100, H100).
@@ -191,20 +206,22 @@ Below the SMs sits an **L2 cache** shared by all SMs (T4: 4 MB, A100: 40 MB *(sp
 ## A ladder, not a single memory
 A GPU has several kinds of memory. Small ones are fast and private; large ones are slow and shared. Almost all CUDA performance work is *moving data to a faster rung and reusing it there*.
 
+::figure gpu-memory-hierarchy | Complete GPU memory scopes and latency ladder from private thread registers and DRAM-backed local memory up to block/cluster shared memory, constant cache, L2, and global HBM (CUDA Programming Guide Fig. 2 & Table 1).
+
 | Memory | Scope (who can see it) | Where it lives | Latency *(approx.)* | Size *(approx.)* |
 |---|---|---|---|---|
 | Registers | one thread | SM register file | ~1 cycle | up to 255 per thread, 64K per SM |
-| Shared memory | one block | on the SM | ~20-30 cycles | 48-164 KB per SM (configurable) |
-| L1 cache | one SM | on the SM | ~30 cycles | shares space with shared memory |
-| L2 cache | all SMs | chip-wide | ~200 cycles | 4-50 MB |
-| Global memory | whole grid, and the host | VRAM (GDDR/HBM) | ~400-800 cycles | 16-80 GB |
-| Local memory | one thread | *physically in global memory* | like global | spilled registers, big arrays |
-| Constant memory | whole grid, read-only | VRAM + dedicated cache | fast if all lanes read the same address | 64 KB |
+| Shared memory | one block (or cluster via DSMEM) | on the SM | ~20-30 cycles | 48-228 KB per SM (configurable) |
+| L1 cache | one SM | on the SM | ~30 cycles | shares Unified Data Cache with shared memory |
+| L2 cache | all SMs | chip-wide | ~200 cycles | 4-50+ MB |
+| Global memory | whole grid, and the host | VRAM (GDDR/HBM) | ~400-800 cycles | 16-192 GB |
+| Local memory | one thread | *physically in global memory* | like global | up to 512 KB/thread (spills, dynamic arrays) |
+| Constant memory | whole grid, read-only | VRAM + 8 KB SM cache | ~1 cycle if uniform broadcast | 64 KB |
 
 Latency and size are approximate and differ by chip; the viz reads them from the profile.
 
 ## Scope is a contract
-A variable in a register belongs to one thread; threads cannot read each other's registers (except with warp shuffles, F1). Shared memory is declared with `__shared__` and is visible to every thread in the same block, and *only* that block. Global memory is the only place blocks can exchange data during a kernel, and only through atomics or by ending the kernel.
+A variable in a register belongs to one thread; threads cannot read each other's registers directly (except via warp shuffles, F1). Shared memory is declared with `__shared__` and is visible to every thread in the same block, and *only* that block. On Hopper (CC 9.0+) and later, **Thread Block Clusters** allow co-scheduled blocks on the same GPC to map each other's shared memory through **Distributed Shared Memory (DSMEM)** (`cluster.map_shared_rank()`). **Local memory** has thread scope only, yet physically resides in off-chip device DRAM (cached in L1/L2) and is organized in an **interleaved** word layout so consecutive threads hit contiguous 32-byte sectors when spilling registers or indexing local arrays dynamically. Global memory is the general grid-wide exchange space across blocks, and on Ampere+ architectures hot working sets can be pinned in L2 using `cudaAccessPropertyPersisting` (`cudaStreamSetAttribute`).
 
 ## Why this matters
 A global load costs hundreds of cycles; a floating-point add costs a handful. If every operand comes from global memory, the arithmetic units wait most of the time. The programmer's job is to use each byte loaded from global memory **as many times as possible** before it is evicted from the fast rungs. Chapters D1-D6 teach how.
@@ -235,11 +252,13 @@ A global load costs hundreds of cycles; a floating-point add costs a handful. If
 `id: B1 · part: B · est: 30 min · prereqs: A2 · problems: CU-001, CU-002, CU-009, CU-010 · pmpp: Ch. 2-3`
 
 ## Three nested levels
-A launch creates a **grid** of **blocks**, each block holding **threads**. You choose the shape:
+A launch creates a **grid** of **blocks**, each block holding **threads** (and on Compute Capability 9.0+, an optional intermediate **thread block cluster** groups neighboring blocks onto the same GPC so they share Distributed Shared Memory and hardware barrier sync). You choose the shape:
 ```cuda
 kernel<<<gridDim, blockDim>>>(...);
 ```
 Inside the kernel, built-in variables tell a thread who it is: `threadIdx` (position in its block), `blockIdx` (position of its block in the grid), `blockDim` (threads per block), `gridDim` (blocks in the grid). Each has `.x`, `.y`, `.z`.
+
+::figure grid-cluster-block-warp | Execution hierarchy from Grid and optional Thread Block Cluster (CC 9.0+, up to 8 portable blocks on one GPC) down to Thread Block and 32-lane Warps (CUDA Guide Figs. 3, 5, 6, 19).
 
 ## The global index
 For a 1D layout:
@@ -308,11 +327,13 @@ Inside a block the hardware numbers threads in one line: `tid = threadIdx.x + th
 `id: B2 · part: B · est: 20 min · prereqs: A3, B1 · problems: CU-001 · pmpp: Ch. 4`
 
 ## Blocks are independent
-The GigaThread Engine assigns each block to an SM and the block stays there until it finishes. Two rules follow, and you must design for both:
+The GigaThread Engine assigns each block to an SM and the block stays resident on that same SM (or GPC for clusters) until all of its warps finish. Two rules follow, and you must design for both:
 1. **No ordering.** Block 7 may run before block 0, or at the same time. Never assume order.
-2. **No cooperation across blocks** within a kernel. Blocks cannot wait for each other. To combine results across blocks use atomics (E5) or a second kernel.
+2. **No cooperation across blocks** within a kernel (outside an explicit CC 9.0+ cluster). Ordinary blocks cannot wait for each other; attempting a spin-wait across blocks deadlocks when a waited-on block is still queued behind the spinning block. To combine results across blocks use atomics (E5), cooperative grid launches (`cudaLaunchCooperativeKernel` when the whole grid fits resident), or a second kernel.
 
-This independence is what lets the same program run on a 20-SM laptop GPU and a 132-SM data-center GPU: more SMs simply means more blocks at once.
+::figure automatic-scalability | Automatic scalability: the same compiled 8-block grid executes seamlessly across a 2-SM GPU (4 waves) or 4-SM GPU (2 waves) with arbitrary scheduling order (CUDA Guide Fig. 4).
+
+This independence is what lets the same binary scale transparently from a 20-SM laptop GPU to a 132-SM data-center GPU: more SMs simply retire more blocks per wave. On newer architectures (CC 10.0+), **Cluster Launch Control** additionally lets persistent workers steal unstarted blocks dynamically to mitigate uneven per-block work and tail-effect stalls.
 
 ## Residency
 An SM holds several blocks at the same time, as many as its registers, shared memory and thread slots allow. All resident blocks' warps compete for the SM's schedulers. A block that is not resident waits in the queue.
@@ -394,23 +415,25 @@ How many warps are "enough"? Use Little's law: data in flight = latency × bandw
 **Occupancy** = (resident warps on an SM) ÷ (maximum warps the SM supports). It measures how much latency-hiding capacity you have. More resident warps usually means better latency hiding, up to a point.
 
 ## Four limits; the smallest wins
-Per SM *(approx., differs by architecture)*:
+Per SM *(hardware caps from the CUDA Programming Guide)*:
 
-| Limit | T4 (Turing) | A100 (Ampere) |
-|---|---|---|
-| Max threads per SM | 1,024 | 2,048 |
-| Max blocks per SM | 16 | 32 |
-| Registers per SM | 65,536 | 65,536 |
-| Shared memory per SM | up to 64 KB | up to 164 KB |
+| Limit | T4 (CC 7.5) | GA10x (CC 8.6/8.9) | A100 / H100 (CC 8.0 / 9.0) |
+|---|---|---|---|
+| Max threads per SM | 1,024 (32 warps) | 1,536 (48 warps) | 2,048 (64 warps) |
+| Max blocks per SM | 16 | 16 (24 on CC 8.9) | 32 |
+| 32-bit Registers per SM | 65,536 | 65,536 | 65,536 |
+| Max shared memory per SM | 64 KB | 100 KB | 164 KB / 228 KB |
 
-For your kernel, compute how many blocks fit under each limit; the minimum is the answer.
+::figure sm-occupancy-limits | Discrete occupancy steps: 256-register per-warp allocation granularity rounds 37 registers up to 40, dropping an entire block off the SM budget.
 
-**Worked example.** Block = 256 threads, kernel uses 64 registers/thread, no shared memory.
+For your kernel, compute how many blocks fit under each limit; the minimum is the answer. Note that registers are allocated **per warp in fixed granularity chunks** (256 registers per warp on Ampere/Hopper), not individually per thread, and shared memory is allocated in 128-256 byte blocks.
+
+**Worked example.** Block = 256 threads (8 warps), kernel uses 64 registers/thread, no shared memory.
 - Registers per block = 256 × 64 = 16,384 → 65,536 / 16,384 = **4 blocks**.
-- Thread limit: A100 2,048 / 256 = 8; T4 1,024 / 256 = 4.
-- So A100: 4 blocks = 1,024 threads = 50% occupancy (**registers** are the limiter). T4: 4 blocks = 1,024 threads = 100% occupancy.
+- Thread limit: A100/H100 2,048 / 256 = 8; T4 1,024 / 256 = 4.
+- So A100/H100: 4 blocks = 1,024 threads = 50% occupancy (**registers** are the limiter). T4: 4 blocks = 1,024 threads = 100% occupancy.
 
-Same kernel, different occupancy on different chips.
+Same kernel, different occupancy on different chips. Inspect real compiler usage with `nvcc --resource-usage` (or `-Xptxas -v`), cap register demand with `-maxrregcount` or per-kernel `__launch_bounds__(maxThreadsPerBlock, minBlocksPerMultiprocessor)` (which hints the compiler to keep registers below the budget needed for `minBlocksPerMultiprocessor`), and query runtime occupancy with `cudaOccupancyMaxActiveBlocksPerMultiprocessor`.
 
 ## More is not always better
 High occupancy hides latency, but a kernel that uses more registers per thread (to keep values close) can run faster at lower occupancy. Use occupancy as a diagnostic: if a memory-bound kernel runs at 12%, raise it; if it is already high, look elsewhere.
@@ -446,13 +469,19 @@ kernel<<<grid, block>>>(d_x, /* ... */, n);               // 3. launch (async)
 cudaMemcpy(h_y, d_y, n * sizeof(float), cudaMemcpyDeviceToHost);  // 4. copy out (waits)
 cudaFree(d_x);                                            // 5. release
 ```
-A plain `cudaMemcpy` waits for earlier GPU work to finish, which is why the result is ready when it returns. `cudaDeviceSynchronize()` waits explicitly.
+
+::figure host-async-pinned-copy | Host command queue and memory staging: pageable buffers require a CPU staging copy before DMA, whereas pinned (cudaMallocHost) buffers transfer via direct DMA and enable async overlap.
+
+The CUDA runtime initializes the **primary context** lazily on the first runtime call (which can add ~100 ms startup overhead; call `cudaInitDevice` or `cudaFree(0)` before timing benchmarks). For synchronous `cudaMemcpy`:
+- **Device-to-Host** transfers always block the host until prior device work and the transfer complete.
+- **Host-to-Device** transfers on pageable memory copy into an internal pinned staging buffer before DMA; for tiny copies (<= 64 KB) `cudaMemcpy` can return before DMA finishes on the GPU, though it still serializes the default stream. **Device-to-Device** `cudaMemcpy` returns asynchronously once queued.
+- **`cudaDeviceSynchronize()`** (or `cudaStreamSynchronize`) is the explicit host barrier when no blocking copy follows.
 
 ## Errors
-Launches do not return errors directly. After a launch call `cudaGetLastError()`; after synchronizing, check the return codes. In this course the simulator reports out-of-bounds accesses, double frees and leaks with the exact kernel, block and thread.
+Launches are queued asynchronously, so `kernel<<<>>>()` has a `void` return type and reports nothing directly. Call **`cudaPeekAtLastError()`** immediately after a launch to check launch-configuration errors without clearing state, or **`cudaGetLastError()`** to read and reset the per-thread error variable. **Sticky vs non-sticky errors:** invalid launch parameters are non-sticky (recoverable once queried), whereas a device-side hardware trap (out-of-bounds write, misaligned `float4`, `assert`) triggers a sticky error that surfaces on the next `cudaDeviceSynchronize()` or `cudaMemcpy` and poisons that CUDA context until process exit or `cudaDeviceReset()`. Wrap every runtime call in an error-checking macro. In this course the simulator additionally pinpoints out-of-bounds accesses, double frees, and leaks down to the kernel, block, and thread.
 
 ## Memory discipline
-Every `cudaMalloc` needs a `cudaFree`. Leaked device memory is reported in the run report.
+Every `cudaMalloc` needs a `cudaFree` (prefer RAII wrappers in C++ or allocate workspace buffers once outside training/inference loops). For host-side staging, **`cudaMallocHost` / `cudaHostAlloc`** pins physical OS pages so GPU DMA engines read and write directly at peak PCIe speed—essential for `cudaMemcpyAsync` (F2). Use `cudaHostAllocWriteCombined` for write-only host->device staging buffers to skip CPU L1/L2 cache snooping, and `cudaHostAllocMapped` (`cudaHostGetDevicePointer`) when a kernel reads host memory infrequently over PCIe (zero-copy). Pin only bounded transfer buffers: over-pinning shrinks OS virtual memory and slows host allocation. Leaked device memory is reported in the run report.
 
 ## 🎬 VIZ-HOST-TIMELINE: "Who is waiting for whom?"
 - *Canvas:* two timeline lanes: **Host** (top) and **Device** (bottom), time on x.
@@ -474,6 +503,8 @@ Every `cudaMalloc` needs a `cudaFree`. Leaked device memory is reported in the r
 
 ## The problem
 All 32 lanes of a warp share one instruction stream. What if the code says "if this lane's value is positive do A, otherwise do B" and the lanes disagree? The hardware cannot run A and B at the same time for different lanes. It runs **both paths one after the other**, with the lanes that do not belong to a path **masked off** (they sit idle), then the warp **reconverges** and continues together. That serialization is **warp divergence**.
+
+::figure warp-divergence-its | Conditional execution serializes divergent paths via active lane masks, while Volta+ (CC 7.0+) Independent Thread Scheduling tracks a program counter and stack per thread (CUDA Programming Guide Fig. 7).
 
 ```
 warp:  lanes 0-31 reach  if (x > 0)  A  else  B
@@ -513,7 +544,7 @@ The branchless form removes the question entirely. It also defines how `-0.0` an
 Even for a **memory-bound** kernel such as ReLU, the branch-free form is the right idiom: it costs nothing and removes a hazard. (Chapter D2 shows why ReLU is memory-bound.)
 
 ## Volta and later: independent thread scheduling
-Since Volta, each thread has its own program counter, so lanes can interleave in more ways and the hardware does not *promise* implicit reconvergence at a fixed point. When you need lanes to be in sync (before a warp shuffle, for example) say so explicitly with `__syncwarp()` or the `_sync` intrinsics (chapter F1).
+Prior to Volta (CC < 7.0), all 32 lanes in a warp shared a **single program counter and a single call stack**, managed by an active-mask stack: if lanes diverged, one path had to finish completely before the other path could resume, making intra-warp producer-consumer locks deadlock. Starting with Volta (CC 7.0+), **Independent Thread Scheduling** maintains a separate program counter and call stack for *every* thread inside the warp. The hardware scheduler can interleave execution at sub-warp granularity and even suspend one branch to make forward progress on another. Because the hardware no longer promises lockstep reconvergence at every source line, legacy code that relied on implicit warp synchronicity (reading a neighbor's shared write without a barrier or calling deprecated unmasked `__shfl` / `__ballot`) is unsafe; always synchronize participating lanes explicitly via `__syncwarp(mask)` or the `_sync` warp primitives (chapter F1).
 
 ## 🎬 VIZ-DIVERGENCE-LANES: "Both roads, one after the other"
 - *Canvas:* top: a row of 32 `LaneStrip` squares with each lane's input value printed beneath (e.g., `-3, 2, -1, 5, …`). Middle: two "code panels" side by side, **Path A** (`out = x`) and **Path B** (`out = 0`). Bottom: a cycle timeline with a ruler, and a bar **"cycles used" vs "cycles if no divergence"**.
@@ -541,13 +572,18 @@ Since Volta, each thread has its own program counter, so lanes can interleave in
 `id: C2 · part: C · est: 25 min · prereqs: C1 · problems: CU-048, CU-050 · pmpp: Ch. 5`
 
 ## What `__syncthreads()` guarantees
-It is a **block-wide barrier**: no thread continues past it until every thread of the block has reached it, and all shared-memory writes made before it are visible to the whole block after it. It is the tool for turning "each thread wrote its piece" into "everyone can read all pieces".
+It is a **block-wide barrier**: no thread continues past it until every thread of the block has reached it, and all shared-memory and global-memory writes made before it are visible to the whole block after it (note: it still only scopes within the block, not across blocks). It is the tool for turning "each thread wrote its piece" into "everyone can read all pieces".
 
 ```cuda
 tile[t] = global_data[i];   // each thread writes one slot
 __syncthreads();            // wait until all slots are written
 use(tile[(t + 1) % B]);     // now reading a neighbour's slot is safe
 ```
+
+::figure barrier-split-arrive-wait | Blocking __syncthreads() forces fast warps to sit idle, whereas CC 8.0+ split-phase cuda::barrier lets warps overlap independent work between arrive() and wait().
+
+## Asynchronous barriers and Cooperative Groups
+Since Compute Capability 8.0 (Ampere), CUDA exposes hardware-accelerated split-phase **asynchronous barriers** (`cuda::barrier<cuda::thread_scope_block>`): a thread calls `token = bar.arrive()` to signal readiness, keeps executing independent register/ALU work while slower warps or `cuda::memcpy_async` transfers finish, and blocks only when it reaches `bar.wait(std::move(token))`. Using **Cooperative Groups** (`#include <cooperative_groups.h>`), you can express barrier scopes cleanly without hardcoded `__syncthreads()`: `this_thread_block().sync()` for a whole CTA, `tiled_partition<32>(block).sync()` for sub-block warps, or `this_cluster().sync()` (`barrier_arrive()` / `barrier_wait()`, CC 9.0+) to synchronize all blocks co-scheduled inside a Thread Block Cluster.
 
 ## The race it prevents
 Without the barrier thread *t* may read slot *t+1* before thread *t+1* has written it. Three hazard names:
@@ -591,7 +627,9 @@ An early `return` for out-of-range threads before a barrier is the same bug in d
 `id: D1 · part: D · est: 30 min · prereqs: A4, B3 · problems: CU-009, CU-030 · pmpp: Ch. 6`
 
 ## How a warp's loads become transactions
-When a warp executes a load, the hardware looks at the 32 addresses and merges them into as few **memory transactions** as it can. DRAM is read in chunks (32-byte *sectors*, grouped into 128-byte cache lines). If the 32 lanes read 32 consecutive floats, that is exactly 128 contiguous bytes: **one** line, four sectors, no waste. If the lanes read scattered addresses, the hardware fetches a whole sector for each lane, and most of those bytes are thrown away.
+When a warp executes a global load, the Load/Store unit groups the 32 addresses into **32-byte sectors** (four sectors form one 128-byte cache line tag in L1/L2, with independent sector valid bits). If all 32 lanes read 32 consecutive 4-byte floats starting on a 128-byte boundary, the request touches **4 sectors = 128 bytes** — zero wasted bandwidth. If addresses are scattered or unaligned, every touched 32-byte sector is transferred in full from L2 or DRAM, and unused bytes inside those sectors are thrown away. Passing `-Xptxas -dlcm=cg` switches global loads to bypass L1 and cache in L2 at 32-byte sector granularity when streaming data has zero L1 reuse.
+
+::figure global-coalescing-sectors | Global memory coalescing at 32-byte sector granularity: contiguous aligned floats hit 4 sectors (100% bus utilization), +16 B offset hits 5 sectors (80%), and stride-32 explodes to 32 sectors (12.5%) (CUDA Guide Figs. 10 & 11).
 
 Define **efficiency** = useful bytes ÷ bytes actually moved.
 
@@ -646,6 +684,8 @@ Matrix transpose is the textbook case. If reads are coalesced then writes to the
 
 ## The roofline
 Attainable performance = min( peak compute, AI × peak bandwidth ). The point where the two meet is the **ridge point** = peak FLOPs ÷ peak bandwidth.
+
+::figure roofline-model | Log-log roofline on A100: HBM bandwidth slope (~2 TB/s) meets the FP32 scalar roof (19.5 TFLOPS) at AI = 9.6 and the FP16 Tensor Core roof (312 TFLOPS) at AI = 153.
 
 | GPU *(spec)* | Peak FP32 | Bandwidth | Ridge (FLOP/byte) |
 |---|---|---|---|
@@ -704,6 +744,10 @@ float4 v = in4[i];            // one 16-byte load
 out4[i] = v;                  // one 16-byte store
 ```
 
+::figure vectorized-float4-and-ldgsts | Vectorized 128-bit float4 (LD.E.128) collapses four 32-bit loads into one instruction, while CC 8.0+ LDGSTS (cuda::memcpy_async) stages global tiles directly to shared memory without touching registers.
+
+Note that starting on Ampere (CC 8.0+), asynchronous copies (`cuda::memcpy_async` backed by hardware `LDGSTS` for 4, 8, and 16-byte aligned elements) push this further when loading shared memory: data moves directly from global memory/L2 into shared memory—even bypassing the register file on 16-byte transfers—with hardware zero-fill on padded tails.
+
 ## Conditions
 - **Alignment:** the address must be a multiple of 16 bytes. `cudaMalloc` returns well-aligned pointers; a sub-array starting at an odd offset is not.
 - **Length:** `N` should be a multiple of 4. Handle the remaining 1-3 elements (the **tail**) with scalar code.
@@ -754,6 +798,11 @@ for (int t = 0; t < numTiles; ++t) {
 /* write acc to C (guarded) */
 ```
 
+::figure shared-tiling-and-tma | Two-stage double-buffered cuda::pipeline overlaps tile k+1 async copy with tile k math, while Hopper+ TMA (CC 9.0+) offloads 2D-5D CUtensorMap transfers to one elected thread.
+
+## Double buffering, `cuda::pipeline`, and TMA
+A single shared buffer forces every warp to finish computing tile *t* before loading tile *t+1* (requiring two `__syncthreads()` barriers and exposing global memory latency on every loop step). **Multi-stage pipelining (`cuda::pipeline`, CC 8.0+)** allocates 2 or more buffers in shared memory, issues `cuda::memcpy_async` for stage *k+1* while the SM computes stage *k* (`producer_acquire` / `producer_commit` -> `consumer_wait` / `consumer_release`), and eliminates the register staging round-trip. On Hopper (CC 9.0+) and Blackwell, the **Tensor Memory Accelerator (TMA)** goes one step further: a **single elected thread** per warp (`ptx::elect_sync`) passes a `CUtensorMap` descriptor (`cp.async.bulk.tensor`), and hardware generates all 2D-5D boundary-clamped shared-memory addresses and updates a shared-memory barrier arrival byte count automatically.
+
 ## What you save
 Each element of A and B is loaded from global memory once per tile instead of once per output. Global traffic drops by a factor of **T** (T = 16: 16× fewer loads). Shared memory use is 2·T²·4 bytes: 2 KB for T = 16, 8 KB for T = 32. Bigger tiles save more but consume more shared memory (lowering occupancy, B4) and registers.
 
@@ -797,7 +846,9 @@ Shared memory is split into **32 banks**, each 4 bytes wide. Consecutive 4-byte 
 `float tile[32][32]` stores row *r* at words `r*32 … r*32+31`. Reading a **row** (`tile[r][lane]`) hits 32 different banks. Reading a **column** (`tile[lane][c]`) puts word `lane*32 + c` in bank `(lane*32 + c) % 32 = c` for every lane, so all 32 lanes hit the same bank: a **32-way conflict**, 32× slower.
 
 ## Padding
-Declare `float tile[32][33]`. Now word `lane*33 + c` is in bank `(lane + c) % 32`: all 32 lanes land in different banks. One extra column of padding removes the conflict. This is why transposes use `[32][33]` tiles.
+Declare `float tile[32][33]`. Now word `lane*33 + c` is in bank `(lane + c) % 32`: all 32 lanes land in different banks. One extra column of padding removes the conflict. This is why classic shared-memory transposes use `[32][33]` tiles, while Tensor-Core / TMA pipelines that require 16-byte power-of-two alignment use **XOR bank swizzling** (`col ^ row`, detailed below) to achieve zero bank conflicts with zero padding waste.
+
+::figure shared-bank-conflicts-swizzle | 32 shared-memory banks (4-byte width): unpadded tile[32][32] column reads collide 32-ways on one bank, whereas [32][33] padding or XOR bank swizzling maps every column element to a distinct bank (CUDA Guide Figs. 13-16 & 48-50).
 
 ## Detecting conflicts
 The simulator's **Memory banks** panel and the counters report conflict counts per access, naming the line of code. Zero conflicts is the target.
@@ -827,7 +878,12 @@ The simulator's **Memory banks** panel and the counters report conflict counts p
 The fastest storage. Each thread can use up to 255 registers, but every register a thread uses is one fewer available to other threads on the SM, so heavy register use lowers occupancy (B4). If a thread needs more than the compiler can allot, values **spill** into **local memory**, which is actually global memory (cached), and the kernel slows down. You can steer the compiler with `__launch_bounds__(maxThreads)` or `-maxrregcount`.
 
 ## Local memory
-Per-thread arrays with dynamic indexing, and spilled registers, live here. It is private, but it is as slow as global memory (aside from caching), so avoid big per-thread arrays.
+Despite the word *local*, local memory lives physically in **global DRAM** (cached in L1/L2, max 512 KB per thread) and has the same 400+ cycle off-chip latency on a cache miss. Two constructs place variables here:
+1. Per-thread local arrays indexed by runtime expressions (because registers are not dynamically addressable).
+2. **Spilled registers**, when live state exceeds the per-thread limit or `__launch_bounds__` cap.
+Because consecutive threads often spill the same stack frame offset simultaneously, CUDA **interleaves local-memory words by thread ID** (`thread 0 word 0, thread 1 word 0, ...`), so a warp's spills still coalesce cleanly into 32-byte L2/DRAM sectors. Inspect real spill stores/loads with `nvcc --resource-usage` or `-Xptxas -v`.
+
+::figure sm-caches-spill-constant | Register spills and dynamic local arrays interleave words by thread ID in global DRAM for warp coalescing, while 64 KB constant memory broadcasts uniform reads in 1 cycle.
 
 ## Constant memory
 A 64 KB read-only region with a dedicated cache. It is ideal for small data that every thread reads: a convolution filter, a lookup table, kernel parameters. When **all lanes of a warp read the same address**, the value is broadcast in one step. If lanes read *different* constant addresses, the reads serialize, so do not use it for per-thread indexing into a big table.
@@ -927,6 +983,8 @@ After the loop, `sdata[0]` is the block's partial result. To combine blocks you 
 | 5 | **Warp shuffle** for the last 32 elements (F1) | no shared memory and no barriers for the last 5 levels |
 | 6 | **Grid-stride** accumulation per thread before the tree, then atomics or two-pass | handles any N with a modest grid |
 
+::figure tree-reduction-warps | Sequential addressing eliminates warp divergence and shared-memory bank conflicts before finishing the last 32 elements directly via register warp shuffles.
+
 ## Floating-point is not associative
 Different summation orders give slightly different float results. Compare with a **tolerance**, not exact equality, and expect GPU sums to differ in the last digits from a CPU loop.
 
@@ -1013,6 +1071,8 @@ A block that computes a `T`-wide output tile needs `T + K − 1` inputs: the til
 
 Loads per output: without tiling = K; with tiling ≈ (T + K − 1) / T. For a 2D 3×3 filter with a 16×16 output tile the block loads 18 × 18 = 324 inputs for 256 outputs: 1.27 per output instead of 9, about **7× fewer** global loads.
 
+::figure halo-tile-stencils | Shared memory caches the output tile plus its surrounding halo apron so neighboring outputs reuse global loads (B+2R)^2 while filter weights broadcast from constant cache.
+
 ## Constant memory for the filter
 Every thread reads the same filter weights in the same order: a perfect fit for constant memory (D6), which broadcasts them.
 
@@ -1097,7 +1157,9 @@ Two sweeps over a tree:
 About 2(N−1) additions: **O(N) work** instead of O(N log N), but 2 log₂ N steps. Shared-memory accesses use power-of-two strides, which creates bank conflicts; padding the index fixes it (D5).
 
 ## Beyond one block
-Scan each block, write each block's total, scan the block totals, then add each block's offset to its elements (three phases, or two kernels).
+Scan each block, write each block's total, scan the block totals, then add each block's offset to its elements (three phases, or two kernels — or **single-pass decoupled lookback**, which cuts global traffic to 2N words by publishing block states `X -> A -> P` in order).
+
+::figure scan-blelloch-lookback | Blelloch O(N) up-sweep/down-sweep with bank-conflict offset idx + (idx >> 5), paired with single-pass decoupled lookback for full grids.
 
 ## 🎬 VIZ-SCAN-NETWORK: "Two ways to prefix-sum"
 - *Canvas:* 8 columns (elements) and rows representing steps, drawn as a wiring diagram. Circles are adders; arrows show where each value comes from.
@@ -1133,6 +1195,8 @@ Linear layers, attention and convolutions (via im2col) all reduce to matrix mult
 | v5 Vectorized loads | `float4` into shared memory | same | fewer load instructions (D3) |
 | v6 Register tiling + padding | each thread holds a small 2D block of C in registers; pad shared tiles | much lower | bank-conflict-free, high AI, register pressure matters |
 | v7 Double buffering *(concept)* | load the next tile while computing the current | same | hides load latency; asynchronous copy instructions on newer GPUs; **not simulated here** |
+
+::figure matmul-tile-hierarchy | Three-level GEMM blocking moves data from Global HBM into Shared block tiles and per-thread Register outer-product accumulators (or Tensor Core MMA units).
 
 Tensor cores can deliver far more throughput still; they are out of scope for the simulator but you should know they exist.
 
@@ -1234,6 +1298,8 @@ for (int off = 16; off > 0; off >>= 1)
 ```
 Five steps, no shared memory, no barrier. A full block reduction then needs only one value per warp in shared memory.
 
+::figure warp-shuffle-butterfly | Warp shuffle primitives exchange registers directly across 32 lanes via __shfl_down_sync or butterfly XOR without touching shared memory, while __ballot_sync collects a 32-bit predicate mask.
+
 ## Why the `_sync` and the mask
 Since independent thread scheduling (C1) lanes may not be converged. The mask names exactly which lanes must participate, and the call waits for them. Calling a shuffle with a lane missing from the mask but present in the warp is a bug.
 
@@ -1267,8 +1333,13 @@ A **stream** is an ordered queue of GPU work. Operations in one stream run in or
 ## What you gain
 Without overlap the total is *copy-in + compute + copy-out*. With S chunks and overlap the total approaches the **longest** of the three plus a small pipeline fill/drain cost. If copying dominates (PCIe is slow, A2), overlap hides compute; if compute dominates it hides copies.
 
+::figure streams-overlap-and-pdl | Non-blocking streams overlap H2D, Compute, and D2H engines (CUDA Guide Fig. 17), while CC 9.0+ Programmatic Dependent Launch lets a secondary kernel start concurrently during the primary kernel tail (Figs. 39-41).
+
 ## Limits
-More streams than needed add overhead. Overlap only helps when there is something to overlap (large enough work, independent chunks). The browser simulator may not model all stream behaviour, so this chapter is a model-driven visualization plus text.
+More streams than needed add scheduler/memory overhead, and **stream synchronization rules** trip people up often:
+- **Legacy default stream vs per-thread default stream:** by default, launching into stream `0` (legacy NULL stream) acts as a barrier against any other ordinary blocking stream. Pass `cudaStreamNonBlocking` to `cudaStreamCreateWithFlags` or compile with `--default-stream per-thread` so concurrent streams never stall on stream `0`.
+- **Stream priorities & Green Contexts:** `cudaStreamCreateWithPriority` lets latency-critical streams preempt background work, while **Green Contexts** (`cuGreenCtxCreate`, §4.3) partition an explicit count of SMs into isolated execution contexts so background tasks cannot starve foreground kernels.
+- **Programmatic Dependent Launch (PDL, CC 9.0+):** launching a dependent kernel with `cudaLaunchAttributeProgrammaticStreamSerialization` allows its setup prologue to overlap the primary kernel's draining tail after `cudaTriggerProgrammaticLaunchCompletion()`, synchronizing at `cudaGridDependencySynchronize()` only right before reading primary outputs. Overlap only helps when chunks are large enough and dependencies (`cudaEventRecord` / `cudaStreamWaitEvent`) align cleanly. The browser simulator models overlap conceptually in the timeline figure below.
 
 ## 🎬 VIZ-STREAM-TIMELINE: "Overlap copies and compute"
 - *Canvas:* three horizontal lanes: **H2D engine**, **Compute**, **D2H engine**; time on x. Chunks appear as coloured rectangles.
@@ -1298,6 +1369,8 @@ Attention computes `softmax(Q Kᵀ / √d) V`. The score matrix `S = Q Kᵀ` is 
 - compute a tile of scores, update a running **online softmax** state (E3) and a running output accumulator;
 - never store S to global memory.
 This uses everything from earlier chapters: tiling (D4), online softmax (E3), fusion.
+
+::figure flashattention-sram-tiling | Standard attention writes and re-reads the O(N^2) score matrix in HBM, while FlashAttention keeps tiles inside SM shared memory with running online-softmax (m, d, O) accumulators.
 
 ## TrenTorch connection
 Module 12 builds attention in NumPy; Module 17 (acceleration) is where a GPU backend would plug in. The mini-attention problem is a small version of this fusion.
@@ -1333,6 +1406,8 @@ Arrange the *p* GPUs in a ring and split the data into *p* chunks.
 1. **Reduce-scatter** (p−1 steps): each step every GPU sends one chunk to its neighbour and adds the chunk it receives, so each GPU ends up owning the full sum of one chunk.
 2. **All-gather** (p−1 steps): the finished chunks travel around the ring until everyone has all of them.
 Total steps 2(p−1). Each GPU sends about $2 \cdot \frac{p-1}{p} \cdot D$ bytes for data size D, which is nearly independent of *p*: the algorithm is **bandwidth-optimal** and scales well.
+
+::figure ring-allreduce-phases | Ring AllReduce executes (p-1) Reduce-Scatter steps followed by (p-1) All-Gather steps so per-GPU traffic stays nearly constant regardless of GPU count p.
 
 ## Topology matters
 A fast all-to-all fabric (NVLink + NVSwitch) vs a ring vs a PCIe tree through the host changes the effective bandwidth by a large factor (the simulator models these topologies).

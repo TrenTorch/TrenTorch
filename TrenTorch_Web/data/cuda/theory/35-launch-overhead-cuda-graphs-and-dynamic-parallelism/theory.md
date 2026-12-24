@@ -7,7 +7,11 @@ Example: a model with 1,000 tiny kernels (each 5 µs of GPU work) launched one b
 
 ## CUDA graphs
 
-Capture a sequence of operations once (kernels, copies, dependencies) as a **graph**; launch the whole graph with one API call. Per-node launch overhead drops to ≈ 1 µs or less, and the driver can pre-plan dependencies. The 1,000-kernel example drops from ≈ 5-10 ms of overhead to ≈ 1 ms. Restriction: shapes and arguments are fixed at capture (updatable with graph-update APIs).
+Capture a sequence of operations once (kernels, copies, dependencies) as a **graph**, instantiate it into a `cudaGraphExec_t`, and launch the entire DAG with a single host call. Per-node launch overhead drops below ≈ 1 µs, and the driver pre-validates dependencies ahead of time. The 1,000-kernel example drops from ≈ 5-10 ms of host gap to < 1 ms. Two construction workflows exist:
+- **Stream capture:** bracket existing multi-stream code with `cudaStreamBeginCapture` / `cudaStreamEndCapture` (fork/join via `cudaEventRecord` + `cudaStreamWaitEvent`).
+- **Explicit Graph API:** wire nodes manually with `cudaGraphAddKernelNode`, `cudaGraphAddMemcpyNode`, **Memory Alloc/Free nodes** (`cudaGraphAddMemAllocNode` / `MemFreeNode`, which alias physical memory across non-overlapping lifetimes without re-allocating), **Conditional nodes** (`IF` / `WHILE` / `SWITCH`, running device-controlled loops without returning to the CPU), and **Device Graph Launch** (`cudaGraphLaunch` from inside a kernel with `cudaGraphFireAndForgetStream` or `cudaGraphTailLaunch`). Shapes and buffer topologies are fixed at instantiation, while scalar parameters or pointers can be patched cheaply in-place via `cudaGraphExecKernelNodeSetParams` or `cudaGraphExecUpdate`.
+
+::figure cuda-graphs-and-pdl | Repeated kernel launches pay ~3-10 us host gaps, whereas CUDA Graphs instantiate the whole DAG once with optional conditional IF/WHILE nodes and device tail launches (CUDA Guide Figs. 21-38).
 
 ## Fusion vs graphs
 
@@ -15,7 +19,7 @@ Fusion removes **traffic and launches**; graphs remove **only launch overhead**.
 
 ## Dynamic parallelism
 
-A running kernel can launch **child grids** without returning to the host (device-side `<<<>>>`). Natural for recursion/adaptive refinement (quad-trees, adaptive mesh), where the amount of child work depends on the data. Costs: each child launch has overhead comparable to host launches, many tiny children are slower than a flat, data-parallel reformulation, and resources are reserved for pending launches. Use when the structure is truly irregular and the children are large; otherwise prefer flattening (frontier queues as in E10).
+A running kernel on Compute Capability 3.5+ can launch **child grids** without returning to the host (device-side `kernel<<<>>>()`). This suits truly irregular, coarse-grained recursion (adaptive meshes, sparse spatial trees) where work shape is data-dependent. **Constraints & modern guidance (CUDA 12/13):** each child launch still pays microsecond-order launch tax, parent device state consumes device runtime heap pools, and `cudaDeviceSynchronize()` from device code was deprecated and removed on CC 9.0+ in favor of asynchronous device synchronization (`cudaStreamWaitEvent`, child streams, or **CUDA Device Graph Launch** using `cudaGraphTailLaunch` to run follow-on work after the current grid completes cleanly). Avoid launching tiny child grids: flatten work into grid-stride loops or frontier queues (E10) whenever possible.
 
 ## Interactive: Gaps between kernels
 

@@ -42,6 +42,8 @@ With S = 8 the example launches 32 × 8 = 256 blocks, enough to fill all 108 SMs
 
 A simple server reserves the maximum length for every request. A request that stops at 300 tokens used 150 MiB of a reserved 2 GiB: **7%**, and the rest cannot serve anyone else. **PagedAttention** treats the cache like virtual memory: it is stored in fixed blocks (for example 16 tokens = 8 MiB in the multi-head example) and a per-sequence **block table** maps token positions to blocks, which need not be contiguous. The 300-token request now holds ⌈300 / 16⌉ = 19 blocks = 152 MiB, and waste is bounded by one partly filled block per sequence. The price is one extra indirection in the attention kernel: it reads the block table, then gathers K and V from scattered blocks. Block size trades fragmentation (small blocks win) against gather efficiency (long contiguous runs win, see D1).
 
+::figure paged-kv-and-decode | LLM prefill runs compute-bound over prompt tokens whereas decode streams the entire KV cache per token; PagedAttention eliminates contiguous reservation fragmentation.
+
 ## Shrinking the bytes: quantization
 
 Decode is limited by bytes, so fewer bytes per weight is a direct speed-up (F8 covers the formats).

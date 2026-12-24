@@ -367,11 +367,15 @@ Each lane loops `n_lane` times with trip counts uniform on {0..7}. The warp loop
 `__syncthreads()` orders memory for **one block**. Blocks run independently, and threads can see each other's global writes in different orders unless you say otherwise. CUDA gives you three kinds of tools.
 
 ## Fences
-- `__threadfence_block()`: writes before the fence are visible to the block before writes after it.
-- `__threadfence()`: the same, but visible to *all threads on the device*.
-- `__threadfence_system()`: also to host / other GPUs.
+- `__threadfence_block()` (`cuda::thread_scope_block`, `.cta`): writes before the fence are visible to the block (through SMEM / L1) before writes after it.
+- `__threadfence()` (`cuda::thread_scope_device`, `.gpu`): visible in the shared L2 cache to *all threads on the device* (including co-resident blocks / cluster peers).
+- `__threadfence_system()` (`cuda::thread_scope_system`, `.sys`): visible across host CPU and peer GPUs (required when signaling mapped pinned host memory or NVLink peers).
 
-A fence orders **this thread's own** memory operations. It does *not* make other threads wait. Waiting needs a barrier, a flag, or an atomic.
+::figure memory-scopes-proxies | CUDA thread scopes restrict cache coherence traffic to the narrowest domain (.cta, .gpu, .sys), and async engines require explicit proxy fences.
+
+A fence orders **this thread's own** memory operations. It does *not* make other threads wait. Waiting needs a barrier, a flag, or an atomic. Notice also two modern CUDA mechanisms from the CUDA Programming Guide:
+1. **Release / acquire atomics (`cuda::atomic<T, Scope>`):** Pairing `store(val, cuda::memory_order_release)` with `load(cuda::memory_order_acquire)` fuses memory ordering directly into the flag write/read at the tightest necessary scope (for instance `thread_scope_block` or `thread_scope_device`) without issuing an overly broad fence or marking unrelated buffers `volatile`.
+2. **Async proxies (`fence_proxy_async`):** Dedicated asynchronous hardware engines (such as CC 9.0+ TMA) operate in the *async proxy* rather than the generic load/store proxy, so normal SM writes to shared or global memory require a `cuda::device::experimental::fence_proxy_async_shared_cta()` (or TMA barrier) before the async engine reads them.
 
 ## The "last block done" pattern
 How do you finish a multi-block reduction in **one** kernel? Each block writes its partial result, issues `__threadfence()`, then does `atomicAdd(&counter, 1)`. The block that gets `counter == gridDim.x − 1` knows every other block's partial is visible and performs the final combine.
@@ -883,6 +887,8 @@ Take the 4×4 matrix with rows `[5 0 0 1]`, `[0 2 0 0]`, `[0 0 0 0]`, `[3 0 4 6]
 | **HYB / hybrid** | ELL for the regular part + COO for overflow | balances regularity and waste | more complex |
 CSR here: `val=[5,1,2,3,4,6]`, `col=[0,3,1,0,2,3]`, `rowptr=[0,2,3,3,6]`. Row *r* occupies `val[rowptr[r] .. rowptr[r+1]−1]`.
 
+::figure sparse-csr-vs-ell | CSR packs nonzeros compactly (creating warp imbalance), whereas ELL pads rows to uniform width for coalesced column access (wasting memory when row lengths skew).
+
 ## SpMV (y = A x) mappings
 1. **One thread per row (CSR scalar):** simple; adjacent threads read `val` at addresses separated by their row lengths ⇒ **uncoalesced**, and a warp runs as long as its **longest** row (loop divergence, C1).
 2. **One warp per row (CSR vector):** the 32 lanes stride across the row (coalesced loads of `val`, `col`), then warp-shuffle reduce (F1). Good for rows ≳ 32 nonzeros; wasteful for short rows (most lanes idle).
@@ -1147,13 +1153,17 @@ Each kernel launch costs **≈ 3-10 µs** of host-side time and a similar-order 
 Example: a model with 1,000 tiny kernels (each 5 µs of GPU work) launched one by one: if launch is 5 µs and the GPU is idle during gaps ⇒ ≈ 5-10 ms, **half or more of it overhead**. This is why small-batch inference is "launch-bound".
 
 ## CUDA graphs
-Capture a sequence of operations once (kernels, copies, dependencies) as a **graph**; launch the whole graph with one API call. Per-node launch overhead drops to ≈ 1 µs or less, and the driver can pre-plan dependencies. The 1,000-kernel example drops from ≈ 5-10 ms of overhead to ≈ 1 ms. Restriction: shapes and arguments are fixed at capture (updatable with graph-update APIs).
+Capture a sequence of operations once (kernels, copies, dependencies) as a **graph**, instantiate it into a `cudaGraphExec_t`, and launch the entire DAG with a single host call. Per-node launch overhead drops below ≈ 1 µs, and the driver pre-validates dependencies ahead of time. The 1,000-kernel example drops from ≈ 5-10 ms of host gap to < 1 ms. Two construction workflows exist:
+- **Stream capture:** bracket existing multi-stream code with `cudaStreamBeginCapture` / `cudaStreamEndCapture` (fork/join via `cudaEventRecord` + `cudaStreamWaitEvent`).
+- **Explicit Graph API:** wire nodes manually with `cudaGraphAddKernelNode`, `cudaGraphAddMemcpyNode`, **Memory Alloc/Free nodes** (`cudaGraphAddMemAllocNode` / `MemFreeNode`, which alias physical memory across non-overlapping lifetimes without re-allocating), **Conditional nodes** (`IF` / `WHILE` / `SWITCH`, running device-controlled loops without returning to the CPU), and **Device Graph Launch** (`cudaGraphLaunch` from inside a kernel with `cudaGraphFireAndForgetStream` or `cudaGraphTailLaunch`). Shapes and buffer topologies are fixed at instantiation, while scalar parameters or pointers can be patched cheaply in-place via `cudaGraphExecKernelNodeSetParams` or `cudaGraphExecUpdate`.
+
+::figure cuda-graphs-and-pdl | Repeated kernel launches pay ~3-10 us host gaps, whereas CUDA Graphs instantiate the whole DAG once with optional conditional IF/WHILE nodes and device tail launches (CUDA Guide Figs. 21-38).
 
 ## Fusion vs graphs
 Fusion removes **traffic and launches**; graphs remove **only launch overhead**. Use graphs when you cannot fuse (different shapes/libraries) and fusion when the intermediate traffic matters.
 
 ## Dynamic parallelism
-A running kernel can launch **child grids** without returning to the host (device-side `<<<>>>`). Natural for recursion/adaptive refinement (quad-trees, adaptive mesh), where the amount of child work depends on the data. Costs: each child launch has overhead comparable to host launches, many tiny children are slower than a flat, data-parallel reformulation, and resources are reserved for pending launches. Use when the structure is truly irregular and the children are large; otherwise prefer flattening (frontier queues as in E10).
+A running kernel on Compute Capability 3.5+ can launch **child grids** without returning to the host (device-side `kernel<<<>>>()`). This suits truly irregular, coarse-grained recursion (adaptive meshes, sparse spatial trees) where work shape is data-dependent. **Constraints & modern guidance (CUDA 12/13):** each child launch still pays microsecond-order launch tax, parent device state consumes device runtime heap pools, and `cudaDeviceSynchronize()` from device code was deprecated and removed on CC 9.0+ in favor of asynchronous device synchronization (`cudaStreamWaitEvent`, child streams, or **CUDA Device Graph Launch** using `cudaGraphTailLaunch` to run follow-on work after the current grid completes cleanly). Avoid launching tiny child grids: flatten work into grid-stride loops or frontier queues (E10) whenever possible.
 
 ## 🎬 VIZ-LAUNCH-OVERHEAD: "Gaps between kernels"
 - *Canvas:* a timeline with **Host** and **Device** lanes; N kernels as bars on the device lane with gaps equal to launch overhead.
@@ -1187,6 +1197,8 @@ Halving the bytes per element **doubles** memory-bound throughput; tensor cores 
 | FP8 E5M2 | 1 / 5 / 2 | 2⁻³ = 0.125 | 57,344 | gradients |
 Rule: **range** (exponent bits) decides overflow/underflow; **precision** (mantissa bits) decides rounding error.
 
+::figure fp-formats-and-fma | IEEE-754 and ML reduced-precision bit fields alongside FMA single rounding versus separate mul+add double rounding (CUDA Guide §5.5).
+
 ## Mixed precision: what to keep in FP32
 - **Accumulators.** A dot product of K terms in FP16 accumulating in FP16 has error growing ~K·u; tensor cores accumulate in FP32 (or higher) so error depends on the *input* rounding only.
 - **Reductions** across many elements (sums, norms, softmax denominators, losses).
@@ -1201,6 +1213,8 @@ Switching a memory-bound elementwise kernel from FP32 to FP16 halves bytes ⇒ ~
 
 ## Error you can compute
 Single FP16 rounding: relative error ≤ u = 4.9×10⁻⁴; product of two FP16 numbers computed exactly then rounded: ≤ u; sum of K FP16 terms accumulated in FP16: worst case ≈ K·u (with K = 1,024 that is ~0.5, so useless), accumulated in FP32: ≈ u + K·6×10⁻⁸ (6×10⁻⁵ for K = 1,024).
+
+Notice also how hardware **Fused Multiply-Add (`fmaf(a, b, c)`)** affects accuracy (CUDA Programming Guide §5.5): by default `nvcc` contracts `a * b + c` into a single `FFMA` instruction that retains full unrounded intermediate product precision and rounds **once** at the end, avoiding both double-rounding error and catastrophic cancellation in inner products (`a*b - c*d`). Compiler fast-math flags control IEEE-754 trade-offs directly: `-fmad=false` disables FMA contraction when strict separate rounding is required, while `-use_fast_math` enables `--ftz=true` (flushing FP32 subnormals to zero), `--prec-div=false`, and `--prec-sqrt=false` (trading ~1-2 ULPs for SFU speed).
 
 ## 🎬 VIZ-PRECISION-LADDER: "Same sum, four formats"
 - *Canvas:* a number line with the representable values of the chosen format near the current value (spacing visible); a bar for "error".
@@ -1263,6 +1277,10 @@ Two GPUs can touch each other's memory directly (**peer access**) when the hardw
 - `cudaMemcpyPeerAsync(dst, dstDev, src, srcDev, bytes, stream)` copies GPU to GPU. With P2P it goes straight over NVLink/PCIe; **without it the driver stages through host memory** (two PCIe hops).
 
 Calculation: 1 GB from GPU 0 to GPU 1. Direct over NVLink at 300 GB/s: 1 GB ÷ 300 GB/s ≈ **3.3 ms**. Staged through the host over PCIe 4.0 at 25 GB/s per hop: 40 ms + 40 ms = **80 ms**, about **24× slower**.
+
+::figure multi-gpu-nvlink-vmm | Direct NVLink peer transfers bypass host PCIe double-hops, while Virtual Memory Management (cuMemMap) decouples virtual addresses from physical allocations across GPUs and EGM (CUDA Guide Figs. 52 & 53).
+
+For dynamic multi-GPU memory pools and zero-copy reallocation, the driver **Virtual Memory Management (VMM)** APIs (`cuMemAddressReserve` -> `cuMemCreate` -> `cuMemMap`) separate contiguous virtual address ranges from physical allocation handles, letting buffers grow or change peer access permissions (`cuMemSetAccess`) without allocating and copying the entire buffer again. On NVLink-connected systems, **Extended GPU Memory (EGM)** additionally maps physical host RAM across nodes into coherent GPU-accessible VMM handles.
 
 ## Programming patterns
 1. **One thread (or process) drives all GPUs** with the loop above. Simple, good for learning and small node counts.
@@ -1417,6 +1435,8 @@ With S = 8 the example launches 32 × 8 = 256 blocks, enough to fill all 108 SMs
 
 ## Paged KV cache: allocation is also a performance problem
 A simple server reserves the maximum length for every request. A request that stops at 300 tokens used 150 MiB of a reserved 2 GiB: **7%**, and the rest cannot serve anyone else. **PagedAttention** treats the cache like virtual memory: it is stored in fixed blocks (for example 16 tokens = 8 MiB in the multi-head example) and a per-sequence **block table** maps token positions to blocks, which need not be contiguous. The 300-token request now holds ⌈300 / 16⌉ = 19 blocks = 152 MiB, and waste is bounded by one partly filled block per sequence. The price is one extra indirection in the attention kernel: it reads the block table, then gathers K and V from scattered blocks. Block size trades fragmentation (small blocks win) against gather efficiency (long contiguous runs win, see D1).
+
+::figure paged-kv-and-decode | LLM prefill runs compute-bound over prompt tokens whereas decode streams the entire KV cache per token; PagedAttention eliminates contiguous reservation fragmentation.
 
 ## Shrinking the bytes: quantization
 Decode is limited by bytes, so fewer bytes per weight is a direct speed-up (F8 covers the formats).

@@ -14,6 +14,10 @@ float4 v = in4[i];            // one 16-byte load
 out4[i] = v;                  // one 16-byte store
 ```
 
+::figure vectorized-float4-and-ldgsts | Vectorized 128-bit float4 (LD.E.128) collapses four 32-bit loads into one instruction, while CC 8.0+ LDGSTS (cuda::memcpy_async) stages global tiles directly to shared memory without touching registers.
+
+Note that starting on Ampere (CC 8.0+), asynchronous copies (`cuda::memcpy_async` backed by hardware `LDGSTS` for 4, 8, and 16-byte aligned elements) push this further when loading shared memory: data moves directly from global memory/L2 into shared memory—even bypassing the register file on 16-byte transfers—with hardware zero-fill on padded tails.
+
 ## Conditions
 
 - **Alignment:** the address must be a multiple of 16 bytes. `cudaMalloc` returns well-aligned pointers; a sub-array starting at an odd offset is not.

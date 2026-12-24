@@ -16,6 +16,8 @@ Attention computes `softmax(Q Kᵀ / √d) V`. The score matrix `S = Q Kᵀ` is 
 - never store S to global memory.
 This uses everything from earlier chapters: tiling (D4), online softmax (E3), fusion.
 
+::figure flashattention-sram-tiling | Standard attention writes and re-reads the O(N^2) score matrix in HBM, while FlashAttention keeps tiles inside SM shared memory with running online-softmax (m, d, O) accumulators.
+
 ## TrenTorch connection
 
 Module 12 builds attention in NumPy; Module 17 (acceleration) is where a GPU backend would plug in. The mini-attention problem is a small version of this fusion.

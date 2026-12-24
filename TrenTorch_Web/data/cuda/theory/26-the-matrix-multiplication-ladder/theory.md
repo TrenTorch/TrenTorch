@@ -16,6 +16,8 @@ Linear layers, attention and convolutions (via im2col) all reduce to matrix mult
 | v6 Register tiling + padding | each thread holds a small 2D block of C in registers; pad shared tiles | much lower | bank-conflict-free, high AI, register pressure matters |
 | v7 Double buffering *(concept)* | load the next tile while computing the current | same | hides load latency; asynchronous copy instructions on newer GPUs; **not simulated here** |
 
+::figure matmul-tile-hierarchy | Three-level GEMM blocking moves data from Global HBM into Shared block tiles and per-thread Register outer-product accumulators (or Tensor Core MMA units).
+
 Tensor cores can deliver far more throughput still; they are out of scope for the simulator but you should know they exist.
 
 ## Reading the ladder on the roofline

@@ -6,11 +6,15 @@
 
 ## Fences
 
-- `__threadfence_block()`: writes before the fence are visible to the block before writes after it.
-- `__threadfence()`: the same, but visible to *all threads on the device*.
-- `__threadfence_system()`: also to host / other GPUs.
+- `__threadfence_block()` (`cuda::thread_scope_block`, `.cta`): writes before the fence are visible to the block (through SMEM / L1) before writes after it.
+- `__threadfence()` (`cuda::thread_scope_device`, `.gpu`): visible in the shared L2 cache to *all threads on the device* (including co-resident blocks / cluster peers).
+- `__threadfence_system()` (`cuda::thread_scope_system`, `.sys`): visible across host CPU and peer GPUs (required when signaling mapped pinned host memory or NVLink peers).
 
-A fence orders **this thread's own** memory operations. It does *not* make other threads wait. Waiting needs a barrier, a flag, or an atomic.
+::figure memory-scopes-proxies | CUDA thread scopes restrict cache coherence traffic to the narrowest domain (.cta, .gpu, .sys), and async engines require explicit proxy fences.
+
+A fence orders **this thread's own** memory operations. It does *not* make other threads wait. Waiting needs a barrier, a flag, or an atomic. Notice also two modern CUDA mechanisms from the CUDA Programming Guide:
+1. **Release / acquire atomics (`cuda::atomic<T, Scope>`):** Pairing `store(val, cuda::memory_order_release)` with `load(cuda::memory_order_acquire)` fuses memory ordering directly into the flag write/read at the tightest necessary scope (for instance `thread_scope_block` or `thread_scope_device`) without issuing an overly broad fence or marking unrelated buffers `volatile`.
+2. **Async proxies (`fence_proxy_async`):** Dedicated asynchronous hardware engines (such as CC 9.0+ TMA) operate in the *async proxy* rather than the generic load/store proxy, so normal SM writes to shared or global memory require a `cuda::device::experimental::fence_proxy_async_shared_cta()` (or TMA barrier) before the async engine reads them.
 
 ## The "last block done" pattern
 

@@ -15,6 +15,8 @@ Arrange the *p* GPUs in a ring and split the data into *p* chunks.
 2. **All-gather** (p−1 steps): the finished chunks travel around the ring until everyone has all of them.
 Total steps 2(p−1). Each GPU sends about $2 \cdot \frac{p-1}{p} \cdot D$ bytes for data size D, which is nearly independent of *p*: the algorithm is **bandwidth-optimal** and scales well.
 
+::figure ring-allreduce-phases | Ring AllReduce executes (p-1) Reduce-Scatter steps followed by (p-1) All-Gather steps so per-GPU traffic stays nearly constant regardless of GPU count p.
+
 ## Topology matters
 
 A fast all-to-all fabric (NVLink + NVSwitch) vs a ring vs a PCIe tree through the host changes the effective bandwidth by a large factor (the simulator models these topologies).

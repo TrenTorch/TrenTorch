@@ -44,6 +44,10 @@ Two GPUs can touch each other's memory directly (**peer access**) when the hardw
 
 Calculation: 1 GB from GPU 0 to GPU 1. Direct over NVLink at 300 GB/s: 1 GB ÷ 300 GB/s ≈ **3.3 ms**. Staged through the host over PCIe 4.0 at 25 GB/s per hop: 40 ms + 40 ms = **80 ms**, about **24× slower**.
 
+::figure multi-gpu-nvlink-vmm | Direct NVLink peer transfers bypass host PCIe double-hops, while Virtual Memory Management (cuMemMap) decouples virtual addresses from physical allocations across GPUs and EGM (CUDA Guide Figs. 52 & 53).
+
+For dynamic multi-GPU memory pools and zero-copy reallocation, the driver **Virtual Memory Management (VMM)** APIs (`cuMemAddressReserve` -> `cuMemCreate` -> `cuMemMap`) separate contiguous virtual address ranges from physical allocation handles, letting buffers grow or change peer access permissions (`cuMemSetAccess`) without allocating and copying the entire buffer again. On NVLink-connected systems, **Extended GPU Memory (EGM)** additionally maps physical host RAM across nodes into coherent GPU-accessible VMM handles.
+
 ## Programming patterns
 
 1. **One thread (or process) drives all GPUs** with the loop above. Simple, good for learning and small node counts.

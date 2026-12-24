@@ -2,11 +2,13 @@
 
 ## Blocks are independent
 
-The GigaThread Engine assigns each block to an SM and the block stays there until it finishes. Two rules follow, and you must design for both:
+The GigaThread Engine assigns each block to an SM and the block stays resident on that same SM (or GPC for clusters) until all of its warps finish. Two rules follow, and you must design for both:
 1. **No ordering.** Block 7 may run before block 0, or at the same time. Never assume order.
-2. **No cooperation across blocks** within a kernel. Blocks cannot wait for each other. To combine results across blocks use atomics (E5) or a second kernel.
+2. **No cooperation across blocks** within a kernel (outside an explicit CC 9.0+ cluster). Ordinary blocks cannot wait for each other; attempting a spin-wait across blocks deadlocks when a waited-on block is still queued behind the spinning block. To combine results across blocks use atomics (E5), cooperative grid launches (`cudaLaunchCooperativeKernel` when the whole grid fits resident), or a second kernel.
 
-This independence is what lets the same program run on a 20-SM laptop GPU and a 132-SM data-center GPU: more SMs simply means more blocks at once.
+::figure automatic-scalability | Automatic scalability: the same compiled 8-block grid executes seamlessly across a 2-SM GPU (4 waves) or 4-SM GPU (2 waves) with arbitrary scheduling order (CUDA Guide Fig. 4).
+
+This independence is what lets the same binary scale transparently from a 20-SM laptop GPU to a 132-SM data-center GPU: more SMs simply retire more blocks per wave. On newer architectures (CC 10.0+), **Cluster Launch Control** additionally lets persistent workers steal unstarted blocks dynamically to mitigate uneven per-block work and tail-effect stalls.
 
 <div class="cuda-diagram" data-diagram="block-scheduling" data-title="Blocks handed to SMs"></div>
 

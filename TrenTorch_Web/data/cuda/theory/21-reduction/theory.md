@@ -26,6 +26,8 @@ After the loop, `sdata[0]` is the block's partial result. To combine blocks you 
 | 5 | **Warp shuffle** for the last 32 elements (F1) | no shared memory and no barriers for the last 5 levels |
 | 6 | **Grid-stride** accumulation per thread before the tree, then atomics or two-pass | handles any N with a modest grid |
 
+::figure tree-reduction-warps | Sequential addressing eliminates warp divergence and shared-memory bank conflicts before finishing the last 32 elements directly via register warp shuffles.
+
 ## Floating-point is not associative
 
 Different summation orders give slightly different float results. Compare with a **tolerance**, not exact equality, and expect GPU sums to differ in the last digits from a CPU loop.

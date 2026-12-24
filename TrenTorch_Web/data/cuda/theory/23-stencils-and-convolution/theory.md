@@ -14,6 +14,8 @@ A block that computes a `T`-wide output tile needs `T + K − 1` inputs: the til
 
 Loads per output: without tiling = K; with tiling ≈ (T + K − 1) / T. For a 2D 3×3 filter with a 16×16 output tile the block loads 18 × 18 = 324 inputs for 256 outputs: 1.27 per output instead of 9, about **7× fewer** global loads.
 
+::figure halo-tile-stencils | Shared memory caches the output tile plus its surrounding halo apron so neighboring outputs reuse global loads (B+2R)^2 while filter weights broadcast from constant cache.
+
 ## Constant memory for the filter
 
 Every thread reads the same filter weights in the same order: a perfect fit for constant memory (D6), which broadcasts them.

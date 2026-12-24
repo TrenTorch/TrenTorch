@@ -12,16 +12,18 @@ The top-level scheduler. When you launch a grid, it takes the list of thread blo
 
 ## The SM: the unit that matters
 
-Everything you do in CUDA is shaped by the SM. Per SM you have a fixed budget of **registers** (typically 65,536 32-bit registers), **shared memory** (tens to ~200 KB), **thread slots** (1,024 on Turing/T4, 2,048 on Ampere/A100) and **block slots**. A block can only run on an SM that can fit *all* of its threads' registers and its shared memory. Those budgets are why "occupancy" (chapter B4) exists.
+Everything you do in CUDA is shaped by the SM. Per SM you have a fixed budget of **registers** (typically 65,536 32-bit registers), **Unified Data Cache / shared memory** (e.g., up to 164 KB usable shared memory on A100 out of a 192 KB unified pool, or 228 KB on H100), **thread slots** (1,024 on Turing/T4, 1,536 on consumer GA10x, 2,048 on A100/H100) and **block slots** (16-32 per SM). A block can only run on an SM that can fit *all* of its threads' registers and its shared memory. Static shared memory (`__shared__ float a[...]`) is capped at 48 KB per block by default; allocating more requires `extern __shared__` dynamic shared memory plus an explicit `cudaFuncSetAttribute(..., cudaFuncAttributeMaxDynamicSharedMemorySize, bytes)` opt-in. Those budgets are why "occupancy" (chapter B4) exists.
 
-Inside an SM, four **sub-partitions** each have a **warp scheduler**. Each cycle, each scheduler picks one ready warp and issues one instruction for it. So an SM can issue instructions for up to four warps per cycle.
+::figure sm-subpartition-pipeline | One Streaming Multiprocessor contains four warp-scheduler sub-partitions sharing one 64K register budget, a configurable L1/Shared Memory SRAM carveout, and the chip-wide L2 cache.
+
+Inside an SM, four **sub-partitions** each have a **warp scheduler** and dispatch unit sharing a slice of the SM's register file. Each cycle, each scheduler picks one ready warp and issues one instruction for it, while `cudaFuncAttributePreferredSharedMemoryCarveout` hints how the SM splits its on-chip SRAM between shared memory and L1 data cache.
 
 ## CUDA cores, SFUs, tensor cores
 
-- **CUDA core**: a simple FP32 (or INT32) arithmetic unit. Many per SM: 64 on a T4 SM, 64 on an A100 SM, 128 on many consumer chips.
+- **CUDA core**: a simple FP32 (or INT32) arithmetic unit. Many per SM: 64 FP32 on T4/A100, 128 on Hopper H100/Ada/Blackwell SMs.
 - **SFU**: special-function unit for fast approximate `sin`, `cos`, `exp2`, `rsqrt`. This is what `__expf` uses (chapter E1).
-- **Load/Store units**: move data between registers and the memory system.
-- **Tensor cores**: matrix-multiply-accumulate units for small tiles of low-precision numbers. We explain them for context but the simulator does not model them.
+- **Load/Store units**: move data between registers and shared/L1/L2 memory; newer architectures also dedicate an asynchronous **Tensor Memory Accelerator (TMA)** engine (CC 9.0+) per SM to copy multidimensional tiles directly into shared memory.
+- **Tensor cores**: matrix-multiply-accumulate units executing warp-wide or warp-group-wide low-precision tiles (FP16, BF16, TF32, FP8, INT8) at an order of magnitude higher throughput than scalar FP32 cores. We explain them for context while the interactive simulator focuses on CUDA-core kernels.
 
 ## The memory side
 

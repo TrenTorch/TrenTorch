@@ -17,6 +17,8 @@ for (int off = 16; off > 0; off >>= 1)
 ```
 Five steps, no shared memory, no barrier. A full block reduction then needs only one value per warp in shared memory.
 
+::figure warp-shuffle-butterfly | Warp shuffle primitives exchange registers directly across 32 lanes via __shfl_down_sync or butterfly XOR without touching shared memory, while __ballot_sync collects a 32-bit predicate mask.
+
 ## Why the `_sync` and the mask
 
 Since independent thread scheduling (C1) lanes may not be converged. The mask names exactly which lanes must participate, and the call waits for them. Calling a shuffle with a lane missing from the mask but present in the warp is a bug.

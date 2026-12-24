@@ -6,7 +6,12 @@ The fastest storage. Each thread can use up to 255 registers, but every register
 
 ## Local memory
 
-Per-thread arrays with dynamic indexing, and spilled registers, live here. It is private, but it is as slow as global memory (aside from caching), so avoid big per-thread arrays.
+Despite the word *local*, local memory lives physically in **global DRAM** (cached in L1/L2, max 512 KB per thread) and has the same 400+ cycle off-chip latency on a cache miss. Two constructs place variables here:
+1. Per-thread local arrays indexed by runtime expressions (because registers are not dynamically addressable).
+2. **Spilled registers**, when live state exceeds the per-thread limit or `__launch_bounds__` cap.
+Because consecutive threads often spill the same stack frame offset simultaneously, CUDA **interleaves local-memory words by thread ID** (`thread 0 word 0, thread 1 word 0, ...`), so a warp's spills still coalesce cleanly into 32-byte L2/DRAM sectors. Inspect real spill stores/loads with `nvcc --resource-usage` or `-Xptxas -v`.
+
+::figure sm-caches-spill-constant | Register spills and dynamic local arrays interleave words by thread ID in global DRAM for warp coalescing, while 64 KB constant memory broadcasts uniform reads in 1 cycle.
 
 ## Constant memory
 

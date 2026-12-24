@@ -14,9 +14,14 @@ A **stream** is an ordered queue of GPU work. Operations in one stream run in or
 
 Without overlap the total is *copy-in + compute + copy-out*. With S chunks and overlap the total approaches the **longest** of the three plus a small pipeline fill/drain cost. If copying dominates (PCIe is slow, A2), overlap hides compute; if compute dominates it hides copies.
 
+::figure streams-overlap-and-pdl | Non-blocking streams overlap H2D, Compute, and D2H engines (CUDA Guide Fig. 17), while CC 9.0+ Programmatic Dependent Launch lets a secondary kernel start concurrently during the primary kernel tail (Figs. 39-41).
+
 ## Limits
 
-More streams than needed add overhead. Overlap only helps when there is something to overlap (large enough work, independent chunks). The browser simulator may not model all stream behaviour, so this chapter is a model-driven visualization plus text.
+More streams than needed add scheduler/memory overhead, and **stream synchronization rules** trip people up often:
+- **Legacy default stream vs per-thread default stream:** by default, launching into stream `0` (legacy NULL stream) acts as a barrier against any other ordinary blocking stream. Pass `cudaStreamNonBlocking` to `cudaStreamCreateWithFlags` or compile with `--default-stream per-thread` so concurrent streams never stall on stream `0`.
+- **Stream priorities & Green Contexts:** `cudaStreamCreateWithPriority` lets latency-critical streams preempt background work, while **Green Contexts** (`cuGreenCtxCreate`, §4.3) partition an explicit count of SMs into isolated execution contexts so background tasks cannot starve foreground kernels.
+- **Programmatic Dependent Launch (PDL, CC 9.0+):** launching a dependent kernel with `cudaLaunchAttributeProgrammaticStreamSerialization` allows its setup prologue to overlap the primary kernel's draining tail after `cudaTriggerProgrammaticLaunchCompletion()`, synchronizing at `cudaGridDependencySynchronize()` only right before reading primary outputs. Overlap only helps when chunks are large enough and dependencies (`cudaEventRecord` / `cudaStreamWaitEvent`) align cleanly. The browser simulator models overlap conceptually in the timeline figure below.
 
 ## Interactive: Overlap copies and compute
 

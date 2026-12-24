@@ -243,6 +243,24 @@ describe('figures', () => {
 		);
 		expect(specs.filter((s) => !placed.has(s))).toEqual([]);
 	});
+	it('every ::figure tag resolves to a generated plate and renders inline', () => {
+		const figDir = join('data', 'cuda', 'figures');
+		const used = new Set<string>();
+		for (const c of chapters) {
+			for (const m of md(c.id).matchAll(/^::figure ([a-z0-9-]+) \| (.+)$/gm)) {
+				const name = m[1];
+				used.add(`${name}.svg`);
+				expect(existsSync(join(figDir, `${name}.svg`)), `${c.id} missing figure ${name}`).toBe(
+					true
+				);
+				expect(rendered.get(c.id)!.html, `${c.id} ${name}`).toContain('<figure class="cuda-fig">');
+			}
+		}
+		if (existsSync(figDir)) {
+			const files = readdirSync(figDir).filter((f) => f.endsWith('.svg'));
+			expect(files.filter((f) => !used.has(f))).toEqual([]);
+		}
+	});
 });
 
 describe('sources', () => {

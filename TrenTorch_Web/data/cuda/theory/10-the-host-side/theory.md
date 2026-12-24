@@ -10,15 +10,21 @@ kernel<<<grid, block>>>(d_x, /* ... */, n);               // 3. launch (async)
 cudaMemcpy(h_y, d_y, n * sizeof(float), cudaMemcpyDeviceToHost);  // 4. copy out (waits)
 cudaFree(d_x);                                            // 5. release
 ```
-A plain `cudaMemcpy` waits for earlier GPU work to finish, which is why the result is ready when it returns. `cudaDeviceSynchronize()` waits explicitly.
+
+::figure host-async-pinned-copy | Host command queue and memory staging: pageable buffers require a CPU staging copy before DMA, whereas pinned (cudaMallocHost) buffers transfer via direct DMA and enable async overlap.
+
+The CUDA runtime initializes the **primary context** lazily on the first runtime call (which can add ~100 ms startup overhead; call `cudaInitDevice` or `cudaFree(0)` before timing benchmarks). For synchronous `cudaMemcpy`:
+- **Device-to-Host** transfers always block the host until prior device work and the transfer complete.
+- **Host-to-Device** transfers on pageable memory copy into an internal pinned staging buffer before DMA; for tiny copies (<= 64 KB) `cudaMemcpy` can return before DMA finishes on the GPU, though it still serializes the default stream. **Device-to-Device** `cudaMemcpy` returns asynchronously once queued.
+- **`cudaDeviceSynchronize()`** (or `cudaStreamSynchronize`) is the explicit host barrier when no blocking copy follows.
 
 ## Errors
 
-Launches do not return errors directly. After a launch call `cudaGetLastError()`; after synchronizing, check the return codes. In this course the simulator reports out-of-bounds accesses, double frees and leaks with the exact kernel, block and thread.
+Launches are queued asynchronously, so `kernel<<<>>>()` has a `void` return type and reports nothing directly. Call **`cudaPeekAtLastError()`** immediately after a launch to check launch-configuration errors without clearing state, or **`cudaGetLastError()`** to read and reset the per-thread error variable. **Sticky vs non-sticky errors:** invalid launch parameters are non-sticky (recoverable once queried), whereas a device-side hardware trap (out-of-bounds write, misaligned `float4`, `assert`) triggers a sticky error that surfaces on the next `cudaDeviceSynchronize()` or `cudaMemcpy` and poisons that CUDA context until process exit or `cudaDeviceReset()`. Wrap every runtime call in an error-checking macro. In this course the simulator additionally pinpoints out-of-bounds accesses, double frees, and leaks down to the kernel, block, and thread.
 
 ## Memory discipline
 
-Every `cudaMalloc` needs a `cudaFree`. Leaked device memory is reported in the run report.
+Every `cudaMalloc` needs a `cudaFree` (prefer RAII wrappers in C++ or allocate workspace buffers once outside training/inference loops). For host-side staging, **`cudaMallocHost` / `cudaHostAlloc`** pins physical OS pages so GPU DMA engines read and write directly at peak PCIe speed—essential for `cudaMemcpyAsync` (F2). Use `cudaHostAllocWriteCombined` for write-only host->device staging buffers to skip CPU L1/L2 cache snooping, and `cudaHostAllocMapped` (`cudaHostGetDevicePointer`) when a kernel reads host memory infrequently over PCIe (zero-copy). Pin only bounded transfer buffers: over-pinning shrinks OS virtual memory and slows host allocation. Leaked device memory is reported in the run report.
 
 ## Interactive: Who is waiting for whom?
 

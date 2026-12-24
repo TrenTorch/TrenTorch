@@ -4,6 +4,10 @@
 
 A processor can be fast in two different senses. **Latency**: finish *one* task as quickly as possible. **Throughput**: finish *as many tasks as possible per second*. A CPU is built for latency. It spends most of its silicon on cleverness: deep caches, branch prediction, out-of-order execution. All of that exists so that one stream of instructions never has to wait. A GPU is built for throughput. It spends most of its silicon on arithmetic units and accepts that any single thread is slow, because it keeps thousands of threads in flight and always has something else to do while one of them waits.
 
+::figure cpu-vs-gpu-silicon | CPU vs GPU silicon budget (modeled on NVIDIA CUDA Programming Guide Fig. 1): CPU prioritizes large caches and control for single-thread latency; GPU fills many SMs with ALU lanes for massive throughput.
+
+In hardware terms, a CPU must maintain complex speculative state inside one core, whereas a GPU partitions each Streaming Multiprocessor (SM) across dozens of resident warps whose register files never need to be saved or restored on a context switch. When one warp stalls on a 400-cycle global memory read, the warp scheduler switches to another ready warp on the very next clock cycle.
+
 Think of a CPU as a few brilliant chefs who each cook a full meal quickly, and a GPU as a huge kitchen line where hundreds of cooks each chop one vegetable. For one dinner, the chefs win. For ten thousand salads, the line wins.
 
 ## What "data parallel" means

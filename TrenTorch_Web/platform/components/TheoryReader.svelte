@@ -761,6 +761,25 @@
 	.theory-body :global(details.answers[open] > summary) {
 		margin-bottom: 8px;
 	}
+	.theory-body :global(.cuda-fig) {
+		margin: 22px 0 26px;
+		border: 1px solid var(--rule);
+		border-radius: 12px;
+		background: var(--paper);
+		overflow: hidden;
+	}
+	.theory-body :global(.cuda-fig svg) {
+		display: block;
+		width: 100%;
+		height: auto;
+	}
+	.theory-body :global(.cuda-fig figcaption) {
+		margin: 0;
+		padding: 10px 16px;
+		border-top: 1px solid var(--rule);
+		font-size: 13.5px;
+		color: var(--ink-3);
+	}
 	.theory-body :global(.cuda-viz) {
 		margin: 22px 0 26px;
 		border: 1px solid var(--rule-2);

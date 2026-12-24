@@ -12,6 +12,8 @@
 
 Attainable performance = min( peak compute, AI × peak bandwidth ). The point where the two meet is the **ridge point** = peak FLOPs ÷ peak bandwidth.
 
+::figure roofline-model | Log-log roofline on A100: HBM bandwidth slope (~2 TB/s) meets the FP32 scalar roof (19.5 TFLOPS) at AI = 9.6 and the FP16 Tensor Core roof (312 TFLOPS) at AI = 153.
+
 | GPU *(spec)* | Peak FP32 | Bandwidth | Ridge (FLOP/byte) |
 |---|---|---|---|
 | T4 | ~8.1 TFLOPS | 320 GB/s | ~25 |

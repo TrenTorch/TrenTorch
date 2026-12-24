@@ -2,13 +2,19 @@
 
 ## What `__syncthreads()` guarantees
 
-It is a **block-wide barrier**: no thread continues past it until every thread of the block has reached it, and all shared-memory writes made before it are visible to the whole block after it. It is the tool for turning "each thread wrote its piece" into "everyone can read all pieces".
+It is a **block-wide barrier**: no thread continues past it until every thread of the block has reached it, and all shared-memory and global-memory writes made before it are visible to the whole block after it (note: it still only scopes within the block, not across blocks). It is the tool for turning "each thread wrote its piece" into "everyone can read all pieces".
 
 ```cuda
 tile[t] = global_data[i];   // each thread writes one slot
 __syncthreads();            // wait until all slots are written
 use(tile[(t + 1) % B]);     // now reading a neighbour's slot is safe
 ```
+
+::figure barrier-split-arrive-wait | Blocking __syncthreads() forces fast warps to sit idle, whereas CC 8.0+ split-phase cuda::barrier lets warps overlap independent work between arrive() and wait().
+
+## Asynchronous barriers and Cooperative Groups
+
+Since Compute Capability 8.0 (Ampere), CUDA exposes hardware-accelerated split-phase **asynchronous barriers** (`cuda::barrier<cuda::thread_scope_block>`): a thread calls `token = bar.arrive()` to signal readiness, keeps executing independent register/ALU work while slower warps or `cuda::memcpy_async` transfers finish, and blocks only when it reaches `bar.wait(std::move(token))`. Using **Cooperative Groups** (`#include <cooperative_groups.h>`), you can express barrier scopes cleanly without hardcoded `__syncthreads()`: `this_thread_block().sync()` for a whole CTA, `tiled_partition<32>(block).sync()` for sub-block warps, or `this_cluster().sync()` (`barrier_arrive()` / `barrier_wait()`, CC 9.0+) to synchronize all blocks co-scheduled inside a Thread Block Cluster.
 
 ## The race it prevents
 

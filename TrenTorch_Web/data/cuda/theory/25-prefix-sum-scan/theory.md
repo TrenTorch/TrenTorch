@@ -21,7 +21,9 @@ About 2(N−1) additions: **O(N) work** instead of O(N log N), but 2 log₂ N st
 
 ## Beyond one block
 
-Scan each block, write each block's total, scan the block totals, then add each block's offset to its elements (three phases, or two kernels).
+Scan each block, write each block's total, scan the block totals, then add each block's offset to its elements (three phases, or two kernels — or **single-pass decoupled lookback**, which cuts global traffic to 2N words by publishing block states `X -> A -> P` in order).
+
+::figure scan-blelloch-lookback | Blelloch O(N) up-sweep/down-sweep with bank-conflict offset idx + (idx >> 5), paired with single-pass decoupled lookback for full grids.
 
 ## Interactive: Two ways to prefix-sum
 
