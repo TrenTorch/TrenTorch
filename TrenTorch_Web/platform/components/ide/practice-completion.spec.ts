@@ -7,7 +7,8 @@ import { practiceCompletion } from './practice-completion';
 
 async function optionsAt(extensions: Extension, code: string) {
 	const pos = code.indexOf('|');
-	const state = EditorState.create({ doc: code.replace('|', ''), extensions });
+	const doc = pos < 0 ? code : code.slice(0, pos) + code.slice(pos + 1);
+	const state = EditorState.create({ doc, extensions });
 	const context = new CompletionContext(state, pos, true);
 	const sources = state.languageDataAt<CompletionSource>('autocomplete', pos);
 	const results = await Promise.all(sources.map((source) => source(context)));

@@ -27,7 +27,7 @@ class Layer:
 
 function completionAt(markedCode: string, explicit = false) {
 	const pos = markedCode.indexOf('|');
-	const doc = markedCode.replace('|', '');
+	const doc = pos < 0 ? markedCode : markedCode.slice(0, pos) + markedCode.slice(pos + 1);
 	const state = EditorState.create({ doc, extensions: python() });
 	return pythonAttributeCompletion(new CompletionContext(state, pos, explicit));
 }
