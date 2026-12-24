@@ -16,8 +16,8 @@ difficulty: Intermediate
 Implement `grouped_query_attention(X, W_Q, W_K, W_V, W_O, n_heads, n_kv_heads, mask=None)`:
 
 ```
-Q_h = X @ W_Q[h]                            for h = 1..n_heads
-K_g = X @ W_K[g],  V_g = X @ W_V[g]          for g = 1..n_kv_heads
+Q_h = X @ W_Q[h]                            for h = 0..n_heads-1
+K_g = X @ W_K[g],  V_g = X @ W_V[g]          for g = 0..n_kv_heads-1
 head_h = softmax(Q_h K_g^T / sqrt(d_head)) @ V_g   where g = h // (n_heads / n_kv_heads)
 ```
 
@@ -41,9 +41,11 @@ head_h = softmax(Q_h K_g^T / sqrt(d_head)) @ V_g   where g = h // (n_heads / n_k
 
 ### The simple version
 
-Instead of every analyst having their own private reference library (MHA, expensive) or all analysts sharing one single library (MQA, cheap but less flexible), split the analysts into a few teams, and give each TEAM its own shared library. More teams means more distinct viewpoints (closer to MHA); fewer teams means less memory (closer to MQA), GQA lets you pick exactly how many teams.
+Instead of every analyst keeping a private library (MHA, expensive), or all analysts sharing one library (MQA, cheap but less flexible), split the analysts into a few teams. Each team gets its own shared library. More teams means more viewpoints, which is closer to MHA. Fewer teams means less memory, which is closer to MQA. GQA lets you choose the number of teams.
 
 ### The formula
+
+Here $g$ is the index of the key/value group that query head $h$ uses. The group size $n_{\text{heads}} / n_{\text{kv}}$ must be a whole number.
 
 $$
 Q_h = X W_Q^{(h)} \ \text{for } h = 1, \ldots, n_{\text{heads}}; \qquad K_g = X W_K^{(g)}, \ V_g = X W_V^{(g)} \ \text{for } g = 1, \ldots, n_{\text{kv}}
@@ -53,7 +55,17 @@ $$
 \text{head}_h = \operatorname{softmax}\!\left(\frac{Q_h K_g^{\top}}{\sqrt{d_{\text{head}}}}\right) V_g, \qquad g = \left\lfloor \frac{h}{n_{\text{heads}} / n_{\text{kv}}} \right\rfloor
 $$
 
-With `n_kv_heads` groups, the KV cache shrinks by a factor of `n_heads / n_kv_heads` compared to MHA (see `[../02-kv-cache-and-decoding/03-kv-cache-memory-footprint]`), while retaining more representational diversity than MQA, since different groups of query heads can still specialize against different keys/values.
+With $n_{\text{kv}}$ groups, the KV cache shrinks by a factor of $n_{\text{heads}} / n_{\text{kv}}$ compared to MHA (see `[../02-kv-cache-and-decoding/03-kv-cache-memory-footprint]`). It keeps more variety than MQA, since different groups of query heads can still use different keys and values.
+
+### Worked example
+
+Take $n_{\text{heads}} = 8$, $n_{\text{kv}} = 2$ and $d_{\text{head}} = 4$. The group size is $8 / 2 = 4$. Heads 1 to 4 use group 1, and heads 5 to 8 use group 2. In code, with heads counted from 0, the group is `h // 4`, so heads 0 to 3 map to group 0 and heads 4 to 7 map to group 1.
+
+Cache numbers per token:
+
+- MHA: $2 \times 8 \times 4 = 64$ numbers.
+- GQA: $2 \times 2 \times 4 = 16$ numbers, which is $16 / 64 = 0.25$ of MHA.
+- MQA, as a check with one group: $2 \times 1 \times 4 = 8$ numbers, which is $8 / 64 = 0.125$ of MHA.
 
 ### How PyTorch actually implements this
 
@@ -73,6 +85,23 @@ def solve(X, W_Q, W_K, W_V, W_O, n_heads, n_kv_heads, mask=None):
     concat = heads.transpose(0, 1).reshape(seq_len, d_model)
     return concat @ W_O
 ```
+
+`repeat_interleave` copies each key/value group so that every query head in the group gets its own row. After that, the matmul works exactly as it does in MHA.
+
+### Common mistakes
+
+- Mixing up the grouping. Consecutive query heads share a group, so head $h$ uses group $\lfloor h / \text{group size} \rfloor$. Grouping heads round-robin (0, 2, 4 in one group) computes a different function.
+- Letting $n_{\text{heads}}$ be non-divisible by $n_{\text{kv}}$. Then the groups are not all the same size, and the heads cannot be assigned evenly.
+- Treating GQA as a new algorithm. Set $n_{\text{kv}} = n_{\text{heads}}$ to get MHA, or $n_{\text{kv}} = 1$ to get MQA.
+
+### Where this shows up in real systems
+
+Llama and Mistral model families use GQA, which is why it is common in open-weight language models today. The GQA paper below describes how to convert existing multi-head checkpoints to this layout.
+
+### Sources
+
+- [GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints](https://arxiv.org/abs/2305.13245)
+- [Fast Transformer Decoding: One Write-Head is All You Need](https://arxiv.org/abs/1911.02150)
 
 ## Explanation
 

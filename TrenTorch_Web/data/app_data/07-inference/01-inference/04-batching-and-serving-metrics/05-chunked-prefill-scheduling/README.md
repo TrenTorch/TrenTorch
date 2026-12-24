@@ -38,9 +38,13 @@ Reserve exactly 1 token-unit of budget per currently active decode-phase request
 
 ### The simple version
 
-A print shop with one printer and a fixed number of pages it can print per hour. Small, quick jobs (decode steps) always get their page printed first, every hour, without exception. Whatever printing capacity remains after those is spent chipping away at one giant print job (prefill) a little at a time, rather than blocking every small job until the giant one finishes.
+Picture a print shop with one printer. Small jobs always get their page first. Whatever capacity is left goes to one big print job, a few pages at a time, so the big job does not block every small job until it is finished.
+
+In LLM serving, the small jobs are decode steps. Each running request needs one token of work per step. The big job is the prefill of a long prompt. Chunked prefill splits that big job into pieces, so other requests keep getting their next token on time.
 
 ### The formula
+
+Each step follows the same three lines:
 
 ```
 each step: budget = token_budget
@@ -48,11 +52,43 @@ each step: budget = token_budget
            spend remaining budget on prefill chunks, FIFO order
 ```
 
-This is the same core tension `[04-simulate-continuous-batching]` addresses (don't let one request's needs starve everyone else), but for prefill/decode interleaving specifically rather than for varying generation lengths.
+A prefill chunk has size `min(budget_left, prefill_tokens_left)`. `budget_left` is the step budget that is still unspent. `prefill_tokens_left` is how much of the prompt has not been processed yet. A request whose prefill ends in this step starts decoding on the next step, not this one.
+
+This is the same fairness idea as `[04-simulate-continuous-batching]`, applied to the split between prefill work and decode work. Decode work is reserved first, so it can never be starved.
+
+### Worked example
+
+The budget is 3 tokens per step. Request A arrives at step 0 with a 5-token prompt. Request B arrives at step 1 with a 2-token prompt. Each request then needs 2 decode tokens.
+
+- **Step 0.** A has 5 prompt tokens left. Nothing is decoding. Budget 3, so A takes `min(3, 5) = 3` and has `5 - 3 = 2` left.
+- **Step 1.** B arrives with 2 prompt tokens left. Nothing is decoding yet. Budget 3, so A takes `min(3, 2) = 2` and has `2 - 2 = 0` left. A's prefill ends at step 1. The budget left is `3 - 2 = 1`, so B takes `min(1, 2) = 1` and has 1 left.
+- **Step 2.** A decodes its first token, which uses 1 of the 3 units. That leaves `3 - 1 = 2` for prefill. B takes `min(2, 1) = 1` and has 0 left, so B's prefill ends at step 2.
+- **Step 3.** A and B each decode one token, which uses 2 of the 3 units. The last unit is left over because nothing is waiting for prefill. A finishes with its second token. B has one decode token left.
+- **Step 4.** B decodes its second token and finishes.
+
+The result is prefill done at steps 1 and 2 for A and B, and completion at steps 3 and 4. The solution code returns the same values.
+
+### Common mistakes
+
+- **Spending the whole budget on prefill first.** That makes the decoding requests wait, which is exactly the stall that chunking is meant to prevent.
+- **Letting a request decode in the step its prefill ends.** It starts decoding on the next step.
+- **Forgetting that the budget resets every step.** Each step starts again from `token_budget`.
+- **Assuming chunking changes the total work.** It only moves the work in time. The total number of prefill tokens is the same as one big prefill.
 
 ### How PyTorch actually implements this
 
-This is scheduler/queueing simulation over plain Python counters; no tensor math is involved; the same scheduler decides, per step, which requests' actual forward passes (implemented in NumPy or PyTorch) get how many tokens of work.
+The scheduler here is plain Python counters, with no tensor math. A real serving stack makes the same budget decision each step, packs the chosen tokens into one batch, and lets PyTorch or a kernel library do the matrix math on that batch.
+
+### Where this shows up in real systems
+
+SARATHI puts decode tokens into the same batch as prefill chunks. Orca schedules work one generation step at a time, so requests can join and leave a running batch. DistServe runs prefill and decode on different GPUs.
+
+### Sources
+
+- [SARATHI: Efficient LLM Inference by Piggybacking Decodes with Chunked Prefills](https://arxiv.org/abs/2308.16369)
+- [Orca: A Distributed Serving System for Transformer-Based Generative Models](https://www.usenix.org/conference/osdi22/presentation/yu)
+- [DistServe: Disaggregating Prefill and Decoding](https://arxiv.org/abs/2401.09670)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

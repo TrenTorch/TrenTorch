@@ -61,7 +61,7 @@ $$
 
 This loss comes directly from the Bradley-Terry model of pairwise comparisons: it interprets `sigmoid(chosen_reward - rejected_reward)` as the PROBABILITY that a human would prefer the chosen response, and trains the reward model to make that probability as close to `1` (certainty) as possible for every real preference pair in the training data.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is the exact loss function from the InstructGPT paper (Ouyang et al., 2022), which trains a reward model by taking a pretrained language model, replacing its final vocabulary-sized output layer with a single linear unit (exactly `reward_model_score`'s "reward head"), and training on human preference comparisons with this Bradley-Terry loss: the resulting reward model is then what PPO (`06-ppo-clipped-surrogate-objective`) optimizes against in the full RLHF pipeline (`05-rlhf-pipeline-memory-cost`).
 

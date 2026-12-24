@@ -51,14 +51,57 @@ An element-wise op reads `inputs` tensors and writes one, so it moves `(inputs +
 
 ### The simple version
 
-Cooking: a recipe that needs an hour of work per shopping bag is limited by your hands. A recipe that needs only a minute of work per bag is limited by how fast you can carry the bags in.
+Think of cooking. A recipe that needs an hour of work per shopping bag is limited by your hands. A recipe that needs only a minute of work per bag is limited by how fast you can carry the bags in. Arithmetic intensity asks the same question about a GPU kernel: how much work does it do for each byte it has to carry from memory?
 
 ### Key principles
 
-- Matrix multiplies reuse every number many times, so their intensity grows with the matrix size. That is why large-batch inference and training are compute bound.
-- With batch size 1 (the decode step of an LLM) the matmul becomes a matrix-vector product: each weight is used once, so the intensity is about 1 and it is **memory bound**. Batching raises it.
-- Element-wise operations do a handful of FLOPs per element but move several bytes, so their intensity is far below the ridge: they are always memory bound.
-- Lower precision (a smaller `itemsize`) raises the intensity, because the same work moves fewer bytes.
+Arithmetic intensity is the number of floating point operations (FLOPs) divided by the number of bytes moved:
+
+$$I = \frac{\text{flops}}{\text{bytes}}$$
+
+Compare it with the ridge point of the chip, which is `peak_flops / bandwidth`. At or above the ridge the kernel is **compute bound**. Below it, the kernel is **memory bound**. The solution uses exactly this rule: `solve(intensity, ridge)` returns `"compute"` when `intensity >= ridge`.
+
+For a matrix multiply `(M x K) @ (K x N)`, each output number is a sum of `K` products. One product plus one sum is 2 FLOPs, so the total work is $2MNK$. The three matrices are each moved once. The bytes are $(MK + KN + MN)$ times `itemsize`, the size of one number in bytes (2 for fp16, 4 for fp32). So
+
+$$I_{\text{GEMM}} = \frac{2MNK}{(MK + KN + MN) \cdot \text{itemsize}}$$
+
+An element-wise operation does `flops_per_elem` FLOPs on each element. It reads `inputs` tensors and writes one, so it moves $(\text{inputs} + 1) \cdot \text{itemsize}$ bytes per element:
+
+$$I_{\text{elem}} = \frac{\text{flops\_per\_elem}}{(\text{inputs} + 1) \cdot \text{itemsize}}$$
+
+Practical rules:
+
+- Matrix multiplies reuse every number many times, so their intensity grows with the matrix size. Large-batch inference and training are compute bound.
+- With batch size 1, the decode step of an LLM is a matrix-vector product. Each weight is used once, so the intensity is about 1 and the layer is memory bound. Batching raises it.
+- Element-wise operations do a few FLOPs per element but move several bytes. They sit far below the ridge and are always memory bound.
+- A smaller `itemsize` (lower precision) raises the intensity, because the same work moves fewer bytes.
+
+### Worked example
+
+Take a weight matrix with $N = K = 4096$ in fp16, so `itemsize` = 2. A chip with `peak_flops` = $312 \times 10^{12}$ and `bandwidth` = $2 \times 10^{12}$ has a ridge point of $312 / 2 = 156$ FLOP per byte. Now change $M$, the number of rows in the batch.
+
+- $M = 1$. FLOPs: $2 \cdot 1 \cdot 4096 \cdot 4096 = 33{,}554{,}432$. Bytes: $(4096 + 16{,}777{,}216 + 4096) \cdot 2 = 33{,}570{,}816$. Intensity: $33{,}554{,}432 / 33{,}570{,}816 = 0.9995$. This is below 156, so it is memory bound.
+- $M = 64$. FLOPs: $2 \cdot 64 \cdot 4096 \cdot 4096 = 2{,}147{,}483{,}648$. Bytes: $(262{,}144 + 16{,}777{,}216 + 262{,}144) \cdot 2 = 34{,}603{,}008$. Intensity: $62.06$. Still memory bound.
+- $M = 256$. FLOPs: $8{,}589{,}934{,}592$. Bytes: $37{,}748{,}736$. Intensity: $227.6$. This is above 156, so it is compute bound.
+
+Element-wise case from the statement: `elementwise_intensity(1, 4, 1)` is 1 FLOP per element, fp32, one input. The bytes are $(1 + 1) \cdot 4 = 8$, so the intensity is $1 / 8 = 0.125$.
+
+### Common mistakes
+
+- Counting one FLOP per multiply-add. A multiply and an add are two FLOPs, which is why the formula has the factor 2.
+- Using the wrong `itemsize`. For $M = 64$, fp32 instead of fp16 halves the intensity to 31.03.
+- Forgetting that the bytes include all three matrices, not only the weights. The input and output also move.
+- Assuming a large model is always compute bound. The intensity depends on the matrix shape and the batch size, not only on the model size.
+
+### Where this shows up in real systems
+
+Serving systems raise the batch size so that a decode step moves from the memory bound side toward the ridge. Quantization does something similar by lowering `itemsize`. The papers and the CUDA course chapter below cover these ideas for LLM inference.
+
+### Sources
+
+- [Roofline: An Insightful Visual Performance Model](https://www2.eecs.berkeley.edu/Pubs/TechRpts/2008/EECS-2008-134.pdf)
+- [Efficiently Scaling Transformer Inference](https://arxiv.org/abs/2211.05102)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

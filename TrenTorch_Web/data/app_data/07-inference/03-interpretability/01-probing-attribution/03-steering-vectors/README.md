@@ -42,19 +42,60 @@ Normalizing makes `alpha` comparable between layers whose activations have diffe
 
 ### The simple version
 
-Imagine a dial in the model's head labelled "formal vs casual". Averaging the model's state over formal sentences and over casual ones and subtracting gives the direction of the dial. Turning it is just adding the direction.
+Imagine a dial in the model's head labelled "formal to casual". Record the model's internal state over many formal sentences and average it. Do the same for casual sentences. The difference between the two averages points along the dial. To turn the dial, add a scaled copy of that difference to the model's state while it runs. No retraining is needed.
 
 ### The formula
 
+Let $\bar h_{+}$ be the average activation over prompts that show the concept, and $\bar h_{-}$ the average over matched prompts that do not. The steering vector is the difference of these averages, scaled to length 1:
+
 $$
-v = \frac{\bar h_{+} - \bar h_{-}}{\lVert \bar h_{+} - \bar h_{-}\rVert}, \qquad h'_t = h_t + \alpha\, v
+v = \frac{\bar h_{+} - \bar h_{-}}{\lVert \bar h_{+} - \bar h_{-}\rVert}
 $$
 
-The projection of any activation onto $v$, $h^\top v$, is a one-number readout of how strongly the concept is present, so steering and probing are two sides of one idea.
+The double bars mean length, the square root of the sum of squared entries, so $\lVert v\rVert = 1$. During generation, each token state $h_t$ is changed by a scaled copy of $v$:
+
+$$
+h'_t = h_t + \alpha\, v
+$$
+
+The number $\alpha$ is the strength. A positive $\alpha$ pushes toward the concept and a negative one pushes away.
+
+The projection $h^\top v$ is one number that says how far the state points along the concept. Because $v^\top v = 1$, adding $\alpha v$ raises that projection by exactly $\alpha$. This is why probing and steering are two sides of one idea: a difference-of-means probe reads the same direction that the steering vector writes into.
+
+### Worked example
+
+Use two-number states. The concept prompts give activations $[2, 0]$ and $[4, 2]$. The matched prompts give $[1, 1]$ and $[1, 1]$.
+
+Averages:
+
+$$
+\bar h_{+} = \big(\tfrac{2+4}{2},\; \tfrac{0+2}{2}\big) = (3, 1), \qquad \bar h_{-} = (1, 1)
+$$
+
+Difference: $(3 - 1,\; 1 - 1) = (2, 0)$. Its length is $\sqrt{2^2 + 0^2} = 2$, so $v = (2, 0)/2 = (1, 0)$.
+
+Now take one token state $h = [0.5, 0.2]$. Its projection on $v$ is $0.5 \times 1 + 0.2 \times 0 = 0.5$.
+
+Apply $\alpha = 3$: $h' = [0.5 + 3 \times 1,\; 0.2 + 3 \times 0] = [3.5, 0.2]$. The new projection is $3.5$, which is exactly $0.5 + 3$. The second number did not change, because $v$ has no second part.
+
+With $\alpha = -3$, the same state becomes $[-2.5, 0.2]$, which moves it away from the concept.
+
+### Common mistakes
+
+- **Too large an alpha.** Fluency breaks down. Too small and nothing changes. Choose $\alpha$ by testing outputs on held-out prompts.
+- **Unmatched contrast prompts.** If the positive and negative prompts also differ in topic or length, the vector picks up those differences too. Keep the pairs as similar as possible apart from the concept.
+- **Averaging very few examples.** Two prompts give a noisy direction. Real work uses many.
+- **Adding to every position by accident.** Steering all positions also changes how the prompt itself is processed. Pass `positions` when only some tokens should change.
+- **Reusing a vector across layers.** Normalizing helps with scale, but a direction found at one layer does not automatically mean the same thing at another.
 
 ### How this is done in practice
 
-Methods such as activation addition and representation engineering implement this with forward hooks (`register_forward_hook` in PyTorch) that add the vector at a chosen layer. Layer choice, the set of token positions and `alpha` are all tuned empirically, usually on a held-out behavioral metric.
+Methods such as activation addition and representation engineering add the vector with a forward hook at one chosen layer. In PyTorch, `register_forward_hook` attaches a function that runs when a layer produces its output. Layer choice, the set of token positions and $\alpha$ are tuned by experiment, usually against a held-out behavior measure, because no formula picks them in advance.
+
+### Sources
+
+- [Steering Language Models With Activation Engineering](https://arxiv.org/abs/2308.10248)
+- [Representation Engineering: A Top-Down Approach to AI Transparency](https://arxiv.org/abs/2310.01405)
 
 ## Explanation
 

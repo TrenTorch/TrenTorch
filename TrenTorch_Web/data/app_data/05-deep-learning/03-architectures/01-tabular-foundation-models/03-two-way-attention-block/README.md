@@ -58,7 +58,7 @@ col_output  ->  the block's output
 
 The **residual connection** (`output = input + attention(input)`, rather than just `attention(input)`) is a real, deliberate Transformer-architecture detail, not an embellishment: it means the attention layer only has to learn what to _add_ to the existing representation, not reconstruct the whole thing from scratch, which makes deep stacks of these blocks dramatically easier to train. A concrete consequence, useful for checking the implementation: a block whose attention weights are all zero must leave the input completely unchanged, `attention` contributes nothing, so the residual alone passes the input straight through.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this is the same residual-connection pattern this curriculum's `04-modern-cnn-concepts/02-residual-connection` and `05-transformers-llm/01-transformer-block/03-residual-connection` questions implement, `output = x + sublayer(x)`, here applied around each of the two attention directions in sequence, exactly the block TabPFN stacks repeatedly to build its full architecture.
 

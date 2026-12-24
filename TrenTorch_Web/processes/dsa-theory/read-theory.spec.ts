@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { headingSlug, listTheorySteps, renderTheory } from './read-theory';
+import { headingSlug, listTheorySteps, readSources, renderTheory } from './read-theory';
 
 describe('headingSlug', () => {
 	it('drops chapter and section numbers', () => {
@@ -88,5 +88,29 @@ describe('code fences', () => {
 		const html = render('# T\n\n```text\na < b && <script>x()</script>\n```\n');
 		expect(html).toContain('a &lt; b &amp;&amp; &lt;script&gt;x()&lt;/script&gt;');
 		expect(html).not.toContain('<script>');
+	});
+});
+
+describe('readSources', () => {
+	const step = (meta: Record<string, unknown>) => ({ step: 'demo', title: 'Demo', file: '', meta });
+
+	it('returns an empty list when meta.json has no sources', () => {
+		expect(readSources(step({}))).toEqual([]);
+	});
+
+	it('keeps title, url and note', () => {
+		expect(
+			readSources(step({ sources: [{ title: ' A ', url: 'https://example.org/a', note: 'p. 3' }] }))
+		).toEqual([{ title: 'A', url: 'https://example.org/a', note: 'p. 3' }]);
+	});
+
+	it.each([
+		['not a list', { sources: 'x' }],
+		['no title', { sources: [{ url: 'https://example.org' }] }],
+		['http link', { sources: [{ title: 'A', url: 'http://example.org' }] }],
+		['javascript link', { sources: [{ title: 'A', url: 'javascript:alert(1)' }] }],
+		['no url', { sources: [{ title: 'A' }] }]
+	])('rejects %s and names the step', (_label, meta) => {
+		expect(() => readSources(step(meta))).toThrow(/demo/);
 	});
 });

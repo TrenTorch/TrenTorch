@@ -38,7 +38,9 @@ Compute both `flops / peak_flops_per_sec` and `bytes_moved / peak_bytes_per_sec`
 
 ### The simple version
 
-A kitchen can only cook as fast as its slowest step: either the chef's hands (compute) or how fast ingredients arrive from the pantry (memory bandwidth). If ingredients arrive faster than the chef can use them, the chef is the bottleneck (compute-bound). If the chef sits idle waiting for ingredients, the pantry run is the bottleneck (memory-bound).
+Think of a kitchen. A meal can only go as fast as its slowest step: either the cook, or the pantry that supplies the ingredients.
+
+A GPU works the same way. It can do a fixed number of math operations per second. That is its **compute** limit. It can also move a fixed number of bytes per second from memory. That is its **bandwidth** limit. A step of work runs at the speed of whichever limit it hits first. If math is the limit, the step is **compute-bound**. If moving data is the limit, the step is **memory-bound**.
 
 ### The formula
 
@@ -50,11 +52,50 @@ $$
 \text{time} = \max\!\left(\frac{\text{flops}}{\text{peak\_flops\_per\_sec}},\ \frac{\text{bytes\_moved}}{\text{peak\_bytes\_per\_sec}}\right)
 $$
 
-This is exactly why LLM **prefill** (many tokens processed in one big batched matmul, high arithmetic intensity, reusing loaded weights across many tokens) tends to be compute-bound, while **decode** (one token at a time, the same weights loaded from memory but reused for far less compute per byte) tends to be memory-bound. This asymmetry is the entire reason techniques like quantization (`[01-symmetric-int8-quantization]` through `[04-blockwise-fp8-quantization]`, all of which move FEWER bytes) and batching (`../04-batching-and-serving-metrics`) target decode specifically.
+Here **flops** is the number of math operations a step needs. **bytes_moved** is the number of bytes the step reads or writes. **Intensity** is the math done per byte moved. The **ridge point** is the intensity where the two limits take the same time. A step with intensity above the ridge point is compute-bound. A step below it is memory-bound.
 
-### How PyTorch actually implements this
+LLM **prefill** tends to be compute-bound. It handles many prompt tokens in one large matrix multiply, reusing each loaded weight many times. **Decode** handles one token at a time, so its intensity is low and it tends to be memory-bound. This gap is the reason techniques like quantization (`[01-symmetric-int8-quantization]` through `[04-blockwise-fp8-quantization]`, all of which move fewer bytes) and batching (`../04-batching-and-serving-metrics`) matter most for decode.
 
-This is a scalar performance-modeling calculation with no tensors involved; the same function applies unchanged regardless of which framework produced the flops/bytes estimates being analyzed. Real profiling tools (e.g. NVIDIA's Nsight Compute) report measured arithmetic intensity per kernel and compare it against a GPU's own roofline exactly this way.
+### Worked example
+
+Take a GPU with 300e12 FLOP/s of math (300 trillion operations per second) and 3e12 bytes/s of memory bandwidth (3 trillion bytes per second). Its ridge point is 300e12 / 3e12 = 100 FLOP per byte.
+
+Prefill step: 2e12 flops, 4e9 bytes.
+
+- intensity = 2e12 / 4e9 = 500, above 100, so compute-bound
+- compute time = 2e12 / 300e12 = 0.00667 s (6.67 ms)
+- memory time = 4e9 / 3e12 = 0.00133 s (1.33 ms)
+- predicted time = max(6.67 ms, 1.33 ms) = 6.67 ms
+
+Decode step: 2e9 flops, 4e9 bytes.
+
+- intensity = 2e9 / 4e9 = 0.5, below 100, so memory-bound
+- compute time = 2e9 / 300e12 = 0.00000667 s (6.67 microseconds)
+- memory time = 4e9 / 3e12 = 0.00133 s (1.33 ms)
+- predicted time = max(6.67 microseconds, 1.33 ms) = 1.33 ms
+
+Now suppose quantization cuts the decode step's bytes in half, from 4e9 to 2e9. Memory time falls to 2e9 / 3e12 = 0.67 ms, and the predicted decode time halves. The prefill time stays at 6.67 ms. Its compute time was already the larger one, so moving fewer bytes changes nothing there.
+
+### How this is used in practice
+
+This is a plain performance model with no tensors, so the same function works whatever framework produced the flop and byte counts. NVIDIA's Nsight Compute draws a roofline chart for each GPU kernel, placing measured intensity against the GPU's limits.
+
+### Common mistakes
+
+- **Using only the peak FLOP/s number.** A chip can be fast at math and still wait on memory. Check both limits.
+- **Mixing up bytes and bits.** An int8 weight is 1 byte. A 16-bit weight is 2 bytes. A byte is 8 bits.
+- **Expecting a memory saving to speed up a compute-bound step.** The prefill step above did not get faster when bytes were halved.
+- **Treating the predicted time as exact.** It is a lower bound based on peak numbers. Real kernels run slower than peak.
+
+### Where this shows up in real systems
+
+Engineers use roofline analysis to pick an optimization. For a memory-bound step, quantization or batching can help. Batching raises decode intensity: with batch size B, one weight load serves B tokens, so flops grow about B times while weight bytes stay the same.
+
+### Sources
+
+- [Roofline: An Insightful Visual Performance Model](https://www2.eecs.berkeley.edu/Pubs/TechRpts/2008/EECS-2008-134.pdf)
+- [Efficiently Scaling Transformer Inference](https://arxiv.org/abs/2211.05102)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

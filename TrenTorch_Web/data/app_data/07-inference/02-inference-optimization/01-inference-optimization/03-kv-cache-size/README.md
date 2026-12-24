@@ -53,15 +53,52 @@ Compute the size of **one token of one sequence** first: `2 * layers * kv_heads 
 
 ### The simple version
 
-A conversation where you keep a note card for every sentence said so far. The longer the talk and the more talks at once, the more cards, and you run out of desk before you run out of ideas.
+Imagine a helper who writes a note card for every sentence said so far in a long conversation. Each new sentence needs the old cards, so the helper never re-reads the talk from the start. The longer the talk, and the more talks run at once, the more cards pile up. The desk fills up before the ideas run out.
 
 ### Key principles
 
-- The cache grows **linearly** with the sequence length and the batch, so long contexts and many users compete for the same GPU memory.
-- **Grouped-query attention** (fewer KV heads than query heads) and **multi-query attention** shrink the cache by the same factor, at little cost in quality.
-- Lower precision (fp8 or int8 KV cache) halves the size of fp16.
-- PagedAttention (vLLM) stores the cache in blocks so that no memory is wasted on padding or on unused context.
-- The memory that is left for the cache after the weights and activations decides the largest batch, and so the throughput.
+During generation, a transformer stores a key vector and a value vector for every token, in every layer, for every sequence. Together these form the **KV cache**. The size of one token's entry is
+
+$$\text{bytes per token} = 2 \cdot \text{layers} \cdot \text{kv\_heads} \cdot \text{head\_dim} \cdot \text{itemsize}$$
+
+Here the 2 is for keys and values, `kv_heads` is the number of key/value heads, `head_dim` is the length of one head's vector, and `itemsize` is the bytes per number. The full cache is
+
+$$\text{cache bytes} = \text{bytes per token} \cdot \text{seq\_len} \cdot \text{batch}$$
+
+Practical rules:
+
+- The cache grows **linearly** with sequence length and batch size. Long contexts and many users compete for the same GPU memory.
+- **Grouped-query attention** uses fewer KV heads than query heads. The cache shrinks by the ratio of query heads to KV heads, usually at a small cost in quality. **Multi-query attention** is the extreme case with one KV head.
+- Storing the cache in fp8 or int8 uses 1 byte per number. That halves it compared with fp16, which uses 2.
+- PagedAttention, used in vLLM, stores the cache in fixed-size blocks. Memory is handed out as it is needed, instead of being reserved for the longest possible answer.
+- The memory left over after the weights and activations decides the largest batch, and so the throughput.
+
+### Worked example
+
+Take a 7B-style model with 32 layers, 32 KV heads and head size 128, in fp16 (`itemsize` = 2), with a context of 4096 tokens.
+
+- One token: $2 \cdot 32 \cdot 32 \cdot 128 \cdot 2 = 524{,}288$ bytes, which is 512 KiB.
+- One sequence: $524{,}288 \cdot 4096 = 2{,}147{,}483{,}648$ bytes, which is 2 GiB.
+- Same model with grouped-query attention using 8 KV heads: one token is $2 \cdot 32 \cdot 8 \cdot 128 \cdot 2 = 131{,}072$ bytes, and one sequence is $536{,}870{,}912$ bytes, which is 512 MiB. That is four times smaller.
+- Batch size with 40 GiB free: $40 / 2 = 20$ sequences of the first model. With the grouped-query model the same 40 GiB holds $40 \cdot 1024 / 512 = 80$ sequences.
+
+### Common mistakes
+
+- Forgetting the factor 2 for keys and values.
+- Using the query head count for a grouped-query model. The cache is sized by the KV heads.
+- Mixing up bytes and bits, or using the wrong `itemsize`. fp16 is 2 bytes per number.
+- Forgetting the batch. Every sequence has its own cache, so the total grows with the batch.
+- Forgetting the weights. They also need memory, and the cache only gets what they leave free.
+
+### Where this shows up in real systems
+
+Serving systems first load the weights, then split the remaining memory into cache blocks. The number of sequences a server can run at once is set by this split. Long-context models hit this limit first.
+
+### Sources
+
+- [GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints](https://arxiv.org/abs/2305.13245)
+- [Efficient Memory Management for LLM Serving with PagedAttention](https://arxiv.org/abs/2309.06180)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

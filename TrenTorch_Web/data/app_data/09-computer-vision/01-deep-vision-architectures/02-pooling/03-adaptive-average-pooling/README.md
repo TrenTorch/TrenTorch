@@ -73,7 +73,7 @@ $$
 \text{output}_{c,i,j} = \operatorname{mean}\big(\text{image}_{c,\ \text{row\_start}:\text{row\_end},\ \text{col\_start}:\text{col\_end}}\big)
 $$
 
-This formula guarantees every input pixel falls into exactly one output cell's region (the regions partition the input completely, with no gaps and no overlap), even when `H` doesn't divide evenly by `out_h`, some regions just end up one pixel larger than others.
+This formula guarantees every input pixel falls into at least one output cell's region, so there are no gaps. When `H` divides evenly by `out_h`, the regions do not overlap. When it does not, neighbouring regions can share a row: with `H = 5` and `out_h = 2` the first region is rows 0 to 2 and the second is rows 2 to 4, so row 2 is averaged into both outputs.
 
 ### How PyTorch actually implements this
 

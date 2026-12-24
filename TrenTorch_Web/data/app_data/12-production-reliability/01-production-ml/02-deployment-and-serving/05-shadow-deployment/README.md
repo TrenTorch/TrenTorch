@@ -62,7 +62,7 @@ compute_agreement_rate(pairs) = fraction of pairs where outputs_agree(live, shad
 
 The asymmetric error handling (live errors propagate, shadow errors are swallowed) is the single most important design detail here: it's the exact mechanism that makes shadow deployment genuinely SAFE to run against real, unvetted, still-being-evaluated candidate models: no matter how broken the shadow model is, it can never be the reason a real request fails.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: shadow deployment (sometimes called "dark launching" or "traffic mirroring") is a standard practice for validating a new model's behavior against real production traffic distribution before ANY real users are exposed to it: real infrastructure (service meshes like Istio support traffic mirroring natively) duplicates production requests to a shadow service asynchronously, specifically so the shadow's latency and any failures never affect the real response path at all.
 

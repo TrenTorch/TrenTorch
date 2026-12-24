@@ -55,14 +55,51 @@ Throughput always increases with `b` (the fixed cost is shared by more requests)
 
 ### The simple version
 
-A bus: a bigger bus carries more people per hour, but the first passenger waits for it to fill. A service-level objective says how long a passenger may wait, and so how big the bus can be.
+Think of a bus. A bigger bus carries more people per hour, but the first passenger waits until it fills up. A service-level objective (SLO) is the longest wait the service promises, so it limits how big the bus may be.
 
 ### Key principles
 
-- Throughput climbs steeply for small batches and flattens as the per-item cost takes over: it approaches `1 / per_item`, never more.
-- The latency SLO sets the largest useful batch. Beyond it you trade user experience for throughput.
-- If the fixed cost is large (weight loading, kernel launches, network), batching pays off a lot; if it is small, batching adds latency for little gain.
-- Dynamic batching servers (Triton, vLLM) wait up to a short time for requests to join, which is the same trade-off made at run time.
+Model one batch of `b` requests. The time for the whole batch is a fixed cost plus a cost for each request:
+
+$$\text{latency}(b) = \text{fixed} + \text{per\_item} \cdot b$$
+
+Here `fixed` is the time paid once per batch, such as loading weights, starting kernels or network overhead. `per_item` is the time each request adds. The number of requests finished per second is the throughput:
+
+$$\text{throughput}(b) = \frac{b}{\text{latency}(b)}$$
+
+Practical rules:
+
+- Throughput climbs steeply for small batches and then flattens. As $b$ grows, $b / (\text{fixed} + \text{per\_item} \cdot b)$ approaches $1 / \text{per\_item}$ and never goes above it.
+- The latency SLO sets the largest useful batch. To find it, solve $\text{fixed} + \text{per\_item} \cdot b \le \text{slo}$ for $b$, which gives $b \le (\text{slo} - \text{fixed}) / \text{per\_item}$, then round down. Beyond that batch, the SLO is broken.
+- If the fixed cost is large, batching pays off a lot. If it is small, batching adds waiting for little gain.
+- Serving systems often wait a short time for more requests to join a batch. This is the same trade-off, made while the server runs.
+
+### Worked example
+
+Take `fixed` = 0.010 s, `per_item` = 0.002 s, an SLO of 0.050 s, and `max_batch` = 64.
+
+- $b = 1$: latency $0.010 + 0.002 \cdot 1 = 0.012$ s. Throughput $1 / 0.012 = 83.3$ requests per second.
+- $b = 8$: latency $0.010 + 0.002 \cdot 8 = 0.026$ s. Throughput $8 / 0.026 = 307.7$ requests per second.
+- $b = 20$: latency $0.010 + 0.002 \cdot 20 = 0.050$ s. Throughput $20 / 0.050 = 400$ requests per second.
+- Best batch: $(0.050 - 0.010) / 0.002 = 20$ exactly. A batch that lands exactly on the limit is accepted, which is what the tolerance is for.
+- Batch 21 would take $0.010 + 0.002 \cdot 21 = 0.052$ s, which breaks the SLO.
+- Throughput can never pass $1 / 0.002 = 500$ requests per second, however big the batch.
+
+### Common mistakes
+
+- Reporting throughput without the latency. A bigger batch always raises throughput, but each user waits longer.
+- Using the time of one request as the latency. Every request in a batch waits for the whole batch.
+- Forgetting `max_batch`. Memory can limit the batch even when the SLO allows a larger one.
+- Comparing the SLO limit with a computed batch using exact equality. Floating point arithmetic can land a hair below the true value, so the solution adds a tolerance of $10^{-9}$.
+
+### Where this shows up in real systems
+
+The Orca paper describes serving generative models with batches that change at every step, so finished requests leave and new ones join. Many serving systems use a similar rule: wait for a short time, then run whatever batch has formed.
+
+### Sources
+
+- [Orca: A Distributed Serving System for Transformer-Based Generative Models](https://www.usenix.org/conference/osdi22/presentation/yu)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

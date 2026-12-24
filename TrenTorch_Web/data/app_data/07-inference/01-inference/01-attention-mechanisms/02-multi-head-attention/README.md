@@ -48,9 +48,11 @@ After computing `(n_heads, seq_len, d_head)` head outputs, transpose back to `(s
 
 ### The simple version
 
-A single reviewer reading a document can only focus on one thing at a time (e.g. "who's the subject of this sentence"). Multi-head attention is like handing the same document to several reviewers simultaneously, each told to look for something different (syntax, coreference, positional offset), then combining all their notes into one final summary.
+One reader can only focus on one thing at a time, such as who the subject of a sentence is. Multi-head attention gives the same text to several readers at once. Each reader looks for something different, such as syntax, which earlier word a pronoun refers to, or position. At the end, all their notes are combined into one summary.
 
 ### The formula
+
+Here $X$ holds one row per token. $W_Q^{(h)}$, $W_K^{(h)}$ and $W_V^{(h)}$ are the query, key and value weight matrices for head $h$. Each head works with $d_{\text{head}} = d_{\text{model}} / n_{\text{heads}}$ numbers per token.
 
 $$
 Q_h = X W_Q^{(h)}, \quad K_h = X W_K^{(h)}, \quad V_h = X W_V^{(h)} \qquad \text{for } h = 1, \ldots, n_{\text{heads}}
@@ -60,7 +62,17 @@ $$
 \text{head}_h = \operatorname{softmax}\!\left(\frac{Q_h K_h^{\top}}{\sqrt{d_{\text{head}}}}\right) V_h \qquad \text{output} = \operatorname{concat}(\text{head}_1, \ldots, \text{head}_H)\, W_O
 $$
 
+Here $\operatorname{concat}$ joins the head outputs side by side, and $W_O$ mixes them back to the full model width.
+
 At inference time, MHA is also the most memory-hungry attention variant: every head keeps its own full-size K/V cache. This is exactly the problem Multi-Query and Grouped-Query Attention (later questions in this track) exist to solve.
+
+### Worked example
+
+Take two tokens with $d_{\text{model}} = 4$ and $n_{\text{heads}} = 2$, so $d_{\text{head}} = 2$. Let $X = \begin{bmatrix} 1 & 0 & 1 & 0 \\ 0 & 1 & 0 & 1 \end{bmatrix}$, and use identity matrices for all three weight matrices. Then $Q = K = V = X$.
+
+Head 1 uses columns 1 and 2, so its $Q = K = V = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix}$. Its scores are $QK^{\top} / \sqrt{2} = \begin{bmatrix} 0.7071 & 0 \\ 0 & 0.7071 \end{bmatrix}$. Softmax on each row gives weights $[0.6698, \ 0.3302]$ and $[0.3302, \ 0.6698]$. So head 1 outputs $\begin{bmatrix} 0.6698 & 0.3302 \\ 0.3302 & 0.6698 \end{bmatrix}$.
+
+Head 2 uses columns 3 and 4, which hold the same numbers here, so it gives the same output. Joining the two heads gives $\begin{bmatrix} 0.6698 & 0.3302 & 0.6698 & 0.3302 \\ 0.3302 & 0.6698 & 0.3302 & 0.6698 \end{bmatrix}$. With $W_O = I$, that is the final output.
 
 ### How PyTorch actually implements this
 
@@ -79,7 +91,22 @@ def solve(X, W_Q, W_K, W_V, W_O, n_heads, mask=None):
     return concat @ W_O
 ```
 
-`torch.nn.MultiheadAttention` implements exactly this, with the `W_Q`/`W_K`/`W_V` packed into one `in_proj_weight` matrix internally.
+`torch.nn.MultiheadAttention` implements this computation, with the $W_Q$, $W_K$ and $W_V$ matrices packed into one `in_proj_weight` matrix internally.
+
+### Common mistakes
+
+- Scaling by $\sqrt{d_{\text{model}}}$ instead of $\sqrt{d_{\text{head}}}$. The scale depends on the size of one head.
+- Splitting the heads in the wrong order. Reshape to `(seq_len, n_heads, d_head)` first, then transpose. A wrong order gives wrong numbers without any error message.
+- Forgetting $W_O$. The joined heads are not the final output until they are multiplied by $W_O$.
+
+### Where this shows up in real systems
+
+Most transformer language models use some form of multi-head attention. During generation, each head stores its own keys and values, so the cache grows with the number of heads. For the GPU side of this cost, see the NVIDIA course chapter in the sources below.
+
+### Sources
+
+- [Attention Is All You Need](https://arxiv.org/abs/1706.03762)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

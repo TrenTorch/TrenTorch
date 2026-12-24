@@ -9,7 +9,7 @@ difficulty: Advanced
 
 ### The problem, from first principles
 
-INT4 has only 16 representable levels (`-7..7` signed, using symmetric quantization), so a single scale per row (`[02-per-channel-weight-quantization]`'s approach) is often too coarse: any local variation in magnitude within a row gets quantized very lossily. Implement group-wise ("group quantization") INT4 weight quantization: split each row of a weight matrix into fixed-size contiguous groups along the input dimension, and quantize each group with its own independent scale; the scheme used by popular INT4 weight-only quantization methods (GPTQ, AWQ) in production LLM serving.
+INT4 has only 16 codes, and symmetric quantization uses 15 of them (`-7..7`), so a single scale per row (`[02-per-channel-weight-quantization]`'s approach) is often too coarse: any local variation in magnitude within a row gets quantized very lossily. Implement group-wise ("group quantization") INT4 weight quantization: split each row of a weight matrix into fixed-size contiguous groups along the input dimension, and quantize each group with its own independent scale; the scheme used by popular INT4 weight-only quantization methods (GPTQ, AWQ) in production LLM serving.
 
 ### From theory to code
 
@@ -38,15 +38,32 @@ Reshape each row's `in_features` values into `(n_groups, group_size)` to compute
 
 ### The simple version
 
-Per-channel quantization (`[02-per-channel-weight-quantization]`) already curves each exam question separately. Group-wise quantization goes one step further: curve each SMALL CLUSTER of sub-questions within a question separately too, since even within one row, weight magnitudes can vary a lot from one chunk of input features to another.
+Per-channel quantization (`[02-per-channel-weight-quantization]`) gives each row of a weight matrix its own scale. Group-wise quantization goes one step further. It cuts each row into small groups of consecutive input features, and gives each group its own scale. Even inside one row, weight sizes can change a lot from one stretch of inputs to the next.
+
+INT4 makes this matter more. An INT4 value holds only a few levels. The code uses -7 to 7, which is 15 levels. The value -8 is left out so the range stays symmetric around 0. With so few levels, one scale for a whole row often spends the levels on a few large values. Small values then round to 0. Smaller groups let each stretch of the row use its own levels.
 
 ### The formula
+
+Let `gs` be the group size. Group `g` covers input columns `g * gs` up to `(g + 1) * gs - 1`. The scale of group `g` in row `o` is the largest absolute value in that group, divided by 7. The $\lfloor i / \text{gs} \rfloor$ term gives the group number that contains column $i$.
 
 $$
 \text{scale}_{o,g} = \frac{\max\big(|W_{o,\ g \cdot \text{gs}\,:\,(g+1)\cdot \text{gs}}|\big)}{7} \qquad Q_{o,i} = \operatorname{clip}\!\left(\operatorname{round}\!\left(\frac{W_{o,i}}{\text{scale}_{o,\ \lfloor i / \text{gs} \rfloor}}\right),\ -7,\ 7\right)
 $$
 
-The cost is metadata: instead of 1 scale per row, `in_features / group_size` scales are stored per row. `group_size` is a genuine trade-off knob, smaller groups reduce quantization error but increase the number of stored scale values (and therefore the effective bits-per-weight once metadata is accounted for).
+The cost is extra metadata. A row now stores `in_features / group_size` scales instead of one. `group_size` is a trade-off. Smaller groups give lower error but more scales to store. As an example, if each scale takes 16 bits and a group holds 128 weights, the scales add $16 / 128 = 0.125$ bits per weight.
+
+### Worked example
+
+One row: $W = [1.0,\ 1.5,\ -12.0,\ -20.0]$, with `group_size = 2`.
+
+Option A, one scale for the whole row: $\text{scale} = 20 / 7 = 2.857143$.
+- $1.0 / 2.857 = 0.35$, which rounds to $0$. $1.5 / 2.857 = 0.525$, which rounds to $1$.
+- $-12.0 / 2.857 = -4.2$, which rounds to $-4$. $-20.0$ gives $-7$.
+- Dequantized: $[0,\ 2.857143,\ -11.428571,\ -20.0]$. The first two values are off by $1.0$ and $1.357$.
+
+Option B, two groups of two:
+- Group 0, $[1.0, 1.5]$: $\text{scale} = 1.5 / 7 = 0.214286$. $1.0 / 0.214286 = 4.67$, which rounds to $5$. $1.5$ gives $7$. Dequantized: $[1.071429,\ 1.5]$. Largest error: $0.071429$, which is below $\text{scale}/2 = 0.107143$.
+- Group 1, $[-12.0, -20.0]$: $\text{scale} = 20 / 7 = 2.857143$. $-12.0 / 2.857 = -4.2$, which rounds to $-4$. $-20.0$ gives $-7$. Dequantized: $[-11.428571,\ -20.0]$. Largest error: $0.571429$.
 
 ### How PyTorch actually implements this
 
@@ -65,7 +82,23 @@ def solve(W, group_size):
     return Qg.view(out_features, in_features), scale, W_hat
 ```
 
-GPTQ and AWQ both use group sizes of 32, 64, or 128 in practice, small enough to keep error low, large enough that the scale metadata stays a small fraction of the total model size.
+The reshape to `(out_features, n_groups, group_size)` lets one call compute every group's scale. Real INT4 weight methods, such as GPTQ and AWQ, use this same kind of grouping. A group size of 128 is a common default in those methods. The code above stores the INT4 values as int32 for simplicity. Real kernels pack two 4-bit values into one byte.
+
+### Common mistakes
+
+- Grouping along the wrong axis. Groups run along the input features, which are the columns of each row.
+- Forgetting the divisibility rule. `in_features` must divide evenly by `group_size`, because this lesson has no short last group.
+- Leaving out the scale metadata when counting bits per weight. The scales cost storage too.
+
+### Where this shows up in real systems
+
+4-bit weight-only LLM serving commonly uses group-wise scales. GPTQ and AWQ are the two methods named in this lesson.
+
+### Sources
+
+- [GPTQ](https://arxiv.org/abs/2210.17323)
+- [AWQ](https://arxiv.org/abs/2306.00978)
+- [GPU track chapter: LLM inference on the GPU](/modules/gpu/theory/llm-inference-on-the-gpu)
 
 ## Explanation
 

@@ -73,7 +73,7 @@ $$
 
 The key insight is that this ring-processed, chunk-at-a-time computation is mathematically IDENTICAL to computing attention over the whole concatenated sequence at once, no approximation is involved, while never requiring any single GPU to hold the full key/value sequence, or the full `seq_len × seq_len` attention matrix, in memory simultaneously.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this online-softmax technique was introduced by Milakov & Gimelshein (2018) and is the core trick behind FlashAttention (Dao et al., 2022), which uses it to avoid ever materializing the full attention matrix even on a single GPU (for memory-bandwidth reasons). Ring Attention (Liu, Zaharia & Abbeel, 2023) applies the exact same online-softmax merge rule across GPUs instead of across memory tiles; each GPU holds one chunk of the sequence's K/V, passes its chunk around a logical ring to every other GPU in turn, and every GPU accumulates the running (output, sum, max) state for its own queries exactly as `ring_attention` does here.
 

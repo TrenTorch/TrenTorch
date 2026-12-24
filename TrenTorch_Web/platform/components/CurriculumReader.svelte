@@ -4,11 +4,10 @@
 	import { browser } from '$app/env';
 	import { withReturnTo } from '../lib/safe-return-to';
 	import { lib } from '../lib/illustrations';
+	import { pickActiveHeading } from '../lib/active-heading';
 	import { DIFFICULTY_LABEL, toDifficultyCode, type DifficultyCode } from '../lib/curriculum';
 	import { solved } from '$processes/progress-tracking/solved.svelte';
 	import { attempted } from '$processes/progress-tracking/attempted.svelte';
-	import CurriculumVisualization from './curriculum-visualizations/CurriculumVisualization.svelte';
-	import { curriculumVisualizationFor } from '../lib/curriculum-visualizations';
 	import { gateBehindSignIn } from '$processes/auth/gate-behind-sign-in';
 
 	export interface ReaderRow {
@@ -61,7 +60,6 @@
 		figureName?: string;
 		figureArgs?: Record<string, unknown>;
 		figureLive?: boolean;
-		visualizationScope?: string;
 		switcher: SwitcherConfig;
 		prevLink?: StepLink | null;
 		nextLink?: StepLink | null;
@@ -78,7 +76,6 @@
 		figureName,
 		figureArgs,
 		figureLive = false,
-		visualizationScope,
 		switcher,
 		prevLink = null,
 		nextLink = null,
@@ -286,125 +283,56 @@
 		document.addEventListener('click', onDocClick);
 		document.addEventListener('keydown', onKeyDown);
 
-		// Scroll spy
-		let chObserver: IntersectionObserver | undefined;
-		let subObserver: IntersectionObserver | undefined;
-		if ('IntersectionObserver' in window) {
-			const chEls = chapters
-				.map((c) => document.getElementById(c.id))
-				.filter((el): el is HTMLElement => Boolean(el));
-			// eslint-disable-next-line svelte/prefer-svelte-reactivity
-			const seenCh = new Set<HTMLElement>();
-			chObserver = new IntersectionObserver(
-				(entries) => {
-					for (const entry of entries) {
-						if (entry.isIntersecting) seenCh.add(entry.target as HTMLElement);
-						else seenCh.delete(entry.target as HTMLElement);
-					}
-					const top = chEls.find((el) => seenCh.has(el));
-					if (top) activeChapterId = top.id;
-				},
-				{ rootMargin: '-80px 0px -65% 0px' }
-			);
-			for (const el of chEls) chObserver.observe(el);
+		// Scroll spy: the chapter and subsection list on the left follows what is at the top of the screen.
+		const spyTargets = (ids: string[]) =>
+			ids
+				.map((id) => document.getElementById(id))
+				// A section the filters hide has no box; leave it out so it is never picked.
+				.filter((el): el is HTMLElement => el !== null && el.getClientRects().length > 0);
+		// Where a followed link leaves a section: the page's scroll-padding plus the section's scroll-margin.
+		const linkLine = (el: HTMLElement) =>
+			(parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0) +
+			(parseFloat(getComputedStyle(el).scrollMarginTop) || 0);
+		const activeAmong = (els: HTMLElement[]) =>
+			els.length === 0
+				? null
+				: pickActiveHeading(
+						els.map((el) => ({ id: el.id, top: el.getBoundingClientRect().top })),
+						linkLine(els[0]),
+						{
+							atEnd:
+								window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2,
+							viewportHeight: window.innerHeight
+						}
+					);
+		const updateSpy = () => {
+			const chapter = activeAmong(spyTargets(chapters.map((c) => c.id)));
+			if (chapter) activeChapterId = chapter;
+			const sub = activeAmong(spyTargets(chapters.flatMap((c) => c.subsections.map((s) => s.id))));
+			if (sub) activeSubId = sub;
+		};
+		let spyFrame = 0;
+		const scheduleSpy = () => {
+			cancelAnimationFrame(spyFrame);
+			spyFrame = requestAnimationFrame(updateSpy);
+		};
+		window.addEventListener('scroll', scheduleSpy, { passive: true });
+		window.addEventListener('resize', scheduleSpy);
+		updateSpy();
 
-			const subEls = chapters
-				.flatMap((c) => c.subsections.map((s) => document.getElementById(s.id)))
-				.filter((el): el is HTMLElement => Boolean(el));
-			// eslint-disable-next-line svelte/prefer-svelte-reactivity
-			const seenSub = new Set<HTMLElement>();
-			subObserver = new IntersectionObserver(
-				(entries) => {
-					for (const entry of entries) {
-						if (entry.isIntersecting) seenSub.add(entry.target as HTMLElement);
-						else seenSub.delete(entry.target as HTMLElement);
-					}
-					const top = subEls.find((el) => seenSub.has(el));
-					if (top) activeSubId = top.id;
-				},
-				{ rootMargin: '-80px 0px -65% 0px' }
-			);
-			for (const el of subEls) subObserver.observe(el);
-		}
-
-		// Figure animations
-		const still =
-			typeof window.matchMedia === 'function' &&
-			window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		// The top figure is a still picture: freeze any SMIL animation on a representative frame.
 		const svgEl = figEl?.querySelector('svg') as SVGSVGElement | null | undefined;
-		let drawCleanup = () => {};
-		if (svgEl) {
-			if (figureLive) {
-				if (still && typeof svgEl.pauseAnimations === 'function') {
-					svgEl.setCurrentTime(2.2);
-					svgEl.pauseAnimations();
-				} else if (typeof svgEl.pauseAnimations === 'function') {
-					const pause = () => svgEl.pauseAnimations();
-					const unpause = () => svgEl.unpauseAnimations();
-					figEl?.addEventListener('pointerenter', pause);
-					figEl?.addEventListener('pointerleave', unpause);
-					figEl?.addEventListener('focusin', pause);
-					figEl?.addEventListener('focusout', unpause);
-					drawCleanup = () => {
-						figEl?.removeEventListener('pointerenter', pause);
-						figEl?.removeEventListener('pointerleave', unpause);
-						figEl?.removeEventListener('focusin', pause);
-						figEl?.removeEventListener('focusout', unpause);
-					};
-				}
-			} else if (!still) {
-				const strokes = [
-					...svgEl.querySelectorAll<SVGGeometryElement>(
-						'path, line, polyline, circle, ellipse, rect'
-					)
-				].filter((el) => {
-					const st = el.getAttribute('stroke');
-					return st && st !== 'none' && typeof el.getTotalLength === 'function';
-				});
-				const draw = () => {
-					strokes.forEach((el, i) => {
-						let len: number;
-						try {
-							len = el.getTotalLength();
-						} catch {
-							return;
-						}
-						if (!len || len > 4000) return;
-						el.style.transition = 'none';
-						el.style.strokeDasharray = String(len);
-						el.style.strokeDashoffset = String(len);
-						el.getBoundingClientRect();
-						el.style.transition = `stroke-dashoffset ${Math.min(1.6, 0.5 + len / 600)}s cubic-bezier(.2,.7,.2,1) ${Math.min(1.2, i * 0.006).toFixed(3)}s`;
-						el.style.strokeDashoffset = '0';
-					});
-					setTimeout(() => {
-						for (const el of strokes) {
-							el.style.strokeDasharray = '';
-							el.style.strokeDashoffset = '';
-							el.style.transition = '';
-						}
-					}, 3200);
-				};
-				draw();
-				let last = 0;
-				const onEnter = () => {
-					const now = Date.now();
-					if (now - last > 2500) {
-						last = now;
-						draw();
-					}
-				};
-				figEl?.addEventListener('pointerenter', onEnter);
-				drawCleanup = () => figEl?.removeEventListener('pointerenter', onEnter);
-			}
+		if (svgEl && typeof svgEl.pauseAnimations === 'function') {
+			svgEl.setCurrentTime(2.2);
+			svgEl.pauseAnimations();
 		}
 
 		return () => {
 			document.removeEventListener('click', onDocClick);
 			document.removeEventListener('keydown', onKeyDown);
-			chObserver?.disconnect();
-			subObserver?.disconnect();
-			drawCleanup();
+			window.removeEventListener('scroll', scheduleSpy);
+			window.removeEventListener('resize', scheduleSpy);
+			cancelAnimationFrame(spyFrame);
 		};
 	});
 </script>
@@ -721,7 +649,6 @@
 
 				{#each ch.subsections as sub, subIdx (sub.id)}
 					{@const subVisState = chVisState?.subMap.get(sub.id)}
-					{@const visualization = curriculumVisualizationFor(visualizationScope, sub.title)}
 					<div class="cur-sub" id={sub.id} hidden={!(subVisState?.visible ?? true)}>
 						<h3>
 							<i>{ch.num}.{subIdx + 1}</i>
@@ -735,10 +662,6 @@
 								</a>
 							{/if}
 						</h3>
-						{#if visualization && contentFilter !== 'problems'}
-							<CurriculumVisualization id={visualization.id} style={visualization.style} />
-						{/if}
-
 						{#if sub.rows.length > 0}
 							{#if contentFilter !== 'theory'}
 								<ul class="cur-rows">

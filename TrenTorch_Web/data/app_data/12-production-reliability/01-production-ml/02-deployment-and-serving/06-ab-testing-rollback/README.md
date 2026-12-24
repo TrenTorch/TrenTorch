@@ -72,7 +72,7 @@ $$
 
 The direction check (`z > 0`) is doing real, non-trivial work here: without it, a SIGNIFICANTLY BETTER treatment (a genuine win!) would get flagged for rollback just as readily as a significantly worse one: a rollback rule that can't distinguish "significantly better" from "significantly worse" is worse than useless.
 
-### How PyTorch actually implements this
+### How this is used in practice
 
 Context only, untested by your submission: this exact two-proportion z-test is the standard statistical backbone behind real production A/B testing frameworks: the deterministic, hash-based variant assignment scheme (rather than re-randomizing per-request) is likewise standard practice, since it guarantees a returning user has a consistent experience for the full duration of the test, which is essential for measuring genuine behavioral effects rather than noise from inconsistent assignment.
 

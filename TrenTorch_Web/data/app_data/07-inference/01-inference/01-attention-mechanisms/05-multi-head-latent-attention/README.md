@@ -43,9 +43,11 @@ First compute the latent `c = X @ W_DKV` once per token; this is the only thing 
 
 ### The simple version
 
-Instead of every head keeping its own full notebook of keys and values (MHA), or all heads sharing one notebook (MQA), imagine compressing everything worth remembering into one tiny index card per token (the latent `c`), then, whenever a head actually needs to look something up, expanding that index card back out into the specific details it needs. Storing the index cards takes far less space than storing full notebooks.
+Instead of every head keeping its own full notebook of keys and values (MHA), or all heads sharing one notebook (MQA), imagine writing one small index card per token that holds the important information in compressed form. Whenever a head needs a detail, the card is expanded back into the keys and values that head needs. Storing index cards takes far less space than storing full notebooks.
 
 ### The formula
+
+Here $c$ is the latent, a short vector for each token. $W_{\text{DKV}}$ compresses the input into $c$, and $W_{\text{UK}}$ and $W_{\text{UV}}$ expand it back into keys and values.
 
 $$
 c = X W_{\text{DKV}} \qquad \text{(the cacheable artifact)}
@@ -60,6 +62,14 @@ Q_h = X W_Q^{(h)} \qquad \text{head}_h = \operatorname{softmax}\!\left(\frac{Q_h
 $$
 
 Because `W_UK`/`W_UV` are fixed, learned matrices, this is mathematically a low-rank factorization of what would otherwise be a full-rank per-head K/V: $K_{\text{full}} = (X W_{\text{DKV}}) W_{\text{UK}} = X (W_{\text{DKV}} W_{\text{UK}})$, a single projection whose rank is capped at `d_latent`.
+
+### Worked example
+
+Take $d_{\text{model}} = 8$, $n_{\text{heads}} = 4$ (so $d_{\text{head}} = 2$) and $d_{\text{latent}} = 3$.
+
+Per token, MHA caches full keys and values: $2 \times 8 = 16$ numbers. MLA caches only $c$: $3$ numbers, which is $3 / 16 = 0.1875$ of MHA.
+
+Take one token with input $x = [1, 2, 3, 0, 0, 0, 0, 0]$. Suppose $W_{\text{DKV}}$ passes the first three inputs straight through, so $c = [1, 2, 3]$. Suppose $W_{\text{UK}}$ expands $c$ into keys $K = [1, \ 1, \ 6, \ 0, \ 0, \ 0, \ 0, \ 0]$. This is a toy choice, since real up-projection matrices are learned.
 
 ### How PyTorch actually implements this
 
@@ -80,7 +90,22 @@ def solve(X, W_Q, W_DKV, W_UK, W_UV, W_O, n_heads, mask=None):
     return concat @ W_O, c
 ```
 
-This is what lets DeepSeek-style models keep long-context KV caches dramatically smaller than an equivalent MHA/GQA model at the same quality.
+The attention math is the same as MHA. The only change is that the cache stores $c$ instead of $K$ and $V$. DeepSeek-V2 uses a design in this family to shrink its KV cache. The real model has two extra details that this simplified version leaves out. First, it handles position information (RoPE) on a separate small part of the key, because rotating the key would otherwise stop the up-projection from being merged into the query projection. Second, at decode time it folds `W_UK` into the query side (called absorption), so it never has to rebuild the full keys from the latent.
+
+### Common mistakes
+
+- Caching $K$ and $V$ after expanding them. That removes the saving. Only $c$ should be stored.
+- Choosing $d_{\text{latent}}$ at least as large as $2 \cdot n_{\text{heads}} \cdot d_{\text{head}}$. MHA caches a key and a value for every head, which is $2 \cdot n_{\text{heads}} \cdot d_{\text{head}}$ numbers per token, and MLA caches one latent of width $d_{\text{latent}}$. So the saving only exists when the latent is narrower than that. In the worked example the break-even is $2 \times 4 \times 2 = 16$, and $3$ is well below it.
+- Thinking the heads disappear. Each head still gets its own keys and values after expansion. The saving comes from the narrow latent, not from sharing across heads.
+
+### Where this shows up in real systems
+
+GQA shrinks the cache by sharing key/value heads. MLA shrinks it with a narrow latent that every head expands from. DeepSeek-V2 is the model this design comes from.
+
+### Sources
+
+- [DeepSeek-V2 (multi-head latent attention)](https://arxiv.org/abs/2405.04434)
+- [GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints](https://arxiv.org/abs/2305.13245)
 
 ## Explanation
 
