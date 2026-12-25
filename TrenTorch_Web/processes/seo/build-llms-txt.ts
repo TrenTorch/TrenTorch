@@ -58,7 +58,7 @@ const TAGLINE =
 	'TrenTorch is a free, open-source practice platform for machine learning, deep learning, inference, CUDA and DSA — like LeetCode and Codeforces for ML — built to take engineers to the top 1%. You learn by writing the code yourself: PyTorch from scratch, CUDA kernels on a virtual NVIDIA A100, inference, distributed systems and research papers. Everything runs in the browser, so there is nothing to install and no GPU is needed.';
 
 const link = (text: string, path: string) =>
-	`[${text.replace(/\s+/g, ' ').replace(/([[\]])/g, '\\$1')}](${absoluteUrl(path)})`;
+	`[${text.replace(/\s+/g, ' ').replace(/([\\[\]])/g, '\\$1')}](${absoluteUrl(path)})`;
 
 const plural = (n: number, noun: string) =>
 	`${n.toLocaleString('en-US')} ${noun}${n === 1 ? '' : 's'}`;

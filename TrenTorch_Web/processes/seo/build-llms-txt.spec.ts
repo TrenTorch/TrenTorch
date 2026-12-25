@@ -122,6 +122,21 @@ describe('buildLlmsFullTxt', () => {
 		);
 	});
 
+	it('escapes backslashes and brackets in link text', () => {
+		const tricky: LlmsData = {
+			...data,
+			topics: [
+				{
+					...data.topics[0],
+					papers: [{ ...data.topics[0].papers[0], title: 'Path C:\\dir [x] \\[y\\]' }]
+				}
+			]
+		};
+		expect(buildLlmsFullTxt(tricky)).toContain(
+			'#### [Path C:\\\\dir \\[x\\] \\\\\\[y\\\\\\]](https://trentorch.com/papers/attention)'
+		);
+	});
+
 	it('lists theory chapters by group', () => {
 		expect(txt).toContain('### [ML theory](https://trentorch.com/modules/aisys)');
 		expect(txt).toContain('- [Basics](https://trentorch.com/modules/software/theory/basics)');
