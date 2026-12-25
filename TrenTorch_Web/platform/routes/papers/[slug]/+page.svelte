@@ -7,9 +7,9 @@
 </script>
 
 {#if data.kind === 'topic'}
-	<TopicPage topic={data.topic} />
+	<TopicPage topic={data.topic} seo={data.seo} />
 {:else}
 	{#key data.paper.slug}
-		<PaperWorkspace paper={data.paper} topic={data.topic} rendered={data.rendered} />
+		<PaperWorkspace paper={data.paper} topic={data.topic} rendered={data.rendered} seo={data.seo} />
 	{/key}
 {/if}

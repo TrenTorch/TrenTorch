@@ -5,11 +5,10 @@
 	import FilterBar from '$components/FilterBar.svelte';
 	import SEO from '$components/SEO.svelte';
 	import { solved } from '$processes/progress-tracking/solved.svelte';
-	import { buildBreadcrumbJsonLd } from '$processes/seo/build-breadcrumb-json-ld';
-	import { withSiteName } from '$processes/seo/with-site-name';
+	import type { PaperSeo } from '$processes/seo/build-paper-seo';
 	import type { TopicSummary } from '$processes/papers/summaries';
 
-	let { topic }: { topic: TopicSummary } = $props();
+	let { topic, seo }: { topic: TopicSummary; seo: PaperSeo } = $props();
 
 	const pad = (n: number) => String(n).padStart(2, '0');
 	const kindLabel = { foundational: 'Foundational', breakthrough: 'Breakthrough' } as const;
@@ -72,14 +71,12 @@
 </script>
 
 <SEO
-	title={withSiteName(`${topic.title}: research papers`)}
-	description={topic.description}
-	path={`/papers/${topic.slug}`}
-	jsonLd={buildBreadcrumbJsonLd([
-		{ name: 'Home', path: '/' },
-		{ name: 'Research papers', path: '/papers' },
-		{ name: topic.title, path: `/papers/${topic.slug}` }
-	])}
+	title={seo.title}
+	description={seo.description}
+	path={seo.path}
+	jsonLd={seo.jsonLd}
+	imageAlt={seo.imageAlt}
+	keywords={seo.keywords}
 />
 
 <main

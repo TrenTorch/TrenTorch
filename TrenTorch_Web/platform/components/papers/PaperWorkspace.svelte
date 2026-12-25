@@ -8,8 +8,7 @@
 	import PaperReader from '$components/PaperReader.svelte';
 	import PaperNotes from '$components/PaperNotes.svelte';
 	import { recent } from '$processes/progress-tracking/recent.svelte';
-	import { buildBreadcrumbJsonLd } from '$processes/seo/build-breadcrumb-json-ld';
-	import { withSiteName } from '$processes/seo/with-site-name';
+	import type { PaperSeo } from '$processes/seo/build-paper-seo';
 	import type { RenderedGuide } from '$processes/papers/render-guide';
 	import type { Paper } from '$processes/papers/types';
 	import { lib } from '../../lib/illustrations';
@@ -24,9 +23,10 @@
 		paper: Paper;
 		topic: { slug: string; title: string };
 		rendered: RenderedGuide | null;
+		seo: PaperSeo;
 	}
 
-	let { paper, topic, rendered }: Props = $props();
+	let { paper, topic, rendered, seo }: Props = $props();
 
 	type View = 'read' | 'pdf';
 	type DrawerName = 'gloss' | 'notes';
@@ -37,6 +37,8 @@
 	const absUrl = $derived(`https://arxiv.org/abs/${paper.arxivId}`);
 	const kindLabel = { foundational: 'Foundational', breakthrough: 'Breakthrough' } as const;
 	const words = $derived(paper.title.split(' '));
+	// Literal space between the word spans so HTML-to-text extractors do not glue the words together.
+	const SPACE = ' ';
 
 	// Remembered for the green dot on the Papers page.
 	$effect(() => recent.note('paper', paper.slug));
@@ -244,26 +246,20 @@
 			b?.();
 		};
 	};
-
-	const description = $derived(guide?.summary ?? paper.summary);
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 <svelte:document onclick={onDocClick} onpointerover={onSymOver} onfocusin={onSymOver} />
 
 <SEO
-	title={withSiteName(paper.title)}
-	{description}
-	path={`/papers/${paper.slug}`}
+	title={seo.title}
+	description={seo.description}
+	path={seo.path}
 	type="article"
-	jsonLd={[
-		buildBreadcrumbJsonLd([
-			{ name: 'Home', path: '/' },
-			{ name: 'Research Papers', path: '/papers' },
-			{ name: topic.title, path: `/papers/${topic.slug}` },
-			{ name: paper.title, path: `/papers/${paper.slug}` }
-		])
-	]}
+	jsonLd={seo.jsonLd}
+	imageAlt={seo.imageAlt}
+	keywords={seo.keywords}
+	metaTags={seo.metaTags}
 />
 
 <main id="main">
@@ -277,7 +273,7 @@
 				<a class="pp-arx" href={resolve('/papers/[slug]', { slug: topic.slug })}>{topic.title}</a>
 			</span>
 			<h1 id="ptitle">
-				{#each words as w, i (i)}<span class="w" style="--i:{i}">{w}</span>
+				{#each words as w, i (i)}<span class="w" style="--i:{i}">{w}</span>{SPACE}
 				{/each}
 			</h1>
 			<p class="by">{paper.authors}</p>

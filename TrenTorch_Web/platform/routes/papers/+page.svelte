@@ -10,9 +10,6 @@
 	import { lib } from '../../lib/illustrations';
 	import { topicFigure } from '../../lib/illustrations/papers/figures';
 	import { pfLive } from '../../lib/illustrations/papers/live';
-	import { buildBreadcrumbJsonLd } from '$processes/seo/build-breadcrumb-json-ld';
-	import { buildCourseJsonLd } from '$processes/seo/build-course-json-ld';
-	import { withSiteName } from '$processes/seo/with-site-name';
 	import { gateBehindSignIn } from '$processes/auth/gate-behind-sign-in';
 	import type { PageProps } from './$types';
 
@@ -201,28 +198,17 @@
 	});
 
 	const heroSvg = $derived(lib['papers-iso']?.({ n: allPapers.length }) ?? '');
-	const description = $derived(
-		`Research Papers: ${topics.length} chapters and ${allPapers.length} papers. ${topics
-			.slice(0, 6)
-			.map((t) => t.title)
-			.join(', ')}.`
-	);
 	const ARROW =
 		'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 </script>
 
 <SEO
-	title={withSiteName('Research Papers · Curriculum')}
-	{description}
-	path="/papers"
-	jsonLd={[
-		buildBreadcrumbJsonLd([
-			{ name: 'Home', path: '/' },
-			{ name: 'Curriculum', path: '/modules' },
-			{ name: 'Research Papers', path: '/papers' }
-		]),
-		buildCourseJsonLd('Research Papers', description, '/papers')
-	]}
+	title={data.seo.title}
+	description={data.seo.description}
+	path={data.seo.path}
+	jsonLd={data.seo.jsonLd}
+	imageAlt={data.seo.imageAlt}
+	keywords={data.seo.keywords}
 />
 
 <main id="main" class="reader cur pp-reader">

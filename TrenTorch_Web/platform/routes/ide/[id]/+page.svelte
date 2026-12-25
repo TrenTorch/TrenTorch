@@ -759,6 +759,8 @@
 	type="article"
 	noindex={!seo.indexable}
 	jsonLd={seo.jsonLd}
+	imageAlt={seo.imageAlt}
+	keywords={seo.keywords}
 />
 
 <svelte:head>
