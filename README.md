@@ -162,7 +162,7 @@ The maintainers, code owners first and then most active first (PRs plus issues).
         <br />
         <sub>Catches bugs, builds solutions &amp; ships fast</sub>
         <br />
-        <sub>Issues: 14 &middot; PRs: 96</sub>
+        <sub>Issues: 14 &middot; PRs: 100</sub>
         <br />
         &nbsp;
       </td>
@@ -265,6 +265,19 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <sub>Issues: 2 &middot; PRs: 3</sub>
       </td>
       <td align="center" valign="top" width="25.0%">
+        <a href="https://github.com/c2-07"><img src=".github/assets/avatars/c2-07.svg" width="96" height="96" alt="c2-07"/></a>
+        <br />
+        <b>c2-07</b>
+        <br />
+        <sub>Spots bugs, fixes them &amp; contributes</sub>
+        <br />
+        <sub>Issues: 2 &middot; PRs: 2</sub>
+      </td>
+    </tr>
+  </tbody>
+  <tbody>
+    <tr>
+      <td align="center" valign="top" width="25.0%">
         <a href="https://github.com/VrajVed"><img src=".github/assets/avatars/VrajVed.svg" width="96" height="96" alt="VrajVed"/></a>
         <br />
         <b>VrajVed</b>
@@ -273,23 +286,10 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <br />
         <sub>Issues: 1 &middot; PRs: 2</sub>
       </td>
-    </tr>
-  </tbody>
-  <tbody>
-    <tr>
       <td align="center" valign="top" width="25.0%">
         <a href="https://github.com/AYUSH-RAJ-1"><img src=".github/assets/avatars/AYUSH-RAJ-1.svg" width="96" height="96" alt="AYUSH-RAJ-1"/></a>
         <br />
         <b>AYUSH-RAJ-1</b>
-        <br />
-        <sub>Spots bugs, fixes them &amp; contributes</sub>
-        <br />
-        <sub>Issues: 2 &middot; PRs: 1</sub>
-      </td>
-      <td align="center" valign="top" width="25.0%">
-        <a href="https://github.com/c2-07"><img src=".github/assets/avatars/c2-07.svg" width="96" height="96" alt="c2-07"/></a>
-        <br />
-        <b>c2-07</b>
         <br />
         <sub>Spots bugs, fixes them &amp; contributes</sub>
         <br />
