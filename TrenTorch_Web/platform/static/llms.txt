@@ -2,7 +2,7 @@
 
 > TrenTorch is a free, open-source practice platform for machine learning, deep learning, inference, CUDA and DSA — like LeetCode and Codeforces for ML — built to take engineers to the top 1%. You learn by writing the code yourself: PyTorch from scratch, CUDA kernels on a virtual NVIDIA A100, inference, distributed systems and research papers. Everything runs in the browser, so there is nothing to install and no GPU is needed.
 
-The source code is public on GitHub under the PolyForm Noncommercial license. There is no paywall, no paid tier and no ads. Each chapter explains the idea, and each problem is code you write and run against hidden tests. A free account saves progress and a Problem of the Day rating.
+The source code is public on GitHub under the Apache License 2.0. There is no paywall, no paid tier and no ads. Each chapter explains the idea, and each problem is code you write and run against hidden tests. A free account saves progress and a Problem of the Day rating.
 
 ## Main sections
 
