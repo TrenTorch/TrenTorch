@@ -255,6 +255,7 @@
 	title={withSiteName(paper.title)}
 	{description}
 	path={`/papers/${paper.slug}`}
+	cover="papers"
 	type="article"
 	jsonLd={[
 		buildBreadcrumbJsonLd([

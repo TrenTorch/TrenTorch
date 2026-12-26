@@ -75,6 +75,7 @@
 	title={withSiteName(`${topic.title}: research papers`)}
 	description={topic.description}
 	path={`/papers/${topic.slug}`}
+	cover="papers"
 	jsonLd={buildBreadcrumbJsonLd([
 		{ name: 'Home', path: '/' },
 		{ name: 'Research papers', path: '/papers' },

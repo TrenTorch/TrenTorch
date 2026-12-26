@@ -50,6 +50,7 @@
 	title={withSiteName(`${ctx.part.title} · ML · Curriculum`)}
 	{description}
 	{path}
+	cover={ctx.part.id === 'part-reinforcement-learning' ? 'rl' : 'ml'}
 	jsonLd={[
 		buildBreadcrumbJsonLd([
 			{ name: 'Home', path: '/' },
