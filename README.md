@@ -162,7 +162,7 @@ The maintainers, code owners first and then most active first (PRs plus issues).
         <br />
         <sub>Catches bugs, builds solutions &amp; ships fast</sub>
         <br />
-        <sub>Issues: 14 &middot; PRs: 100</sub>
+        <sub>Issues: 14 &middot; PRs: 102</sub>
         <br />
         &nbsp;
       </td>
@@ -173,7 +173,7 @@ The maintainers, code owners first and then most active first (PRs plus issues).
         <br />
         <sub>Processor engineer, breathes Assembly &amp; CUDA</sub>
         <br />
-        <sub>Issues: 1 &middot; PRs: 27</sub>
+        <sub>Issues: 1 &middot; PRs: 28</sub>
         <br />
         &nbsp;
       </td>
