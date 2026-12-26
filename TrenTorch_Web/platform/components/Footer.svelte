@@ -20,7 +20,7 @@
 
 <!-- The landing stage replaces this with the big animated dot-wave footer. -->
 <footer class="foot">
-	<span>TrenTorch · free forever · PolyForm Noncommercial 1.0.0</span>
+	<span>TrenTorch · free forever · Apache-2.0</span>
 	<nav class="foot-links" aria-label="Footer">
 		{#each internal as link (link.label)}
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- already passed through resolve() above -->

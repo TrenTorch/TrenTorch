@@ -2274,7 +2274,7 @@
 			</p>
 			<div class="fine">
 				<span>
-					TrenTorch · free forever · PolyForm Noncommercial 1.0.0 ·
+					TrenTorch · free forever · Apache-2.0 ·
 					<a href={resolve('/terms')}>Terms</a> ·
 					<a href={resolve('/privacy')}>Privacy</a>
 				</span>
