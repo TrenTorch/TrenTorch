@@ -57,6 +57,16 @@ async function loadTestHarness() {
 	return { cleanup, render, CodeEditor };
 }
 
+async function getEditorView(container: HTMLElement) {
+	const { EditorView } = await import('@codemirror/view');
+	return vi.waitFor(() => {
+		const element = container.querySelector<HTMLElement>('.cm-editor');
+		const view = element && EditorView.findFromDOM(element);
+		if (!view) throw new Error('CodeMirror has not mounted');
+		return view;
+	});
+}
+
 describe('CodeEditor lifecycle', () => {
 	let teardown: (() => void) | null = null;
 	let origGetClientRects: typeof Range.prototype.getClientRects | undefined;
@@ -93,6 +103,97 @@ describe('CodeEditor lifecycle', () => {
 		vi.restoreAllMocks();
 		vi.resetModules();
 	});
+
+	it('completes a predefined Python attribute and reports the exact edit', async () => {
+		const { acceptCompletion } = await import('@codemirror/autocomplete');
+		const { cleanup, render, CodeEditor } = await loadTestHarness();
+		teardown = cleanup;
+		const starter = [
+			'class LazyLinear:',
+			'    def __init__(self):',
+			'        self.weight = None',
+			'        self.weight_init = None',
+			'    def forward(self, x):',
+			'        return '
+		].join('\n');
+		const onChange = vi.fn();
+		const onRun = vi.fn();
+		const { container } = render(CodeEditor, {
+			value: starter,
+			onChange,
+			onRun,
+			practiceCompletions: true
+		});
+		const editor = await getEditorView(container);
+		editor.focus();
+		const input = 'self.wei';
+		editor.dispatch({
+			changes: { from: starter.length, insert: input },
+			selection: { anchor: starter.length + input.length },
+			userEvent: 'input.type'
+		});
+
+		await vi.waitFor(() =>
+			expect(container.querySelector('[role="option"]')?.textContent).toBe('weight')
+		);
+		editor.contentDOM.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true })
+		);
+		expect(onRun).toHaveBeenCalledOnce();
+		await vi.waitFor(() => expect(acceptCompletion(editor)).toBe(true));
+		expect(editor.state.doc.toString()).toBe(`${starter}self.weight`);
+		expect(onChange).toHaveBeenLastCalledWith(`${starter}self.weight`);
+	});
+
+	it.each([
+		['cpp', 'int solve(int targetValue) {\n    return ', 'targetV', 'targetValue'],
+		['cuda', '__global__ void solve(int* result) {\n    int index = ', 'threadI', 'threadIdx'],
+		['go', 'func solve(targetValue int) int {\n  return ', 'targetV', 'targetValue'],
+		['rust', 'fn solve(target_value: i32) -> i32 {\n  ', 'target_v', 'target_value'],
+		[
+			'java',
+			'class Solution {\n  int solve(int $targetValue) {\n    return ',
+			'$targetV',
+			'$targetValue'
+		],
+		['javascript', 'function solve(targetValue) {\n  return ', 'targetV', 'targetValue'],
+		['sql', 'SELECT * FROM ', 'us', 'users']
+	] as const)(
+		'accepts a %s suggestion through the editor',
+		async (language, starter, prefix, label) => {
+			const { acceptCompletion, currentCompletions, setSelectedCompletion } =
+				await import('@codemirror/autocomplete');
+			const { cleanup, render, CodeEditor } = await loadTestHarness();
+			teardown = cleanup;
+			const onChange = vi.fn();
+			const { container } = render(CodeEditor, {
+				language,
+				value: starter,
+				onChange,
+				practiceCompletions: true,
+				sqlSchema: language === 'sql' ? 'CREATE TABLE users (user_id INTEGER);' : undefined
+			});
+			const editor = await getEditorView(container);
+			editor.focus();
+			editor.dispatch({
+				changes: { from: starter.length, insert: prefix },
+				selection: { anchor: starter.length + prefix.length },
+				userEvent: 'input.type'
+			});
+
+			const index = await vi.waitFor(() => {
+				const found = currentCompletions(editor.state).findIndex(
+					(candidate) => candidate.label === label
+				);
+				expect(found).toBeGreaterThanOrEqual(0);
+				return found;
+			});
+			editor.dispatch({ effects: setSelectedCompletion(index) });
+			await vi.waitFor(() => expect(acceptCompletion(editor)).toBe(true));
+			expect(editor.state.doc.toString()).toBe(`${starter}${label}`);
+			expect(onChange).toHaveBeenLastCalledWith(`${starter}${label}`);
+		}
+	);
 
 	it('does not mount .cm-editor if unmounted before CodeMirror loads', async () => {
 		const gate = createDeferred<void>();

@@ -284,6 +284,9 @@
 				: 'python'
 	);
 	let isSql = $derived(language === 'sql');
+	let practiceCompletions = $derived(
+		!fromPotd && !potdEntries.some((entry) => entry.questionId === content?.id)
+	);
 
 	const LANGUAGE_LABELS: Record<string, string> = {
 		python: 'Python',
@@ -975,9 +978,11 @@
 						</div>
 					</div>
 					<div class="min-h-0 flex-1 overflow-hidden">
-						{#key language}
+						{#key `${content.id}:${language}:${practiceCompletions}`}
 							<CodeEditor
-								language={language === 'cuda' ? 'cpp' : language}
+								{language}
+								{practiceCompletions}
+								sqlSchema={content.dbSchema}
 								value={userCode}
 								onRun={handleRunCode}
 								onChange={handleCodeChange}

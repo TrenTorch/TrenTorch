@@ -7,6 +7,7 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
 	import type { EditorView as EditorViewType } from '@codemirror/view';
+	import type { Language } from '$processes/code-execution/detect-language';
 	import { IDE_THEMES, type IdeEditorPalette } from './ide-themes';
 
 	// CodeMirror (~1 MB of source across @codemirror/*) loads via a dynamic
@@ -22,22 +23,26 @@
 		onCursorChange = () => {},
 		// eslint-disable-next-line no-useless-assignment -- placeholder replaced by rebuildEditor() once CodeMirror loads
 		reindent = $bindable<() => void>(() => {}),
-		language = 'python' as 'python' | 'sql' | 'javascript' | 'cpp' | 'java' | 'go' | 'rust',
+		language = 'python',
+		practiceCompletions = false,
+		sqlSchema,
 		fontSize = $bindable(EDITOR_FONT_DEFAULT),
 		palette = IDE_THEMES[0].editor,
 		dark = true
-	} = $props<{
+	}: {
 		value: string;
 		onRun?: (val?: void) => void;
 		onChange?: (val: string) => void;
 		onCursorChange?: (pos: { line: number; col: number }) => void;
 		reindent?: () => void;
-		language?: 'python' | 'sql' | 'javascript' | 'cpp' | 'java' | 'go' | 'rust';
+		language?: Language;
+		practiceCompletions?: boolean;
+		sqlSchema?: string;
 		fontSize?: number;
 		/** Editor and syntax colours of the chosen IDE theme (see ide-themes.ts). */
 		palette?: IdeEditorPalette;
 		dark?: boolean;
-	}>();
+	} = $props();
 
 	let editorContainer: HTMLDivElement;
 	let editorView: EditorViewType | null = null;
@@ -53,6 +58,7 @@
 		indentLess: any;
 		indentRange: any;
 		python: any;
+		practiceCompletion: typeof import('./practice-completion').practiceCompletion;
 		sql: any;
 		sqlite: any;
 		javascript: any;
@@ -125,22 +131,37 @@
 	}
 
 	async function loadCm() {
-		const [cmMod, stateMod, pyMod, sqlMod, jsMod, cppMod, goMod, rustMod, javaMod, viewMod, langMod, highlightMod, commandsMod] =
-			await Promise.all([
-				import('codemirror'),
-				import('@codemirror/state'),
-				import('@codemirror/lang-python'),
-				import('@codemirror/lang-sql'),
-				import('@codemirror/lang-javascript'),
-				import('@codemirror/lang-cpp'),
-				import('@codemirror/legacy-modes/mode/go'),
-				import('@codemirror/legacy-modes/mode/rust'),
-				import('@codemirror/legacy-modes/mode/clike'),
-				import('@codemirror/view'),
-				import('@codemirror/language'),
-				import('@lezer/highlight'),
-				import('@codemirror/commands')
-			]);
+		const [
+			cmMod,
+			stateMod,
+			pyMod,
+			sqlMod,
+			jsMod,
+			cppMod,
+			goMod,
+			rustMod,
+			javaMod,
+			viewMod,
+			langMod,
+			highlightMod,
+			commandsMod,
+			completionMod
+		] = await Promise.all([
+			import('codemirror'),
+			import('@codemirror/state'),
+			import('@codemirror/lang-python'),
+			import('@codemirror/lang-sql'),
+			import('@codemirror/lang-javascript'),
+			import('@codemirror/lang-cpp'),
+			import('@codemirror/legacy-modes/mode/go'),
+			import('@codemirror/legacy-modes/mode/rust'),
+			import('@codemirror/legacy-modes/mode/clike'),
+			import('@codemirror/view'),
+			import('@codemirror/language'),
+			import('@lezer/highlight'),
+			import('@codemirror/commands'),
+			import('./practice-completion')
+		]);
 		cm = {
 			EditorView: cmMod.EditorView,
 			basicSetup: cmMod.basicSetup,
@@ -150,6 +171,7 @@
 			indentRange: langMod.indentRange,
 			EditorState: stateMod.EditorState,
 			python: pyMod.python,
+			practiceCompletion: completionMod.practiceCompletion,
 			sql: sqlMod.sql,
 			sqlite: sqlMod.SQLite,
 			javascript: jsMod.javascript,
@@ -226,7 +248,7 @@
 					? cm.sql({ dialect: cm.sqlite, upperCaseKeywords: true })
 					: language === 'javascript'
 						? cm.javascript()
-						: language === 'cpp'
+						: language === 'cpp' || language === 'cuda'
 							? cm.cpp()
 							: language === 'go'
 								? cm.StreamLanguage.define(cm.go)
@@ -235,6 +257,7 @@
 									: language === 'java'
 										? cm.StreamLanguage.define(cm.java)
 										: cm.python(),
+				practiceCompletions ? cm.practiceCompletion(language, sqlSchema) : [],
 				cm.indentUnit.of(
 					language === 'sql' ||
 						language === 'javascript' ||
