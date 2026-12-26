@@ -83,7 +83,7 @@
 		"@codemirror/legacy-modes": "^6.5.5",
 		"@lezer/highlight": "^1.2.5",
 		"@lucide/svelte": "^1.92.0",
-		"@supabase/supabase-js": "^2.119.0",
+		"@supabase/supabase-js": "^2.121.0",
 		"bits-ui": "^2.24.1",
 		"clsx": "^2.1.1",
 		"codemirror": "^6.0.2",
