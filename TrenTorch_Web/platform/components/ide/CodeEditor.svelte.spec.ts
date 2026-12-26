@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { IDE_THEMES } from './ide-themes';
 
 const EMPTY_DOM_RECT: DOMRect = {
 	bottom: 0,
@@ -175,5 +176,49 @@ describe('CodeEditor lifecycle', () => {
 		await flushMicrotasks();
 
 		expect(errorSpy).not.toHaveBeenCalled();
+	});
+
+	it('preserves editor state when the colour theme changes', async () => {
+		vi.doUnmock('codemirror');
+		const { cleanup, render, CodeEditor } = await loadTestHarness();
+		teardown = cleanup;
+		const { container, rerender } = render(CodeEditor, {
+			value: 'x = 1',
+			palette: IDE_THEMES.find((theme) => theme.id === 'charcoal')!.editor,
+			dark: true
+		});
+
+		await waitForCodeMirrorChunks();
+		const editorDom = container.querySelector('.cm-editor') as HTMLElement;
+		const { EditorView } = await import('@codemirror/view');
+		const editor = EditorView.findFromDOM(editorDom);
+		expect(editor).not.toBeNull();
+		if (!editor) return;
+
+		const originalDoc = editor.state.doc.toString();
+		const addition = '\ny = 2';
+		editor.dispatch({
+			changes: { from: originalDoc.length, insert: addition },
+			selection: { anchor: originalDoc.length + addition.length }
+		});
+		await flushMicrotasks();
+		const selectedHead = editor.state.selection.main.head;
+		editor.scrollDOM.scrollTop = 120;
+
+		await rerender({
+			value: editor.state.doc.toString(),
+			palette: IDE_THEMES.find((theme) => theme.id === 'porcelain')!.editor,
+			dark: false
+		});
+
+		expect(EditorView.findFromDOM(editorDom)).toBe(editor);
+		expect(editor.state.selection.main.head).toBe(selectedHead);
+		expect(editor.scrollDOM.scrollTop).toBe(120);
+
+		const { redo, undo } = await import('@codemirror/commands');
+		expect(undo(editor)).toBe(true);
+		expect(editor.state.doc.toString()).toBe(originalDoc);
+		expect(redo(editor)).toBe(true);
+		expect(editor.state.doc.toString()).toBe(originalDoc + addition);
 	});
 });

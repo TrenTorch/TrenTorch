@@ -47,6 +47,7 @@
 	let cm: {
 		EditorView: any;
 		EditorState: any;
+		Compartment: any;
 		basicSetup: any;
 		indentUnit: any;
 		indentMore: any;
@@ -66,6 +67,7 @@
 		syntaxHighlighting: any;
 		tags: any;
 	} | null = null;
+	let themeCompartment: any;
 	// Plain style spec for the chosen palette; turned into a real EditorView.theme
 	// extension once CodeMirror has loaded.
 	function themeSpec(p: IdeEditorPalette) {
@@ -149,6 +151,7 @@
 			indentLess: commandsMod.indentLess,
 			indentRange: langMod.indentRange,
 			EditorState: stateMod.EditorState,
+			Compartment: stateMod.Compartment,
 			python: pyMod.python,
 			sql: sqlMod.sql,
 			sqlite: sqlMod.SQLite,
@@ -163,6 +166,15 @@
 			syntaxHighlighting: langMod.syntaxHighlighting,
 			tags: highlightMod.tags
 		};
+		themeCompartment = new cm.Compartment();
+	}
+
+	function themeExtensions(p: IdeEditorPalette, isDark: boolean) {
+		if (!cm) return [];
+		return [
+			cm.EditorView.theme(themeSpec(p), { dark: isDark }),
+			cm.syntaxHighlighting(cm.HighlightStyle.define(highlightSpec(cm.tags, p)))
+		];
 	}
 
 	function zoomEditor(delta: number) {
@@ -244,8 +256,7 @@
 						? '  '
 						: '    '
 				),
-				cm.EditorView.theme(themeSpec(palette), { dark }),
-				cm.syntaxHighlighting(cm.HighlightStyle.define(highlightSpec(cm.tags, palette))),
+				themeCompartment.of(themeExtensions(palette, dark)),
 				updateListener,
 				cm.EditorView.lineWrapping,
 				cm.EditorView.domEventHandlers({
@@ -282,11 +293,16 @@
 		};
 	});
 
-	// Picking another theme rebuilds the editor with its colours, keeping the code.
+	// Reconfigure only the appearance extensions. The EditorView and its state
+	// stay alive, preserving selection, history, and scroll position.
 	$effect(() => {
-		void palette;
-		void dark;
-		if (editorView) rebuildEditor(editorView.state.doc.toString());
+		const nextPalette = palette;
+		const nextDark = dark;
+		if (editorView && cm && themeCompartment) {
+			editorView.dispatch({
+				effects: themeCompartment.reconfigure(themeExtensions(nextPalette, nextDark))
+			});
+		}
 	});
 
 	$effect(() => {
