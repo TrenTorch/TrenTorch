@@ -1354,20 +1354,40 @@ const api = (function (root) {
 			[260, 128],
 			[284, 112]
 		];
-		b +=
-			poly(rewards, { c: C.ultra, w: 2, draw: true, cls: 'rl-reward' }) +
-			joints(rewards, 2.4, C.ultra);
+		b += poly(rewards, { c: C.ultra, w: 2 }) + joints(rewards, 2.4, C.ultra);
 		b += t(67, 328, '−1.0', { size: 8 }) + t(270, 328, '+1.0', { size: 8, anchor: 'end' });
 		b +=
 			t(356, 88, 'observe', { size: 9, ls: '.08em' }) +
 			t(516, 88, 'choose thrust', { size: 9, ls: '.08em' }) +
 			t(710, 88, 'land inside target', { size: 9, ls: '.08em' });
-		b += `<path class="rl-route" d="M360 114C440 62 518 110 558 162S646 238 728 286" fill="none" stroke="${C.ultra}" stroke-width="1.6" stroke-dasharray="4 7" stroke-linecap="round"><animate attributeName="stroke-dashoffset" values="0;-22" dur="1.6s" repeatCount="indefinite"/></path>`;
+		b += `<path d="M360 114C440 62 518 110 558 162S646 238 728 286" fill="none" stroke="${C.ultra}" stroke-width="1.6" stroke-dasharray="4 7" stroke-linecap="round"/>`;
 		b += `<path d="M342 331h548" stroke="${C.ink}" stroke-width="1.4"/><path d="M378 331l-16 20m36-20 16 20m388-20-16 20m36-20 16 20" stroke="${C.ink}" stroke-width="1.1"/>`;
-		b += `<ellipse class="rl-pad-glow" cx="728" cy="327" rx="54" ry="10" fill="${C.peri}"/><path d="M682 324h92M697 318v12m62-12v12" stroke="${C.ultra}" stroke-width="1.5"/>`;
-		b += `<circle class="rl-target" cx="728" cy="306" r="5" fill="${C.ultra}"/><circle cx="728" cy="306" r="14" fill="none" stroke="${C.ultra}" stroke-width=".9" stroke-dasharray="2 4"/>`;
-		b += `<g class="rl-lander"><path d="M0-25L13-7 10 14H-10L-13-7z" fill="${C.paper}" stroke="${C.ink}" stroke-width="1.4"/><path d="M-8-8h16M-7 14l-10 13m24-13 10 13M-17 27h-7m38 0h7" fill="none" stroke="${C.ink}" stroke-width="1.3" stroke-linecap="round"/><circle cx="0" cy="-7" r="5" fill="${C.peri}" stroke="${C.ultra}" stroke-width="1"/><path class="rl-thrust" d="M-6 17l-4 11m10-11 4 11" stroke="${C.ultra}" stroke-width="2" stroke-linecap="round"><animate attributeName="opacity" values=".25;1;.25" dur=".8s" repeatCount="indefinite"/></path><animateTransform attributeName="transform" type="translate" values="360 114;440 110;558 162;646 238;728 294;728 294" keyTimes="0;.2;.48;.72;.88;1" dur="8s" repeatCount="indefinite"/></g>`;
-		b += `<circle class="rl-signal" cx="360" cy="114" r="4" fill="${C.ultra}"/>`;
+		b += `<ellipse cx="728" cy="327" rx="54" ry="10" fill="${C.peri}"/><path d="M682 324h92M697 318v12m62-12v12" stroke="${C.ultra}" stroke-width="1.5"/>`;
+		b += `<circle cx="728" cy="306" r="5" fill="${C.ultra}"/><circle cx="728" cy="306" r="14" fill="none" stroke="${C.ultra}" stroke-width=".9" stroke-dasharray="2 4"/>`;
+		/* the descent as five stops: earlier positions ghosted, the touchdown drawn solid */
+		const lander = (x, y, op) =>
+			`<g transform="translate(${x} ${y})" opacity="${op}"><path d="M0-25L13-7 10 14H-10L-13-7z" fill="${C.paper}" stroke="${C.ink}" stroke-width="1.4"/><path d="M-8-8h16M-7 14l-10 13m24-13 10 13M-17 27h-7m38 0h7" fill="none" stroke="${C.ink}" stroke-width="1.3" stroke-linecap="round"/><circle cx="0" cy="-7" r="5" fill="${C.peri}" stroke="${C.ultra}" stroke-width="1"/><path d="M-6 17l-4 11m10-11 4 11" stroke="${C.ultra}" stroke-width="2" stroke-linecap="round"/></g>`;
+		const stops = [
+			[360, 114, -32, -2],
+			[440, 110, 30, 12],
+			[558, 162, 31, -2],
+			[646, 238, 31, -2],
+			[728, 294, -33, -2]
+		];
+		for (const [i, [x, y]] of stops.entries()) b += lander(x, y, i === stops.length - 1 ? 1 : 0.34);
+		for (const [i, [x, y, dx, dy]] of stops.entries())
+			b +=
+				`<circle cx="${x + dx}" cy="${y + dy}" r="8.5" fill="${i === stops.length - 1 ? C.ultra : C.paper}" stroke="${C.ultra}" stroke-width="1"/>` +
+				t(x + dx, y + dy + 3.2, String(i + 1), {
+					size: 9,
+					anchor: 'middle',
+					fill: i === stops.length - 1 ? C.paper : C.ultra
+				});
+		b += t(616, 400, '1 observe  ·  2 first burn  ·  3 steer  ·  4 brake  ·  5 touch down', {
+			size: 9,
+			anchor: 'middle',
+			fill: C.ink2
+		});
 		b += t(724, 374, 'TOUCHDOWN · LOW VELOCITY · TARGET ERROR 0.08 m', {
 			size: 9,
 			anchor: 'middle',
@@ -1378,7 +1398,7 @@ const api = (function (root) {
 			'rl-landing',
 			W,
 			H,
-			'A reinforcement learning policy improves its reward while guiding a lander through a descent onto a marked target pad',
+			'A reinforcement learning policy improves its reward; a lander is drawn at five numbered stops of its descent, earlier stops ghosted, ending touched down on a marked target pad',
 			b
 		);
 	}
@@ -1409,7 +1429,25 @@ const api = (function (root) {
 			if (i < nodes.length - 1)
 				b += `<path d="M${node.x + 144} 128h59m-7-5 7 5-7 5" fill="none" stroke="${C.ink}" stroke-width="1.1"/>`;
 		}
-		b += `<circle class="rel-packet" cx="132" cy="128" r="5" fill="${C.ultra}" stroke="${C.paper}" stroke-width="2"><animateMotion path="M0 0H694" dur="4s" repeatCount="indefinite"/></circle>`;
+		/* one request shown at each stage of its trip: numbered, the last (current) stop filled */
+		for (const [i, node] of nodes.entries()) {
+			const last = i === nodes.length - 1;
+			b += `<circle cx="${node.x + 69}" cy="125" r="9" fill="${last ? C.ultra : C.paper}" stroke="${C.ultra}" stroke-width="1.2"/>`;
+			b += t(node.x + 69, 128.2, String(i + 1), {
+				size: 9,
+				anchor: 'middle',
+				fill: last ? C.paper : C.ultra
+			});
+		}
+		b += t(
+			64,
+			198,
+			'1 request arrives  ·  2 features read  ·  3 model answers  ·  4 guardrail bounds retries',
+			{
+				size: 9,
+				fill: C.ink2
+			}
+		);
 		b += `<rect x="64" y="218" width="518" height="132" fill="${C.paper}" stroke="${C.ink3}" stroke-width=".8"/>`;
 		b += t(82, 241, 'LATENCY · LAST 60 MIN', { size: 9, ls: '.06em' });
 		b +=
@@ -1432,10 +1470,10 @@ const api = (function (root) {
 			[500, 283],
 			[554, 290]
 		];
-		b += poly(latency, { c: C.ink, w: 1.5, cls: 'rel-latency' });
+		b += poly(latency, { c: C.ink, w: 1.5 });
 		b += `<rect x="632" y="218" width="258" height="132" fill="${C.paper}" stroke="${C.ink3}" stroke-width=".8"/>`;
 		b += t(652, 243, 'ERROR BUDGET', { size: 9, ls: '.06em' });
-		b += `<path d="M652 266h216" stroke="${C.rule}" stroke-width="8"/><path d="M652 266h176" stroke="${C.ultra}" stroke-width="8" class="rel-budget"/>`;
+		b += `<path d="M652 266h216" stroke="${C.stone}" stroke-width="8"/><path d="M652 266h176" stroke="${C.ultra}" stroke-width="8"/>`;
 		b +=
 			t(652, 303, '99.95%', { serif: true, size: 27, fill: C.ink }) +
 			t(868, 303, 'SLO', { size: 9, anchor: 'end', fill: C.ink3 });
@@ -1444,7 +1482,7 @@ const api = (function (root) {
 			'service-reliability',
 			W,
 			H,
-			'A reliable serving path with bounded retries, a circuit breaker, live p95 latency and an error budget against its service objective',
+			'A reliable serving path of four numbered stages, from request to guardrail, with bounded retries, a circuit breaker, p95 latency and an error budget against its service objective',
 			b
 		);
 	}
@@ -2090,25 +2128,16 @@ const api = (function (root) {
 		);
 	}
 
-	/* DSA: binary search over a sorted array drawn as columns; lo, mid and hi close in on the target, then it is found */
+	/* DSA: binary search over a sorted array drawn as four stacked looks; lo, mid and hi close in on the target, then it is found */
 	function dsaSearch() {
 		const W = 820,
 			H = 372,
 			N = 16,
 			T = 10,
 			X0 = 76,
-			Y0 = 262;
-		const P = (x, y, z) => [X0 + x * 34 + y * 16, Y0 - y * 11 - z * 9];
-		const box = (x, sx, sy, sz, anim) => {
-			const F = [P(x, 0, 0), P(x + sx, 0, 0), P(x + sx, 0, sz), P(x, 0, sz)],
-				R = [P(x + sx, 0, 0), P(x + sx, sy, 0), P(x + sx, sy, sz), P(x + sx, 0, sz)],
-				Tp = [P(x, 0, sz), P(x + sx, 0, sz), P(x + sx, sy, sz), P(x, sy, sz)];
-			return (
-				isoPoly(F, C.paper, '').replace('/>', `>${anim}</path>`) +
-				isoPoly(R, SIDE_R) +
-				isoPoly(Tp, SIDE_L)
-			);
-		};
+			CW = 34,
+			Y0 = 112,
+			GAP = 54;
 		const steps = [];
 		let lo = 0,
 			hi = N - 1;
@@ -2119,32 +2148,48 @@ const api = (function (root) {
 			if (m < T) lo = m + 1;
 			else hi = m - 1;
 		}
-		const n = steps.length + 1,
-			dur = n * 1.5,
-			kt = Array.from({ length: n }, (_, i) => (i / n).toFixed(3)).join(';');
-		/* the class is animated (not the fill), so the theme's CSS colours each state in light and dark */
-		const A = (vals) =>
-			`<animate attributeName="class" values="${vals}" keyTimes="${kt}" dur="${dur}s" calcMode="discrete" repeatCount="indefinite"/>`;
+		/* the class (not the fill) carries each state, so the theme's CSS colours it in light and dark */
+		const cx = (i) => X0 + i * CW + CW / 2;
 		let cols = '';
-		for (let i = 0; i < N; i++) {
-			const fills = steps
-				.map(([l, m, r]) => (i === m ? 'ds-m' : i >= l && i <= r ? 'ds-r' : 'ds-o'))
-				.concat(i === T ? 'ds-m' : 'ds-o')
-				.join(';');
-			cols += box(i * 1.25, 1, 1, 2 + i * 0.95, A(fills));
-			cols += t(P(i * 1.25 + 0.5, 0, 0)[0], Y0 + 16, String(i), {
+		for (let i = 0; i < N; i++)
+			cols += t(cx(i), Y0 - 8, String(i), { anchor: 'middle', fill: C.ink3, size: 9.5 });
+		steps.forEach(([l, m, r], k) => {
+			const y = Y0 + k * GAP,
+				found = m === T;
+			cols += `<circle cx="42" cy="${y + 12}" r="9" fill="${found ? C.ultra : C.paper}" stroke="${C.ultra}" stroke-width="1.1"/>`;
+			cols += t(42, y + 15.2, String(k + 1), {
 				anchor: 'middle',
-				fill: C.ink3,
-				size: 9.5
+				size: 9,
+				fill: found ? C.paper : C.ultra
 			});
-		}
-		const ptr = (lab, k, y, col) => {
-			const xs = steps
-				.map((s) => f(P(s[k] * 1.25 + 0.5, 0, 0)[0]))
-				.concat(f(P(T * 1.25 + 0.5, 0, 0)[0]))
-				.join(';');
-			return `<text y="${y}" x="${xs.split(';')[0]}" text-anchor="middle" font-family="${MONO}" font-size="11.5" fill="${col}">${lab}<animate attributeName="x" values="${xs}" keyTimes="${kt}" dur="${dur}s" calcMode="discrete" repeatCount="indefinite"/></text>`;
-		};
+			for (let i = 0; i < N; i++) {
+				const cls = i === m ? 'ds-m' : i >= l && i <= r ? 'ds-r' : 'ds-o';
+				cols += `<rect class="${cls}" x="${X0 + i * CW}" y="${y}" width="${CW}" height="24" fill="${cls === 'ds-m' ? C.ultra : cls === 'ds-r' ? C.peri : C.paper}" stroke="${C.ink}" stroke-width="1"${cls === 'ds-o' ? ' opacity=".45"' : ''}/>`;
+			}
+			const tag = (i, s, col) => t(cx(i), y + 36, s, { anchor: 'middle', size: 9.5, fill: col });
+			if (l === m && m === r) cols += tag(m, 'lo · mid · hi', C.ultra);
+			else cols += tag(l, 'lo', C.ink2) + tag(r, 'hi', C.ink2) + tag(m, 'mid', C.ultra);
+			const left = r - l + 1,
+				next = m < T ? r - m : m > T ? m - l : 0;
+			cols += t(
+				X0 + N * CW + 16,
+				y + 11,
+				found ? `a[${m}] = target` : `a[${m}] ${m < T ? '&lt;' : '&gt;'} target`,
+				{
+					size: 10,
+					fill: found ? C.ultra : C.ink
+				}
+			);
+			cols += t(
+				X0 + N * CW + 16,
+				y + 24,
+				found ? 'found' : `${left} in range → ${m < T ? 'right' : 'left'} part: ${next}`,
+				{
+					size: 9,
+					fill: found ? C.ultra : C.ink3
+				}
+			);
+		});
 		const lab =
 			t(X0, 56, 'SORTED ARRAY · n = 16 · TARGET AT INDEX ' + T, { ls: '.08em' }) +
 			t(X0, 74, `found in ${steps.length} looks, not ${T + 1}: each look halves what is left`, {
@@ -2159,12 +2204,8 @@ const api = (function (root) {
 			'dsa-search',
 			W,
 			H,
-			`Binary search over a sorted array of ${N} values: the lo, mid and hi pointers halve the range each step and find the target in ${steps.length} looks`,
-			cols +
-				ptr('lo', 0, Y0 + 36, C.ink2) +
-				ptr('hi', 2, Y0 + 36, C.ink2) +
-				ptr('mid', 1, Y0 + 54, C.ultra) +
-				lab
+			`Binary search over a sorted array of ${N} values, drawn as ${steps.length} numbered looks stacked in order: the lo, mid and hi pointers halve the range each look and find the target in ${steps.length} looks`,
+			cols + lab
 		);
 	}
 
@@ -2216,7 +2257,8 @@ const api = (function (root) {
 		);
 	}
 
-	/* Computer vision: a 3 x 3 kernel slides over a 7 x 7 image; each stop writes one cell of the 5 x 5 feature map */
+	/* Computer vision: a 3 x 3 kernel slides over a 7 x 7 image; each stop writes one cell of the 5 x 5 feature map.
+	   Four stops (1, 5, 21, 25) are drawn as ghosted outlines on a numbered path, with the feature-map cells they fill. */
 	function cvConv() {
 		const W = 820,
 			H = 372,
@@ -2234,41 +2276,98 @@ const api = (function (root) {
 		for (let i = 0; i < N; i++)
 			for (let j = 0; j < N; j++)
 				img += isoPoly([I(i, j), I(i + 1, j), I(i + 1, j + 1), I(i, j + 1)], shade(i, j));
-		const dur = M * M * 0.5,
-			pos = [];
-		for (let r = 0; r < M; r++) for (let c = 0; c < M; c++) pos.push([c, r]);
-		const tr = (P0, ox) =>
-			pos
-				.map(([c, r]) => {
-					const a = P0(c, r),
-						b = P0(0, 0);
-					return `${f(a[0] - b[0])} ${f(a[1] - b[1])}`;
+		/* stops are [column, row] of the kernel; stop number = row * M + column + 1 */
+		const stopNo = (c, r) => r * M + c + 1,
+			center = (c, r) => I(c + K / 2, r + K / 2, 1.45),
+			end = M - 1;
+		const kern = (c, r, op) =>
+			`<g opacity="${op}">${isoBox(I, c, r, 1.2, K, K, 0.25, 'rgba(209,31,31,.28)', 'rgba(209,31,31,.35)', 'rgba(209,31,31,.5)')}${[
+				[0, 0],
+				[K, 0],
+				[K, K],
+				[0, K]
+			]
+				.map(([x, y]) => {
+					const a = I(c + x, r + y, 1.2),
+						b = I(c + x, r + y, 0);
+					return `<path d="M${f(a[0])} ${f(a[1])}L${f(b[0])} ${f(b[1])}" stroke="${C.ultra}" stroke-width="1" stroke-dasharray="2 3"/>`;
 				})
-				.join(';');
-		const kern = `<g>${isoBox(I, 0, 0, 1.2, K, K, 0.25, 'rgba(209,31,31,.28)', 'rgba(209,31,31,.35)', 'rgba(209,31,31,.5)')}${[
+				.join('')}</g>`;
+		const corners = [
 			[0, 0],
-			[K, 0],
-			[K, K],
-			[0, K]
-		]
-			.map(([x, y]) => {
-				const a = I(x, y, 1.2),
-					b = I(x, y, 0);
-				return `<path d="M${f(a[0])} ${f(a[1])}L${f(b[0])} ${f(b[1])}" stroke="${C.ultra}" stroke-width="1" stroke-dasharray="2 3"/>`;
-			})
-			.join(
-				''
-			)}<animateTransform attributeName="transform" type="translate" values="${tr(I)}" dur="${dur}s" calcMode="discrete" repeatCount="indefinite"/></g>`;
+			[end, 0],
+			[0, end],
+			[end, end]
+		];
+		let ghosts = '';
+		for (const [c, r] of corners) ghosts += kern(c, r, c === 0 && r === 0 ? 1 : 0.5);
+		/* path: along the first row, back to the start of the last row, along that row; arrows stop short of the badges */
+		const seg = (from, to, dash, w) => {
+			const [x1, y1] = center(...from),
+				[x2, y2] = center(...to),
+				ang = Math.atan2(y2 - y1, x2 - x1),
+				ux = Math.cos(ang),
+				uy = Math.sin(ang),
+				sx = x1 + ux * 13,
+				sy = y1 + uy * 13,
+				ex = x2 - ux * 13,
+				ey = y2 - uy * 13;
+			return (
+				`<path d="M${f(sx)} ${f(sy)}L${f(ex)} ${f(ey)}" fill="none" stroke="${C.ultra}" stroke-width="${w}" stroke-dasharray="${dash}" stroke-linecap="round"/>` +
+				arrowHead(ex, ey, ang, C.ultra, 5)
+			);
+		};
+		let path =
+			seg([0, 0], [end, 0], '4 4', 1.2) +
+			seg([end, 0], [0, end], '1 5', 1) +
+			seg([0, end], [end, end], '4 4', 1.2);
+		/* stride-1 stops between the numbered ones on the swept rows */
+		for (const r of [0, end])
+			for (let c = 1; c < end; c++) {
+				const [x, y] = center(c, r);
+				path += `<circle cx="${f(x)}" cy="${f(y)}" r="2.6" fill="${C.ultra}"/>`;
+			}
+		let badges = '';
+		for (const [c, r] of corners) {
+			const [x, y] = center(c, r),
+				cur = c === end && r === end;
+			badges += `<circle cx="${f(x)}" cy="${f(y)}" r="10" fill="${cur ? C.ultra : C.paper}" stroke="${C.ultra}" stroke-width="1.2"/>`;
+			badges += t(x, y + 3.2, String(stopNo(c, r)), {
+				size: 9,
+				anchor: 'middle',
+				fill: cur ? C.paper : C.ultra
+			});
+		}
+		/* feature map: every cell the swept rows write is tinted; the four numbered stops are solid */
+		const isStop = (i, j) => corners.some(([c, r]) => c === i && r === j);
 		let out = '';
-		for (let i = 0; i < M; i++)
-			for (let j = 0; j < M; j++)
-				out += isoPoly([O(i, j), O(i + 1, j), O(i + 1, j + 1), O(i, j + 1)], C.paper);
-		const cell = `<g>${isoPoly([O(0, 0), O(1, 0), O(1, 1), O(0, 1)], C.ultra)}<animateTransform attributeName="transform" type="translate" values="${tr(O)}" dur="${dur}s" calcMode="discrete" repeatCount="indefinite"/></g>`;
+		for (let j = 0; j < M; j++)
+			for (let i = 0; i < M; i++) {
+				const swept = j === 0 || j === end;
+				out += isoPoly(
+					[O(i, j), O(i + 1, j), O(i + 1, j + 1), O(i, j + 1)],
+					isStop(i, j) ? C.ultra : swept ? C.peri : C.paper
+				);
+				if (swept) {
+					const [x, y] = O(i + 0.5, j + 0.5);
+					out += t(x, y + 3.2, String(stopNo(i, j)), {
+						size: 9,
+						anchor: 'middle',
+						fill: isStop(i, j) ? C.paper : C.ultra
+					});
+				}
+			}
 		const lab =
 			t(210, 300, 'IMAGE · 7 × 7', { ls: '.08em', anchor: 'middle' }) +
-			t(210, 316, 'kernel 3 × 3, stride 1', { fill: C.ultra, anchor: 'middle' }) +
+			t(210, 316, 'kernel 3 × 3, stride 1: ghosts are later stops', {
+				fill: C.ultra,
+				anchor: 'middle'
+			}) +
 			t(600, 300, 'FEATURE MAP · 5 × 5', { ls: '.08em', anchor: 'middle' }) +
-			t(600, 316, 'one weighted sum per stop', { fill: C.ink3, anchor: 'middle' }) +
+			t(600, 316, 'one weighted sum per stop; stops 1, 5, 21, 25 solid', {
+				fill: C.ink3,
+				anchor: 'middle'
+			}) +
 			t(W / 2, 352, 'y[i, j] = Σ x[i + m, j + n] · w[m, n]', {
 				serif: true,
 				anchor: 'middle',
@@ -2278,8 +2377,8 @@ const api = (function (root) {
 			'cv-conv',
 			W,
 			H,
-			'A 3 by 3 convolution kernel sliding across a 7 by 7 image, writing one cell of a 5 by 5 feature map at each stop',
-			img + kern + out + cell + lab
+			'A 3 by 3 convolution kernel drawn at four of its 25 stops, numbered 1, 5, 21 and 25 along a dashed path over a 7 by 7 image, with the matching cells of the 5 by 5 feature map filled',
+			img + ghosts + path + badges + out + lab
 		);
 	}
 
