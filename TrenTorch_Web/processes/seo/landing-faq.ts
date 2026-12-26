@@ -21,7 +21,7 @@ export function landingFaq(problemCount: number): FaqItem[] {
 		},
 		{
 			question: 'Is TrenTorch really free?',
-			answer: `Yes. Everything is free and open source: no paywall, no paid tier, no ads. The source code is public on GitHub (${GITHUB_URL}) under the PolyForm Noncommercial license.`
+			answer: `Yes. Everything is free and open source: no paywall, no paid tier, no ads. The source code is public on GitHub (${GITHUB_URL}) under the Apache License 2.0.`
 		},
 		{
 			question: 'Is there a LeetCode or Codeforces for machine learning?',
