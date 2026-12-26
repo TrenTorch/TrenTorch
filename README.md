@@ -10,7 +10,7 @@
 [![CI](https://github.com/TrenTorch/TrenTorch/actions/workflows/validate.yml/badge.svg?branch=TrenTorch-Web-Dev)](https://github.com/TrenTorch/TrenTorch/actions/workflows/validate.yml)
 [![Contributors](https://img.shields.io/badge/contributors-0-orange.svg)](#team-engineers)
 [![SvelteKit](https://img.shields.io/badge/SvelteKit-2-ff3e00?logo=svelte&logoColor=white)](https://svelte.dev/docs/kit)
-[![License](https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 [Try it in the browser](https://trentorch.com) · [Features](#features) · [Run it locally](#run-it-locally) · [Anatomy of a question](#anatomy-of-a-question) · [Project layout](#project-layout) · [Contributing](#contributing) · [FAQ](#faq)
 
@@ -221,7 +221,7 @@ Thank you to everyone who has built TrenTorch with us, including [Shashank-Tripa
 
 ## License
 
-[PolyForm Noncommercial License 1.0.0](LICENSE): free for personal, educational, and noncommercial use. Not licensed for commercial use.
+[Apache License 2.0](LICENSE): free to use, modify, and distribute, including for commercial use, subject to the license terms.
 
 ## Code of Conduct
 
