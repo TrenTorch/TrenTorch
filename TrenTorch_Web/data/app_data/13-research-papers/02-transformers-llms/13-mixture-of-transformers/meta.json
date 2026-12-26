@@ -1,0 +1,12 @@
+{
+	"title": "Mixture-of-Transformers",
+	"topics": [],
+	"paper": {
+		"title": "Mixture-of-Transformers: A Sparse and Scalable Architecture for Multi-Modal Foundation Models",
+		"authors": "Weixin Liang, Lili Yu, Liang Luo, Srinivasan Iyer, Ning Dong, Chunting Zhou, Gargi Ghosh, Mike Lewis, Wen-tau Yih, Luke Zettlemoyer, Xi Victoria Lin",
+		"year": 2024,
+		"kind": "breakthrough",
+		"summary": "Decouples all non-embedding transformer weights by token modality while keeping global self-attention, cutting 7B multimodal pre-training FLOPs and GPU wall-clock time sharply.",
+		"arxivId": "2411.04996"
+	}
+}
