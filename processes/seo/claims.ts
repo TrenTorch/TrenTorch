@@ -6,8 +6,8 @@ export const CLAIMS = {
 	},
 	sourceAvailability: {
 		live: true,
-		text: 'available under the PolyForm Noncommercial License 1.0.0 for noncommercial use',
-		shortText: 'source-available under a noncommercial license'
+		text: 'open source under the Apache License 2.0',
+		shortText: 'open source under Apache-2.0'
 	},
 	fromScratch: {
 		live: true,

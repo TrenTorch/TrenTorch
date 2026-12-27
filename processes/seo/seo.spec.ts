@@ -204,10 +204,10 @@ describe('FAQ copy', () => {
 	const entries = buildFaqEntries(356);
 	const allText = entries.map((e) => `${e.question} ${e.answer}`).join(' ');
 
-	it('accurately describes the noncommercial source license', () => {
-		expect(allText).toContain('PolyForm Noncommercial');
+	it('accurately describes the Apache source license', () => {
+		expect(allText).toContain('Apache License 2.0');
 		expect(allText).not.toMatch(/\bMIT\b/);
-		expect(allText).toContain('source-available, not an OSI-approved open-source license');
+		expect(allText).toContain('OSI-approved open-source license');
 	});
 
 	it('does not claim a CUDA judge the site cannot run', () => {
