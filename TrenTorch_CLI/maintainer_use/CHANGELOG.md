@@ -146,7 +146,7 @@
 | 2026-09-18 | Chore: open Web dependency updates against TrenTorch-Web-Dev (#275) | Rocky | Rocky | Rocky |
 | 2026-09-18 | CI: retarget every workflow trigger to the 4-way branch split (#268) | Rocky | Rocky | Rocky |
 | 2026-09-18 | Refactor: bring TrenTorch-Web into the monorepo as TrenTorch_Web/ (#262) | Rocky | Rocky | Rocky |
-| 2026-09-18 | Docs: relicense to PolyForm Noncommercial, unify funding.json with TrenTorch-Web (#260) | Rocky | Rocky | Rocky |
+| 2026-09-18 | Docs: relicense to a source-available license, unify funding.json with TrenTorch-Web (#260) | Rocky | Rocky | Rocky |
 | 2026-09-18 | Refactor: move CLI code/config into TrenTorch_CLI/ (#258) | Rocky | Rocky | Rocky |
 | 2026-09-18 | CI: cut Stage 1 and Stage 6 cost, no Docker (#257) | Rocky | Rocky | Rocky |
 | 2026-09-18 | CI: exclude platforms/web/** from CLI-specific workflows (#256) | Rocky | Rocky | Rocky |
