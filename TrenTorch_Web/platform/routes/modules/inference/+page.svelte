@@ -120,6 +120,7 @@
 	title={withSiteName('Inference · Curriculum')}
 	{description}
 	path="/modules/inference"
+	cover="inference"
 	jsonLd={[
 		buildBreadcrumbJsonLd([
 			{ name: 'Home', path: '/' },

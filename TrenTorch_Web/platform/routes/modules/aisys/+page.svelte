@@ -157,6 +157,7 @@
 		'en-US'
 	)} problems: Python, maths, classical ML, deep learning, NLP, RL, vision, agents, distributed systems and production ML."
 	path="/modules/aisys"
+	cover="ml"
 	jsonLd={[
 		buildBreadcrumbJsonLd([
 			{ name: 'Home', path: '/' },
