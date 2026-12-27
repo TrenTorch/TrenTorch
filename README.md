@@ -162,7 +162,7 @@ The maintainers, code owners first and then most active first (PRs plus issues).
         <br />
         <sub>Catches bugs, builds solutions &amp; ships fast</sub>
         <br />
-        <sub>Issues: 14 &middot; PRs: 102</sub>
+        <sub>Issues: 14 &middot; PRs: 104</sub>
         <br />
         &nbsp;
       </td>
@@ -225,22 +225,22 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <sub>Issues: 10 &middot; PRs: 3</sub>
       </td>
       <td align="center" valign="top" width="25.0%">
-        <a href="https://github.com/AllenGeorge08"><img src=".github/assets/avatars/AllenGeorge08.svg" width="96" height="96" alt="AllenGeorge08"/></a>
+        <a href="https://github.com/TryingtobeingNikhil"><img src=".github/assets/avatars/TryingtobeingNikhil.svg" width="96" height="96" alt="TryingtobeingNikhil"/></a>
         <br />
-        <b>AllenGeorge08</b>
+        <b>TryingtobeingNikhil</b>
         <br />
         <sub>Spots bugs, fixes them &amp; contributes</sub>
         <br />
-        <sub>Issues: 5 &middot; PRs: 5</sub>
+        <sub>Issues: 5 &middot; PRs: 6</sub>
       </td>
     </tr>
   </tbody>
   <tbody>
     <tr>
       <td align="center" valign="top" width="25.0%">
-        <a href="https://github.com/TryingtobeingNikhil"><img src=".github/assets/avatars/TryingtobeingNikhil.svg" width="96" height="96" alt="TryingtobeingNikhil"/></a>
+        <a href="https://github.com/AllenGeorge08"><img src=".github/assets/avatars/AllenGeorge08.svg" width="96" height="96" alt="AllenGeorge08"/></a>
         <br />
-        <b>TryingtobeingNikhil</b>
+        <b>AllenGeorge08</b>
         <br />
         <sub>Spots bugs, fixes them &amp; contributes</sub>
         <br />
@@ -265,9 +265,9 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <sub>Issues: 2 &middot; PRs: 3</sub>
       </td>
       <td align="center" valign="top" width="25.0%">
-        <a href="https://github.com/c2-07"><img src=".github/assets/avatars/c2-07.svg" width="96" height="96" alt="c2-07"/></a>
+        <a href="https://github.com/AYUSH-RAJ-1"><img src=".github/assets/avatars/AYUSH-RAJ-1.svg" width="96" height="96" alt="AYUSH-RAJ-1"/></a>
         <br />
-        <b>c2-07</b>
+        <b>AYUSH-RAJ-1</b>
         <br />
         <sub>Spots bugs, fixes them &amp; contributes</sub>
         <br />
@@ -278,6 +278,15 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
   <tbody>
     <tr>
       <td align="center" valign="top" width="25.0%">
+        <a href="https://github.com/c2-07"><img src=".github/assets/avatars/c2-07.svg" width="96" height="96" alt="c2-07"/></a>
+        <br />
+        <b>c2-07</b>
+        <br />
+        <sub>Spots bugs, fixes them &amp; contributes</sub>
+        <br />
+        <sub>Issues: 2 &middot; PRs: 2</sub>
+      </td>
+      <td align="center" valign="top" width="25.0%">
         <a href="https://github.com/VrajVed"><img src=".github/assets/avatars/VrajVed.svg" width="96" height="96" alt="VrajVed"/></a>
         <br />
         <b>VrajVed</b>
@@ -285,15 +294,6 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <sub>Spots bugs, fixes them &amp; contributes</sub>
         <br />
         <sub>Issues: 1 &middot; PRs: 2</sub>
-      </td>
-      <td align="center" valign="top" width="25.0%">
-        <a href="https://github.com/AYUSH-RAJ-1"><img src=".github/assets/avatars/AYUSH-RAJ-1.svg" width="96" height="96" alt="AYUSH-RAJ-1"/></a>
-        <br />
-        <b>AYUSH-RAJ-1</b>
-        <br />
-        <sub>Spots bugs, fixes them &amp; contributes</sub>
-        <br />
-        <sub>Issues: 2 &middot; PRs: 1</sub>
       </td>
       <td align="center" valign="top" width="25.0%">
         <a href="https://github.com/lokesh2004-g"><img src=".github/assets/avatars/lokesh2004-g.svg" width="96" height="96" alt="lokesh2004-g"/></a>
