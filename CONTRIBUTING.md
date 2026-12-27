@@ -130,7 +130,7 @@ last commit with `git commit --amend -s`.
 
 - Write it yourself, or make sure its licence allows it to be included under
   Apache-2.0 (permissive licences such as MIT, BSD, and Apache-2.0 usually do).
-- Do not copy from sources that forbid it, such as non-commercial or
+- Do not copy from sources that forbid it, such as CC BY-NC or
   copyleft-licensed code and text, or from books, courses, or other people's
   solutions without permission.
 - If you use an AI tool, you are still responsible for what you submit. Check
