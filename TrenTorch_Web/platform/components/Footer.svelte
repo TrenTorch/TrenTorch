@@ -5,12 +5,12 @@
 <footer class="border-t py-6 md:px-8">
 	<div class="container flex flex-col items-center justify-between gap-3 md:flex-row">
 		<p class="text-center text-sm leading-loose text-balance text-muted-foreground md:text-left">
-			&copy; {new Date().getFullYear()} TrenTorch. Source-available, free for
+			&copy; {new Date().getFullYear()} TrenTorch. Free and
 			<a
-				href="https://github.com/TrenTorch/TrenTorch-Web/blob/main/LICENSE"
+				href="https://github.com/TrenTorch/TrenTorch/blob/TrenTorch-Dev/LICENSE"
 				class="font-medium underline underline-offset-4 hover:text-foreground"
 			>
-				personal and educational use
+				open source under Apache-2.0
 			</a>
 			, and follows a
 			<a
