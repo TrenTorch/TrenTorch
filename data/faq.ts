@@ -28,7 +28,7 @@ export function buildFaqEntries(questionCount: number): FaqEntry[] {
 		},
 		{
 			question: 'Is TrenTorch open source?',
-			answer: `The source code is ${CLAIMS.sourceAvailability.text}. That license is source-available, not an OSI-approved open-source license.`
+			answer: `Yes. The source code is ${CLAIMS.sourceAvailability.text}. Apache-2.0 is an OSI-approved open-source license.`
 		},
 		{
 			question: 'Is TrenTorch a LeetCode for machine learning?',

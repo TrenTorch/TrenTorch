@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/TrenTorch/TrenTorch-Web/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/TrenTorch/TrenTorch-Web/actions/workflows/ci.yml)
 [![Contributors](https://img.shields.io/badge/contributors-0-orange.svg)](#team-engineers)
-[![License](https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 Learn PyTorch and Frontier ML by building your own PyTorch, in the browser.
 
@@ -44,4 +44,4 @@ npx sv@0.17.0 create --template minimal --types ts --add prettier eslint tailwin
 
 ## License
 
-[PolyForm Noncommercial License 1.0.0](LICENSE): free for personal, educational, and noncommercial use. Not licensed for commercial use.
+[Apache License 2.0](LICENSE). Third-party packages keep their own licences.
