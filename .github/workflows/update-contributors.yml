@@ -33,23 +33,24 @@ name: 'Update Contributors Table'
 # run with "GitHub Actions is not permitted to create or approve pull
 # requests" (confirmed live, run 33566852709: the org/repo setting that
 # allows Actions to open PRs with its own token is off, same restriction
-# autofix.yml and changelog-backfill.yml already work around). The branch
+# changelog-backfill.yml already works around). The branch
 # still got pushed before that step failed, so it never got a PR and never
 # got auto-deleted -- left as orphaned clutter. Switched to AUTOFIX_PAT,
 # the same fine-grained PAT those two bots use, so PR creation actually
 # succeeds; no-ops cleanly if the secret isn't set, same as they do.
 
-# The nightly schedule catches PRs merged into other branches, such as
-# TrenTorch-Web-Dev. A pull_request_target run reads the workflow file from
-# the PR's base branch, so merges there never reach the trigger below, while a
-# scheduled run always uses this default branch's copy. The script counts every
-# merged PR whatever its base, so the one nightly run credits those people too.
+# Merges into other branches (TrenTorch-Web-Dev for example) never fire the
+# pull_request_target trigger below, because that event loads the workflow
+# file from the base branch of the PR. The nightly schedule covers them: it
+# always uses the copy on the default branch, and the script counts merged
+# PRs against any base branch, so those contributors are credited one night
+# later.
 on:
   pull_request_target:
     types: [closed]
     branches: [TrenTorch-Dev]
   schedule:
-    - cron: '11 20 * * *' # ~1:41am IST, off-peak, minute offset from :00
+    - cron: '11 20 * * *' # about 01:41 IST, off-peak and not on the hour
   workflow_dispatch: {}
 
 permissions:
@@ -57,31 +58,33 @@ permissions:
   pull-requests: read
   issues: read
 
-# Runs one at a time, so a burst of merges queues instead of racing to push
-# the same README change.
+# One run at a time: a burst of merges waits in line instead of several runs
+# pushing the same README change.
 concurrency:
   group: update-contributors
   cancel-in-progress: false
 
 jobs:
   update-contributors:
-    # Only a merged PR counts. Skip the bot's own update PRs so merging one
-    # doesn't trigger another run.
+    # Closed-without-merge PRs earn nothing, and the bot's own update PRs are
+    # skipped so that merging one does not start another run.
     if: >-
       github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged == true &&
       !startsWith(github.event.pull_request.head.ref, 'update-contributors-'))
     runs-on: ubuntu-latest
     steps:
-      - name: Check AUTOFIX_PAT is configured
+      - name: Look for the AUTOFIX_PAT secret
         id: has-pat
+        env:
+          PAT: ${{ secrets.AUTOFIX_PAT }}
         run: |
-          if [ -z "${{ secrets.AUTOFIX_PAT }}" ]; then
-            echo "::notice::AUTOFIX_PAT secret isn't set yet -- skipping contributors update. Actions' default token can't open PRs in this repo."
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-          else
+          if [ -n "$PAT" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          echo "::notice::AUTOFIX_PAT is not set, so the contributors update is skipped. The default Actions token cannot open pull requests in this repo."
+          echo "configured=false" >> "$GITHUB_OUTPUT"
 
       - name: Checkout
         if: steps.has-pat.outputs.configured == 'true'
@@ -90,16 +93,16 @@ jobs:
           ref: TrenTorch-Dev
           token: ${{ secrets.AUTOFIX_PAT }}
 
-      # Regression guard: this script's regex parser silently wiped every
-      # real name/bio back to raw logins once already (the role line broke
-      # its own "find the existing intro" pattern). Fails loudly here
-      # instead of writing bad data to README.md again.
-      - name: Selftest the parser before touching README.md
+      # Guard against a past bug: the script's regex parser once replaced
+      # every real name and bio with the raw login, because the role line
+      # confused its "find the current intro" pattern. If that happens again
+      # the job should fail here, before README.md is rewritten.
+      - name: Test the parser before changing README.md
         if: steps.has-pat.outputs.configured == 'true'
         run: |
           python3 .github/scripts/update_contributors.py --selftest
 
-      - name: Run update script
+      - name: Regenerate the contributor sections
         if: steps.has-pat.outputs.configured == 'true'
         id: update
         env:
@@ -107,7 +110,7 @@ jobs:
         run: |
           python3 .github/scripts/update_contributors.py
 
-      - name: Check for changes
+      - name: See whether anything changed
         if: steps.has-pat.outputs.configured == 'true'
         id: diff
         run: |
@@ -117,15 +120,16 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Open and merge update PR
+      - name: Open the update PR and merge it
         if: steps.has-pat.outputs.configured == 'true' && steps.diff.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ secrets.AUTOFIX_PAT }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          # The nightly run's PRs get their own prefix so update_contributors.py can leave
-          # them out of the token owner's PR count; see NIGHTLY_UPDATE_BRANCH_PREFIX there.
-          # Both prefixes start with `update-contributors-`, which the `if:` above still skips.
+          # Nightly PRs use their own branch prefix so update_contributors.py
+          # can leave them out of the token owner's PR count (see
+          # NIGHTLY_UPDATE_BRANCH_PREFIX in that script). Both prefixes start
+          # with `update-contributors-`, so the `if:` at the top still skips them.
           PREFIX="update-contributors-"
           if [ "$EVENT_NAME" = "schedule" ]; then PREFIX="update-contributors-nightly-"; fi
           BRANCH="${PREFIX}$(date +%s)"

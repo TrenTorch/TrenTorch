@@ -4,10 +4,8 @@ name: 'Backfill CHANGELOG Reviewed-by / Merged-by on Merge'
 # often leave "TBD | TBD" for the Reviewed-by/Merged-by columns, since
 # they don't know who'll review or merge it yet. This does it
 # automatically the moment the PR that introduced the row actually
-# merges. Two CHANGELOG.md files exist now (TrenTorch_CLI/ and
-# TrenTorch_Web/ each keep their own) -- checks both, since a PR only
-# ever edits whichever one belongs to the side it touched, and folds
-# whatever it finds into one backfill PR rather than two.
+# merges. The file is TrenTorch_Web/maintainer_use/CHANGELOG.md; the loop
+# below is kept as a list so another changelog can be added later.
 #
 # Opens a small PR and merges it, the same pattern update-contributors.yml
 # already uses, rather than pushing straight to main: a direct push (even
@@ -76,7 +74,7 @@ jobs:
           fi
 
           CHANGED_FILES=""
-          for FILE in "TrenTorch_CLI/maintainer_use/CHANGELOG.md" "TrenTorch_Web/maintainer_use/CHANGELOG.md"; do
+          for FILE in "TrenTorch_Web/maintainer_use/CHANGELOG.md"; do
             if ! grep -q '| TBD | TBD |' "$FILE"; then
               continue
             fi

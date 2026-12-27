@@ -9,14 +9,14 @@ def _chained_hashes(tokens, block_size):
 
 
 def prefix_cache_lookup(tokens: list, block_size: int, cache_store: list) -> dict:
-    # Entries are stored as strings (see updated_cache_store below), so compare
-    # as strings: a store returned by an earlier call can be passed straight back.
-    cache_store = {str(h) for h in cache_store}
+    # The store we hand back contains strings, and callers pass it back in on
+    # the next call, so turn every hash into a string before comparing.
+    known = {str(entry) for entry in cache_store}
     hashes = [str(h) for h in _chained_hashes(tokens, block_size)]
 
     blocks_reused = 0
     for h in hashes:
-        if h in cache_store:
+        if h in known:
             blocks_reused += 1
         else:
             break
@@ -24,7 +24,7 @@ def prefix_cache_lookup(tokens: list, block_size: int, cache_store: list) -> dic
     reused_tokens = blocks_reused * block_size
     tokens_to_prefill = tokens[reused_tokens:]
 
-    updated_store = cache_store | set(hashes)
+    updated_store = known | set(hashes)
 
     return {
         "blocks_reused": blocks_reused,

@@ -1,10 +1,9 @@
 name: 'Route PR To The Right Branch'
 
 # Contributors can open a PR against TrenTorch-Dev without thinking about
-# branches. If the PR only touches web files (TrenTorch_Web/), it is moved to
-# TrenTorch-Web-Dev, the branch web changes are developed on. CLI-only PRs
-# stay on TrenTorch-Dev. A PR that touches both is left alone, with a comment
-# asking for two PRs, because the two tracks release separately.
+# branches. If the PR touches web files (TrenTorch_Web/), it is moved to
+# TrenTorch-Web-Dev, the branch web changes are developed on. Other PRs
+# (repository docs, CI) stay on TrenTorch-Dev.
 #
 # pull_request_target so it can change the base of fork PRs. It never checks
 # out or runs the PR's code: it only reads the list of changed file paths.
@@ -37,32 +36,25 @@ jobs:
             });
             const paths = files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean));
             const touchesWeb = paths.some((p) => p.startsWith("TrenTorch_Web/"));
-            const touchesCli = paths.some((p) => p.startsWith("TrenTorch_CLI/"));
 
             const comment = async (body) => {
               await github.rest.issues.createComment({ owner, repo, issue_number: number, body });
             };
 
-            if (touchesWeb && !touchesCli) {
+            if (touchesWeb) {
               try {
                 await github.rest.pulls.update({ owner, repo, pull_number: number, base: WEB_BRANCH });
               } catch (err) {
                 core.warning(`Could not retarget #${number}: ${err.message}`);
                 await comment(
-                  `This PR only changes the website, so it belongs on \`${WEB_BRANCH}\`. ` +
+                  `This PR changes the website, so it belongs on \`${WEB_BRANCH}\`. ` +
                   `The automatic move did not work, so please change the base branch to \`${WEB_BRANCH}\` ` +
                   `(Edit, next to the title).`
                 );
                 return;
               }
               await comment(
-                `Thanks! This PR only changes the website (\`TrenTorch_Web/\`), so I moved it to \`${WEB_BRANCH}\`, ` +
+                `Thanks! This PR changes the website (\`TrenTorch_Web/\`), so I moved it to \`${WEB_BRANCH}\`, ` +
                 `the branch web changes are developed on. Nothing for you to do.`
-              );
-            } else if (touchesWeb && touchesCli) {
-              await comment(
-                `This PR changes both the CLI (\`TrenTorch_CLI/\`) and the website (\`TrenTorch_Web/\`). ` +
-                `They are released separately, so please split it into two PRs: the CLI one against \`TrenTorch-Dev\` ` +
-                `and the web one against \`${WEB_BRANCH}\`.`
               );
             }

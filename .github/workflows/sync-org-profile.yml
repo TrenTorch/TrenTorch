@@ -1,28 +1,30 @@
-name: 'Sync Org Profile README'
+name: Sync Org Profile README
 
-# The README on https://github.com/TrenTorch is profile/README.md in the
-# TrenTorch/.github repo, a separate repo that used to be a hand-made copy of
-# this README and went stale (contributor count, Python version, problem count).
-# This rewrites this repo's README.md (relative links become absolute, see
-# .github/scripts/sync_org_profile.py) and commits it there nightly, only if
-# it changed. It runs half an hour after update-contributors.yml's nightly run
-# so the contributors table it just updated is included. Run it by hand from
-# the Actions tab to sync sooner.
+# The page at https://github.com/TrenTorch shows profile/README.md from the
+# separate TrenTorch/.github repo. That file used to be copied by hand and kept
+# drifting (contributor count, problem count). This workflow builds it from the
+# README.md in this repo instead: .github/scripts/sync_org_profile.py turns the
+# relative links into absolute ones, and the result is pushed to the org repo
+# once a night, but only when it differs from what is already there.
 #
-# Needs AUTOFIX_PAT: GITHUB_TOKEN can only write to this repo, and the PAT
-# must include TrenTorch/.github with Contents: write. TrenTorch/.github's
-# main branch is not protected, so this pushes straight to it. No-ops with a
-# notice if the secret isn't set.
+# It starts 30 minutes after the nightly run of update-contributors.yml so the
+# freshly updated contributor table is part of the copy. It can also be started
+# by hand from the Actions tab.
+#
+# AUTOFIX_PAT is required. GITHUB_TOKEN can only write to this repo, so the
+# token has to have Contents: write on TrenTorch/.github too. The main branch
+# there is unprotected, so the push goes straight to it. If the secret is
+# missing the job prints a notice and does nothing.
 
 on:
   schedule:
-    - cron: '41 20 * * *' # ~2:11am IST, after update-contributors.yml's 20:11 UTC run
+    - cron: '41 20 * * *' # about 02:11 IST, after the 20:11 UTC contributors run
   workflow_dispatch: {}
 
 permissions:
   contents: read
 
-# One at a time.
+# Never run two syncs at once.
 concurrency:
   group: sync-org-profile
   cancel-in-progress: false
@@ -31,23 +33,25 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - name: Check AUTOFIX_PAT is configured
+      - name: Look for the AUTOFIX_PAT secret
         id: has-pat
+        env:
+          PAT: ${{ secrets.AUTOFIX_PAT }}
         run: |
-          if [ -z "${{ secrets.AUTOFIX_PAT }}" ]; then
-            echo "::notice::AUTOFIX_PAT secret isn't set -- skipping the org profile sync. The org page keeps its last copy of the README."
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-          else
+          if [ -n "$PAT" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          echo "::notice::AUTOFIX_PAT is not set, so the org profile sync is skipped and the org page keeps its previous README."
+          echo "configured=false" >> "$GITHUB_OUTPUT"
 
-      - name: Checkout this repo
+      - name: Check out this repository
         if: steps.has-pat.outputs.configured == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: TrenTorch-Dev
 
-      - name: Checkout the org profile repo
+      - name: Check out the org profile repository
         if: steps.has-pat.outputs.configured == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,22 +59,22 @@ jobs:
           path: org-profile
           token: ${{ secrets.AUTOFIX_PAT }}
 
-      - name: Selftest the link rewriter
+      - name: Test the link rewriter
         if: steps.has-pat.outputs.configured == 'true'
         run: python3 .github/scripts/sync_org_profile.py --selftest
 
-      - name: Build profile/README.md
+      - name: Generate profile/README.md
         if: steps.has-pat.outputs.configured == 'true'
         run: python3 .github/scripts/sync_org_profile.py README.md org-profile/profile/README.md
 
-      - name: Commit and push if it changed
+      - name: Push the new README when it changed
         if: steps.has-pat.outputs.configured == 'true'
         working-directory: org-profile
         env:
           SOURCE_SHA: ${{ github.sha }}
         run: |
           if [ -z "$(git status --porcelain -- profile/README.md)" ]; then
-            echo "Org profile README already matches. Nothing to do."
+            echo "The org profile README is already up to date."
             exit 0
           fi
           git config user.name "trentorch-bot"

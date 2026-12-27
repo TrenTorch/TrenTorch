@@ -1,25 +1,27 @@
-name: 'Web Preview · Deploy'
+name: Web Preview Deploy
 
-# Step 2 of 2 for PR previews of TrenTorch_Web. Runs after "Web Preview · Build"
-# finishes, in the context of the base repo, so it can use the Vercel secrets.
+# Second half of the pull request preview for TrenTorch_Web. It starts when
+# "Web Preview Build" finishes and runs in the base repository, which is what
+# lets it read the Vercel secrets.
 #
-# Safety rules this workflow must keep:
-#   - It NEVER checks out or runs code from the PR. It only downloads the
-#     built site artifact and uploads it. The artifact is untrusted data.
-#   - The Vercel config (config.json) is written here, not taken from the PR.
-#   - Anything taken from the triggering event that a PR author controls
-#     (branch name, repo name) goes through `env:`, never straight into a
-#     shell or script body.
-#   - Fork PRs deploy only after a maintainer approves the `web-preview-fork`
-#     environment. This replaces Vercel's fork protection. That environment
-#     MUST have required reviewers set, or fork previews deploy unreviewed.
+# Rules this workflow has to keep following:
+#   - Never check out or run code from the pull request. It only downloads
+#     the built site and uploads it, and that download is untrusted data.
+#   - The Vercel routing file (config.json) is written here, not read from
+#     the pull request.
+#   - Values a PR author can choose (branch name, repository name) are passed
+#     through `env:` and never pasted straight into a shell command or script.
+#   - A fork's preview deploys only after a maintainer approves the
+#     `web-preview-fork` environment. That approval replaces Vercel's own
+#     fork protection, so the environment must list required reviewers.
+#     Without them, previews from forks would deploy unreviewed.
 #
-# workflow_run workflows only run from the default branch, so this file has
-# to exist on TrenTorch-Dev for previews to work.
+# GitHub only runs workflow_run workflows from the default branch, so this
+# file has to be present on TrenTorch-Dev for previews to work.
 
 on:
   workflow_run:
-    workflows: ['Web Preview · Build']
+    workflows: ['Web Preview Build']
     types: [completed]
 
 concurrency:
@@ -30,19 +32,19 @@ permissions: {}
 
 jobs:
   deploy:
-    name: Deploy preview
+    name: Publish the preview
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Same-repo PRs deploy straight away. Fork PRs wait for a maintainer to
-    # approve the web-preview-fork environment.
+    # Pull requests from this repository deploy right away. Pull requests
+    # from forks wait until a maintainer approves web-preview-fork.
     environment: ${{ github.event.workflow_run.head_repository.full_name == github.repository && 'web-preview' || 'web-preview-fork' }}
     permissions:
       actions: read
       contents: read
       pull-requests: write
     steps:
-      - name: Download build
+      - name: Fetch the built site
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: web-preview
@@ -50,28 +52,27 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
-      - name: Check artifact
+      - name: Inspect the download
         run: |
           set -euo pipefail
           if [ -n "$(find build -type l -print -quit)" ]; then
-            echo "::error::Artifact contains symlinks; refusing to deploy."
+            echo "::error::The download contains symbolic links, so it will not be deployed."
             exit 1
           fi
           test -f build/404.html
 
-      - name: Assemble Vercel output
-        # Mirrors TrenTorch_Web/vercel.json: serve files as-is, send every
-        # other path to app.html (a copy of 404.html that boots the client
-        # router).
+      - name: Prepare the Vercel output folder
+        # Same routing as TrenTorch_Web/vercel.json: real files are served
+        # as they are, and every other path gets app.html (a copy of
+        # 404.html) so the client-side router can start.
         run: |
           set -euo pipefail
-          # The Vercel project's Root Directory is TrenTorch_Web, and the CLI
-          # refuses to deploy unless <working dir>/TrenTorch_Web exists, even
-          # with --prebuilt. This job has no checkout (it must not touch PR
-          # code), so create an empty folder to satisfy that check. The built
-          # site stays in .vercel/output at the working directory root.
-          mkdir -p TrenTorch_Web
-          mkdir -p .vercel/output
+          # The Vercel project uses TrenTorch_Web as its Root Directory, and
+          # the CLI exits unless <current folder>/TrenTorch_Web exists, even
+          # with --prebuilt. No checkout happens in this job (PR code must
+          # not be touched), so an empty folder stands in. The site itself
+          # sits in .vercel/output at the top level.
+          mkdir -p TrenTorch_Web .vercel/output
           mv build .vercel/output/static
           cp .vercel/output/static/404.html .vercel/output/static/app.html
           cat > .vercel/output/config.json <<'JSON'
@@ -84,12 +85,12 @@ jobs:
           }
           JSON
 
-      - name: Setup Node
+      - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
-      - name: Deploy to Vercel
+      - name: Publish to Vercel
         id: vercel
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -97,16 +98,18 @@ jobs:
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
         run: |
           set -euo pipefail
-          # --archive=tgz uploads one tarball instead of every file, so previews
-          # don't burn Vercel's 40,000 files/day upload limit (api-upload-paid).
-          url="$(npx --yes vercel@62.2.0 deploy --prebuilt --archive=tgz --yes --token "$VERCEL_TOKEN" | tail -n 1)"
-          if ! printf '%s' "$url" | grep -Eq '^https://[A-Za-z0-9.-]+\.vercel\.app$'; then
-            echo "::error::Unexpected deploy output; expected a vercel.app URL."
+          # --archive=tgz sends a single tarball rather than each file, so
+          # previews stay under Vercel's daily limit of 40,000 uploaded files
+          # (the api-upload-paid error).
+          output="$(npx --yes vercel@62.2.0 deploy --prebuilt --archive=tgz --yes --token "$VERCEL_TOKEN")"
+          preview_url="$(printf '%s\n' "$output" | tail -n 1)"
+          if ! printf '%s' "$preview_url" | grep -Eq '^https://[A-Za-z0-9.-]+\.vercel\.app$'; then
+            echo "::error::Vercel did not print a vercel.app address as its last line."
             exit 1
           fi
-          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "url=$preview_url" >> "$GITHUB_OUTPUT"
 
-      - name: Comment preview link on the PR
+      - name: Post the preview link on the pull request
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PREVIEW_URL: ${{ steps.vercel.outputs.url }}
@@ -118,27 +121,46 @@ jobs:
             const { owner, repo } = context.repo;
             const { PREVIEW_URL, HEAD_OWNER, HEAD_BRANCH, HEAD_SHA } = process.env;
 
-            // workflow_run's own pull_requests list is empty for fork PRs, so
-            // find the PR from the head branch.
-            const prs = await github.paginate(github.rest.pulls.list, {
-              owner, repo, state: 'open', head: `${HEAD_OWNER}:${HEAD_BRANCH}`,
+            // For fork pull requests the pull_requests list on a workflow_run
+            // is empty, so look the PR up by its head branch instead.
+            const candidates = await github.paginate(github.rest.pulls.list, {
+              owner,
+              repo,
+              state: 'open',
+              head: `${HEAD_OWNER}:${HEAD_BRANCH}`,
             });
-            const pr = prs.find((p) => p.head.sha === HEAD_SHA) ?? prs[0];
-            if (!pr) {
-              core.warning('No open PR found for this run; skipping the comment.');
+            const pullRequest =
+              candidates.find((item) => item.head.sha === HEAD_SHA) ?? candidates[0];
+            if (!pullRequest) {
+              core.warning('There is no open pull request for this run, so no comment was posted.');
               return;
             }
 
             const marker = '<!-- web-preview -->';
-            const body = `${marker}\nWeb preview: ${PREVIEW_URL}\n\nBuilt from \`${HEAD_SHA.slice(0, 7)}\`.`;
-            const comments = await github.paginate(github.rest.issues.listComments, {
-              owner, repo, issue_number: pr.number,
+            const shortSha = HEAD_SHA.slice(0, 7);
+            const body = [
+              marker,
+              `Web preview: ${PREVIEW_URL}`,
+              '',
+              `Built from \`${shortSha}\`.`,
+            ].join('\n');
+
+            const existingComments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: pullRequest.number,
             });
-            const existing = comments.find(
-              (c) => c.user.type === 'Bot' && c.body.startsWith(marker),
+            const previous = existingComments.find(
+              (comment) => comment.user.type === 'Bot' && comment.body.startsWith(marker),
             );
-            if (existing) {
-              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+
+            if (previous) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: previous.id, body });
             } else {
-              await github.rest.issues.createComment({ owner, repo, issue_number: pr.number, body });
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: pullRequest.number,
+                body,
+              });
             }

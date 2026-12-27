@@ -1,5 +1,5 @@
 name: Bug report
-description: Report something that is broken in the CLI, the curriculum, or trentorch.com
+description: Report something that is broken in the curriculum or on trentorch.com
 labels: ["bug"]
 body:
   - type: markdown
@@ -25,7 +25,7 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: OS, `tren --version`, and `python --version` for the CLI, or your browser for the web app.
+      description: Your OS and browser.
     validations:
       required: true
   - type: dropdown

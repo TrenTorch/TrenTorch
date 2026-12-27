@@ -1,0 +1,18 @@
+TrenTorch is written by its contributors. This file names the people who
+maintain it, and points to where everyone else is credited.
+
+Maintainers
+-----------
+Maanas Tyagi
+Aadityansha Verma
+
+Everyone else who contributed
+-----------------------------
+The full and current list of contributors is in the "Team Engineers" and
+"Open-Source Contributors" sections of README.md. The exact record of who wrote
+what is the git history (`git log`, `git shortlog -sne`) and the contributors
+page on GitHub: https://github.com/TrenTorch/TrenTorch/graphs/contributors
+
+Licence
+-------
+Apache License 2.0. See LICENSE. Notes on third-party material are in NOTICE.

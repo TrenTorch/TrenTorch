@@ -10,7 +10,7 @@ name: 'Dependabot Auto-merge'
 #
 # "Enable auto-merge" (`gh pr merge --auto`), not an immediate merge: it
 # asks GitHub to merge once the PR's normal requirements (the required
-# Analyze/Ruff/Summary checks) are satisfied on its own, rather than
+# CI and CodeQL checks) are satisfied on its own, rather than
 # forcing it through early or bypassing branch protection the way the
 # admin-merge bots elsewhere in this repo do. The approval step is what
 # actually clears this repo's 1-review requirement -- needed since

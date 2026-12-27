@@ -1,18 +1,19 @@
-name: 'Web Preview · Build'
+name: Web Preview Build
 
-# Step 1 of 2 for PR previews of TrenTorch_Web. Runs ONLY when a PR touches
-# the web app, so a CLI-only PR never starts anything related to Vercel.
+# First half of the pull request preview for TrenTorch_Web. It starts only
+# when a pull request changes the web app, so a PR that never touches the web
+# app never reaches Vercel.
 #
-# This workflow has no secrets and a read-only token, so it is safe to run on
-# fork PRs: whatever the PR's code does during `npm ci` / `npm run build`
-# happens in an isolated runner with nothing worth stealing. The built site
-# is handed to "Web Preview · Deploy" as an artifact, which treats it as
-# untrusted static files and never executes it.
+# The job has a read-only token and no secrets, which is why it can run for
+# pull requests from forks. Whatever the PR's code does during `npm ci` and
+# `npm run build` happens on a throwaway runner with nothing to steal. The
+# finished site is passed to "Web Preview Deploy" as an artifact, and that
+# workflow treats it as untrusted static files and never runs it.
 #
-# Why Actions and not Vercel's Git integration: Vercel's GitHub app fires on
-# every PR and asks a team member to authorize fork PRs before its Ignored
-# Build Step can run, so CLI-only PRs still got a failing Vercel check.
-# Deciding by path here means Vercel is never contacted for them.
+# Why this lives in Actions and not in Vercel's own Git integration: Vercel's
+# GitHub app reacts to every pull request, and for forks it needs a team
+# member to approve before its ignore-build rule can even run, so unrelated
+# PRs ended up with a failing Vercel check. Filtering by path here avoids it.
 
 on:
   pull_request:
@@ -30,53 +31,58 @@ permissions:
 
 jobs:
   build:
-    name: Build web app
+    name: Build the site
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
       run:
         working-directory: TrenTorch_Web
     steps:
-      - name: Checkout
+      - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Setup Node
+      - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: TrenTorch_Web/package-lock.json
 
-      - name: Install dependencies
+      - name: Install packages
         run: npm ci
 
-      - name: Build
-        # PUBLIC_SUPABASE_* are public by design (see .env.example). If the
-        # repo variables are not set, fall back to .env.test's fake values:
-        # the preview still builds and renders, but sign-in will not work.
+      - name: Build the site
+        # The PUBLIC_SUPABASE_* values are meant to be public (see
+        # .env.example). When the repository variables are missing, the
+        # placeholders from .env.test are used instead: the preview still
+        # builds and renders, but sign-in does not work.
         env:
           PUBLIC_SUPABASE_URL: ${{ vars.PUBLIC_SUPABASE_URL }}
           PUBLIC_SUPABASE_ANON_KEY: ${{ vars.PUBLIC_SUPABASE_ANON_KEY }}
         run: |
-          if [ -z "$PUBLIC_SUPABASE_URL" ] || [ -z "$PUBLIC_SUPABASE_ANON_KEY" ]; then
-            echo "::notice::PUBLIC_SUPABASE_URL / PUBLIC_SUPABASE_ANON_KEY not set; building with fake values. Sign-in will not work in this preview."
-            # The unset repo variables arrive here as empty strings, and
-            # dotenv-cli never overrides a variable that already exists, even
-            # an empty one. Without this, the build gets an empty URL and the
-            # site shows "supabaseUrl is required" (a 500 page) in the browser.
-            unset PUBLIC_SUPABASE_URL PUBLIC_SUPABASE_ANON_KEY
-            npx dotenv-cli -e .env.test -- npm run build
-            grep -rlq "ci-does-not-hit-this" build || { echo "::error::Fake Supabase values did not reach the build."; exit 1; }
-          else
+          if [ -n "$PUBLIC_SUPABASE_URL" ] && [ -n "$PUBLIC_SUPABASE_ANON_KEY" ]; then
             npm run build
+            exit 0
+          fi
+          echo "::notice::Supabase variables are not set, so this preview uses placeholder values and sign-in will not work."
+          # Unset repository variables still reach the shell as empty strings,
+          # and dotenv-cli will not replace a variable that already exists,
+          # even an empty one. Clear them first, otherwise the site is built
+          # with a blank Supabase URL and fails in the browser with
+          # "supabaseUrl is required".
+          unset PUBLIC_SUPABASE_URL PUBLIC_SUPABASE_ANON_KEY
+          npx dotenv-cli -e .env.test -- npm run build
+          if ! grep -rlq "ci-does-not-hit-this" build; then
+            echo "::error::The placeholder Supabase values are missing from the build output."
+            exit 1
           fi
 
-      - name: Check build output
+      - name: Confirm the build produced a 404 page
         run: test -f build/404.html
 
-      - name: Upload build
+      - name: Store the built site
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-preview
