@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { IDE_THEMES } from './ide-themes';
 
 const EMPTY_DOM_RECT: DOMRect = {
 	bottom: 0,
@@ -24,6 +25,24 @@ function createDeferred<T = void>() {
 		reject = rej;
 	});
 	return { promise, resolve, reject };
+}
+
+function hexToRgb(hex: string): string {
+	const cleaned = hex.trim().replace(/^#/, '');
+	const expanded =
+		cleaned.length === 3
+			? cleaned
+					.split('')
+					.map((ch) => ch + ch)
+					.join('')
+			: cleaned;
+	if (!/^[0-9a-fA-F]{6}$/.test(expanded)) {
+		throw new Error(`Invalid hex colour: ${hex}`);
+	}
+	const r = Number.parseInt(expanded.slice(0, 2), 16);
+	const g = Number.parseInt(expanded.slice(2, 4), 16);
+	const b = Number.parseInt(expanded.slice(4, 6), 16);
+	return `rgb(${r}, ${g}, ${b})`;
 }
 
 async function flushMicrotasks() {
@@ -175,5 +194,76 @@ describe('CodeEditor lifecycle', () => {
 		await flushMicrotasks();
 
 		expect(errorSpy).not.toHaveBeenCalled();
+	});
+
+	it('preserves editor state when the colour theme changes', async () => {
+		vi.doUnmock('codemirror');
+		const { cleanup, render, CodeEditor } = await loadTestHarness();
+		teardown = cleanup;
+		const charcoal = IDE_THEMES.find((theme) => theme.id === 'charcoal')!.editor;
+		const porcelain = IDE_THEMES.find((theme) => theme.id === 'porcelain')!.editor;
+		const { container, rerender } = render(CodeEditor, {
+			value: 'x = 1',
+			palette: charcoal,
+			dark: true
+		});
+
+		await waitForCodeMirrorChunks();
+		const initialNodes = container.querySelectorAll('.cm-editor');
+		expect(initialNodes).toHaveLength(1);
+		const editorDom = initialNodes[0] as HTMLElement;
+		const { EditorView } = await import('@codemirror/view');
+		const editor = EditorView.findFromDOM(editorDom);
+		expect(editor).not.toBeNull();
+		if (!editor) return;
+
+		expect(editor.state.facet(EditorView.darkTheme)).toBe(true);
+		const bgBefore = getComputedStyle(editorDom).backgroundColor;
+		expect(bgBefore).toBe(hexToRgb(charcoal.bg));
+
+		const originalDoc = editor.state.doc.toString();
+		const addition = '\ny = 2';
+		editor.dispatch({
+			changes: { from: originalDoc.length, insert: addition },
+			selection: { anchor: originalDoc.length + addition.length }
+		});
+		await flushMicrotasks();
+
+		// Select a non-collapsed range (anchor !== head) before switching theme.
+		const selectionAnchor = 2;
+		const selectionHead = editor.state.doc.length;
+		expect(selectionAnchor).not.toBe(selectionHead);
+		editor.dispatch({
+			selection: { anchor: selectionAnchor, head: selectionHead }
+		});
+		await flushMicrotasks();
+		editor.scrollDOM.scrollTop = 120;
+
+		await rerender({
+			value: editor.state.doc.toString(),
+			palette: porcelain,
+			dark: false
+		});
+
+		// Re-query the live DOM node so assertions check the currently mounted editor,
+		// not a detached EditorView captured prior to rerender.
+		const liveNodes = container.querySelectorAll('.cm-editor');
+		expect(liveNodes).toHaveLength(1);
+		const liveEditorDom = liveNodes[0] as HTMLElement;
+		const liveEditor = EditorView.findFromDOM(liveEditorDom);
+		expect(liveEditor).toBe(editor);
+		expect(liveEditor!.state.facet(EditorView.darkTheme)).toBe(false);
+		expect(getComputedStyle(liveEditorDom).backgroundColor).toBe(hexToRgb(porcelain.bg));
+		expect(getComputedStyle(liveEditorDom).backgroundColor).not.toBe(bgBefore);
+
+		expect(liveEditor!.state.selection.main.anchor).toBe(selectionAnchor);
+		expect(liveEditor!.state.selection.main.head).toBe(selectionHead);
+		expect(liveEditor!.scrollDOM.scrollTop).toBe(120);
+
+		const { redo, undo } = await import('@codemirror/commands');
+		expect(undo(liveEditor!)).toBe(true);
+		expect(liveEditor!.state.doc.toString()).toBe(originalDoc);
+		expect(redo(liveEditor!)).toBe(true);
+		expect(liveEditor!.state.doc.toString()).toBe(originalDoc + addition);
 	});
 });
