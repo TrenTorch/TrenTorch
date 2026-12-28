@@ -15,25 +15,52 @@ class IdeThemeState {
 	id = $state(DEFAULT_DARK_THEME);
 	current = $derived<IdeTheme>(getTheme(this.id) ?? IDE_THEMES[0]);
 
+	private applySiteMode(theme: IdeTheme) {
+		if (!browser) return;
+
+		const isDark = theme.mode === 'dark';
+		const root = document.documentElement;
+
+		root.classList.toggle('dark', isDark);
+		root.dataset.theme = isDark ? 'dark' : 'light';
+		root.style.colorScheme = isDark ? 'dark' : 'light';
+
+		try {
+			localStorage.setItem('theme', isDark ? 'dark' : 'light');
+		} catch {
+			// Theme still applies for this visit if storage is unavailable.
+		}
+	}
+
 	init() {
 		if (!browser) return;
+
+		let saved: IdeTheme | undefined;
+
 		try {
-			const saved = getTheme(localStorage.getItem(STORAGE_KEY));
-			if (saved) {
-				this.id = saved.id;
-				return;
-			}
+			saved = getTheme(localStorage.getItem(STORAGE_KEY));
 		} catch {
 			// storage blocked: fall through to the site's mode
 		}
-		this.id = document.documentElement.classList.contains('dark')
-			? DEFAULT_DARK_THEME
-			: DEFAULT_LIGHT_THEME;
+
+		if (saved) {
+			this.id = saved.id;
+		} else {
+			const root = document.documentElement;
+			const isDark = root.dataset.theme === 'dark' || root.classList.contains('dark');
+			this.id = isDark ? DEFAULT_DARK_THEME : DEFAULT_LIGHT_THEME;
+		}
+
+		this.applySiteMode(this.current);
 	}
 
 	set(id: string) {
-		if (!getTheme(id)) return;
+		const theme = getTheme(id);
+		if (!theme) return;
+
 		this.id = id;
+		this.applySiteMode(theme);
+
 		try {
 			localStorage.setItem(STORAGE_KEY, id);
 		} catch {

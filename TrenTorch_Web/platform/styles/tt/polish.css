@@ -16,7 +16,6 @@ body {
 }
 ::selection {
 	background: var(--peri);
-	color: var(--ink);
 }
 a,
 button,

@@ -19,7 +19,6 @@ body {
 }
 ::selection {
 	background: var(--peri);
-	color: var(--ink);
 }
 :focus-visible {
 	outline: 2px solid var(--ultra);
