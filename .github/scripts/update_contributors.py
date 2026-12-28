@@ -120,7 +120,9 @@ EARLIER_NIGHTLY_PRS = {"ShivtejG236": 7, "Shashank-Tripathi-07": 17}
 # noreply form (`id+login@users.noreply.github.com`), the one shape that gives
 # a login without another API call.
 CO_AUTHOR_TRAILER = re.compile(
-    r"^Co-authored-by:\s*.*?<\d+\+([^@]+)@users\.noreply\.github\.com>",
+    # A trailer is text anyone can type, and the login ends up as HTML in the
+    # README, so only the characters GitHub allows in a login are accepted.
+    r"^Co-authored-by:\s*.*?<\d+\+([A-Za-z0-9-]{1,39})@users\.noreply\.github\.com>",
     re.MULTILINE,
 )
 
@@ -653,6 +655,8 @@ def check_co_authors() -> bool:
         "Fixes the thing.\n\n"
         "Co-authored-by: Shreya <293188706+Shreyacodess20@users.noreply.github.com>\n"
         "Co-authored-by: Someone Else <someone@example.com>\n"
+        'Co-authored-by: x <1+x"><img src=//evil.example/p@users.noreply.github.com>\n'
+        "Co-authored-by: x <2+two words@users.noreply.github.com>\n"
     )
     found = set(CO_AUTHOR_TRAILER.findall(message))
     return report("co-author trailers", [] if found == {"Shreyacodess20"} else [f"got {found!r}"])
