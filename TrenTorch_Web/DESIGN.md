@@ -319,7 +319,7 @@ Every symbol in the TeX is wrapped in `\htmlClass{s-KEY}{…}`. Hovering it high
   - Content (24px / 28px padding). Every tab starts with the same head: code label, 30px title, difficulty dot (green / amber / red), company badge (peri pill), mono tags.
   - Description: statement, signature (night block), examples (Input/Output grid), then a "Theory for this problem" link box.
   - Hints open one at a time; the Solution is locked behind a deliberate click.
-- **Editor pane** (night): header with code icon, language chip, file name and Reset. Line-number gutter, syntax colour, Tab inserts 4 spaces, auto-indent. Ctrl+Enter runs; Ctrl+Shift+Enter submits. Code is saved per problem.
+- **Editor pane** (night): header with code icon, language chip, file name and Reset. Line-number gutter, syntax colour, Tab inserts 4 spaces, auto-indent. Enter and Shift+Enter insert an indented new line; activate Run or Submit to execute code. Code is saved per problem.
 - **Results pane** (paper): tabs Test result / Console, a pass count on the right ("3/3 passed", green or red), and a collapse chevron. Running opens it.
   - Test result: a summary line, then one card per case (Input, Expected, Got). Hidden cases show only pass or fail unless they fail.
   - For kernels: a report grid first (coalescing with a meter, bytes moved / useful, threads, reference value).
