@@ -363,7 +363,7 @@
 			class="press flex h-9 items-center gap-2 rounded-md bg-muted px-4 text-sm font-medium text-foreground hover:bg-foreground/15 disabled:pointer-events-none disabled:opacity-40"
 			disabled={isBusy}
 			onclick={onRunCode}
-			title="Run code (Shift+Enter)"
+			title="Run code"
 		>
 			{#if isBusy}
 				<Loader2 class="size-4 animate-spin" />
