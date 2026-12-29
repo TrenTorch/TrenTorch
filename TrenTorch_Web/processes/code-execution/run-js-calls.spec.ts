@@ -52,6 +52,24 @@ describe('runJsCalls', () => {
 		expect((records['c0:0'] as { ms: number }).ms).toBeGreaterThanOrEqual(0);
 	});
 
+	it('sends BigInt answers as exact JSON integers and keeps string answers as strings', () => {
+		const p = plan(sum, [{}]);
+		expect(run('function add() { return -9007199254740993n; }', p).records['c0:0']).toMatchObject({
+			outJson: '-9007199254740993'
+		});
+		expect(run('function add() { return "55"; }', p).records['c0:0']).toMatchObject({ out: '55' });
+	});
+
+	it('keeps BigInts exact within arrays and objects, including beside strings', () => {
+		const p = plan(sum, [{}]);
+		const source = String.raw`function add() {
+			return [9007199254740993n, ["9007199254740993", -2n], {"\u0000bigint:3": "\u0000bigint:4"}];
+		}`;
+		expect(run(source, p).records['c0:0']).toMatchObject({
+			outJson: String.raw`[9007199254740993,["9007199254740993",-2],{"\u0000bigint:3":"\u0000bigint:4"}]`
+		});
+	});
+
 	it('looks for the function by its JavaScript spelling', () => {
 		const snake = {
 			name: 'two_sum',

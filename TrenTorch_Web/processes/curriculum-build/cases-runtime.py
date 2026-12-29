@@ -1403,10 +1403,11 @@ def _largest_int(value):
     return 0
 
 
-def external_prepare(problem, limit=None, max_int=None):
+def external_prepare(problem, limit=None, max_int=None, *, allow_large_int_output=False):
     """Every call the tests make, in the order the tests run, for a language that is not Python.
     `limit` is the number of tests to prepare (Run uses the first few), and `max_int` the largest integer
-    that language can hold exactly: a call that needs a bigger one is marked unsupported, not wrong."""
+    that language can hold exactly: a call that needs a bigger one is marked unsupported.
+    JavaScript can return arbitrary BigInts even though its inputs are still Numbers."""
     params = problem["function"]["params"]
     cases = problem["cases"][:limit] if limit else problem["cases"]
     calls = []
@@ -1420,7 +1421,11 @@ def external_prepare(problem, limit=None, max_int=None):
         else:
             sources = [(0, {name: _materialize(value) for name, value in case["input"].items()})]
         # A digest has no expected answer to look at; an ordinary case does, and it can need a big integer too.
-        expected_big = _largest_int(case["expected"]) if "expected" in case else 0
+        expected_big = (
+            _largest_int(case["expected"])
+            if not allow_large_int_output and "expected" in case
+            else 0
+        )
         for index, args in sources:
             call = {
                 "key": case["id"] + ":" + str(index),

@@ -17,7 +17,7 @@ function lcmOfList(nums) {
   for (const x of nums) {
     result = lcm(result, BigInt(x));
   }
-  return result.toString();
+  return result;
 }
 
 console.log(lcmOfList([4, 6, 10]));

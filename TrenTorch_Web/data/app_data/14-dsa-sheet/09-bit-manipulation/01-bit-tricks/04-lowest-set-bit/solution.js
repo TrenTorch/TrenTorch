@@ -2,7 +2,7 @@
 function lowestSetBit(n) {
   const bigN = BigInt(n);
   const res = bigN & (-bigN);
-  return res.toString();
+  return res;
 }
 
 console.log(lowestSetBit(12));

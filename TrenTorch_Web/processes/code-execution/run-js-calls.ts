@@ -1,4 +1,5 @@
 import { compileStudentCode } from './student-function';
+import { stringifyJsValue } from './js-json';
 import { ident } from '../ide-content/build-language-starters';
 import type { ExternalCall, ExternalPlan, ExternalRecord } from './external-protocol';
 
@@ -212,9 +213,13 @@ export function runOneCall(
 			return { error: 'Your function returned undefined. Return the answer.' };
 		}
 		// A number that is not finite has no JSON form; Python would read NaN as a wrong answer too.
-		const text = JSON.stringify(out);
-		if (text === undefined) return { error: 'Your function returned something that is not data.' };
-		return { out: JSON.parse(text), ms, reads: call.reads ? reads.count : null };
+		const { json, hasBigInt } = stringifyJsValue(out);
+		if (json === undefined) return { error: 'Your function returned something that is not data.' };
+		return {
+			...(hasBigInt ? { outJson: json } : { out: JSON.parse(json) }),
+			ms,
+			reads: call.reads ? reads.count : null
+		};
 	} catch (err) {
 		return { error: err instanceof Error ? err.message : String(err) };
 	}

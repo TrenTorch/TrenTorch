@@ -26,8 +26,9 @@ export function buildExternalPrepareScript(options: {
 	/** Digits of the test limit for "Run", empty for the whole suite. */
 	limitArg: string;
 	maxInt: string;
+	allowLargeIntOutput?: boolean;
 }): string {
-	const { testB64, limitArg, maxInt } = options;
+	const { testB64, limitArg, maxInt, allowLargeIntOutput } = options;
 	return `${SETUP_SCRIPT}
 ${LOAD_TESTS}
 def __prepare():
@@ -35,7 +36,7 @@ def __prepare():
         scope = __load_tests(${JSON.stringify(testB64)})
         limit = ${limitArg || 'None'}
         max_int = ${maxInt ? `int(${JSON.stringify(maxInt)})` : 'None'}
-        return {"plan": scope["external_prepare"](scope["_PROBLEM"], limit, max_int), "error": None}
+        return {"plan": scope["external_prepare"](scope["_PROBLEM"], limit, max_int, allow_large_int_output=${allowLargeIntOutput ? 'True' : 'False'}), "error": None}
     except Exception:
         return {"plan": None, "error": traceback.format_exc()}
 

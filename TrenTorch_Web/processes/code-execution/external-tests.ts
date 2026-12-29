@@ -142,7 +142,8 @@ export async function runExternalTests(options: ExternalRunOptions): Promise<Sub
 	const prepared = await pyodideService.prepareExternal(
 		harness,
 		maxInt === null || maxInt === undefined ? '' : String(maxInt),
-		isSample ? sampleLimit : undefined
+		isSample ? sampleLimit : undefined,
+		runner.language === 'javascript'
 	);
 	if (prepared.error || !prepared.plan) {
 		return failedBeforeTests(

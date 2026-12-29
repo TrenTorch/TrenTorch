@@ -4,6 +4,17 @@
 // way Pyodide's run action behaves for Python.
 import { runJsCalls } from './run-js-calls';
 import { compileStudentCode } from './student-function';
+import { stringifyJsValue } from './js-json';
+
+function formatConsole(args: unknown[]): string {
+	return args
+		.map((arg) => {
+			if (typeof arg === 'string') return arg;
+			if (arg === undefined) return 'undefined';
+			return stringifyJsValue(arg, 2).json;
+		})
+		.join(' ');
+}
 
 self.onmessage = async (e: MessageEvent) => {
 	// A dedicated worker's messages carry an empty origin; anything else must be this site.
@@ -29,12 +40,7 @@ self.onmessage = async (e: MessageEvent) => {
 			// Enough output to read; a loop that prints forever must not flood the page.
 			if (printed >= 500) return;
 			printed++;
-			const text = args
-				.map((a) =>
-					typeof a === 'string' ? a : a === undefined ? 'undefined' : JSON.stringify(a, null, 2)
-				)
-				.join(' ');
-			self.postMessage({ type: 'external_stdout', text: text + '\n' });
+			self.postMessage({ type: 'external_stdout', text: formatConsole(args) + '\n' });
 		};
 		try {
 			runJsCalls({
@@ -58,14 +64,7 @@ self.onmessage = async (e: MessageEvent) => {
 		self.postMessage({ type: 'status', status: 'running' });
 		const startTime = performance.now();
 		const lines: string[] = [];
-		const print = (...args: unknown[]) =>
-			lines.push(
-				args
-					.map((a) =>
-						typeof a === 'string' ? a : a === undefined ? 'undefined' : JSON.stringify(a, null, 2)
-					)
-					.join(' ')
-			);
+		const print = (...args: unknown[]) => lines.push(formatConsole(args));
 		let error: string | undefined;
 		try {
 			const fn = compileStudentCode(['console'], `"use strict";\n${code || ''}`);

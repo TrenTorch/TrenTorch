@@ -153,7 +153,12 @@ json.dumps(__run_user_code())
 				typeof sampleLimit === 'number' && sampleLimit > 0 ? String(sampleLimit) : '';
 			const script =
 				action === 'external_prepare'
-					? buildExternalPrepareScript({ testB64, limitArg, maxInt: e.data.maxInt || '' })
+					? buildExternalPrepareScript({
+							testB64,
+							limitArg,
+							maxInt: e.data.maxInt || '',
+							allowLargeIntOutput: e.data.allowLargeIntOutput === true
+						})
 					: buildExternalJudgeScript({
 							testB64,
 							limitArg,

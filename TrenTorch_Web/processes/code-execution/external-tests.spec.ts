@@ -76,6 +76,18 @@ describe('callDeadlineMs', () => {
 });
 
 describe('runExternalTests', () => {
+	it.each([
+		['javascript', '9007199254740991', true],
+		['cpp', '9223372036854775807', false]
+	])(
+		'uses the right input and output integer limits for %s',
+		async (language, maxInt, allowLargeIntOutput) => {
+			const runner = fakeRunner(async () => ({ stdout: '' }), language);
+			await runExternalTests({ ...base, runner, sampleLimit: 2 });
+			expect(prepared).toHaveBeenCalledWith('h', maxInt, 2, allowLargeIntOutput);
+		}
+	);
+
 	it('hands every record to Python to judge and reports its verdicts as a submission', async () => {
 		const runner = fakeRunner(async (_c, p, hooks) => {
 			hooks.started();
