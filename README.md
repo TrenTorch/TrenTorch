@@ -271,7 +271,7 @@ Everyone else who has had a PR merged, most active first (PRs plus issues), or i
         <br />
         <sub>Spots bugs, fixes them &amp; contributes</sub>
         <br />
-        <sub>Issues: 2 &middot; PRs: 2</sub>
+        <sub>Issues: 3 &middot; PRs: 2</sub>
       </td>
     </tr>
   </tbody>
