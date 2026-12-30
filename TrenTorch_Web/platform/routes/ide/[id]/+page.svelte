@@ -1068,9 +1068,7 @@
 							<TestResultsView
 								results={$testResults}
 								ratingFeedback={visibleRatingFeedback}
-								nextHref={adjacentQuestions.nextId
-									? resolve('/ide/[id]', { id: adjacentQuestions.nextId })
-									: null}
+								{nextHref}
 							/>
 						{:else if activeRightTab === 'console'}
 							<OutputConsole
