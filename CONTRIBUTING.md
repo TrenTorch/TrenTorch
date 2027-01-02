@@ -50,6 +50,8 @@ Clone and branch from the right one. A plain `git clone` gives you `TrenTorch-De
 | `TrenTorch-Dev` | The command-line tool, repository docs and CI that do not touch the website. | Only for those changes. |
 | `TrenTorch-Main`, `TrenTorch-Web-Main` | Maintainer use only. | No. |
 
+Opened a website PR against `TrenTorch-Dev` by mistake? A bot moves it to `TrenTorch-Web-Dev` when it changes files in `TrenTorch_Web/`, and leaves a comment saying so.
+
 The live site at trentorch.com is built from a separate repository. After a change is merged into `TrenTorch-Web-Dev`, a maintainer carries it across by hand, because that repository's layout and question set are not identical to this one.
 
 ## Getting started
