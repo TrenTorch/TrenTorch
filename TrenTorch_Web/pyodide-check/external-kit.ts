@@ -30,9 +30,19 @@ export async function startPyodide(): Promise<void> {
 	);
 }
 
-export async function prepare(harness: string, maxInt = '', limit = ''): Promise<ExternalPlan> {
+export async function prepare(
+	harness: string,
+	maxInt = '',
+	limit = '',
+	allowLargeIntOutput = false
+): Promise<ExternalPlan> {
 	const raw = await py.runPythonAsync(
-		buildExternalPrepareScript({ testB64: toBase64(harness), limitArg: limit, maxInt })
+		buildExternalPrepareScript({
+			testB64: toBase64(harness),
+			limitArg: limit,
+			maxInt,
+			allowLargeIntOutput
+		})
 	);
 	const parsed = JSON.parse(raw as string);
 	if (parsed.error) throw new Error(parsed.error);

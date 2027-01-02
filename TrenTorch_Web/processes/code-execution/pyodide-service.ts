@@ -446,9 +446,16 @@ class PyodideService {
 	public prepareExternal(
 		testHarnessCode: string,
 		maxInt: string,
-		sampleLimit?: number
+		sampleLimit?: number,
+		allowLargeIntOutput = false
 	): Promise<{ plan: ExternalPlan | null; error: string | null }> {
-		return this.askExternal({ action: 'external_prepare', testHarnessCode, maxInt, sampleLimit });
+		return this.askExternal({
+			action: 'external_prepare',
+			testHarnessCode,
+			maxInt,
+			sampleLimit,
+			allowLargeIntOutput
+		});
 	}
 
 	public judgeExternal(

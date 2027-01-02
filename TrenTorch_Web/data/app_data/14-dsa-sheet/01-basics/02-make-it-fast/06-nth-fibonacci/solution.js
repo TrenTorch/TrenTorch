@@ -9,7 +9,7 @@ function nthFibonacci(n) {
     const d = a * a + b * b;
     return (k & 1) ? [d, c + d] : [c, d];
   }
-  return fib(n)[0].toString();
+  return fib(n)[0];
 }
 
 console.log(nthFibonacci(10));

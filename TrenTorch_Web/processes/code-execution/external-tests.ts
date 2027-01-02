@@ -3,6 +3,7 @@ import { pyodideService } from './pyodide-service';
 import type { ExternalOutputs, ExternalPlan, ExternalRecord } from './external-protocol';
 import { MAX_INT } from './external-protocol';
 import { friendlyCrash } from './external-codec';
+import { parseJsonExact, stringifyJsValue } from './js-json';
 import { ident, type StarterLanguage } from '../ide-content/build-language-starters';
 
 // Runs a DSA submission in a language other than Python (see external-protocol.ts for the three steps).
@@ -142,7 +143,8 @@ export async function runExternalTests(options: ExternalRunOptions): Promise<Sub
 	const prepared = await pyodideService.prepareExternal(
 		harness,
 		maxInt === null || maxInt === undefined ? '' : String(maxInt),
-		isSample ? sampleLimit : undefined
+		isSample ? sampleLimit : undefined,
+		runner.language === 'javascript'
 	);
 	if (prepared.error || !prepared.plan) {
 		return failedBeforeTests(
@@ -186,10 +188,13 @@ export async function runExternalTests(options: ExternalRunOptions): Promise<Sub
 	};
 }
 
-// Same comparison as the custom run in Python (build-custom-run-script.ts): numbers within 1e-5.
+// Numbers match within 1e-5, like the custom run in Python (build-custom-run-script.ts). Integers too big for
+// a number are BigInts here (see parseJsonExact), and two of those have to be equal.
 function valuesMatch(actual: unknown, expected: unknown): boolean {
-	if (typeof actual === 'number' && typeof expected === 'number') {
-		return Math.abs(actual - expected) <= 1e-5;
+	const isNumeric = (v: unknown) => typeof v === 'number' || typeof v === 'bigint';
+	if (typeof actual === 'bigint' && typeof expected === 'bigint') return actual === expected;
+	if (isNumeric(actual) && isNumeric(expected)) {
+		return Math.abs(Number(actual) - Number(expected)) <= 1e-5;
 	}
 	if (Array.isArray(actual) && Array.isArray(expected)) {
 		return actual.length === expected.length && actual.every((v, i) => valuesMatch(v, expected[i]));
@@ -239,7 +244,7 @@ export async function runExternalCustom(options: {
 	const expectedText = (expectedJson || '').trim();
 	if (expectedText) {
 		try {
-			expected = JSON.parse(expectedText);
+			expected = parseJsonExact(expectedText);
 		} catch {
 			return fail('The expected result must be JSON, for example [0, 1].');
 		}
@@ -314,15 +319,14 @@ export async function runExternalCustom(options: {
 	}
 	// A typed language sends the answer as JSON text so a 64-bit integer keeps its digits.
 	const returned = 'outJson' in record ? record.outJson : JSON.stringify(record.out);
-	const value: unknown = 'outJson' in record ? JSON.parse(record.outJson) : record.out;
 
 	let output = stdout.trim();
 	output += `${output ? '\n' : ''}Returned: ${returned}`;
 	if (expectedText) {
-		if (valuesMatch(value, expected)) {
+		if (valuesMatch(parseJsonExact(returned), expected)) {
 			output += '\nExpected result matched.';
 		} else {
-			const error = `Expected ${JSON.stringify(expected)}, got ${returned}.`;
+			const error = `Expected ${stringifyJsValue(expected).json}, got ${returned}.`;
 			return { success: false, output, error, durationMs };
 		}
 	}

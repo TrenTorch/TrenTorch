@@ -76,6 +76,18 @@ describe('callDeadlineMs', () => {
 });
 
 describe('runExternalTests', () => {
+	it.each([
+		['javascript', '9007199254740991', true],
+		['cpp', '9223372036854775807', false]
+	])(
+		'uses the right input and output integer limits for %s',
+		async (language, maxInt, allowLargeIntOutput) => {
+			const runner = fakeRunner(async () => ({ stdout: '' }), language);
+			await runExternalTests({ ...base, runner, sampleLimit: 2 });
+			expect(prepared).toHaveBeenCalledWith('h', maxInt, 2, allowLargeIntOutput);
+		}
+	);
+
 	it('hands every record to Python to judge and reports its verdicts as a submission', async () => {
 		const runner = fakeRunner(async (_c, p, hooks) => {
 			hooks.started();
@@ -309,6 +321,42 @@ describe('runExternalCustom', () => {
 			'9223372036854775807'
 		);
 		expect(r.output).toContain('Returned: 9223372036854775807');
+		expect(r.success).toBe(true);
+	});
+
+	it.each([
+		['a scalar', '9007199254740993', '9007199254740992'],
+		['a negative scalar', '-9007199254740993', '-9007199254740992'],
+		['an integer just past the safe range', '9007199254740992', '9007199254740991'],
+		['an array', '[1,[9007199254740993]]', '[1,[9007199254740992]]'],
+		['an object', '{"a":{"b":9007199254740993}}', '{"a":{"b":9007199254740992}}'],
+		['a string of the same digits', '9007199254740993', '"9007199254740993"']
+	])('tells apart unequal large integers in %s', async (_where, outJson, expected) => {
+		const wrong = await custom(answering({ outJson, ms: 1, reads: null }), '[3]', expected);
+		expect(wrong).toMatchObject({
+			success: false,
+			error: `Expected ${expected}, got ${outJson}.`
+		});
+		const right = await custom(answering({ outJson, ms: 1, reads: null }), '[3]', outJson);
+		expect(right.success).toBe(true);
+	});
+
+	it('keeps the float tolerance next to large integers', async () => {
+		const outJson = '{"sum":9007199254740993,"mean":[0.30000000000000004]}';
+		const against = (expected: string) =>
+			custom(answering({ outJson, ms: 1, reads: null }), '[3]', expected);
+		expect((await against('{"mean":[0.3],"sum":9007199254740993}')).success).toBe(true);
+		expect((await against('{"mean":[0.3],"sum":9007199254740992}')).success).toBe(false);
+		expect((await against('{"mean":[0.31],"sum":9007199254740993}')).success).toBe(false);
+	});
+
+	it('matches a large float however it is written', async () => {
+		const outJson = '1e+20';
+		const r = await custom(
+			answering({ outJson, ms: 1, reads: null }),
+			'[3]',
+			'100000000000000000000'
+		);
 		expect(r.success).toBe(true);
 	});
 

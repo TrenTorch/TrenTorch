@@ -26,10 +26,10 @@ function _cost(growth, n) {
 function largestN(growth, budget) {
   const B = BigInt(budget);
   if (growth === "2^n") {
-    if (B < 2n) return "0";
-    return (bitLength(B) - 1n).toString();
+    if (B < 2n) return 0n;
+    return bitLength(B) - 1n;
   }
-  if (_cost(growth, 1n) > B) return "0";
+  if (_cost(growth, 1n) > B) return 0n;
   let lo = 1n;
   let hi = B + 1n;
   while (lo < hi) {
@@ -40,7 +40,7 @@ function largestN(growth, budget) {
       hi = mid - 1n;
     }
   }
-  return lo.toString();
+  return lo;
 }
 
 console.log(largestN("n^2", 100));
