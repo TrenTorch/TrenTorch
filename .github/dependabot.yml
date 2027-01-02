@@ -2,6 +2,10 @@ version: 2
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
+    # Minor and patch updates merge on their own, so wait a week for a bad
+    # release to be noticed. Security updates are not delayed.
+    cooldown:
+      default-days: 7
     schedule:
       interval: "weekly"
     # Actions are pinned to commit SHAs (see .github/workflows/ and
@@ -19,6 +23,10 @@ updates:
 
   - package-ecosystem: "npm"
     directory: "/TrenTorch_Web"
+    # Minor and patch updates merge on their own, so wait a week for a bad
+    # release to be noticed. Security updates are not delayed.
+    cooldown:
+      default-days: 7
     schedule:
       interval: "weekly"
     # Web dependency bumps belong on the Web line. Without this they open
