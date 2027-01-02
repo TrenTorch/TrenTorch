@@ -121,7 +121,7 @@
 					: 'text-foreground/80'}">{output}</pre>
 		{:else if figures.length === 0}
 			<div class="flex h-full items-center justify-center text-muted-foreground">
-				Run your code (Shift+Enter) to see its output here
+				Click Run to see your code’s output here
 			</div>
 		{/if}
 	</div>

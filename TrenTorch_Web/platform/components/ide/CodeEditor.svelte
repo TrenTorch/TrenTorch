@@ -18,7 +18,6 @@
 
 	let {
 		value = $bindable(''),
-		onRun = () => {},
 		onChange = () => {},
 		onCursorChange = () => {},
 		// eslint-disable-next-line no-useless-assignment -- placeholder replaced by rebuildEditor() once CodeMirror loads
@@ -31,7 +30,6 @@
 		dark = true
 	}: {
 		value: string;
-		onRun?: (val?: void) => void;
 		onChange?: (val: string) => void;
 		onCursorChange?: (pos: { line: number; col: number }) => void;
 		reindent?: () => void;
@@ -225,9 +223,8 @@
 			return true;
 		};
 
-		const runKeyBinding = cm.keymap.of([
-			{ key: 'Mod-Enter', run: () => (onRun(), true) },
-			{ key: 'Shift-Enter', run: () => (onRun(), true) },
+		// Leave Enter and Shift-Enter to CodeMirror's normal newline/indent behavior.
+		const editorKeyBinding = cm.keymap.of([
 			{ key: 'Mod-=', run: () => (zoomEditor(1), true) },
 			{ key: 'Mod-+', run: () => (zoomEditor(1), true) },
 			{ key: 'Mod--', run: () => (zoomEditor(-1), true) },
@@ -254,7 +251,7 @@
 		const startState = cm.EditorState.create({
 			doc,
 			extensions: [
-				runKeyBinding,
+				editorKeyBinding,
 				cm.basicSetup,
 				language === 'sql'
 					? cm.sql({ dialect: cm.sqlite, upperCaseKeywords: true })

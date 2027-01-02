@@ -48,7 +48,7 @@ export function buildSqlEditorStarter(raw: string): string {
 					...statement.split('\n').map((line) => `--   ${line.trimEnd()}`.trimEnd()),
 					'--'
 				]),
-				'-- Run (Ctrl/Cmd+Enter) executes your query; Submit checks it against the tests.',
+				'-- Click Run to execute your query; Submit checks it against the tests.',
 				''
 			].join('\n')
 		: '';

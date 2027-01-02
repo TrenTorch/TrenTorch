@@ -123,46 +123,97 @@ describe('CodeEditor lifecycle', () => {
 		vi.resetModules();
 	});
 
-	it('completes a predefined Python attribute and reports the exact edit', async () => {
-		const { acceptCompletion } = await import('@codemirror/autocomplete');
-		const { cleanup, render, CodeEditor } = await loadTestHarness();
-		teardown = cleanup;
-		const starter = [
-			'class LazyLinear:',
-			'    def __init__(self):',
-			'        self.weight = None',
-			'        self.weight_init = None',
-			'    def forward(self, x):',
-			'        return '
-		].join('\n');
-		const onChange = vi.fn();
-		const onRun = vi.fn();
-		const { container } = render(CodeEditor, {
-			value: starter,
-			onChange,
-			onRun,
-			practiceCompletions: true
-		});
-		const editor = await getEditorView(container);
-		editor.focus();
-		const input = 'self.wei';
-		editor.dispatch({
-			changes: { from: starter.length, insert: input },
-			selection: { anchor: starter.length + input.length },
-			userEvent: 'input.type'
-		});
+	it.each(['complete', 'newline'] as const)(
+		'handles a predefined Python attribute completion (%s)',
+		async (action) => {
+			const { acceptCompletion } = await import('@codemirror/autocomplete');
+			const { cleanup, render, CodeEditor } = await loadTestHarness();
+			teardown = cleanup;
+			const starter = [
+				'class LazyLinear:',
+				'    def __init__(self):',
+				'        self.weight = None',
+				'        self.weight_init = None',
+				'    def forward(self, x):',
+				'        return '
+			].join('\n');
+			const onChange = vi.fn();
+			const { container } = render(CodeEditor, {
+				value: starter,
+				onChange,
+				practiceCompletions: true
+			});
+			const editor = await getEditorView(container);
+			editor.focus();
+			const input = 'self.wei';
+			editor.dispatch({
+				changes: { from: starter.length, insert: input },
+				selection: { anchor: starter.length + input.length },
+				userEvent: 'input.type'
+			});
 
-		await vi.waitFor(() =>
-			expect(container.querySelector('[role="option"]')?.textContent).toBe('weight')
-		);
-		editor.contentDOM.dispatchEvent(
-			new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true })
-		);
-		expect(onRun).toHaveBeenCalledOnce();
-		await vi.waitFor(() => expect(acceptCompletion(editor)).toBe(true));
-		expect(editor.state.doc.toString()).toBe(`${starter}self.weight`);
-		expect(onChange).toHaveBeenLastCalledWith(`${starter}self.weight`);
-	});
+			await vi.waitFor(() =>
+				expect(container.querySelector('[role="option"]')?.textContent).toBe('weight')
+			);
+			if (action === 'newline') {
+				editor.contentDOM.dispatchEvent(
+					new KeyboardEvent('keydown', {
+						key: 'Enter',
+						shiftKey: true,
+						bubbles: true,
+						cancelable: true
+					})
+				);
+				expect(editor.state.doc.toString()).toBe(`${starter}${input}\n        `);
+				expect(onChange).toHaveBeenLastCalledWith(`${starter}${input}\n        `);
+				return;
+			}
+			await vi.waitFor(() => expect(acceptCompletion(editor)).toBe(true));
+			expect(editor.state.doc.toString()).toBe(`${starter}self.weight`);
+			expect(onChange).toHaveBeenLastCalledWith(`${starter}self.weight`);
+		}
+	);
+
+	it.each(['python', 'sql', 'javascript', 'cpp', 'cuda', 'java', 'go', 'rust'] as const)(
+		'uses Enter and Shift-Enter for editing in %s without execution shortcuts',
+		async (language) => {
+			const { cleanup, render, CodeEditor } = await loadTestHarness();
+			teardown = cleanup;
+			const onChange = vi.fn();
+			const { container } = render(CodeEditor, { language, value: 'value', onChange });
+			const editor = await getEditorView(container);
+			editor.focus();
+			editor.dispatch({ selection: { anchor: editor.state.doc.length } });
+
+			for (const shiftKey of [false, true]) {
+				const event = new KeyboardEvent('keydown', {
+					key: 'Enter',
+					shiftKey,
+					bubbles: true,
+					cancelable: true
+				});
+				editor.contentDOM.dispatchEvent(event);
+				expect(event.defaultPrevented).toBe(true);
+				expect(editor.state.doc.toString()).toBe(shiftKey ? 'value\n\n' : 'value\n');
+			}
+			expect(onChange).toHaveBeenLastCalledWith('value\n\n');
+			expect(editor.state.selection.main.head).toBe(editor.state.doc.length);
+
+			// CodeMirror's default Mod-Enter inserts a blank line below the cursor.
+			const mac = /Mac/.test(navigator.platform);
+			editor.contentDOM.dispatchEvent(
+				new KeyboardEvent('keydown', {
+					key: 'Enter',
+					ctrlKey: !mac,
+					metaKey: mac,
+					bubbles: true,
+					cancelable: true
+				})
+			);
+			expect(editor.state.doc.toString()).toBe('value\n\n\n');
+			expect(onChange).toHaveBeenLastCalledWith('value\n\n\n');
+		}
+	);
 
 	it.each([
 		['cpp', 'int solve(int targetValue) {\n    return ', 'targetV', 'targetValue'],
